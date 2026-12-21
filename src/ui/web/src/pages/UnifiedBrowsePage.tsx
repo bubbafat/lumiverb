@@ -368,7 +368,14 @@ export default function UnifiedBrowsePage() {
   // Ratings
   // ---------------------------------------------------------------------------
 
-  const { ratingsMap, rate: handleRatingChange, rateSelection } = useRatings(orderedAssetIds, !demo, clipActions.fail);
+  // Every clip whose rating can show: the days', the best matches (the days may not have reached them yet) and the
+  // open one (a refresh can leave it out of both).
+  const openId = lightboxAsset?.asset_id;
+  const ratedIds = useMemo(
+    () => [...orderedAssetIds, ...bestItems.map((a) => a.asset_id), ...(openId ? [openId] : [])],
+    [orderedAssetIds, bestItems, openId],
+  );
+  const { ratingsMap, rate: handleRatingChange, rateSelection } = useRatings(ratedIds, !demo, clipActions.fail);
   const handleBatchRating = useCallback(
     (update: RatingUpdate) => rateSelection(selection.toArray(), update),
     [selection, rateSelection],
@@ -778,7 +785,7 @@ export default function UnifiedBrowsePage() {
                             selectionActive={selection.isActive}
                             onSelect={(e) => selection.toggle(asset.asset_id, { shiftKey: e.shiftKey })}
                             rating={ratingsMap[asset.asset_id]}
-                            onFavoriteToggle={demo ? undefined : (id) => handleRatingChange(id, { favorite: !(ratingsMap[id]?.favorite ?? false) })}
+                            onFavoriteToggle={demo || !ratingsMap[asset.asset_id] ? undefined : (id) => handleRatingChange(id, { favorite: !ratingsMap[id]?.favorite })}
                             libraryName={libraryNames[asset.library_id]}
                           />
                           {more && (
@@ -824,7 +831,7 @@ export default function UnifiedBrowsePage() {
             clipActions.trash([assetId]);
           } : undefined}
           rating={lightboxAsset ? ratingsMap[lightboxAsset.asset_id] : undefined}
-          onRatingChange={demo ? undefined : handleRatingChange}
+          onRatingChange={demo || !ratingsMap[lightboxAsset.asset_id] ? undefined : handleRatingChange}
           onTagClick={(tag) => {
             setLightboxAsset(null);
             handleSetFilter("tag", tag);

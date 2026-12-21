@@ -305,6 +305,7 @@ describe("trying it as a viewer (a demo session, which reads only)", () => {
     api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: false });
     const { queryByRole } = renderPage("/browse?f=path:Shoots");
     await advance(100);
+    await advance(10); // offered once what they rated it is known
     expect(queryByRole("button", { name: "Add to favorites" })).not.toBeNull();
     expect(queryByRole("button", { name: "Save search" })).not.toBeNull();
   });
