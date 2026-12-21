@@ -40,11 +40,27 @@ private func parseISO8601(_ string: String) -> Date? {
     iso8601WithFrac.date(from: string) ?? iso8601NoFrac.date(from: string)
 }
 
+/// `taken_at` is the camera's own clock, kept by the server as if it were UTC
+/// (ADR-017). Read back as UTC, a clip's time and day are the same for
+/// everyone, wherever their phone or Mac is.
+private let cameraClock = TimeZone(identifier: "UTC")!
+
+/// When a clip was taken, in the camera's own clock; nil when `iso` isn't a date.
+public func takenAtText(_ iso: String, date: DateFormatter.Style, time: DateFormatter.Style) -> String? {
+    guard let taken = parseISO8601(iso) else { return nil }
+    let f = DateFormatter()
+    f.dateStyle = date
+    f.timeStyle = time
+    f.timeZone = cameraClock
+    return f.string(from: taken)
+}
+
 /// Label formatter: "Tuesday, June 4, 2024"
 private let labelFormatter: DateFormatter = {
     let f = DateFormatter()
     f.dateFormat = "EEEE, MMMM d, yyyy"
     f.locale = Locale(identifier: "en_US")
+    f.timeZone = cameraClock
     return f
 }()
 
@@ -53,6 +69,7 @@ private let isoDateFormatter: DateFormatter = {
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd"
     f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = cameraClock
     return f
 }()
 

@@ -18,7 +18,7 @@ import { FaceCropImage } from "./FaceCropImage";
 import { momentLabel, moments } from "../lib/faceMoments";
 import { foundBy } from "../lib/foundBy";
 import { HeartButton, StarPicker, ColorPicker } from "./RatingControls";
-import { basename, formatFileSize, formatDate, formatExposure } from "../lib/format";
+import { basename, formatFileSize, formatDate, formatExposure, formatTakenAt } from "../lib/format";
 import { PREVIEW, THUMBNAIL } from "../lib/names";
 
 /** How long a running slideshow says how to stop it, from its start or the mouse's last move. */
@@ -1561,11 +1561,11 @@ export function Lightbox({
                               title="Filter to this date"
                               className="text-gray-300 hover:text-indigo-400 hover:underline transition-colors text-left"
                             >
-                              {formatDate(detail?.taken_at ?? asset.file_mtime)}
+                              {formatTakenAt(detail?.taken_at ?? asset.file_mtime)}
                             </button>
                           ) : (
                             <span className="text-gray-300">
-                              {formatDate(detail?.taken_at ?? asset.file_mtime)}
+                              {formatTakenAt(detail?.taken_at ?? asset.file_mtime)}
                             </span>
                           )}
                         </dd>

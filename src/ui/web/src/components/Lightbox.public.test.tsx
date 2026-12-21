@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { Lightbox } from "./Lightbox";
+import { getAsset } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 
 const detail = {
@@ -91,6 +92,33 @@ describe("Lightbox on a public page", () => {
     await screen.findByText(/Dimensions/);
     expect(screen.queryByText(/Show faces/)).toBeNull();
     expect(screen.queryByText("Faces")).toBeNull();
+  });
+
+  it("says when a clip was taken by the camera's clock, wherever the viewer is", async () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    try {
+      expect(new Date(2025, 10, 14).getTimezoneOffset()).toBe(-540);
+      const said = new Date(2025, 10, 14, 15, 43, 31).toLocaleString(); // as this machine's language writes it
+      const show = (dated: AssetPageItem, more: object) => render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <Lightbox asset={dated} assets={[dated]} onClose={() => {}} onNavigate={() => {}} {...more} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      // Only a file's date, and nothing to click.
+      show({ ...asset, file_mtime: "2025-11-14T15:43:31+00:00" }, { isPublic: true, publicLibraryId: "lib_1" });
+      expect((await screen.findByText(said)).tagName).toBe("SPAN");
+      cleanup();
+      // A taken date, which filters by the day it says.
+      vi.mocked(getAsset).mockResolvedValueOnce({ ...detail, taken_at: "2025-11-14T15:43:31+00:00" } as never);
+      const onDateClick = vi.fn();
+      show(asset, { onDateClick });
+      fireEvent.click(await screen.findByRole("button", { name: said }));
+      expect(onDateClick).toHaveBeenCalledWith("2025-11-14");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("signed in, the editing controls are there", async () => {

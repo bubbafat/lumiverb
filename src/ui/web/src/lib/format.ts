@@ -27,6 +27,13 @@ export function formatDate(iso: string | null): string {
   }
 }
 
+/** When a clip was taken, as its file says: the camera's own clock, the same for everyone who looks, wherever
+ * they are. The server keeps that clock as if it were UTC (ADR-017), so it's read back as UTC. */
+export function formatTakenAt(iso: string | null | undefined): string {
+  const taken = iso ? new Date(iso) : null;
+  return taken && !Number.isNaN(taken.getTime()) ? taken.toLocaleString(undefined, { timeZone: "UTC" }) : "Unknown";
+}
+
 /** "5 photos", "1 video", "3 of 10 items": what a list holds, by the media filter in force. */
 export function mediaCount(n: number, media?: string | null, ofTotal?: number | null): string {
   const noun = media === "image" ? "photo" : media === "video" ? "video" : "item";

@@ -366,33 +366,15 @@ struct iOSLightboxView: View {
     // MARK: - Date formatting
 
     private func formattedDate(_ iso: String) -> String {
-        guard let date = parseISO(iso) else { return iso }
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f.string(from: date)
+        takenAtText(iso, date: .medium, time: .none) ?? iso
     }
 
     private func formattedTime(_ iso: String) -> String {
-        guard let date = parseISO(iso) else { return "" }
-        let f = DateFormatter()
-        f.dateStyle = .none
-        f.timeStyle = .short
-        return f.string(from: date)
+        takenAtText(iso, date: .none, time: .short) ?? ""
     }
 
     private func formatFullDateTime(_ iso: String) -> String {
-        guard let date = parseISO(iso) else { return iso }
-        let f = DateFormatter()
-        f.dateStyle = .long
-        f.timeStyle = .short
-        return f.string(from: date)
-    }
-
-    private func parseISO(_ iso: String) -> Date? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+        takenAtText(iso, date: .long, time: .short) ?? iso
     }
 }
 

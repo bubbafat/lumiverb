@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { basename, formatFileSize, formatDate, mediaCount, timeAgo } from "./format";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { basename, formatFileSize, formatDate, formatTakenAt, mediaCount, timeAgo } from "./format";
 
 describe("timeAgo", () => {
   const now = Date.parse("2026-10-08T12:00:00Z");
@@ -94,5 +94,20 @@ describe("mediaCount", () => {
   });
   it("shows how many of the folder", () => {
     expect(mediaCount(3, "video", 10)).toBe("3 of 10 videos");
+  });
+});
+
+describe("formatTakenAt", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["America/New_York", "UTC", "Asia/Tokyo"])("says the camera's own clock to someone in %s", (zone) => {
+    vi.stubEnv("TZ", zone);
+    expect(new Date(2025, 10, 14).getTimezoneOffset()).toBe({ "America/New_York": 300, UTC: 0, "Asia/Tokyo": -540 }[zone]);
+    // In whatever way this machine's language writes 14 November 2025, 15:43:31.
+    expect(formatTakenAt("2025-11-14T15:43:31+00:00")).toBe(new Date(2025, 10, 14, 15, 43, 31).toLocaleString());
+  });
+
+  it("says Unknown for no date or one it can't read", () => {
+    expect([formatTakenAt(null), formatTakenAt(undefined), formatTakenAt("soon")]).toEqual(["Unknown", "Unknown", "Unknown"]);
   });
 });

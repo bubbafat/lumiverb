@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssetPageItem } from "../api/types";
 import { groupAssetsByDate } from "./groupByDate";
 
@@ -50,5 +50,26 @@ describe("groupAssetsByDate", () => {
     const groups = groupAssetsByDate(projectOrder);
     expect(ids(groups)).toEqual([["new"], ["old"], ["undated"]]);
     expect(groups[2].label).toBe("Unknown date");
+  });
+});
+
+describe("whose day a clip is under", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  // Just after midnight and just before the next one, by the camera's clock: one day.
+  const day = ["2025-11-14T00:30:00+00:00", "2025-11-14T23:30:00+00:00"];
+
+  it.each(["America/New_York", "UTC", "Asia/Tokyo"])("a taken date's is the camera's, seen from %s", (zone) => {
+    vi.stubEnv("TZ", zone);
+    const taken = day.map((at) => clip(at, { taken_at: at }));
+    for (const sortedBy of ["taken_at", undefined]) {
+      const groups = groupAssetsByDate(taken, sortedBy);
+      expect(groups.map((g) => [g.label, g.dateIso, g.assets.length])).toEqual([["Friday, November 14, 2025", "2025-11-14", 2]]);
+    }
+  });
+
+  it("an added date's is the viewer's: it's a moment here, not a camera's clock", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const groups = groupAssetsByDate([clip("a", { created_at: day[0] })], "created_at");
+    expect(groups.map((g) => g.label)).toEqual(["Thursday, November 13, 2025"]);
   });
 });
