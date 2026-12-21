@@ -13,7 +13,9 @@ from fastapi.testclient import TestClient
 
 from src.server.api.main import app
 from src.server.config import get_settings
+from tests.ai_machine_server import local_machine
 from tests.real_account import someone
+from tests.test_ai_machines import QWEN, _add, _model
 from tests.test_first_run_setup import HERE, PASSWORD, control  # noqa: F401 (a fixture)
 from tests.test_server_admins import install  # noqa: F401 (a fixture)
 
@@ -165,6 +167,34 @@ def test_a_demos_searches_are_limited_by_address_whatever_the_session(install, m
     assert not rate_limit.public_search_limiter._hits, "a public page's visitors have a limit of their own"
     elsewhere = TestClient(app, client=HERE, headers={"X-Forwarded-For": "203.0.113.9"})
     assert elsewhere.get(path, params=params, headers=demo).status_code == 200
+
+
+def test_a_demos_searches_never_ask_the_ai_machine(install, monkeypatch):  # noqa: F811
+    """An AI-assisted search (assist:yes, which the account lets searches ask) may cost: a demo session's, which
+    anyone may start, is searched as it is. The same viewer signed in as themselves asks."""
+    client, robert, tenant_id = install
+    typed = someone(client, tenant_id, "viewer")
+    _demo(monkeypatch, "viewer@example.com")
+    library = client.post("/v1/libraries", json={"name": "Footage", "root_path": "/Volumes/footage"}, headers=robert)
+    assert library.status_code == 200, library.text
+    params = [("f", "query:snacks"), ("f", f"library:{library.json()['library_id']}"), ("f", "assist:yes")]
+    listing = {"choices": [{"message": {"content": '{"kinds": {"snacks": ["popcorn"]}}'}, "finish_reason": "stop"}]}
+    with local_machine((200, listing, {})) as machine:
+        assert _add(install, name="Ollama", api_url=machine.url, jobs=["vision"]).status_code == 201
+        assert _model(install, "vision", QWEN, redo=False).status_code == 200
+        assert client.patch("/v1/tenant/settings", json={"assisted_search": True}, headers=robert).status_code == 200
+
+        def asked() -> int:
+            return sum(path.endswith("/chat/completions") for _, path in machine.asked)
+
+        demo = _try(client)
+        for path in ("/v1/query", "/v1/assets/facets"):
+            r = client.get(path, params=params, headers=demo)
+            assert r.status_code == 200 and not r.json().get("understood"), (path, r.text)
+        assert asked() == 0
+        r = client.get("/v1/query", params=params, headers=typed)
+        assert r.status_code == 200 and r.json()["understood"], r.text
+        assert asked() == 1
 
 
 def test_a_demo_that_holds_back_no_route_says_so_on_the_admin_page_and_in_the_log(

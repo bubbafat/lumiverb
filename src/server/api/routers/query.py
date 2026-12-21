@@ -247,11 +247,12 @@ def _ordered(session: Session, terms: list[str], ranks: dict, contexts: dict[str
 
 def assisting(request: Request, session: Session, spec: QuerySpec) -> str | None:
     """The account whose AI machine a search may ask about its words: when it says so (assist:yes) and the account
-    lets searches ask (Settings › AI); never a public page's."""
+    lets searches ask (Settings › AI); never a public page's, nor a demo session's: a visitor's searches cost
+    the account nothing."""
     from src.server.models.query_filter import AssistedSearch
     from src.server.tenant_settings import get_assisted_search
 
-    if getattr(request.state, "is_public_request", False):
+    if getattr(request.state, "is_public_request", False) or getattr(request.state, "demo", False):
         return None
     if not any(isinstance(leaf, AssistedSearch) and leaf.value for leaf in spec.leaves):
         return None

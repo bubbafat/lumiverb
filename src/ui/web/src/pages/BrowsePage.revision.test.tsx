@@ -587,3 +587,18 @@ describe("BrowsePage folder tree", () => {
     expect(api.listDirectories.mock.calls.length).toBe(calls);
   });
 });
+
+describe("trying it as a viewer (a demo session, which reads only)", () => {
+  it("isn't offered the AI switch, though the account lets searches ask; the viewer as themselves is", async () => {
+    api.getTenantSettings.mockResolvedValue({ assisted_search: true });
+    api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: true });
+    const { unmount } = renderPage();
+    await advance(100);
+    expect(screen.queryByRole("button", { name: "AI" })).toBeNull();
+    unmount();
+    api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: false });
+    renderPage();
+    await advance(100);
+    expect(screen.queryByRole("button", { name: "AI" })).not.toBeNull();
+  });
+});

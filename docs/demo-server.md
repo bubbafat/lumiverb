@@ -153,9 +153,10 @@ picture Lumiverb draws and a video's scenes with your settings, and says
 each answer and the tokens it used, or why it wouldn't do (a model that
 thinks first can spend all of an answer's room). Each clip is one request: a
 1280 px image and the prompt. Settings › Processing shows what's left;
-when nothing is, remove the machine (its key goes with it). Transcripts
-stay on the built-in Whisper (OpenAI's own API takes 25 MB a request: not
-supported).
+when nothing is, remove the machine (its key goes with it). A visitor's
+searches never ask it anything, whatever **Settings › AI › Search** says.
+Transcripts stay on the built-in Whisper (OpenAI's own API takes 25 MB a
+request: not supported).
 
 ### 8. What visitors see
 

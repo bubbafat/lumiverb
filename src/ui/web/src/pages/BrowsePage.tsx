@@ -364,7 +364,8 @@ export default function BrowsePage() {
   });
   const facets: FacetsResponse | null = facetsQuery.data ?? null;
 
-  // The account lets searches ask its AI machine (Settings › AI): the search box's AI switch (a visitor's never).
+  // The account lets searches ask its AI machine (Settings › AI): the search box's AI switch (a visitor's never, a
+  // demo's included).
   const { data: tenantSettings } = useQuery({
     queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000, enabled: isAuthenticated,
   });
@@ -787,7 +788,7 @@ export default function BrowsePage() {
         isPublic={isPublicMode}
         searchError={searchRefusal(error)}
         understood={browseQuery.data?.pages[0]?.understood ?? null}
-        canAssist={!isPublicMode && tenantSettings?.assisted_search === true}
+        canAssist={!isPublicMode && !demo && tenantSettings?.assisted_search === true}
       />
 
       {showSaveAsProject && (
