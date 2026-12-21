@@ -611,11 +611,12 @@ def _quoted(name: str) -> str:
 
 def connected_elsewhere(urls: list[str], *, grace: float | None = None) -> list[str]:
     """The clients connected to these databases now, besides this one:
-    Lumiverb still running (its API and scheduler name themselves:
-    lumiverb-api, lumiverb-scheduler), or someone's psql. Empty when there
-    are none. Only clients: PostgreSQL's own workers (autovacuum tidying a
-    database) don't count. One that's closing is gone within the grace
-    (CLOSING_GRACE_SEC): only those still there after it are said."""
+    Lumiverb still running (its API, scheduler and plug-in runner name
+    themselves: lumiverb-api, lumiverb-scheduler, lumiverb-plugins), or
+    someone's psql. Empty when there are none. Only clients: PostgreSQL's
+    own workers (autovacuum tidying a database) don't count. One that's
+    closing is gone within the grace (CLOSING_GRACE_SEC): only those still
+    there after it are said."""
     names = sorted({make_url(u).database for u in urls if make_url(u).database})
     if not names:
         return []

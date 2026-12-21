@@ -360,9 +360,9 @@ def test_how_to_restore_on_a_mac_and_on_linux(monkeypatch):
     ]
     monkeypatch.delenv("LUMIVERB_ENV_FILE")
     stop, restore, start = restore_commands(Path("/var/lib/lumiverb/backups/a b"))
-    assert stop == "sudo systemctl stop lumiverb-scheduler lumiverb-api"
+    assert stop == "sudo systemctl stop lumiverb-scheduler lumiverb-plugins lumiverb-api"
     assert restore.startswith("sudo ") and restore.endswith("restore --env /etc/lumiverb/env '/var/lib/lumiverb/backups/a b'")
-    assert start == "sudo systemctl start lumiverb-api lumiverb-scheduler"
+    assert start == "sudo systemctl start lumiverb-api lumiverb-scheduler lumiverb-plugins"
 
 
 def test_the_service_tells_only_the_api_which_env_file_is_the_install_s(tmp_path):

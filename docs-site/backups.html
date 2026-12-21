@@ -176,14 +176,11 @@
 <div class="cmd"><pre><code>lumiverb-server restore --env "$(brew --prefix)/etc/lumiverb/env" BACKUP_FOLDER</code></pre></div>
 <div class="cmd"><pre><code>brew services start lumiverb</code></pre></div>
 <p>On Linux:</p>
-<div class="cmd"><pre><code>sudo systemctl stop lumiverb-scheduler lumiverb-api</code></pre></div>
+<div class="cmd"><pre><code>sudo systemctl stop lumiverb-scheduler lumiverb-plugins lumiverb-api</code></pre></div>
 <div class="cmd"><pre><code>sudo /opt/lumiverb/.venv/bin/lumiverb-server restore --env /etc/lumiverb/env BACKUP_FOLDER</code></pre></div>
-<div class="cmd"><pre><code>sudo systemctl start lumiverb-api lumiverb-scheduler</code></pre></div>
+<div class="cmd"><pre><code>sudo systemctl start lumiverb-api lumiverb-scheduler lumiverb-plugins</code></pre></div>
 <p>The restore asks before it starts (<code>--yes</code> skips the question). It checks the backup is whole and holds only its own files (each one in the backup's folder, each account's named as Lumiverb names accounts: a manifest that says otherwise is refused, naming the database it's about, and nothing is restored), backs up what's there now, then puts each database back beside the live one and swaps it in only once it's complete, so a restore that fails changes nothing. Then it brings the databases up to this version of Lumiverb, so a backup from an older version restores too.</p>
-<p>If it says Lumiverb is still running, it names what's still connected to the databases. Stop that first and run it again. On Linux, that can be the plug-in runner:</p>
-<div class="cmd"><pre><code>sudo systemctl stop lumiverb-plugins</code></pre></div>
-<p>Start it again with the others afterwards:</p>
-<div class="cmd"><pre><code>sudo systemctl start lumiverb-plugins</code></pre></div>
+<p>If it says Lumiverb is still running, it names what's still connected to the databases (someone's <code>psql</code>, say). Stop that first and run it again.</p>
 <p>To undo a restore, restore the backup it made first: it's listed as &quot;Before a restore&quot;.</p>
 <h2 id="restoring-on-another-computer">Restoring on another computer<a class="anchor" href="#restoring-on-another-computer" aria-label="Link to this section">#</a></h2>
 <p>To move Lumiverb to a new computer, or recover after losing one:</p>

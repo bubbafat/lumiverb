@@ -587,9 +587,9 @@ def restore_commands(path: Path) -> list[str]:
         return ["brew services stop lumiverb",
                 f"lumiverb-server restore --env {shlex.quote(env_file)} {shlex.quote(str(path))}",
                 "brew services start lumiverb"]
-    return ["sudo systemctl stop lumiverb-scheduler lumiverb-api",
+    return ["sudo systemctl stop lumiverb-scheduler lumiverb-plugins lumiverb-api",
             f"sudo {shlex.quote(sys.prefix)}/bin/lumiverb-server restore --env /etc/lumiverb/env {shlex.quote(str(path))}",
-            "sudo systemctl start lumiverb-api lumiverb-scheduler"]
+            "sudo systemctl start lumiverb-api lumiverb-scheduler lumiverb-plugins"]
 
 
 def _backups(request: Request) -> Backups:
