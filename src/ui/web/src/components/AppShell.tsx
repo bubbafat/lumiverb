@@ -1,15 +1,30 @@
 import { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getApiKey, getCurrentUser } from "../api/client";
 import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
 import { CommandPalette } from "./CommandPalette";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import { healthAlert, useSystemHealth } from "../lib/useSystemHealth";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
+
+/**
+ * The page at this address. One that can't be drawn leaves the way to the others, and is tried again at the next step
+ * (its key is new even to the same page). Read here, not in AppShell: a filter or a search changes the address too, and
+ * the frame needn't be drawn again for it.
+ */
+function Page() {
+  const { key } = useLocation();
+  return (
+    <ErrorBoundary resetKey={key}>
+      <Outlet />
+    </ErrorBoundary>
+  );
+}
 
 export default function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
@@ -91,7 +106,7 @@ export default function AppShell() {
               You're trying Lumiverb as a viewer: search, browse and open anything. Nothing here can be changed.
             </p>
           )}
-          <Outlet />
+          <Page />
         </main>
       </ScrollContainerContext.Provider>
       {/* Projects are an editor's (the API's require_editor): never a viewer's, the demo's included. */}
