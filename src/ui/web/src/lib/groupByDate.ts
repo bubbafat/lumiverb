@@ -18,11 +18,15 @@ const DATE_OF: Record<string, (asset: AssetPageItem) => string | null | undefine
  *
  * sortedBy: what the server sorted them by (a browse page's sort). They're grouped by that date, in the order
  * they came (ascending or descending, as asked), or kept as one group with no header's words for a sort that
- * isn't by a date (size, name). Without it (a project's own order), by taken date, newest day first. */
+ * isn't by a date (size, name). Without it (a project's own order), by taken date, newest day first.
+ *
+ * A taken date's day is the camera's own (formatTakenAt), the same for everyone and the day its header filters
+ * by. When a clip was added or changed is a moment here, so its day is the viewer's. */
 export function groupAssetsByDate(assets: AssetPageItem[], sortedBy?: string): DateGroup[] {
   if (!assets.length) return [];
   const sort = sortedBy ?? "taken_at";
   const dateOf = DATE_OF[sort];
+  const timeZone = sort === "taken_at" ? "UTC" : undefined;
   if (!dateOf) return [{ label: "", dateIso: null, assets }];
 
   type Group = DateGroup & { latest: number | null };
@@ -32,7 +36,7 @@ export function groupAssetsByDate(assets: AssetPageItem[], sortedBy?: string): D
     const d = dateStr ? new Date(dateStr) : null;
     const time = d !== null && !Number.isNaN(d.getTime()) ? d.getTime() : null;
     const label = time !== null
-      ? d!.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })
+      ? d!.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone })
       : "Unknown date";
     let group = groupsByLabel.get(label);
     if (!group) {

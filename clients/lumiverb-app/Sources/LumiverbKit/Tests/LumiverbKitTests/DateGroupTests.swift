@@ -151,4 +151,30 @@ final class DateGroupTests: XCTestCase {
         let groups = groupAssetsByDate(assets)
         XCTAssertEqual(groups[0].assets.map(\.assetId), ["first", "second", "third"])
     }
+
+    /// The first and last half hour of one day by the camera's clock: any zone
+    /// but UTC would put one of them on another day. (So this can't tell on a
+    /// machine whose own zone is UTC.)
+    func testADayIsTheCamerasWhereverThisIs() {
+        let groups = groupAssetsByDate([
+            makeAsset(id: "early", takenAt: "2025-11-14T00:30:00+00:00"),
+            makeAsset(id: "late", takenAt: "2025-11-14T23:30:00+00:00"),
+        ])
+        XCTAssertEqual(groups.map(\.label), ["Friday, November 14, 2025"])
+        XCTAssertEqual(groups.map(\.dateISO), ["2025-11-14"])
+        let buckets = bucketByDate(["2025-11-14T00:30:00+00:00", "2025-11-14T23:30:00+00:00"], dateString: { $0 }, assetId: { $0 })
+        XCTAssertEqual(buckets.map(\.dateISO), ["2025-11-14"])
+    }
+
+    func testTakenAtIsSaidInTheCamerasClock() {
+        let home = NSTimeZone.default
+        defer { NSTimeZone.default = home }
+        let said = ["America/New_York", "UTC", "Asia/Tokyo"].map { zone -> String? in
+            NSTimeZone.default = TimeZone(identifier: zone)!
+            return takenAtText("2025-11-14T15:43:31+00:00", date: .none, time: .short)
+        }
+        XCTAssertEqual(Set(said).count, 1)
+        XCTAssertTrue(said[0]?.contains("43") == true && (said[0]!.contains("3:") || said[0]!.contains("15")), "\(said)")
+        XCTAssertNil(takenAtText("soon", date: .medium, time: .none))
+    }
 }
