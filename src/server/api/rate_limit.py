@@ -121,11 +121,15 @@ change_password_failures = RateLimiter(max_requests=25, window_seconds=15 * 60)
 # What a browser couldn't load (routers/me.py report_failed_requests): it sends once a request gets through, so a
 # person sends a few a minute at most; a script filling the log is held back (by address, and by the person).
 failed_requests_limiter = RateLimiter(max_requests=10, window_seconds=60)
-# Try it as a viewer (src/server/demo.py): a visitor signs in once a visit; a script making sessions is held back.
-demo_limiter = RateLimiter(max_requests=10, window_seconds=60)
+# Try it as a viewer (src/server/demo.py): a visitor signs in once a visit, and a room of them (a talk, a class)
+# comes from one address; a script making sessions without end is held back.
+demo_limiter = RateLimiter(max_requests=100, window_seconds=60)
 # Searches by someone not signed in (a public library's or project's page): a person browsing asks a few a
 # minute (a page of results, its facets, more like this); a script asking without end is held to two a second.
 public_search_limiter = RateLimiter(max_requests=120, window_seconds=60)
+# Searches by someone trying a demo, by address too: a session costs nothing to start, so one held by its session
+# would only start another. Looser than a public page's, for a room of visitors at one address.
+demo_search_limiter = RateLimiter(max_requests=600, window_seconds=60)
 # Search by a picture (signed in): CLIP and a face model look at each one, seconds of CPU or GPU apiece.
 image_search_limiter = RateLimiter(max_requests=20, window_seconds=60)
 
@@ -137,7 +141,10 @@ def image_search_limited(request: Request) -> None:
 
 def anonymous_search_limited(request: Request) -> None:
     """A route's dependency: a search from a public page (request.state.is_public_request, set by the
-    middleware for a caller who isn't signed in) counts against public_search_limiter, by address; 429 past it.
-    Signed in, nothing is counted."""
+    middleware for a caller who isn't signed in) counts against public_search_limiter, and a demo session's
+    (request.state.demo) against demo_search_limiter, by address; 429 past it. Signed in as themselves, nothing
+    is counted."""
     if getattr(request.state, "is_public_request", False):
         public_search_limiter.check(request)
+    elif getattr(request.state, "demo", False):
+        demo_search_limiter.check(request)

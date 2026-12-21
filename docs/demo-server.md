@@ -87,6 +87,11 @@ these: `update-web.sh` adds what the site lacks and changes only lines that
 are still as Lumiverb wrote them (`src/server/lifecycle/site_update.py`
 says what each update brings).
 
+The API has limits of its own for the demo, by address too
+(`src/server/api/rate_limit.py`): starting it, 100 a minute, and its searches,
+600 a minute. Each of its two processes counts on its own, so up to twice that
+gets through.
+
 From your own computer, the tunnel, and Lumiverb at http://localhost:8080:
 
 ```bash
@@ -255,3 +260,7 @@ trust.
 Remove `LUMIVERB_DEMO_VIEWER` (every demo session ends at its next
 request) or `LUMIVERB_EXPOSURE` (every route answers from anywhere again)
 from `/etc/lumiverb/env`, and restart the API.
+
+With the first still set and the second gone, the API says so in its log each
+time it starts, and a server admin's Admin page has a yellow **Demo** row:
+signing in with a password then answers from the internet too. Nothing stops.

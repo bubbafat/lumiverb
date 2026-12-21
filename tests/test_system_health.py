@@ -1,4 +1,4 @@
-"""The Admin page's system health: seven rows, each green, yellow or red with
+"""The Admin page's system health: its rows, each green, yellow or red with
 a one-line reason and where to fix it (src/server/system_health.py).
 
 These are the rules alone, on plain inputs; tests/test_system_health_api.py
@@ -337,6 +337,19 @@ def test_disk_is_red_under_5_percent_free():
 def test_disk_is_yellow_when_it_cant_be_read():
     row = h.disk_row(free=None, total=None, now=NOW, error="No such file or directory")
     assert row.state == h.YELLOW and "No such file" in row.reason
+
+
+# -- Demo -------------------------------------------------------------------------
+
+
+def test_theres_no_demo_row_without_a_demo():
+    assert h.demo_row(named=False, open_everywhere=None, now=NOW) is None
+
+
+def test_demo_is_yellow_when_every_route_answers_from_anywhere():
+    assert h.demo_row(named=True, open_everywhere=None, now=NOW).state == h.GREEN
+    row = h.demo_row(named=True, open_everywhere="Set LUMIVERB_EXPOSURE=demo.", now=NOW)
+    assert row.state == h.YELLOW and row.reason == "Set LUMIVERB_EXPOSURE=demo."
 
 
 # -- Overall ----------------------------------------------------------------------

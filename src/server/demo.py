@@ -25,6 +25,29 @@ logger = logging.getLogger(__name__)
 READS = frozenset({"GET", "HEAD"})
 
 
+# A demo server without LUMIVERB_EXPOSURE.
+OPEN_EVERYWHERE = ("LUMIVERB_DEMO_VIEWER is set and LUMIVERB_EXPOSURE isn't: every route answers from anywhere, "
+                   "signing in with a password too. Set LUMIVERB_EXPOSURE=demo in the env file and restart Lumiverb.")
+
+
+def named() -> bool:
+    """The env file names a demo's viewer (whoever they are: demo_viewer says whether the demo is on)."""
+    return bool(get_settings().lumiverb_demo_viewer.strip())
+
+
+def open_everywhere() -> str | None:
+    """What to say of a demo server that holds back no route from elsewhere (src/server/api/exposure.py), or
+    None. It's allowed (docs/demo-server.md, "Turning it off"), so it's said, in the API's log as it starts and
+    on the Admin page (system_health.py demo_row), and stops nothing."""
+    return OPEN_EVERYWHERE if named() and not get_settings().lumiverb_exposure else None
+
+
+def warn_if_open_everywhere() -> None:
+    """open_everywhere, in the log (the API calls it as it starts)."""
+    if warning := open_everywhere():
+        logger.warning(warning)
+
+
 def demo_viewer(session: Session):
     """The person demo sessions are, or None while the demo is off."""
     email = get_settings().lumiverb_demo_viewer.strip()

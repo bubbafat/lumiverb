@@ -122,6 +122,9 @@ async def lifespan(app: FastAPI):
     from src.server.storage.store import get_store
 
     get_store()
+    from src.server import demo
+
+    demo.warn_if_open_everywhere()
     # AI models' weights in one folder, the scheduler's too (ADR-020 decision 3):
     # what was kept elsewhere before is moved in, before search loads one.
     from src.processing.models_dir import adopt_old_models, use_models_dir
