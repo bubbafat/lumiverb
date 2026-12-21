@@ -1,0 +1,54 @@
+# The web app's own checks (src/ui/web), on every pull request that changes it
+# and on main, where two that were fine apart can clash. Nothing outside its
+# folder can change what they say: they read nothing else. A lint warning
+# doesn't fail it; an error does.
+#
+# Actions are pinned to a commit (tests/test_workflows.py), never a tag that
+# could move, and no package's install script is run.
+name: Web tests
+
+on:
+  pull_request:
+    paths:
+      - src/ui/web/**
+      - .github/workflows/web-tests.yml
+  push:
+    branches: [main]
+    paths:
+      - src/ui/web/**
+      - .github/workflows/web-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/ui/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "20" # what a Linux install builds with (scripts/deploy-web.sh)
+          cache: npm
+          cache-dependency-path: src/ui/web/package-lock.json
+      - name: Install
+        id: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      # Once installed, each says what it has to say, whatever the one before it did.
+      - name: Types and build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      # Not in UTC: a date shown in the wrong time zone looks right there.
+      - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+        env:
+          TZ: America/St_Johns
