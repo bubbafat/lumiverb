@@ -46,7 +46,7 @@ describe("usePlayback", () => {
   it("stops waiting and falls back to the preview when the cut fails", async () => {
     let n = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (!url.includes("/playback")) return new Response(new Blob(["mp4"]), { status: 200 });
+      if (!url.includes("/playback")) return new Response("mp4", { status: 200 });
       return ++n === 1
         ? new Response(JSON.stringify({ url: "/v1/stream/x", expires_at: "x", source: "lumiverb.video.analysis_proxy",
                                         max_seconds: 10, ready: false }), { status: 200 })
@@ -113,7 +113,7 @@ describe("usePlayback", () => {
     fetchMock.mockImplementation(async (url: string) =>
       url.includes("/playback")
         ? new Response(JSON.stringify({ error: { code: "not_found", message: "no" } }), { status: 404 })
-        : new Response(new Blob(["mp4"]), { status: 200 }),
+        : new Response("mp4", { status: 200 }),
     );
     const { result } = renderHook(() => usePlayback("ast_1", { enabled: true }), { wrapper });
     await waitFor(() => expect(result.current.src).toBe("blob:preview"));

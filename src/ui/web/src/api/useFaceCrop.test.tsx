@@ -20,7 +20,7 @@ function stubServer(statuses: number[], refreshStatus = 200) {
           : new Response("{}", { status: refreshStatus });
       }
       const status = queue.shift() ?? 500;
-      return status === 200 ? new Response(new Blob(["img"]), { status }) : new Response("{}", { status });
+      return status === 200 ? new Response("img", { status }) : new Response("{}", { status });
     }),
   );
   return calls;
@@ -96,7 +96,7 @@ describe("useAuthenticatedImage", () => {
         return ++n === 1
           ? new Response(JSON.stringify({ error: { code: "playback_preparing", message: "", details: {} } }),
               { status: 503, headers: { "Retry-After": "1" } })
-          : new Response(new Blob(["mp4"]), { status: 200 });
+          : new Response("mp4", { status: 200 });
       }),
     );
     const { result } = renderHook(() => useAuthenticatedImage("ast_1", "lumiverb.video.preview"));
