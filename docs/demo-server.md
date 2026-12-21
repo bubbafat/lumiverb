@@ -73,29 +73,24 @@ reads only small bodies here) and hold each address to a rate:
 
 ```nginx
         client_max_body_size 1m;
-        limit_req zone=lumiverb burst=5000 delay=500;
+        limit_req zone=lumiverb burst=300 nodelay;
 ```
 
 and name that rate in its own file, `/etc/nginx/conf.d/lumiverb-limits.conf`:
 
 ```nginx
-limit_req_zone $binary_remote_addr zone=lumiverb:10m rate=100r/s;
+limit_req_zone $binary_remote_addr zone=lumiverb:10m rate=30r/s;
 ```
-
-Every thumbnail is a request, and a room of visitors (a talk, a class) is one
-address. Past the first 500, an address's requests wait their turn at 100 a
-second, so a crowd's pictures come in slower; only past 5000 is one refused
-(a 503). With `nodelay` and a small burst they'd be refused at once,
-and the web app doesn't ask again for a picture it was refused.
-
-The API has limits of its own for the demo, by address too
-(`src/server/api/rate_limit.py`): starting it, 100 a minute, and its searches,
-600 a minute.
 
 Then `sudo nginx -t` and `sudo systemctl reload nginx`. An update keeps
 these: `update-web.sh` adds what the site lacks and changes only lines that
 are still as Lumiverb wrote them (`src/server/lifecycle/site_update.py`
 says what each update brings).
+
+The API has limits of its own for the demo, by address too
+(`src/server/api/rate_limit.py`): starting it, 100 a minute, and its searches,
+600 a minute. Each of its two processes counts on its own, so up to twice that
+gets through.
 
 From your own computer, the tunnel, and Lumiverb at http://localhost:8080:
 
