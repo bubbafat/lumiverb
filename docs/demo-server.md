@@ -73,14 +73,24 @@ reads only small bodies here) and hold each address to a rate:
 
 ```nginx
         client_max_body_size 1m;
-        limit_req zone=lumiverb burst=300 nodelay;
+        limit_req zone=lumiverb burst=5000 delay=500;
 ```
 
 and name that rate in its own file, `/etc/nginx/conf.d/lumiverb-limits.conf`:
 
 ```nginx
-limit_req_zone $binary_remote_addr zone=lumiverb:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=lumiverb:10m rate=100r/s;
 ```
+
+Every thumbnail is a request, and a room of visitors (a talk, a class) is one
+address. Past the first 500, an address's requests wait their turn at 100 a
+second, so a crowd's pictures come in slower; only past 5000 is one refused
+(a 503). With `nodelay` and a small burst they'd be refused at once,
+and the web app doesn't ask again for a picture it was refused.
+
+The API has limits of its own for the demo, by address too
+(`src/server/api/rate_limit.py`): starting it, 100 a minute, and its searches,
+600 a minute.
 
 Then `sudo nginx -t` and `sudo systemctl reload nginx`. An update keeps
 these: `update-web.sh` adds what the site lacks and changes only lines that
@@ -255,3 +265,7 @@ trust.
 Remove `LUMIVERB_DEMO_VIEWER` (every demo session ends at its next
 request) or `LUMIVERB_EXPOSURE` (every route answers from anywhere again)
 from `/etc/lumiverb/env`, and restart the API.
+
+With the first still set and the second gone, the API says so in its log each
+time it starts, and a server admin's Admin page has a yellow **Demo** row:
+signing in with a password then answers from the internet too. Nothing stops.

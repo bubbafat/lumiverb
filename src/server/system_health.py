@@ -1,4 +1,4 @@
-"""System health for the Admin page: seven rows, each green, yellow or red
+"""System health for the Admin page: its rows, each green, yellow or red
 with a one-line reason and where to fix it (GET /v1/system/health,
 routers/system.py gathers the inputs).
 
@@ -369,6 +369,20 @@ def backups_row(*, newest: datetime | None, newest_bytes: int = 0, last_error: s
     elif failed:
         row.state = YELLOW
         row.reason = f"The last backup failed: {last_error} The one before is {ago(age)} old.{doing}"
+    return row
+
+
+# -- Demo ------------------------------------------------------------------------
+
+
+def demo_row(*, named: bool, open_everywhere: str | None, now: datetime) -> Row | None:
+    """A demo server's (src/server/demo.py): yellow when every route answers from elsewhere, saying what to set
+    (`open_everywhere`), else green. None where the env file names no demo's viewer."""
+    if not named:
+        return None
+    row = Row("demo", "Demo", GREEN, "From elsewhere, only what a visitor's pages call answers.", checked_at=now)
+    if open_everywhere:
+        row.state, row.reason = YELLOW, open_everywhere
     return row
 
 

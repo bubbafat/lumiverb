@@ -6,6 +6,8 @@ at its next request."""
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -116,12 +118,80 @@ def test_a_demo_session_refreshes_as_one_and_ends_with_the_demo(install, monkeyp
     assert client.post("/v1/auth/demo", headers=ANON).status_code == 404
 
 
-def test_signing_in_to_the_demo_is_held_to_a_few_a_minute(install, monkeypatch):  # noqa: F811
+def test_a_room_of_visitors_signs_in_to_the_demo_and_a_script_is_held_back(install, monkeypatch):  # noqa: F811
+    """By address: people at one address (a talk) all get in, a hundred a minute."""
+    from src.server.api import rate_limit
+
     client, _, tenant_id = install
     someone(client, tenant_id, "viewer")
     _demo(monkeypatch, "viewer@example.com")
-    codes = [client.post("/v1/auth/demo", headers=ANON).status_code for _ in range(11)]
-    assert codes == [200] * 10 + [429], codes
+    assert rate_limit.demo_limiter.max_requests == 100
+    codes = [client.post("/v1/auth/demo", headers=ANON).status_code for _ in range(60)]
+    assert codes == [200] * 60, codes
+    monkeypatch.setattr(rate_limit.demo_limiter, "max_requests", 61)
+    assert [client.post("/v1/auth/demo", headers=ANON).status_code for _ in range(2)] == [200, 429]
+
+
+def test_a_demos_searches_are_limited_by_address_whatever_the_session(install, monkeypatch):  # noqa: F811
+    """A demo session's searches (query, facets, more like this) count against rate_limit.demo_search_limiter:
+    another session from there is held too, another address isn't, nor is the viewer signed in as themselves or
+    what a page loads besides."""
+    from src.server.api import rate_limit
+
+    client, robert, tenant_id = install
+    typed = someone(client, tenant_id, "viewer")
+    _demo(monkeypatch, "viewer@example.com")
+    library = client.post("/v1/libraries", json={"name": "Footage", "root_path": "/Volumes/footage"}, headers=robert)
+    assert library.status_code == 200, library.text
+    library_id = library.json()["library_id"]
+    assert rate_limit.demo_search_limiter.max_requests == 600
+    monkeypatch.setattr(rate_limit.demo_search_limiter, "max_requests", 3)
+    monkeypatch.setattr(rate_limit.demo_search_limiter, "_hits", {})
+    monkeypatch.setattr(rate_limit.public_search_limiter, "_hits", {})
+    searches = (("/v1/query", {"f": f"library:{library_id}"}, 200),
+                ("/v1/assets/facets", {"f": f"library:{library_id}"}, 200),
+                ("/v1/similar", {"asset_id": "ast_nonexistent", "library_id": library_id}, 404))
+    demo = _try(client)
+    for path, params, answer in searches:
+        r = client.get(path, params=params, headers=demo)
+        assert r.status_code == answer, (path, r.text)
+    for session in (demo, _try(client)):
+        for path, params, _ in searches:
+            assert client.get(path, params=params, headers=session).status_code == 429, path
+    assert client.get(f"/v1/libraries/{library_id}", headers=demo).status_code == 200, "not a search"
+    path, params, _ = searches[0]
+    for _ in range(5):
+        assert client.get(path, params=params, headers=typed).status_code == 200
+    assert not rate_limit.public_search_limiter._hits, "a public page's visitors have a limit of their own"
+    elsewhere = TestClient(app, client=HERE, headers={"X-Forwarded-For": "203.0.113.9"})
+    assert elsewhere.get(path, params=params, headers=demo).status_code == 200
+
+
+def test_a_demo_that_holds_back_no_route_says_so_on_the_admin_page_and_in_the_log(
+        install, monkeypatch, caplog):  # noqa: F811
+    client, robert, tenant_id = install
+    someone(client, tenant_id, "viewer")
+
+    def row() -> dict | None:
+        r = client.get("/v1/system/health", headers=robert)
+        assert r.status_code == 200, r.text
+        return {row["key"]: row for row in r.json()["rows"]}.get("demo")
+
+    def started() -> list[str]:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="src.server.demo"), TestClient(app):
+            pass
+        return [r.getMessage() for r in caplog.records if r.name == "src.server.demo"]
+
+    assert row() is None and started() == [], "no demo"
+    _demo(monkeypatch, "viewer@example.com")
+    said = row()
+    assert said["state"] == "yellow" and "LUMIVERB_EXPOSURE=demo" in said["reason"], said
+    assert started() == [said["reason"]]
+    assert client.get("/v1/auth/demo", headers=ANON).json() == {"on": True}, "said, and stops nothing"
+    monkeypatch.setenv("LUMIVERB_EXPOSURE", "demo")
+    get_settings.cache_clear()
+    assert row()["state"] == "green" and started() == []
 
 
 def test_on_a_demo_server_a_visitor_tries_it_and_reaches_nothing_else(install, monkeypatch):  # noqa: F811

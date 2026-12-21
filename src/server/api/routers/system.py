@@ -3,12 +3,12 @@ other devices on the network may use a Mac's Lumiverb (/v1/system/network,
 Settings › Network), and the databases' backups (/v1/system/backups,
 Settings › Backups).
 
-Seven rows (website, processing, AI machines, search, storage, disk, backups), each
-green, yellow or red with a one-line reason and where to fix it; the rules
+Its rows (website, processing, AI machines, search, storage, disk, backups, plug-ins, a demo
+server's), each green, yellow or red with a one-line reason and where to fix it; the rules
 are src/server/system_health.py. Admins see it (the Admin page, and its
-link's dot); nobody else, a public page's visitor least of all. The disk
-and backups rows are the install's, so only a server admin sees them. The web page asks every 10 seconds, so what costs more
-than a query (counting clips) is kept for a little while
+link's dot); nobody else, a public page's visitor least of all. The disk, backups, plug-ins
+and demo rows are the install's, so only a server admin sees them. The web page asks every
+10 seconds, so what costs more than a query (counting clips) is kept for a little while
 per worker.
 
 What belongs to the install rather than an account (where previews live,
@@ -153,6 +153,9 @@ def system_health(request: Request, session: Annotated[Session, Depends(get_tena
         left = _row("plugins", "Installed plug-ins", lambda: _plugins_row(now), db_error)
         if left is not None:
             rows.append(left)
+        shown = _row("demo", "Demo", lambda: _demo_row(now))
+        if shown is not None:
+            rows.append(shown)
 
     return SystemHealth(
         state=h.overall(rows),
@@ -303,6 +306,12 @@ def _own_plugins_row(now: datetime) -> h.Row | None:
 
     with get_control_session() as control:
         return h.own_plugins_row(own=status(control), now=now)
+
+
+def _demo_row(now: datetime) -> h.Row | None:
+    from src.server import demo
+
+    return h.demo_row(named=demo.named(), open_everywhere=demo.open_everywhere(), now=now)
 
 
 def _backups_row(now: datetime) -> h.Row:
