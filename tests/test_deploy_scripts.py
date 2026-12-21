@@ -785,6 +785,7 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", fa
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; '
         f'if [[ "$1" == stop ]]; then touch "{tmp_path}/stopped"; fi; '
         f'if [[ "$1" == is-active ]]; then [[ ! -e "{tmp_path}/stopped" ]]; fi; }}\n'
+        f'chown() {{ echo "chown $*" >> "{calls}"; }}\n'
         # What it reads as the service user (sed, grep) is read, as us; the rest is noted.
         f'sudo() {{ echo "sudo $*" >> "{calls}"; [[ -z "{fail_on}" || "$*" != *"{fail_on}"* ]] || return 1; '
         'shift 2; if [[ "$1" == env ]]; then shift; while [[ "$1" == *=* ]]; do shift; done; fi; '
@@ -823,6 +824,16 @@ def test_update_on_the_same_python_keeps_the_services_running(tmp_path, cfg):
     assert not [c for c in calls if "python install" in c or "UV_PROJECT_ENVIRONMENT" in c]
     assert "Python changes" not in out
     assert any(" sync " in c for c in calls)
+
+
+@pytest.mark.parametrize("cfg", [VENV_CFG.format("3.12.11"), VENV_CFG.format("3.14.4")], ids=["same-python", "new-python"])
+def test_an_update_takes_back_what_root_left_in_the_checkout_before_uv_changes_it(tmp_path, cfg):
+    # try.lumiverb.io, v0.1.167: __pycache__ folders `sudo lumiverb-server setup` had made stopped uv sync with
+    # opentelemetry-api half removed, and the API couldn't have started again.
+    calls, _, _ = _update_python(tmp_path, cfg)
+    took = calls.index(f"chown -R lumiverb:lumiverb {tmp_path / 'app'}")
+    assert took < min(i for i, c in enumerate(calls) if "/usr/local/bin/uv" in c)
+    assert 'chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"' in DEPLOY_API.read_text()
 
 
 @pytest.mark.parametrize("step", ["python install", "UV_PROJECT_ENVIRONMENT"])

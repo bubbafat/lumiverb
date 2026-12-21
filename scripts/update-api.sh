@@ -133,6 +133,12 @@ if systemctl is-enabled lumiverb-scheduler >/dev/null 2>&1 || systemctl is-enabl
   # Before anything changes too: the scheduler's caches need the data disk.
   [[ -n "$DATA_DIR" ]] || fail "No DATA_DIR in ${ENV_FILE}: the scheduler's caches need the data disk"
 fi
+# A Lumiverb command run with sudo (setup, backup, site-visits) leaves Python's
+# cache folders in the checkout and its venv, owned by root. uv, as the service
+# user, can't empty one: it would stop with that package half removed, and the
+# API unable to start again. So all of it is the service user's first, as in
+# deploy-api.sh.
+chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 # A new Python makes uv sync delete the venv and download it all again. So
 # download first, into a side venv, while the API and scheduler run; then stop
 # them only for the swap, which the warm cache makes quick. Both files are the
