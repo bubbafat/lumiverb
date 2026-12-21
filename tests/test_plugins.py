@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from src.client.cli.client import LumiverbClient
 from src.client.cli.main import app as cli_app
+from src.producers import INSTALLED, use_added
 from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.plugin_catalog import find
@@ -42,6 +43,8 @@ def _installed(env, tmp_path_factory):  # noqa: F811
                                   {"p": GEONAMES}).scalar()
     assert shipped is not None
     yield shipped
+    # The API, in this process, added its work to the producers: taken away, or a later file's tests would find it.
+    use_added((), by=INSTALLED)
 
 
 @pytest.fixture(autouse=True)
