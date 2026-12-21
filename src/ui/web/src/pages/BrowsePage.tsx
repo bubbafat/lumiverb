@@ -497,9 +497,16 @@ export default function BrowsePage() {
   // Ratings
   // ---------------------------------------------------------------------------
 
+  // Every clip whose rating can show: the days', the best matches (the days may not have reached them yet) and the
+  // open one (a similar clip can be in neither).
+  const openId = lightboxAsset?.asset_id;
+  const ratedIds = useMemo(
+    () => [...orderedAssetIds, ...bestItems.map((a) => a.asset_id), ...(openId ? [openId] : [])],
+    [orderedAssetIds, bestItems, openId],
+  );
   // Ratings are a signed-in person's; a public page's visitor has none.
   const { ratingsMap, rate: handleRatingChange, rateSelection } = useRatings(
-    orderedAssetIds, !isPublicMode && !demo, clipActions.fail,
+    ratedIds, !isPublicMode && !demo, clipActions.fail,
   );
   const handleBatchRating = useCallback(
     (update: RatingUpdate) => rateSelection(selection.toArray(), update),
@@ -1009,7 +1016,7 @@ export default function BrowsePage() {
                             selectionActive={selection.isActive}
                             onSelect={(e) => selection.toggle(asset.asset_id, { shiftKey: e.shiftKey })}
                             rating={ratingsMap[asset.asset_id]}
-                            onFavoriteToggle={demo ? undefined : (id) => handleRatingChange(id, { favorite: !(ratingsMap[id]?.favorite ?? false) })}
+                            onFavoriteToggle={demo || !ratingsMap[asset.asset_id] ? undefined : (id) => handleRatingChange(id, { favorite: !ratingsMap[id]?.favorite })}
                           />
                           {more && (
                             <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-black/60 text-2xl font-semibold text-white">
@@ -1062,7 +1069,7 @@ export default function BrowsePage() {
             clipActions.trash([assetId]);
           } : undefined}
           rating={lightboxAsset ? ratingsMap[lightboxAsset.asset_id] : undefined}
-          onRatingChange={demo ? undefined : handleRatingChange}
+          onRatingChange={demo || !ratingsMap[lightboxAsset.asset_id] ? undefined : handleRatingChange}
           libraryId={libraryId}
           isPublic={isPublicMode}
           publicLibraryId={libraryId}
