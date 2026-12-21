@@ -1,7 +1,8 @@
 """GitHub's workflows (.github/workflows/): every action is pinned to a
-commit, never a tag or branch that could be moved to other code, and the
+commit, never a tag or branch that could be moved to other code, the
 dependency audit runs the release's own audit (scripts/audit_release.py)
-on what changes what's installed and every week."""
+on what changes what's installed and every week, and the web app's checks
+run on what changes it, with the Node a Linux install builds it with."""
 
 from __future__ import annotations
 
@@ -41,3 +42,16 @@ def test_the_dependency_audit_is_the_releases_own():
         assert text.count(f"- {locked}") == 2, locked  # pull requests and main
     assert "schedule:" in text and "cron:" in text
     assert "permissions:\n  contents: read" in text
+
+
+def test_the_web_apps_checks_run_on_what_changes_it():
+    text = (WORKFLOWS / "web-tests.yml").read_text()
+    for changed in ("src/ui/web/**", ".github/workflows/web-tests.yml"):
+        assert text.count(f"- {changed}") == 2, changed  # pull requests and main
+    for check in ("npm run lint", "npm run build", "npm test"):
+        assert f"run: {check}\n" in text, check
+    assert "npm ci --ignore-scripts" in text
+    assert "permissions:\n  contents: read" in text
+    deploy = (WORKFLOWS.parents[1] / "scripts" / "deploy-web.sh").read_text()
+    node = re.search(r"^NODE_MAJOR=(\d+)$", deploy, re.MULTILINE)
+    assert node and f'node-version: "{node[1]}"' in text
