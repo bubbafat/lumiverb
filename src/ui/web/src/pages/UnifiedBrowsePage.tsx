@@ -575,7 +575,7 @@ export default function UnifiedBrowsePage() {
         onSaveAsProject={canEdit ? () => setShowSaveAsProject(true) : undefined}
         searchError={searchRefusal(browseQuery.error)}
         understood={browseQuery.data?.pages[0]?.understood ?? null}
-        canAssist={tenantSettings?.assisted_search === true}
+        canAssist={!demo && tenantSettings?.assisted_search === true}
       />
 
       {showSaveAsProject && (

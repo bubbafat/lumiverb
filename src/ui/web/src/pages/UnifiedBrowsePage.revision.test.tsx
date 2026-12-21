@@ -308,6 +308,19 @@ describe("trying it as a viewer (a demo session, which reads only)", () => {
     expect(queryByRole("button", { name: "Add to favorites" })).not.toBeNull();
     expect(queryByRole("button", { name: "Save search" })).not.toBeNull();
   });
+
+  it("isn't offered the AI switch, though the account lets searches ask; the viewer as themselves is", async () => {
+    api.getTenantSettings.mockResolvedValue({ assisted_search: true });
+    api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: true });
+    const { queryByRole, unmount } = renderPage();
+    await advance(100);
+    expect(queryByRole("button", { name: "AI" })).toBeNull();
+    unmount();
+    api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: false });
+    renderPage();
+    await advance(100);
+    expect(screen.queryByRole("button", { name: "AI" })).not.toBeNull();
+  });
 });
 
 describe("the grid's width", () => {
