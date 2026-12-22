@@ -34,7 +34,24 @@ public enum ProcessingPause {
     /// One way to pause, as the "Pause…" menu offers it.
     public struct Choice: Equatable, Sendable {
         public let label: String
+        /// How long, as of when the choices were made.
         public let minutes: Int
+        /// For a choice of a moment ("Until 8 AM"): that moment, so a click later still means it.
+        public let until: Date?
+
+        public init(label: String, minutes: Int, until: Date? = nil) {
+            self.label = label
+            self.minutes = minutes
+            self.until = until
+        }
+
+        /// How long, when it's clicked at `now`: the minutes left to its moment (nil once that has
+        /// passed: the menu was open across it, and the next one is a day off), else `minutes`.
+        public func minutes(at now: Date) -> Int? {
+            guard let until else { return minutes }
+            let left = Int((until.timeIntervalSince(now) / 60).rounded(.up))
+            return (1...ProcessingPause.mostMinutes).contains(left) ? left : nil
+        }
     }
 
     /// The "Pause…" menu: an hour, two, until 8 in the morning by this Mac's clock, or until
@@ -51,7 +68,7 @@ public enum ProcessingPause {
             if (1...mostMinutes).contains(minutes) {
                 let at = format(morning, template: "j", calendar: calendar, locale: locale)
                 let day = calendar.isDate(morning, inSameDayAs: now) ? "" : " tomorrow"
-                choices.append(Choice(label: "Until \(at)\(day)", minutes: minutes))
+                choices.append(Choice(label: "Until \(at)\(day)", minutes: minutes, until: morning))
             }
         }
         choices.append(Choice(label: "Until I resume", minutes: forever))

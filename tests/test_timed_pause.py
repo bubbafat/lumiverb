@@ -190,9 +190,13 @@ def test_how_long_is_always_said_a_minute_to_a_week_or_forever(env, resumed):
         r = client.post(path, json=body, headers=headers)
         assert r.status_code == 422 and r.json()["error"]["code"] == "minutes_required", (path, r.text)
         assert str(FOREVER) in r.json()["error"]["message"]
-        for minutes in (0, -5, 7 * 24 * 60 + 1, FOREVER - 1, FOREVER + 1, 1.5, "soon", None):
+        # A whole number only: true is no number (and never "forever"), nor "60" or 60.0.
+        for minutes in (0, -5, 7 * 24 * 60 + 1, FOREVER - 1, FOREVER + 1, 1.5, "soon", None, True, False, "60", 60.0):
             r = client.post(path, json={**body, "minutes": minutes}, headers=headers)
             assert r.status_code == 422, (path, minutes, r.text)
+        r = client.post(path, json={**body, "minutes": 0}, headers=headers)
+        assert r.json()["error"]["message"] == (
+            f"minutes: 1 to {7 * 24 * 60} for a while, or {FOREVER} until someone resumes it"), r.text
     # A redo is stopped until someone resumes it: it takes no minutes, FOREVER either.
     for minutes in (30, FOREVER):
         r = client.post(f"/v1/producers/{DESCRIBE}/pause", json={"scope": "redo", "minutes": minutes}, headers=headers)
@@ -207,6 +211,15 @@ def test_how_long_is_always_said_a_minute_to_a_week_or_forever(env, resumed):
     assert client.post(f"/v1/producers/{DESCRIBE}/pause", json=UNTIL_RESUMED, headers=headers).status_code == 204
     assert _switches(env)[DESCRIBE]["ends_in"] == FOREVER
 
+    # Resuming resumes now: minutes there is refused, never ignored.
+    assert client.post(PAUSE, json={"library_ids": [a], "minutes": FOREVER}, headers=headers).status_code == 204
+    for path, body in ((f"/v1/producers/{DESCRIBE}/resume", WORK), ("/v1/producers/all/resume", WORK),
+                       ("/v1/libraries/scans/resume", {"library_ids": [a]})):
+        for minutes in (60, FOREVER):
+            r = client.post(path, json={**body, "minutes": minutes}, headers=headers)
+            assert r.status_code == 422 and "resuming takes none" in r.json()["error"]["message"], (path, r.text)
+    assert _switches(env)[DESCRIBE]["ends_in"] == FOREVER and _row(env, a)["paused"] is True
+
 
 def test_pause_all_for_a_while_leaves_what_was_paused_on_its_own(env, later, resumed):
     from src.server.scheduler.service import _on_hold_in_database
@@ -216,26 +229,36 @@ def test_pause_all_for_a_while_leaves_what_was_paused_on_its_own(env, later, res
     b = _library(env, "UnderPauseAll")[2]
     assert client.post("/v1/producers/upkeep/pause", json=UNTIL_RESUMED, headers=headers).status_code == 204
     assert client.post(PAUSE, json={"library_ids": [a], "minutes": 10}, headers=headers).status_code == 204
+    assert client.post(f"/v1/producers/{CAPTURE}/pause", json=_for(10), headers=headers).status_code == 204
+    assert client.post(f"/v1/producers/{PROXY}/pause", json=_for(90), headers=headers).status_code == 204
     assert client.post("/v1/producers/all/pause", json=_for(60), headers=headers).status_code == 204
     q = _queue(env)
     assert q["state"] == "paused" and q["paused_all"] is True and _about(q["ends_in"], 60)
     sw = {s["target"]: s for s in q["switches"]}
     assert sw["upkeep"]["ends_in"] == FOREVER  # its own pause: until someone resumes it
+    assert _about(sw[PROXY]["ends_in"], 90)  # its own, which ends later
     assert sw[DESCRIBE]["ends_in"] == q["ends_in"]
+    # Its own ends sooner, but Pause all holds it until its end: that's when it resumes (Gemini).
+    assert sw[CAPTURE]["ends_in"] == q["ends_in"]
+    assert abs(_producers(env)[CAPTURE]["ends_in"] - q["ends_in"]) <= 2
     libs = {lib["library_id"]: lib for lib in q["libraries"]}
-    assert _about(libs[a]["ends_in"], 10)  # its own
-    assert libs[b]["ends_in"] == q["ends_in"]
+    assert libs[a]["ends_in"] == libs[b]["ends_in"] == q["ends_in"]
+    assert _scan_columns(env, a) == (True, True, False)  # its own end is kept, for if Pause all is split
 
-    later(11)  # a's own pause has ended: Pause all still covers it
+    later(11)  # a's and capture's own pauses have ended: Pause all still covers them
     q = _queue(env)
     libs = {lib["library_id"]: lib for lib in q["libraries"]}
+    sw = {s["target"]: s for s in q["switches"]}
     assert libs[a]["paused"] is True and libs[a]["ends_in"] == q["ends_in"]
+    assert sw[CAPTURE]["paused"] is True and sw[CAPTURE]["ends_in"] == q["ends_in"]
 
-    later(50)  # Pause all has ended: what was paused on its own stays paused
+    later(50)  # Pause all has ended: what was paused on its own, until later, stays paused
     q = _queue(env)
     assert q["paused_all"] is False and q["ends_in"] == 0 and q["state"] == "partly"
-    assert _paused(q) == (["upkeep"], [])
-    assert set(_on_hold_in_database(env[4]).work) == {"upkeep"}
+    assert set(_paused(q)[0]) == {"upkeep", PROXY} and _paused(q)[1] == []
+    assert set(_on_hold_in_database(env[4]).work) == {"upkeep", PROXY}
+    later(30)
+    assert _paused(_queue(env)) == (["upkeep"], [])
 
 
 def test_resuming_part_of_pause_all_for_a_while_keeps_its_end_for_the_rest(env, later, resumed):
@@ -312,3 +335,38 @@ def test_a_reader_is_told_how_long_each_pause_has_left(env, later, resumed):
     later(11)
     told = changes()
     assert told["paused"] == {"work": [], "remakes": [], "ends_in": {}} and told["mark"] == mark
+
+    # Its own for 10 minutes, Pause all for an hour: the reader is told the hour, never the 10
+    # minutes, or it would start the work while Pause all still holds it (Gemini).
+    assert client.post(f"/v1/producers/{PROXY}/pause", json=_for(10), headers=headers).status_code == 204
+    assert client.post("/v1/producers/all/pause", json=_for(60), headers=headers).status_code == 204
+    told = changes()
+    assert PROXY in told["paused"]["work"] and _about(told["paused"]["ends_in"][PROXY], 60)
+    later(11)
+    told = changes()
+    assert PROXY in told["paused"]["work"] and _about(told["paused"]["ends_in"][PROXY], 49)
+
+
+def test_upkeep_paused_for_a_while_runs_again_by_itself(env, later, resumed):
+    """The trash purge, file cleanup and spreading face names ask
+    lineage.upkeep_paused, not pauses(): it must see the end too, or they'd
+    stay paused for good with every screen saying "Running" (Claude)."""
+    from src.server.database import get_tenant_session
+    from src.server.repository import lineage
+
+    def paused() -> bool:
+        with get_tenant_session(env[4]) as session:
+            return lineage.upkeep_paused(session)
+
+    client, headers, *_ = env
+    assert client.post("/v1/producers/upkeep/pause", json=_for(1), headers=headers).status_code == 204
+    assert paused() is True
+    later(2)
+    assert paused() is False and _switches(env)["upkeep"]["paused"] is False
+    assert client.post("/v1/producers/all/pause", json=_for(1), headers=headers).status_code == 204
+    assert paused() is True
+    later(2)
+    assert paused() is False
+    assert client.post("/v1/producers/upkeep/pause", json=UNTIL_RESUMED, headers=headers).status_code == 204
+    later(60 * 24 * 365)
+    assert paused() is True

@@ -145,7 +145,8 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     errors = jsonable_encoder(_answerable(exc.errors()))
     first = errors[0] if errors else {}
     where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
-    msg = str(first.get("msg", "Invalid request"))
+    # A validator's ValueError reads as its own words (Pydantic puts "Value error, " before them).
+    msg = str(first.get("msg", "Invalid request")).removeprefix("Value error, ")
     return envelope(422, "invalid_request", f"{where}: {msg}" if where else msg, {"errors": errors})
 
 

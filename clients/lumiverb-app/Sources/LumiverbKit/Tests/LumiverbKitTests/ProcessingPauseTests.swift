@@ -233,6 +233,23 @@ extension ProcessingPauseTests {
                           || choice.minutes == ProcessingPause.forever, choice.label)
         }
     }
+
+    func testAChoiceClickedLaterMeansWhatItSaid() {
+        // The menu opened at 7:55 am: "Until 8 AM" is 5 minutes. Clicked at 7:58 it's 2; clicked
+        // at 8:01 it has passed, and is never taken as tomorrow's 8 AM (or as until I resume).
+        let opened = at("2026-12-22T15:55:00Z")
+        let made = ProcessingPause.choices(now: opened, calendar: calendar, locale: locale)
+        let morning = made[2]
+        XCTAssertEqual(plain(morning.label), "Until 8 AM")
+        XCTAssertEqual(morning.minutes(at: opened), 5)
+        XCTAssertEqual(morning.minutes(at: at("2026-12-22T15:58:00Z")), 2)
+        XCTAssertNil(morning.minutes(at: at("2026-12-22T16:01:00Z")))
+        // The others are the same whenever they're clicked.
+        let later = at("2026-12-22T19:00:00Z")
+        XCTAssertEqual(made[0].minutes(at: later), 60)
+        XCTAssertEqual(made[1].minutes(at: later), 120)
+        XCTAssertEqual(made[3].minutes(at: later), ProcessingPause.forever)
+    }
 }
 
 /// The requests a test's mock server was sent, safe across threads.

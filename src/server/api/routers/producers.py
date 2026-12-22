@@ -27,7 +27,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_serializer, model_validator
 from sqlmodel import Session
 
 from src.producers.names import now_called
@@ -547,8 +547,8 @@ class PauseIn(BaseModel):
     # How long a pause of work lasts (Robert, Dec 21: "full, permanent, pause and timed pause"), always
     # said when pausing work: 1 to lineage.MOST_MINUTES, or lineage.FOREVER until someone resumes it.
     # Pausing again sets the new one. Resuming takes none; a redo is stopped until someone resumes it,
-    # so minutes with scope redo is a 422.
-    minutes: int | None = None
+    # so minutes with scope redo is a 422. A whole number only: never true, "60" or 60.0.
+    minutes: StrictInt | None = None
 
     @model_validator(mode="after")
     def _minutes(self) -> PauseIn:
@@ -624,7 +624,10 @@ def pause_switch(
 
 @router.post("/{target}/resume", status_code=204, dependencies=[Depends(require_tenant_admin)])
 def resume_switch(target: str, body: PauseIn, session: Annotated[Session, Depends(get_tenant_session)]) -> None:
-    """Resume one switch (admins), or "all", in that scope, whatever the others are."""
+    """Resume one switch (admins), or "all", in that scope, whatever the others are.
+    It resumes now: minutes is a 422, never ignored."""
+    if body.minutes is not None:
+        raise ApiError(422, "invalid_request", "minutes: resuming takes none, it resumes now")
     if target == PAUSE_ALL and body.scope == lineage.WORK:
         lineage.resume_everything(session)  # a row for what's no longer a switch goes too
     elif body.scope == lineage.REDO and target != PAUSE_ALL and target in PRODUCERS:

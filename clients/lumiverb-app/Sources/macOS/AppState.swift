@@ -128,6 +128,7 @@ class AppState: ObservableObject {
         currentUser = nil
         libraries = []
         processing = nil
+        processingError = nil
         connectionError = "Your session has ended. Please sign in again."
     }
 
@@ -176,6 +177,7 @@ class AppState: ObservableObject {
         currentUser = nil
         libraries = []
         processing = nil
+        processingError = nil
     }
 
     // MARK: - Pausing the server's processing (admins)
@@ -188,10 +190,13 @@ class AppState: ObservableObject {
             return
         }
         do {
-            processing = try await client.processingStatus()
+            let read = try await client.processingStatus()
+            guard client === self.client else { return }  // signed out or another server meanwhile
+            processing = read
             processingReadAt = Date()
             processingError = nil
         } catch {
+            guard client === self.client else { return }
             processingError = Self.said(error)
         }
     }
@@ -200,25 +205,28 @@ class AppState: ObservableObject {
     /// latest choice, as in Google Drive.
     func pauseProcessing(minutes: Int) async {
         guard let client else { return }
+        var refused: String?
         do {
             try await client.pauseProcessing(minutes: minutes)
-            processingError = nil
         } catch {
-            processingError = Self.said(error)
+            refused = Self.said(error)
         }
         await refreshProcessing()
+        // Said after the read, which would otherwise clear it: a pause that failed must show.
+        if let refused, client === self.client { processingError = refused }
     }
 
     /// Resume all of it, what was paused on its own too.
     func resumeProcessing() async {
         guard let client else { return }
+        var refused: String?
         do {
             try await client.resumeProcessing()
-            processingError = nil
         } catch {
-            processingError = Self.said(error)
+            refused = Self.said(error)
         }
         await refreshProcessing()
+        if let refused, client === self.client { processingError = refused }
     }
 
     private static func said(_ error: Error) -> String {

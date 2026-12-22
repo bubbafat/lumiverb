@@ -141,12 +141,14 @@ struct MenuBarView: View {
             }
 
             Menu("Pause…") {
-                ForEach(Array(ProcessingPause.choices().enumerated()), id: \.offset) { index, choice in
+                ForEach(ProcessingPause.choices(), id: \.label) { choice in
                     Button(choice.label) {
-                        // How long, from when it's chosen: the menu may have been open a while.
-                        let now = ProcessingPause.choices()
-                        let minutes = index < now.count ? now[index].minutes : choice.minutes
-                        Task { await appState.pauseProcessing(minutes: minutes) }
+                        // How long, from when it's clicked: the menu may have been open a while.
+                        if let minutes = choice.minutes(at: Date()) {
+                            Task { await appState.pauseProcessing(minutes: minutes) }
+                        } else {
+                            appState.processingError = "That time has passed. Choose again."
+                        }
                     }
                 }
             }
@@ -163,7 +165,7 @@ struct MenuBarView: View {
         }
 
         if appState.processing?.anyPaused == true {
-            Button("Resume") {
+            Button("Resume everything") {
                 Task { await appState.resumeProcessing() }
             }
         }

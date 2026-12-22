@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
 from sqlmodel import Session
 
 from src.server.api import account_folders
@@ -185,13 +185,14 @@ class ScansPauseRequest(BaseModel):
     library_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
     all: bool = False
     # Pausing: how long, always said: 1 to lineage.MOST_MINUTES, or lineage.FOREVER until someone resumes
-    # them (Robert, Dec 21). Resuming takes none.
-    minutes: int | None = None
+    # them (Robert, Dec 21). Resuming takes none. A whole number only: never true, "60" or 60.0.
+    minutes: StrictInt | None = None
 
-    @field_validator("minutes")
-    @classmethod
-    def _minutes(cls, minutes: int | None) -> int | None:
-        return minutes if minutes is None else lineage.check_minutes(minutes)
+    @model_validator(mode="after")
+    def _minutes(self) -> "ScansPauseRequest":  # as PauseIn's: its message names minutes itself
+        if self.minutes is not None:
+            lineage.check_minutes(self.minutes)
+        return self
 
 
 class EmptyTrashResponse(BaseModel):
@@ -336,7 +337,9 @@ def pause_scans(
 @names("body.library_ids")
 def resume_scans(body: ScansPauseRequest, session: Annotated[Session, Depends(get_tenant_session)]) -> None:
     """Scan these libraries again (their admin's), or every library (an account admin's). While Pause
-    all is on, everything else stays paused, each on its own."""
+    all is on, everything else stays paused, each on its own. It resumes now: minutes is a 422."""
+    if body.minutes is not None:
+        raise ApiError(422, "invalid_request", "minutes: resuming takes none, it resumes now")
     lineage.resume_scans(session, _named_libraries(session, body))
     session.commit()
 

@@ -515,16 +515,31 @@ def pauses(session: Session, now: datetime | None = None) -> Pauses:
         elif everything is not None:
             libraries[library_id] = everything
     if everything is not None:
+        # One paused on its own as well keeps its own who and when, but lasts as long as the
+        # longer of the two (its own end is kept as stored, for when Pause all is split:
+        # _end_pause_all). Reading only its own would say it ends while Pause all still
+        # holds it, and a reader device, counting down by its clock, would start it then.
+        for held in (work, libraries):
+            for key, own in held.items():
+                if own is not everything:
+                    held[key] = {**own, "paused_until": _later(own["paused_until"], everything["paused_until"])}
         for target in pause_targets():
             work.setdefault(target, everything)
     return Pauses(work=work, redo=redo, everything=everything is not None, libraries=libraries,
                   library_ids=tuple(library_ids), until=everything["paused_until"] if everything else None)
 
 
+def _later(a: datetime | None, b: datetime | None) -> datetime | None:
+    """When two pauses holding the same thing have both ended: None (until
+    someone resumes it) if either has no end."""
+    return None if a is None or b is None else max(a, b)
+
+
 def check_minutes(minutes: int) -> int:
     """How long a pause lasts, as asked: 1 to MOST_MINUTES, or FOREVER;
-    anything else (0 too: to not wait, resume) is a ValueError."""
-    if minutes != FOREVER and not 1 <= minutes <= MOST_MINUTES:
+    anything else (0 too: to not wait, resume; true, which is no number) is
+    a ValueError."""
+    if type(minutes) is not int or (minutes != FOREVER and not 1 <= minutes <= MOST_MINUTES):
         raise ValueError(f"minutes: 1 to {MOST_MINUTES} for a while, or {FOREVER} until someone resumes it")
     return minutes
 
@@ -783,8 +798,10 @@ def upkeep_paused(session: Session) -> bool:
     face names wait; search sync goes on, so the site keeps up with edits."""
     from src.shared.producers import PAUSE_UPKEEP
 
-    return session.execute(text("SELECT 1 FROM producer_pauses WHERE target IN (:t, :all) AND scope = :s"),
-                           {"t": PAUSE_UPKEEP, "all": ALL, "s": WORK}).first() is not None
+    # As pauses() reads them: one whose end has passed doesn't count, row or not.
+    return session.execute(text("SELECT 1 FROM producer_pauses WHERE target IN (:t, :all) AND scope = :s"
+                                " AND (paused_until IS NULL OR paused_until > :now)"),
+                           {"t": PAUSE_UPKEEP, "all": ALL, "s": WORK, "now": utcnow()}).first() is not None
 
 
 def would_redo(session: Session, artifact: str, want: dict[str, Any]) -> int:
