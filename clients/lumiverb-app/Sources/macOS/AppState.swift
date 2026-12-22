@@ -211,6 +211,7 @@ class AppState: ObservableObject {
         } catch {
             refused = Self.said(error)
         }
+        guard client === self.client else { return }  // signed out or another server meanwhile
         await refreshProcessing()
         // Said after the read, which would otherwise clear it: a pause that failed must show.
         if let refused, client === self.client { processingError = refused }
@@ -225,6 +226,7 @@ class AppState: ObservableObject {
         } catch {
             refused = Self.said(error)
         }
+        guard client === self.client else { return }
         await refreshProcessing()
         if let refused, client === self.client { processingError = refused }
     }

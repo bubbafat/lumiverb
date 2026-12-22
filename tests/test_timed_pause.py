@@ -295,6 +295,42 @@ def test_resuming_part_of_pause_all_for_a_while_keeps_its_end_for_the_rest(env, 
     assert _paused(_queue(env)) == (["upkeep"], [])
 
 
+def test_splitting_pause_all_keeps_the_end_every_read_said(env, later, resumed):
+    """Its own 10 minutes under Pause all for an hour reads the hour (the
+    later end). Resuming another part splits Pause all: it keeps the hour, as
+    every read said just before, so a reader device told the hour isn't
+    proved wrong, and it is Pause all's from then on; one whose own end is
+    later keeps its own (Gemini asked; Claude: settle it with a test)."""
+    client, headers, *_ = env
+    c = _library(env, "OwnTenMinutes")[2]
+    assert client.post(f"/v1/producers/{PROXY}/pause", json=_for(10), headers=headers).status_code == 204
+    assert client.post(f"/v1/producers/{CAPTURE}/pause", json=_for(90), headers=headers).status_code == 204
+    assert client.post(PAUSE, json={"library_ids": [c], "minutes": 10}, headers=headers).status_code == 204
+    assert client.post("/v1/producers/all/pause", json=_for(60), headers=headers).status_code == 204
+    q = _queue(env)
+    left = q["ends_in"]
+    sw = {s["target"]: s for s in q["switches"]}
+    assert sw[PROXY]["ends_in"] == left and _about(sw[CAPTURE]["ends_in"], 90)
+
+    assert client.post(f"/v1/producers/{DESCRIBE}/resume", json=WORK, headers=headers).status_code == 204
+    q = _queue(env)
+    sw = {s["target"]: s for s in q["switches"]}
+    assert q["paused_all"] is False and sw[DESCRIBE]["paused"] is False
+    assert abs(sw[PROXY]["ends_in"] - left) <= 2  # not back to its own 10 minutes
+    assert _about(sw[CAPTURE]["ends_in"], 90)  # its own, later: kept
+    assert abs(_row(env, c)["ends_in"] - left) <= 2
+    rows = {target: (has_end, of_all) for target, has_end, of_all in _rows(env)}
+    assert rows[PROXY] == (True, True) and rows[CAPTURE] == (True, False)
+    assert _scan_columns(env, c) == (True, True, True)
+
+    later(11)  # past their own 10 minutes: still paused, as they were told
+    q = _queue(env)
+    sw = {s["target"]: s for s in q["switches"]}
+    assert sw[PROXY]["paused"] is True and _row(env, c)["paused"] is True
+    later(50)  # the hour is up: what ends later, its own, stays
+    assert _paused(_queue(env)) == ([CAPTURE], [])
+
+
 def test_a_librarys_scans_paused_for_a_while_are_scanned_again_by_themselves(env, later, resumed):
     client, headers, *_ = env
     a = _library(env, "ScannedAgain")[2]

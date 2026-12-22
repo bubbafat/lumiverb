@@ -628,8 +628,11 @@ def _end_pause_all(session: Session) -> None:
     scans. Each keeps Pause all's end, so splitting never makes a pause that
     lasts until someone resumes it out of one that had an end, and is marked
     as Pause all's (of_all), so a later Pause all, or its end, is theirs too.
-    What was paused on its own before keeps its own pause and end. Nothing
-    when it isn't on. Doesn't commit."""
+    What was paused on its own as well keeps its own pause, and the later of
+    the two ends, as every read said just before (pauses()): one whose own end
+    came first takes Pause all's and is Pause all's from then on, so a reader
+    told that end isn't proved wrong by a split. Nothing when it isn't on.
+    Doesn't commit."""
     from src.shared.producers import pause_targets
 
     everything = session.execute(text(
@@ -637,6 +640,15 @@ def _end_pause_all(session: Session) -> None:
     ), {"all": ALL, "s": WORK}).first()
     if everything is None:
         return
+    # Ended ones are gone already (_drop_ended): each of these still holds something.
+    until = everything[2]
+    sooner = "IS NOT NULL" if until is None else "< :until"
+    session.execute(text(
+        f"UPDATE producer_pauses SET paused_until = :until, of_all = true WHERE scope = :s AND paused_until {sooner}"),
+        {"s": WORK, "until": until})
+    session.execute(text(
+        "UPDATE libraries SET scans_paused_until = :until, scans_paused_of_all = true"
+        f" WHERE scans_paused_at IS NOT NULL AND scans_paused_until {sooner}"), {"until": until})
     for target in pause_targets():
         session.execute(text(
             "INSERT INTO producer_pauses (target, scope, paused_by, paused_at, paused_until, of_all)"
