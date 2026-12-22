@@ -1128,17 +1128,20 @@ export default function BrowsePage() {
             />
           </>
         )}
-        {/* Projects are an editor's (the API's require_editor): a viewer rates, and that's all. */}
+        {(canEdit || canEditClips) && <div className="h-4 w-px bg-gray-700" />}
+        {/* Projects are the account's editors' (the API's require_editor, naming no library): a viewer rates. */}
         {canEdit && (
+          <button
+            type="button"
+            onClick={() => setPickerAssetIds(selection.toArray())}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
+          >
+            Add to project
+          </button>
+        )}
+        {/* Location, archive and trash are this library's editors'. */}
+        {canEditClips && (
           <>
-            <div className="h-4 w-px bg-gray-700" />
-            <button
-              type="button"
-              onClick={() => setPickerAssetIds(selection.toArray())}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
-            >
-              Add to project
-            </button>
             <button
               type="button"
               onClick={() => setLocationAssetIds(selection.toArray())}

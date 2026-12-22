@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { Lightbox } from "./Lightbox";
-import { getAsset, listLibraries } from "../api/client";
+import { getAsset } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 
 const detail = {
@@ -38,6 +38,7 @@ afterEach(() => {
   role = "editor";
   libraries = null;
   detail.library_id = "";
+  vi.clearAllMocks();
 });
 
 const asset = {
@@ -50,8 +51,7 @@ const asset = {
 const onArchive = vi.fn();
 const onTrash = vi.fn();
 
-function renderLightbox(isPublic: boolean) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderLightbox(isPublic: boolean, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -167,10 +167,15 @@ describe("Lightbox signed in", () => {
       { library_id: "lib_1", name: "Trips", role: "editor" },
       { library_id: "lib_v", name: "Family", role: "viewer" },
     ];
-    renderLightbox(false);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderLightbox(false, client);
     await screen.findByText("No transcript");
-    await waitFor(() => expect(vi.mocked(listLibraries)).toHaveBeenCalled());
-    await act(() => new Promise((done) => setTimeout(done, 50)));
+    // Once the person and their libraries are known, what's shown is the answer, not the wait for it.
+    await waitFor(() => {
+      expect(client.getQueryData(["libraries", false])).toBeDefined();
+      expect(client.getQueryData(["settings", "me"])).toBeDefined();
+    });
+    await act(async () => {});
     expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move to trash" })).toBeNull();
     expect(screen.queryByText("Upload SRT")).toBeNull();

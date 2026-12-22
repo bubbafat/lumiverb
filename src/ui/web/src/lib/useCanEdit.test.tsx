@@ -3,7 +3,7 @@ import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { getCurrentUser, listLibraries } from "../api/client";
-import { useCanEdit, useCanEditClips } from "./useCanEdit";
+import { useCanEdit, useCanEditClips, useRole } from "./useCanEdit";
 
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
@@ -11,7 +11,10 @@ vi.mock("../api/client", async (orig) => ({
   listLibraries: vi.fn(),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 function as(accountRole: string, roles: Record<string, string>) {
   vi.mocked(getCurrentUser).mockResolvedValue({ role: accountRole } as Awaited<ReturnType<typeof getCurrentUser>>);
@@ -27,18 +30,15 @@ function as(accountRole: string, roles: Record<string, string>) {
 describe("useCanEditClips: a clip goes by its library's role, not the account's", () => {
   it("an account viewer who edits a library may change its clips", async () => {
     const wrapper = as("viewer", { lib_a: "editor" });
-    const clips = renderHook(() => useCanEditClips("lib_a"), { wrapper });
-    await waitFor(() => expect(clips.result.current).toBe(true));
-    expect(renderHook(() => useCanEdit(), { wrapper }).result.current).toBe(false);
+    const both = renderHook(() => [useRole(), useCanEdit(), useCanEditClips("lib_a")], { wrapper });
+    await waitFor(() => expect(both.result.current).toEqual(["viewer", false, true]));
   });
 
   it("an account editor who only views a library may not", async () => {
-    const wrapper = as("editor", { lib_a: "viewer" });
-    const account = renderHook(() => useCanEdit(), { wrapper });
-    await waitFor(() => expect(account.result.current).toBe(true));
-    const clips = renderHook(() => useCanEditClips("lib_a"), { wrapper });
-    await waitFor(() => expect(vi.mocked(listLibraries)).toHaveBeenCalled());
-    expect(clips.result.current).toBe(false);
+    const wrapper = as("editor", { lib_a: "viewer", lib_b: "editor" });
+    const clips = renderHook(() => [useCanEdit(), useCanEditClips("lib_a"), useCanEditClips("lib_b")], { wrapper });
+    // Wait until the libraries are known (lib_b says so), then lib_a's answer is a real one.
+    await waitFor(() => expect(clips.result.current).toEqual([true, false, true]));
   });
 
   it("across libraries, any library they edit; a library they can't see, none", async () => {
@@ -50,7 +50,6 @@ describe("useCanEditClips: a clip goes by its library's role, not the account's"
   });
 
   it("asks nothing when not enabled (a public page)", async () => {
-    vi.mocked(listLibraries).mockClear();
     const wrapper = as("admin", { lib_a: "admin" });
     const clips = renderHook(() => useCanEditClips("lib_a", false), { wrapper });
     expect(clips.result.current).toBe(false);
