@@ -3,6 +3,16 @@
 /* pb-safe, mt-safe, bottom-safe-offset-20 and the rest: the iPhone's notch and home bar. */
 @import 'tailwindcss-safe-area';
 
+/* sideways: a phone held sideways. It can be wider than md (768 px), but it's
+   only 320 to 430 px tall: too short for the computer's sidebar and photo
+   viewer, so it keeps the phone's layout. Touch screens only, so a short
+   window on a computer keeps the computer's. Keep in step with SIDEWAYS in
+   src/lib/sideways.ts. */
+@custom-variant sideways (@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse));
+
+/* touch: a touch screen with no mouse or trackpad, where keyboard hints mean nothing. */
+@custom-variant touch (@media (hover: none) and (pointer: coarse));
+
 @theme {
   /* v3's line heights, fixed in rem: v4's scale with the font size, so a field
      made 16px on touch screens (below) grew taller than it was. */

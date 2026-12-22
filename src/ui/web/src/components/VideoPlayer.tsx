@@ -86,7 +86,7 @@ export default function VideoPlayer({
           controls
           playsInline
           preload="metadata"
-          className={`block max-w-full ${fill ? "max-h-[calc(100svh-6rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-6rem)]"}`}
+          className={`block max-w-full ${fill ? "max-h-[calc(100svh-6rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-6rem)] sideways:max-h-[calc(100svh-5.5rem)]"}`}
           onTimeUpdate={(e) => {
             // A new source starts at 0 and says so; keep where the old one was.
             if (resumeOn.current === null) last.current.time = e.currentTarget.currentTime;

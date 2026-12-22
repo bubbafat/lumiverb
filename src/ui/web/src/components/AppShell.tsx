@@ -84,9 +84,9 @@ export default function AppShell() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
-      {/* Sidebar — hidden on mobile, visible on md+ */}
+      {/* Sidebar — hidden on a phone, upright or sideways (sideways: index.css), visible on md+ */}
       <div
-        className={`hidden md:block ${sidebarWidth} transition-all duration-200 motion-reduce:transition-none`}
+        className={`hidden md:block sideways:hidden ${sidebarWidth} transition-all duration-200 motion-reduce:transition-none`}
       >
         <Sidebar
           collapsed={collapsed}
@@ -99,7 +99,7 @@ export default function AppShell() {
       <ScrollContainerContext.Provider value={mainEl}>
         <main
           ref={setMainEl}
-          className="flex-1 overflow-auto pb-safe-offset-16 md:pb-0"
+          className="flex-1 overflow-auto pb-safe-offset-16 md:pb-0 sideways:pb-safe-offset-10"
         >
           {me?.demo && (
             <p role="status" className="border-b border-indigo-900/60 bg-indigo-950/60 px-4 py-2 text-center text-sm text-indigo-200">

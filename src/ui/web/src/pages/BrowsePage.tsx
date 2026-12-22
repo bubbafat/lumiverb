@@ -720,7 +720,7 @@ export default function BrowsePage() {
         <div className="flex items-center gap-2 text-sm text-gray-400 min-w-0">
           <button
             type="button"
-            className="md:hidden -ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+            className="md:hidden sideways:flex -ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-gray-100"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open folder browser"
           >

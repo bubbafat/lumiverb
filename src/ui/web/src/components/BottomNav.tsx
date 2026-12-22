@@ -89,8 +89,9 @@ function PersonIcon() {
   );
 }
 
+// Sideways, the icon sits beside its label: about 40 px tall instead of 66, of a screen 320 to 430 tall.
 const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `flex min-w-0 flex-1 flex-col items-center gap-1 py-3 text-[11px] transition-colors duration-150 ${
+  `flex min-w-0 flex-1 flex-col items-center gap-1 py-3 text-[11px] sideways:flex-row sideways:justify-center sideways:gap-2 sideways:py-2 transition-colors duration-150 ${
     isActive ? "text-indigo-400" : "text-gray-400"
   }`;
 
@@ -103,7 +104,7 @@ export function BottomNav({ adminAlert = null, showAdmin = false, showProjects =
 
   return (
     // z-40 — above page content; DrawerOverlay uses z-50 so the open drawer covers this bar
-    <nav className="fixed bottom-0 inset-x-0 z-40 flex border-t border-gray-800 bg-gray-950 pb-safe md:hidden">
+    <nav className="fixed bottom-0 inset-x-0 z-40 flex border-t border-gray-800 bg-gray-950 pb-safe md:hidden sideways:flex">
       <NavLink to="/" end className={linkClass}>
         <HomeIcon />
         <span>Libraries</span>
