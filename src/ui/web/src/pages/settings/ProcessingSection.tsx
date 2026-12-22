@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -74,6 +74,7 @@ export default function ProcessingSection() {
   // Each switch's state comes from the queue (polled every 5 s), not the scoped counts.
   const held = new Map((status?.switches ?? []).map((sw) => [sw.target, sw.paused]));
   const ends = new Map((status?.switches ?? []).map((sw) => [sw.target, sw.ends_in ?? 0]));
+  const heldBy = new Map((status?.switches ?? []).map((sw) => [sw.target, sw.held_by ?? null]));
   // Scans are each library's own (ADR-018 phase 1): what scans make is paused in one library when its scans are,
   // and across every library when every one's are.
   const libraryScans = status?.libraries ?? [];
@@ -82,7 +83,14 @@ export default function ProcessingSection() {
     : libraryScans.length > 0 && libraryScans.every((l) => l.paused);
   const canRetry = user?.role === "admin" || user?.role === "editor";
 
+  // What can hold a switch (a group pause, Pause all) and how long each has left, as the queue said.
+  const holds = {
+    ends: { ...(status?.groups ?? {}), ...(status?.paused_all ? { all: status.ends_in } : {}) },
+    readAt: statusReadAt,
+  };
+
   return (
+    <HoldsContext.Provider value={holds}>
     <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-6">
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -90,6 +98,8 @@ export default function ProcessingSection() {
           {status && <Switch name="All processing" target="all" state={status.state} admin={admin}
             endsIn={status.paused_all ? status.ends_in : 0} readAt={statusReadAt} />}
         </div>
+        {status && <GroupPauses groups={status.groups ?? {}} admin={admin} readAt={statusReadAt}
+          pausedAll={status.paused_all} />}
         <p className="mt-1 text-sm text-gray-400">
           What each producer has made for your clips. Some may be made another way than now: with another model,
           settings or version. Changing a model in Settings → AI, or a producer's settings below, asks whether to
@@ -116,7 +126,7 @@ export default function ProcessingSection() {
                   <span className="ml-2 text-xs text-gray-500">{SWITCH_ABOUT[sw.target]}</span>
                 </span>
                 <Switch name={sw.title} target={sw.target} state={sw.paused ? "paused" : "running"} admin={admin}
-                  endsIn={sw.ends_in} readAt={statusReadAt} />
+                  endsIn={sw.ends_in} readAt={statusReadAt} heldBy={sw.held_by} />
               </div>
               {/* Why its work waits, as a producer's row says its own. */}
               {(sw.waits ?? []).length > 0 && (
@@ -177,6 +187,7 @@ export default function ProcessingSection() {
               paused: held.get(q.artifact) ?? q.paused,
               pausedEndsIn: ends.has(q.artifact) ? ends.get(q.artifact) : q.ends_in,
               pausedReadAt: ends.has(q.artifact) ? statusReadAt : producersReadAt,
+              heldBy: heldBy.get(q.artifact) ?? null,
               titleOf: (artifact: string) => producers.find((x) => x.artifact === artifact)?.title ?? artifact,
               scansPaused,
               libraryId: kind === "library" ? id : undefined,
@@ -200,6 +211,7 @@ export default function ProcessingSection() {
       )}
       {user && !admin && <p className="text-sm text-gray-500">Only admins can pause processing or choose what's remade.</p>}
     </div>
+    </HoldsContext.Provider>
   );
 }
 
@@ -225,6 +237,7 @@ function ProducerRow({
   paused,
   pausedEndsIn,
   pausedReadAt,
+  heldBy,
   scansPaused,
   libraryId,
   timeLeft,
@@ -243,6 +256,8 @@ function ProducerRow({
   pausedEndsIn?: number;
   // When that was read (ms), so the end it says stays put between reads.
   pausedReadAt?: number;
+  // The group pause holding it ("ai_video"), from the queue: it isn't resumed on its own then.
+  heldBy?: string | null;
   // Another producer's title, by its artifact (what some of its clips wait for).
   titleOf: (artifact: string) => string;
   scansPaused: boolean;
@@ -289,7 +304,7 @@ function ProducerRow({
           )}
           {producer.scheduled && (
             <Switch name={producer.title} target={producer.artifact} state={paused ? "paused" : "running"} admin={admin}
-              endsIn={pausedEndsIn} readAt={pausedReadAt} />
+              endsIn={pausedEndsIn} readAt={pausedReadAt} heldBy={heldBy} />
           )}
         </span>
       </div>
@@ -541,8 +556,12 @@ const STATE_WORDS = { running: "Running", partly: "Partly paused", paused: "Paus
 /** A pause switch (Robert, Oct 9): one row's (green running, yellow paused)
  * or "all" (green, yellow when some are paused, red when all are). The global one pauses every row from green or yellow and
  * resumes every row from red. Admins flip it; everyone sees it. A library's scans say how they pause (pause, resume). */
-function Switch({ name, target, state, admin, endsIn, readAt, pause, resume }: {
+function Switch({ name, target, state, admin, endsIn, readAt, heldBy, pause, resume }: {
   name: string; target: string; state: "running" | "partly" | "paused"; admin: boolean;
+  // What holds it: a group pause ("scans", "ai_video"), or Pause all for a group's own switch. Said beside it with
+  // that pause's own end, then its own when it's paused longer; it isn't resumed on its own (the server would
+  // refuse: 409 held_by). The holder's switch, above, resumes it.
+  heldBy?: string | null;
   // How long its pause has left (the API's ends_in, set from the Mac app or the API): said as when it resumes,
   // by this browser's clock, unless it's 0 (running) or FOREVER (until someone resumes it).
   endsIn?: number;
@@ -569,10 +588,22 @@ function Switch({ name, target, state, admin, endsIn, readAt, pause, resume }: {
     </>
   );
   const look = "inline-flex items-center gap-1.5 text-sm text-gray-200";
-  const ends = !!endsIn && endsIn < FOREVER && state !== "running" && (
-    <span className="text-xs text-gray-400" aria-label={`${name} resumes at`}>
-      until {pauseEnds(new Date((readAt || Date.now()) + endsIn * 1000).toISOString())}
+  const holds = useContext(HoldsContext);
+  const held = state === "paused" && !!heldBy && heldBy in HOLDERS;
+  const at = (left: number, from?: number) => pauseEnds(new Date((from || Date.now()) + left * 1000).toISOString());
+  const until = !!endsIn && endsIn < FOREVER && state !== "running" && `until ${at(endsIn, readAt)}`;
+  // The holder's own end (table review, Dec 22: not this row's, which may be a longer pause's), and this row's
+  // after it when it stays paused longer (its own pause, or Pause all's). A minute's slack: two reads.
+  const holderLeft = held ? holds.ends[heldBy] ?? endsIn ?? 0 : 0;
+  const heldUntil = holderLeft > 0 && holderLeft < FOREVER ? ` until ${at(holderLeft, holds.readAt)}` : "";
+  const longer = held && !!endsIn && endsIn > holderLeft + 60
+    ? `, then paused ${endsIn >= FOREVER ? "until resumed" : `until ${at(endsIn, readAt)}`}` : "";
+  const ends = held ? (
+    <span className="text-xs text-gray-400" aria-label={`${name} is held by`}>
+      Held by {HOLDERS[heldBy]}{heldUntil}{longer}
     </span>
+  ) : until && (
+    <span className="text-xs text-gray-400" aria-label={`${name} resumes at`}>{until}</span>
   );
   if (!admin) {
     return (
@@ -590,7 +621,7 @@ function Switch({ name, target, state, admin, endsIn, readAt, pause, resume }: {
         aria-checked={state !== "paused"}
         aria-label={name}
         data-state={state}
-        disabled={toggle.isPending}
+        disabled={toggle.isPending || held}
         onClick={() => toggle.mutate()}
         className={`${look} rounded-full border border-gray-700 px-2.5 py-0.5 hover:border-gray-500 disabled:opacity-50`}
       >
@@ -603,6 +634,34 @@ function Switch({ name, target, state, admin, endsIn, readAt, pause, resume }: {
         </span>
       )}
     </span>
+  );
+}
+
+/** The group pauses (Robert, Dec 22: "Pause… ▸ Scanning / AI and video", taken from the Mac's menu or the API):
+ * each one on said with its end, where Pause all's is, and resumed here by an admin. What one holds can't be
+ * resumed alone (the server says so). Choosing one here comes later. */
+const GROUP_TITLES: Record<string, string> = { scans: "Scanning", ai_video: "AI and video" };
+// What can hold a switch, as said in "Held by …".
+const HOLDERS: Record<string, string> = {
+  all: "Pause all", scans: "the Scanning pause", ai_video: "the AI and video pause" };
+// Each holder's seconds left (the queue's groups, and Pause all's ends_in while it's on), and when they were read.
+const HoldsContext = createContext<{ ends: Record<string, number>; readAt?: number }>({ ends: {} });
+
+function GroupPauses({ groups, admin, readAt, pausedAll }: { groups: Record<string, number>; admin: boolean;
+  readAt?: number; pausedAll?: boolean }) {
+  const on = Object.keys(GROUP_TITLES).filter((group) => group in groups);
+  if (on.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap justify-end gap-x-4 gap-y-1">
+      {on.map((group) => (
+        <span key={group} className="inline-flex flex-wrap items-baseline gap-x-2 text-sm text-gray-300">
+          {GROUP_TITLES[group]}
+          {/* Under Pause all it isn't resumed alone (the server would refuse: Resume All ends both). */}
+          <Switch name={GROUP_TITLES[group]} target={group} state="paused" admin={admin} endsIn={groups[group]}
+            readAt={readAt} heldBy={pausedAll ? "all" : null} />
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -632,7 +691,9 @@ function ScansRow({ libraries, admin, readAt }: { libraries: LibraryScans[]; adm
               onClick={() => every.mutate(true)}>
               Pause every library
             </button>
-            <button type="button" className={linkClass} disabled={every.isPending || paused === 0}
+            {/* Not while the Scanning pause holds them (the server would refuse). */}
+            <button type="button" className={linkClass}
+              disabled={every.isPending || paused === 0 || libraries.some((l) => l.held_by)}
               onClick={() => every.mutate(false)}>
               Resume every library
             </button>
@@ -656,7 +717,8 @@ function ScansRow({ libraries, admin, readAt }: { libraries: LibraryScans[]; adm
                   <ReaderWords lib={lib} />
                 </span>
                 <Switch name={`Scans of ${lib.name}`} target={lib.library_id} state={lib.paused ? "paused" : "running"}
-                  endsIn={lib.ends_in} readAt={readAt} admin={admin} pause={() => pauseScans([lib.library_id])} resume={() => resumeScans([lib.library_id])} />
+                  endsIn={lib.ends_in} readAt={readAt} admin={admin} pause={() => pauseScans([lib.library_id])} resume={() => resumeScans([lib.library_id])}
+                  heldBy={lib.held_by} />
               </div>
               {/* Why its scans wait: they keep failing (lib/waits.ts scan_failing). */}
               {(lib.waits ?? []).length > 0 && (

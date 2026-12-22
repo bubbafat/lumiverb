@@ -126,6 +126,7 @@ class Scheduler:
         new_versions: Callable[[str], Any] | None = None,
         prune_models: Callable[[list[Any]], Any] | None = None,
         plugins_said: Callable[[], dict | None] | None = None,
+        gpu_models: bool = False,
     ) -> None:
         from src.server.scheduler import runners as runner_mod
 
@@ -168,6 +169,16 @@ class Scheduler:
         # while they run, AI machines sharing that GPU take fewer requests.
         self._gpu_decodes = gpu_decodes
         self.gpu_hold = 0
+        # This machine's work uses a GPU: the built-in models run on one (gpu_models), or an AI machine is
+        # marked as sharing it (_share_the_gpu). The status says so (gpu_here): only then does the AI and video
+        # pause say it frees a graphics card. Not from renders decoding with Vulkan: a software Vulkan driver
+        # (Mesa's lavapipe, found on the test machine, Dec 22) opens as well as a GPU does, so that would
+        # claim a graphics card on a computer with none. A GPU that only renders use goes unsaid: the hint
+        # says less, never more.
+        self._gpu_models = gpu_models
+        self.gpu_here = gpu_models
+        # Each account's kinds held at the last read of what's paused (_read_hold).
+        self._held: dict[str, set[str]] = {}
         self._write_status = write_status or _status_to_database
         self._status_at: dict[str, float] = {}
         self._flushing: dict[str, Future] = {}
@@ -210,7 +221,7 @@ class Scheduler:
         self.collect()
         self._share_the_gpu(accounts)
         if self._models is not None:
-            self._models.let_go_of_idle()
+            self._models.let_go_of_idle(at_once=self._models_held(accounts))
         self._prune_models_soon(accounts)
         if self._clock() - self._flushed_at >= FLUSH_EVERY_SEC:
             self._flushed_at = self._clock()
@@ -281,12 +292,29 @@ class Scheduler:
             set_hold = getattr(acct, "set_gpu_hold", None)
             if set_hold is not None:
                 set_hold(hold)
+        self.gpu_here = self._gpu_models or any(
+            shares() for acct in accounts.values() if (shares := getattr(acct, "shares_gpu", None)) is not None)
+
+    def found_gpu_models(self, on_gpu: bool) -> None:
+        """Whether the built-in models run on a GPU, once found (built_in_models_on_gpu): gpu_here from the
+        next tick."""
+        self._gpu_models = on_gpu
+
+    def _models_held(self, accounts: Mapping[str, Any]) -> bool:
+        """Every account holds the AI and video pause's work (that pause, or Pause all) and none of it runs
+        here now: the built-in models are let go of at once, their GPU memory with them (Robert, Dec 21:
+        "They just want to play a game"), not after models.IDLE_SEC."""
+        kinds = ai_video_kinds()
+        if not accounts or not kinds or any(not kinds <= self._held.get(t, set()) for t in accounts):
+            return False
+        return not any(job.kind in kinds for job in self._running.values())
 
     def status(self, tenant_id: str) -> dict:
         """What the scheduler is doing for the account now (Settings → Processing)."""
         from src.shared.utils import utcnow
 
-        return {"at": utcnow().isoformat(), "gpu_hold": self.gpu_hold, **self.dispatcher.status(tenant_id)}
+        return {"at": utcnow().isoformat(), "gpu_hold": self.gpu_hold, "gpu_here": self.gpu_here,
+                **self.dispatcher.status(tenant_id)}
 
     def _read_hold_soon(self, tenant_id: str) -> None:
         """Every second or so, off this thread: what an admin paused (a refill reads it too)."""
@@ -317,7 +345,13 @@ class Scheduler:
                 self._hold_unread.add(tenant_id)
                 logger.exception("scheduler: reading what %s paused failed; nothing starts until it can be", tenant_id)
             held, everything = set(KINDS), True
+            # Held so nothing starts, but nobody paused it: the models aren't let go as if they had
+            # (table review, Dec 22), only when unused as ever.
+            self.dispatcher.hold(tenant_id, held, seq=seq)
+            self._held.pop(tenant_id, None)
+            return held, everything
         self.dispatcher.hold(tenant_id, held, seq=seq)
+        self._held[tenant_id] = held
         return held, everything
 
     def _refill_soon(self, tenant_id: str, acct: Any) -> None:
@@ -792,6 +826,37 @@ def _status_to_database(tenant_id: str, status: dict) -> None:
         session.commit()
 
 
+def ai_video_kinds() -> set[str]:
+    """The kinds of what the AI and video pause holds (ai_video_targets), their redo kinds too."""
+    from src.shared.producers import ai_video_targets
+
+    held = set(ai_video_targets())
+    return {kind.name for kind in KINDS.values() if kind.artifact in held}
+
+
+# How long finding torch's device may take (importing torch, waking a GPU).
+GPU_MODELS_ASK_SEC = 120
+
+
+def built_in_models_on_gpu() -> bool:
+    """The built-in models run on a GPU here: torch's device is CUDA's or a Mac's GPU (not the CPU). Asked in
+    a process of its own: importing torch here would keep it (hundreds of MB) in a scheduler that may never
+    load a model, its AI being done elsewhere (table review, Dec 22). False when it can't say."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = str(Path(__file__).resolve().parents[3])
+    ask = ("import sys; sys.path.insert(0, sys.argv[1]); from src.shared.torch_device import torch_device;"
+           " print(torch_device())")
+    try:
+        said = subprocess.run([sys.executable, "-I", "-c", ask, root], capture_output=True, text=True,
+                              timeout=GPU_MODELS_ASK_SEC, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return said.returncode == 0 and said.stdout.strip() in ("cuda", "mps")
+
+
 def held_kinds(paused: Any) -> set[str]:
     """The kinds what's paused holds (lineage.Pauses): the scan when every
     library's scans are (Pause all, or each its own; a library paused alone
@@ -1032,10 +1097,12 @@ def configure_logging() -> None:
 
 def main() -> int:
     """lumiverb-scheduler: run every account's processing on this machine."""
-    from src.processing.cache_dir import cache_dir
     from src.processing import machine
+    from src.processing.cache_dir import cache_dir
     from src.processing.proxy.analysis_cache import clear_leftovers
     from src.producers.runner import empty_scratch
+    from src.server.config import get_settings
+    from src.server.database import set_application_name
     from src.server.scheduler.scans import (
         STATE_FILE,
         ServiceLock,
@@ -1043,11 +1110,7 @@ def main() -> int:
         save_state,
         saved_form,
     )
-
     from src.server.scheduler.settings import SettingError, read_settings
-
-    from src.server.config import get_settings
-    from src.server.database import set_application_name
     from src.shared import secrets_env
 
     configure_logging()
@@ -1105,6 +1168,10 @@ def main() -> int:
         accounts = Accounts(state, models=models)
         scheduler = Scheduler(accounts, capacity=default_capacity(here), gpu_decodes=here.gpu_decodes_here,
                               models=models, prune_models=prune_unwanted_models)
+        # Whether the built-in models run on a GPU (gpu_here), found off this thread: it takes a few
+        # seconds, and until then the status says no GPU (it says less, never more).
+        threading.Thread(target=lambda: scheduler.found_gpu_models(built_in_models_on_gpu()),
+                         name="gpu-models", daemon=True).start()
         logger.info("scheduler: started")
         try:
             kept = run(stop=stop, scheduler=scheduler, save=save, accounts=accounts.all,

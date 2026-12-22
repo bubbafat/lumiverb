@@ -62,6 +62,7 @@ class FakePool:
 
     def __init__(self) -> None:
         self.gpu_hold = 0
+        self.machines: list = []  # none marked as sharing this machine's GPU
 
     def set_gpu_hold(self, hold: int) -> None:
         self.gpu_hold = hold

@@ -52,7 +52,8 @@ BEFORE = Path(__file__).parent / "plugins" / "tester_named_data_before.json"
 WRITE = "LUMIVERB_WRITE_TESTER_NAMED_DATA"
 # What phase 1 adds to each producer's row (the plan's section 2).
 ADDED = ("makes", "reads", "reads_others",
-         "ends_in")  # Dec 21: how long its pause has left (0: running)
+         "ends_in",  # Dec 21: how long its pause has left (0: running)
+         "held_by")  # Dec 22: the group pause holding a switch (none: null)
 # Versions raised on purpose since v0.1.104, (then, now): a row at its new version reads as it did then.
 RAISED_SINCE = {"lumiverb.video.scenes": ("4", "5"),  # pictures compared by a wavelet hash
                 # Oct 30: what Whisper makes up left out, and the Language setting.

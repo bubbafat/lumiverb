@@ -56,18 +56,37 @@ ARTIFACTS: tuple[str, ...] = LiveSeq(registry)  # type: ignore[assignment]
 PAUSE_ALL = "all"
 PAUSE_SCANS = "scans"
 PAUSE_UPKEEP = "upkeep"
+# Pausing by kind of work (Robert, Dec 22: "Pause… ▸ All / Scanning / AI and video"): two group pauses,
+# each a row of its own like Pause all, so what's added later is held too and a pause set on its own is
+# never shortened or ended by one (lineage.pauses). "scans" holds every library's scans (a library's
+# own Scans pause is still per library); "ai_video" holds ai_video_targets().
+PAUSE_AI_VIDEO = "ai_video"
+PAUSE_GROUPS = (PAUSE_SCANS, PAUSE_AI_VIDEO)
 # A pause until someone resumes it, said as a number (Robert, Dec 21: "it's basically minutes to pause and
 # int.max is forever and anything less is minutes remaining"): 2**31 - 1, the same in every language's int.
 # Minutes when pausing, seconds when read (ends_in): one number, never a flag beside it or a missing value
 # ("if forever==true" bugs), and never 0, which reads as running. Taken at its word it's still forever:
 # about 4,000 years of minutes, 68 of seconds ("even if we're wrong we're right").
 FOREVER = 2**31 - 1
-assert not {PAUSE_ALL, PAUSE_SCANS, PAUSE_UPKEEP} & set(PRODUCERS), "a producer can't be named all, scans or upkeep"
+assert not {PAUSE_ALL, PAUSE_UPKEEP, *PAUSE_GROUPS} & set(PRODUCERS), \
+    "a producer can't be named all, scans, ai_video or upkeep"
 
 
 def pause_targets() -> tuple[str, ...]:
     """Every pause switch: Upkeep, then each producer the scheduler makes."""
     return (PAUSE_UPKEEP, *(a for a, p in PRODUCERS.items() if p.scheduled))
+
+
+def ai_video_targets() -> tuple[str, ...]:
+    """The switches the AI and video pause holds: each producer the scheduler
+    makes whose work is an AI job's (descriptions, text, likeness, faces,
+    transcripts) or whose pool holds the GPU video is decoded on (analysis
+    proxies, scene cuts), as each declares itself, never by its name; on
+    every AI machine, this computer's and others' (Robert, Dec 22: "Start
+    with everywhere"). Not a plug-in's work, which says neither, the light
+    producers or Upkeep: those stop only with Pause all."""
+    return tuple(a for a, p in PRODUCERS.items() if p.scheduled and not p.plugin and bool(
+        p.job or (p.pool is not None and (p.pool.job or p.pool.gpu_hold))))
 
 
 def pause_state(paused: set[str] | frozenset[str], *, libraries_paused: int = 0, libraries: int = 0) -> str:

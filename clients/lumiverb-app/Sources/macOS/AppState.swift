@@ -201,13 +201,13 @@ class AppState: ObservableObject {
         }
     }
 
-    /// Pause all of it: for so many minutes, or `ProcessingPause.forever`. Pausing again takes the
-    /// latest choice, as in Google Drive.
-    func pauseProcessing(minutes: Int) async {
+    /// Pause all of it, or a kind of work (`target`): for so many minutes, or
+    /// `ProcessingPause.forever`. Pausing again takes the latest choice, as in Google Drive.
+    func pauseProcessing(minutes: Int, target: ProcessingPause.Target = .all) async {
         guard let client else { return }
         var refused: String?
         do {
-            try await client.pauseProcessing(minutes: minutes)
+            try await client.pauseProcessing(minutes: minutes, target: target)
         } catch {
             refused = Self.said(error)
         }

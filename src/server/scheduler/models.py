@@ -87,21 +87,26 @@ class Models:
             self._used["faces"] = self._clock()
             return self._faces
 
-    def let_go_of_idle(self) -> None:
-        """Let go of what's been unused for IDLE_SEC."""
+    def let_go_of_idle(self, *, at_once: bool = False) -> None:
+        """Let go of what's been unused for IDLE_SEC, or of everything now
+        (at_once: the AI and video pause holds every account's work, none
+        of which is running; the face process still only when no call is
+        under way)."""
         now = self._clock()
+        idle = 0.0 if at_once else IDLE_SEC
+        why = "AI and video paused" if at_once else "unused"
         with self._lock:
-            clip = self._clip if self._clip is not None and now - self._used.get("clip", now) >= IDLE_SEC else None
+            clip = self._clip if self._clip is not None and now - self._used.get("clip", now) >= idle else None
             if clip is not None:
                 self._clip = None
             faces = self._faces
-            idle_faces = faces is not None and now - self._used.get("faces", now) >= IDLE_SEC
+            idle_faces = faces is not None and now - self._used.get("faces", now) >= idle
         if clip is not None:
             del clip
             _free_gpu_memory()
-            logger.info("scheduler: let go of the CLIP model (unused)")
+            logger.info("scheduler: let go of the CLIP model (%s)", why)
         if idle_faces and faces.close_if_idle():
-            logger.info("scheduler: let go of the face detection process (unused)")
+            logger.info("scheduler: let go of the face detection process (%s)", why)
 
     def close(self) -> None:
         """Let go of everything (a call under way ends, not tried)."""
