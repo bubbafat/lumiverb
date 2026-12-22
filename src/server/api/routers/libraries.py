@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
 from src.server.api import account_folders
@@ -19,7 +19,7 @@ from src.server.api.dependencies import (
     require_signed_in,
     require_tenant_admin,
 )
-from src.server.api.errors import ConflictError, DecisionRequiredError, GoneError
+from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError
 from src.server.api.limits import MAX_IDS, require_scope
 from src.server.api.library_access import in_sight, names, roles_in_sight
 from src.server.database import get_control_session
@@ -184,6 +184,14 @@ class ScansPauseRequest(BaseModel):
     # Which libraries, or all: true for every one. Neither or both is a 400.
     library_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
     all: bool = False
+    # Pausing: how long, always said: 1 to lineage.MOST_MINUTES, or lineage.FOREVER until someone resumes
+    # them (Robert, Dec 21). Resuming takes none.
+    minutes: int | None = None
+
+    @field_validator("minutes")
+    @classmethod
+    def _minutes(cls, minutes: int | None) -> int | None:
+        return minutes if minutes is None else lineage.check_minutes(minutes)
 
 
 class EmptyTrashResponse(BaseModel):
@@ -256,9 +264,10 @@ def list_libraries(
 ) -> list[LibraryListItem]:
     """The account's libraries the caller can see."""
     from src.server import check_ins
-
     from src.server.repository.devices import DeviceRepository
+    from src.shared.utils import utcnow
 
+    now = utcnow()
     repo = LibraryRepository(session)
     libraries = in_sight(request, session, repo.list_all(include_trashed=include_trashed))
     seen = check_ins.latest(session)
@@ -276,7 +285,8 @@ def list_libraries(
             revision=lib.revision,
             reader=lib.reader,
             reader_name=names.get(lib.reader),
-            scans_paused=lib.scans_paused_at is not None,
+            scans_paused=lib.scans_paused_at is not None
+            and (lib.scans_paused_until is None or lib.scans_paused_until > now),  # an ended one isn't
             scan_requested_at=lib.scan_requested_at.isoformat() if lib.scan_requested_at else None,
             checked_in=checked_in_of(seen.get(lib.library_id)),
             private=lib.private,
@@ -311,8 +321,14 @@ def pause_scans(
     account admin's; ADR-018 phase 1): no new or changed files are found in them, so neither their
     thumbnails nor video previews are made; changes reported meanwhile
     wait; every other kind of work goes on. A scan running finishes. Again
-    is fine: who paused first, and when, stays."""
-    lineage.pause_scans(session, _named_libraries(session, body), by=user_id)
+    is fine: who paused first, and when, stays. minutes (always said): they're
+    scanned again by themselves then, or with lineage.FOREVER when someone
+    resumes them; pausing again takes the new choice."""
+    named = _named_libraries(session, body)  # which, first: how long is about those
+    if body.minutes is None:
+        raise ApiError(422, "minutes_required", "Say how long: minutes, 1 to "
+                       f"{lineage.MOST_MINUTES}, or {lineage.FOREVER} until someone resumes them.")
+    lineage.pause_scans(session, named, by=user_id, until=lineage.ends(body.minutes))
     session.commit()
 
 

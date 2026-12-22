@@ -51,7 +51,8 @@ pytestmark = pytest.mark.slow
 BEFORE = Path(__file__).parent / "plugins" / "tester_named_data_before.json"
 WRITE = "LUMIVERB_WRITE_TESTER_NAMED_DATA"
 # What phase 1 adds to each producer's row (the plan's section 2).
-ADDED = ("makes", "reads", "reads_others")
+ADDED = ("makes", "reads", "reads_others",
+         "ends_in")  # Dec 21: how long its pause has left (0: running)
 # Versions raised on purpose since v0.1.104, (then, now): a row at its new version reads as it did then.
 RAISED_SINCE = {"lumiverb.video.scenes": ("4", "5"),  # pictures compared by a wavelet hash
                 # Oct 30: what Whisper makes up left out, and the Language setting.
@@ -242,7 +243,8 @@ def test_rename_an_account_from_before_migrated_up_answers_as_it_did_and_down_is
     r = client.get("/v1/producers", params={"library_id": library_id}, headers=robert)
     assert r.status_code == 200, r.text
     now = {"producers": [_as_then(row) for row in r.json()["producers"]],
-           "switches": [s for s in client.get("/v1/producers/queue", headers=robert).json().get("switches")
+           "switches": [{k: v for k, v in s.items() if k not in ADDED}
+                        for s in client.get("/v1/producers/queue", headers=robert).json().get("switches")
                         if s["target"] not in ADDED_SINCE],
            "failures": client.get("/v1/producers/failures", headers=robert).json(),
            "due": {kind: sorted(clips[c["asset_id"]] for c in due(url, kind, [library_id]))

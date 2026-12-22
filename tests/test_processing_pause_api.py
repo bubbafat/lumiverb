@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.shared.producers import FOREVER
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_archive_by_hand import _sha
 from tests.test_archive_trash_safety import _key_with_role
@@ -50,14 +51,14 @@ def test_pause_all_pauses_every_switch_and_resume_all_resumes_every_one(env):
     client, headers, *_ = env
     assert _queue(env)["state"] == "running"
     try:
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         q = _queue(env)
         assert q["state"] == "paused"
         assert [s["target"] for s in q["switches"]] == list(pause_targets())
         assert all(s["paused"] and s["paused_at"] and s["paused_by"] for s in q["switches"])
         assert set(_on_hold_in_database(env[4]).work) == set(pause_targets())
         assert _producers(env)["lumiverb.image.description"]["paused"] is True
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204  # again: fine
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204  # again: fine
     finally:
         assert client.post("/v1/producers/all/resume", json={"scope": "work"}, headers=headers).status_code == 204
     q = _queue(env)
@@ -74,7 +75,7 @@ def test_a_producer_added_after_pause_all_is_paused_too(env, monkeypatch):
     client, headers, *_ = env
     before = shared.pause_targets()
     try:
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         # A later version adds a producer: it never had a switch row.
         monkeypatch.setattr(shared, "pause_targets", lambda: (*before, "newcomer"))
         held = _on_hold_in_database(env[4]).work
@@ -110,13 +111,13 @@ def test_one_switch_paused_is_partly_and_the_rest_go_on(env):
     client, headers, *_ = env
     try:
         for target in ("lumiverb.image.description", "upkeep"):
-            assert client.post(f"/v1/producers/{target}/pause", json={"scope": "work"}, headers=headers).status_code == 204, target
+            assert client.post(f"/v1/producers/{target}/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204, target
             sw = _switches(env)
             assert sw[target]["paused"] is True and sw[target]["paused_at"] and sw[target]["paused_by"]
             assert _queue(env)["state"] == "partly"
             assert set(_on_hold_in_database(env[4]).work) == {target}
             first = sw[target]["paused_at"]
-            assert client.post(f"/v1/producers/{target}/pause", json={"scope": "work"}, headers=headers).status_code == 204  # again
+            assert client.post(f"/v1/producers/{target}/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204  # again
             assert _switches(env)[target]["paused_at"] == first  # who paused it first, and when, stay
             assert client.post(f"/v1/producers/{target}/resume", json={"scope": "work"}, headers=headers).status_code == 204
             assert _queue(env)["state"] == "running" and set(_on_hold_in_database(env[4]).work) == set()
@@ -131,10 +132,10 @@ def test_every_switch_works_while_all_are_paused_and_the_state_follows(env):
 
     client, headers, *_ = env
     try:
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         assert client.post("/v1/producers/upkeep/resume", json={"scope": "work"}, headers=headers).status_code == 204
         assert _queue(env)["state"] == "partly" and _switches(env)["upkeep"]["paused"] is False
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         assert _queue(env)["state"] == "paused"
         for target in pause_targets():
             assert client.post(f"/v1/producers/{target}/resume", json={"scope": "work"}, headers=headers).status_code == 204, target
@@ -149,7 +150,7 @@ def test_every_switch_works_while_all_are_paused_and_the_state_follows(env):
 def test_pausing_a_producer_and_stopping_its_redo_are_apart(env):
     client, headers, *_ = env
     try:
-        assert client.post("/v1/producers/lumiverb.image.text/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/lumiverb.image.text/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         assert _producers(env)["lumiverb.image.text"]["redo_stopped"] is False
         assert client.post("/v1/producers/lumiverb.image.text/pause", json={"scope": "redo"}, headers=headers).status_code == 204
         assert client.post("/v1/producers/lumiverb.image.text/resume", json={"scope": "work"}, headers=headers).status_code == 204
@@ -170,7 +171,7 @@ def test_only_admins_pause_or_resume_and_only_they_see_who(env):
         assert client.post(path, headers=editor).status_code == 403, path
         assert client.post(path, headers=viewer).status_code == 403, path
     try:
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         q = _queue(env, viewer)
         assert q["state"] == "paused" and all(s["paused_at"] and s["paused_by"] is None for s in q["switches"])
         p = _producers(env, viewer)["lumiverb.image.text"]
@@ -181,9 +182,9 @@ def test_only_admins_pause_or_resume_and_only_they_see_who(env):
 
 def test_an_unknown_producer_is_404_and_one_scans_make_is_paused_with_a_librarys_scans(env):
     client, headers, *_ = env
-    assert client.post("/v1/producers/nope/pause", json={"scope": "work"}, headers=headers).status_code == 404
+    assert client.post("/v1/producers/nope/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 404
     assert client.post("/v1/producers/nope/resume", json={"scope": "work"}, headers=headers).status_code == 404
-    r = client.post("/v1/producers/lumiverb.preview/pause", json={"scope": "work"}, headers=headers)
+    r = client.post("/v1/producers/lumiverb.preview/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers)
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_scheduled", r.text
     assert "a library's scans" in r.json()["error"]["message"]
     producers = _producers(env)
@@ -194,7 +195,7 @@ def test_an_unknown_producer_is_404_and_one_scans_make_is_paused_with_a_librarys
 def test_new_settings_dont_resume_a_paused_producer(env):
     client, headers, *_ = env
     try:
-        assert client.post("/v1/producers/lumiverb.video.analysis_proxy/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/lumiverb.video.analysis_proxy/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         r = client.put("/v1/producers/lumiverb.video.analysis_proxy/settings", json={"settings": {"quality": "good"}, "redo": True},
                        headers=headers)
         assert r.status_code == 200, r.text
@@ -220,7 +221,7 @@ def test_new_settings_or_a_new_model_lift_no_pause_only_a_toggle_does(env):
         with fake:
             assert _add(env).status_code == 201
             assert _model(env, "vision", QWEN, redo=True).status_code == 200
-            assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+            assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
             held = set(pause_targets())
             assert set(_on_hold_in_database(env[4]).work) == held
             r = client.put("/v1/producers/lumiverb.video.analysis_proxy/settings", json={"settings": {"quality": "good"}, "redo": True},
@@ -246,7 +247,7 @@ def test_the_redo_question_says_a_paused_producer_waits(env):
     sha = _sha()
     _describe(lib, _ingest_with(lib, "a.jpg", sha, None), sha)
     try:
-        assert client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         r = client.put("/v1/producers/lumiverb.image.description/settings", json={"settings": {"temperature": 0.7}}, headers=headers)
         assert r.status_code == 409 and r.json()["error"]["code"] == "redo_on_change", r.text
         assert "paused" in r.json()["error"]["message"] and r.json()["error"]["details"]["paused"] is True
@@ -273,7 +274,7 @@ def test_while_upkeep_is_paused_it_deletes_and_changes_nothing_but_search_stays_
         s.execute(text("UPDATE assets SET search_synced_at = NULL WHERE asset_id = :a"), {"a": fresh})
         s.commit()
     try:
-        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         with patch("src.server.repository.faces.FaceRepository.propagate_assignments") as propagate:
             r = client.post("/v1/upkeep", headers=headers)
             assert r.status_code == 200, r.text
@@ -306,7 +307,7 @@ def test_pausing_everything_else_leaves_upkeep_running(env):
     try:
         for target in pause_targets():
             if target != "upkeep":
-                assert client.post(f"/v1/producers/{target}/pause", json={"scope": "work"}, headers=headers).status_code == 204
+                assert client.post(f"/v1/producers/{target}/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         assert _queue(env)["state"] == "partly"
         with patch("src.server.repository.faces.FaceRepository.propagate_assignments",
                    return_value={"assigned": 0, "scanned": 0}) as propagate:
@@ -332,7 +333,7 @@ def test_while_upkeep_is_paused_no_files_are_cleaned_up_but_a_dry_run_still_repo
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"x")
     try:
-        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         with _db(env) as session:
             skipped = run_cleanup_for_tenant(tenant_id, session, dry_run=False)
             assert skipped.orphan_folders == [] and skipped.paused is True
@@ -354,7 +355,7 @@ def test_while_upkeep_is_paused_the_trash_days_question_says_the_purge_waits(env
     _trash(env, clip)
     _age(env, "assets", "deleted_at", "asset_id", clip, 10)
     try:
-        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         r = _settings(env, trash_days=7)
         assert r.status_code == 409 and r.json()["error"]["code"] == "trash_days_shortened", r.text
         message = r.json()["error"]["message"]
@@ -379,12 +380,12 @@ def test_the_queue_gives_paused_work_no_time_but_running_jobs_say_theirs(env):
                  "pace": {"lumiverb.image.description": 6.0, "lumiverb.image.text": 3.0, "lumiverb.image.likeness": 0.5, "lumiverb.image.faces": 0.5},
                  "jobs": [{"kind": "lumiverb.image.description", "units": 1.0, "elapsed": 2.0}]})
     try:
-        assert client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         producers_router._work_left_cache.clear()
         eta = _queue(env)["eta"]
         assert eta["producers"]["lumiverb.image.description"] is None and eta["producers"]["lumiverb.image.text"] is not None
         assert {"artifact": "lumiverb.image.description", "title": _producers(env)["lumiverb.image.description"]["title"], "why": "paused"} in eta["not_counted"]
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         eta = _queue(env)["eta"]
         assert all(t is None or t == 0 for t in eta["producers"].values()) and eta["caught_up"] is None
         assert eta["jobs"][0]["left"] is not None  # what's running finishes

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
+  FOREVER,
   getCurrentUser,
   getFailures,
   getProducers,
@@ -29,6 +30,7 @@ import { WAIT_SENTENCES, waitIsLoud, waitSentence, type WaitContext } from "../.
 import { readerLine } from "../../lib/readers";
 import { FACES, LOCATION_GUESS } from "../../lib/names";
 import { clipToOpen } from "../../lib/clipToOpen";
+import { pauseEnds } from "../../lib/format";
 import { Lightbox } from "../../components/Lightbox";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
@@ -71,6 +73,7 @@ export default function ProcessingSection() {
   const admin = user?.role === "admin";
   // Each switch's state comes from the queue (polled every 5 s), not the scoped counts.
   const held = new Map((status?.switches ?? []).map((sw) => [sw.target, sw.paused]));
+  const ends = new Map((status?.switches ?? []).map((sw) => [sw.target, sw.ends_in ?? 0]));
   // Scans are each library's own (ADR-018 phase 1): what scans make is paused in one library when its scans are,
   // and across every library when every one's are.
   const libraryScans = status?.libraries ?? [];
@@ -84,7 +87,8 @@ export default function ProcessingSection() {
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 className="text-lg font-semibold text-gray-100">Processing</h2>
-          {status && <Switch name="All processing" target="all" state={status.state} admin={admin} />}
+          {status && <Switch name="All processing" target="all" state={status.state} admin={admin}
+            endsIn={status.paused_all ? status.ends_in : 0} />}
         </div>
         <p className="mt-1 text-sm text-gray-400">
           What each producer has made for your clips. Some may be made another way than now: with another model,
@@ -111,7 +115,8 @@ export default function ProcessingSection() {
                   {sw.title}
                   <span className="ml-2 text-xs text-gray-500">{SWITCH_ABOUT[sw.target]}</span>
                 </span>
-                <Switch name={sw.title} target={sw.target} state={sw.paused ? "paused" : "running"} admin={admin} />
+                <Switch name={sw.title} target={sw.target} state={sw.paused ? "paused" : "running"} admin={admin}
+                  endsIn={sw.ends_in} />
               </div>
               {/* Why its work waits, as a producer's row says its own. */}
               {(sw.waits ?? []).length > 0 && (
@@ -170,6 +175,7 @@ export default function ProcessingSection() {
               admin,
               canRetry,
               paused: held.get(q.artifact) ?? q.paused,
+              pausedEndsIn: ends.has(q.artifact) ? ends.get(q.artifact) : q.ends_in,
               titleOf: (artifact: string) => producers.find((x) => x.artifact === artifact)?.title ?? artifact,
               scansPaused,
               libraryId: kind === "library" ? id : undefined,
@@ -216,6 +222,7 @@ function ProducerRow({
   admin,
   canRetry,
   paused,
+  pausedEndsIn,
   scansPaused,
   libraryId,
   timeLeft,
@@ -230,6 +237,8 @@ function ProducerRow({
   admin: boolean;
   canRetry: boolean;
   paused: boolean;
+  // How long its pause has left (the API's ends_in): 0 running, FOREVER until someone resumes it, else seconds.
+  pausedEndsIn?: number;
   // Another producer's title, by its artifact (what some of its clips wait for).
   titleOf: (artifact: string) => string;
   scansPaused: boolean;
@@ -275,7 +284,8 @@ function ProducerRow({
             </span>
           )}
           {producer.scheduled && (
-            <Switch name={producer.title} target={producer.artifact} state={paused ? "paused" : "running"} admin={admin} />
+            <Switch name={producer.title} target={producer.artifact} state={paused ? "paused" : "running"} admin={admin}
+              endsIn={pausedEndsIn} />
           )}
         </span>
       </div>
@@ -527,8 +537,11 @@ const STATE_WORDS = { running: "Running", partly: "Partly paused", paused: "Paus
 /** A pause switch (Robert, Oct 9): one row's (green running, yellow paused)
  * or "all" (green, yellow when some are paused, red when all are). The global one pauses every row from green or yellow and
  * resumes every row from red. Admins flip it; everyone sees it. A library's scans say how they pause (pause, resume). */
-function Switch({ name, target, state, admin, pause, resume }: {
+function Switch({ name, target, state, admin, endsIn, pause, resume }: {
   name: string; target: string; state: "running" | "partly" | "paused"; admin: boolean;
+  // How long its pause has left (the API's ends_in, set from the Mac app or the API): said as when it resumes,
+  // by this browser's clock, unless it's 0 (running) or FOREVER (until someone resumes it).
+  endsIn?: number;
   pause?: () => Promise<void>; resume?: () => Promise<void>;
 }) {
   const queryClient = useQueryClient();
@@ -550,8 +563,18 @@ function Switch({ name, target, state, admin, pause, resume }: {
     </>
   );
   const look = "inline-flex items-center gap-1.5 text-sm text-gray-200";
+  const ends = !!endsIn && endsIn < FOREVER && state !== "running" && (
+    <span className="text-xs text-gray-400" aria-label={`${name} resumes at`}>
+      until {pauseEnds(new Date(Date.now() + endsIn * 1000).toISOString())}
+    </span>
+  );
   if (!admin) {
-    return <span aria-label={name} data-state={state} className={look}>{face}</span>;
+    return (
+      <span className="inline-flex flex-wrap items-baseline gap-x-2">
+        <span aria-label={name} data-state={state} className={look}>{face}</span>
+        {ends}
+      </span>
+    );
   }
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
@@ -567,6 +590,7 @@ function Switch({ name, target, state, admin, pause, resume }: {
       >
         {face}
       </button>
+      {ends}
       {toggle.error && (
         <span role="alert" className="text-sm text-red-300">
           {message(toggle.error)}
@@ -626,7 +650,7 @@ function ScansRow({ libraries, admin }: { libraries: LibraryScans[]; admin: bool
                   <ReaderWords lib={lib} />
                 </span>
                 <Switch name={`Scans of ${lib.name}`} target={lib.library_id} state={lib.paused ? "paused" : "running"}
-                  admin={admin} pause={() => pauseScans([lib.library_id])} resume={() => resumeScans([lib.library_id])} />
+                  endsIn={lib.ends_in} admin={admin} pause={() => pauseScans([lib.library_id])} resume={() => resumeScans([lib.library_id])} />
               </div>
               {/* Why its scans wait: they keep failing (lib/waits.ts scan_failing). */}
               {(lib.waits ?? []).length > 0 && (

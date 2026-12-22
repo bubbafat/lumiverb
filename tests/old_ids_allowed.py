@@ -88,6 +88,7 @@ ALLOWED: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "a model's id": {
         'clip': (
+            'clients/lumiverb-app/Sources/LumiverbKit/Tests/LumiverbKitTests/ReadsOnlyBrowseTests.swift',
             'clients/lumiverb-app/Sources/iOS/iOSBrowseAppContext.swift',
             'clients/lumiverb-app/Sources/macOS/AppState.swift', 'docs/cursor-api.md',
             'src/processing/workers/embeddings/clip_provider.py', 'src/producers/clip/__init__.py',

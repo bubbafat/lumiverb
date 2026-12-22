@@ -23,6 +23,12 @@ class AppState: ObservableObject {
     /// and on `.onChange` and clears it. Nil = no pending request.
     @Published var pendingSelectedLibraryId: String?
 
+    /// The server's processing, as the menu bar last read it (admins only; nil until read), when it
+    /// was read (`endsIn` counts from then), and why the last read or pause failed.
+    @Published var processing: ProcessingStatus?
+    @Published var processingReadAt = Date()
+    @Published var processingError: String?
+
     private(set) var client: APIClient?
     private(set) var authManager: AuthManager?
 
@@ -121,6 +127,7 @@ class AppState: ObservableObject {
         isAuthenticated = false
         currentUser = nil
         libraries = []
+        processing = nil
         connectionError = "Your session has ended. Please sign in again."
     }
 
@@ -168,6 +175,59 @@ class AppState: ObservableObject {
         isAuthenticated = false
         currentUser = nil
         libraries = []
+        processing = nil
+    }
+
+    // MARK: - Pausing the server's processing (admins)
+
+    /// Read what the server's scheduler is doing, for the menu bar. Nothing for anyone the menu
+    /// doesn't offer pausing to.
+    func refreshProcessing() async {
+        guard let client, ProcessingPause.canPause(currentUser) else {
+            processing = nil
+            return
+        }
+        do {
+            processing = try await client.processingStatus()
+            processingReadAt = Date()
+            processingError = nil
+        } catch {
+            processingError = Self.said(error)
+        }
+    }
+
+    /// Pause all of it: for so many minutes, or `ProcessingPause.forever`. Pausing again takes the
+    /// latest choice, as in Google Drive.
+    func pauseProcessing(minutes: Int) async {
+        guard let client else { return }
+        do {
+            try await client.pauseProcessing(minutes: minutes)
+            processingError = nil
+        } catch {
+            processingError = Self.said(error)
+        }
+        await refreshProcessing()
+    }
+
+    /// Resume all of it, what was paused on its own too.
+    func resumeProcessing() async {
+        guard let client else { return }
+        do {
+            try await client.resumeProcessing()
+            processingError = nil
+        } catch {
+            processingError = Self.said(error)
+        }
+        await refreshProcessing()
+    }
+
+    private static func said(_ error: Error) -> String {
+        switch error as? APIError {
+        case .serverError(_, let message): return message
+        case .networkError: return "Can't reach the server."
+        case .unauthorized: return "Sign in again to pause."
+        default: return error.localizedDescription
+        }
     }
 
     /// Refresh the library list from the server.

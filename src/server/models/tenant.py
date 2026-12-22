@@ -67,6 +67,13 @@ class Library(SQLModel, table=True):
         sa_column=Column(DateTime(timezone=True), nullable=True),
     )
     scans_paused_by: str | None = Field(default=None, nullable=True)
+    # When its Scans pause ends (None: when someone resumes it), and whether
+    # it's part of Pause all's (repository/lineage.py _end_pause_all).
+    scans_paused_until: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    scans_paused_of_all: bool = Field(default=False, sa_column_kwargs={"server_default": "false"}, nullable=False)
     # Only the account's admins and the people given a role on it (library_roles) see it.
     private: bool = Field(default=False, sa_column_kwargs={"server_default": "false"}, nullable=False)
     # Its clips without a location are placed from those taken around the same

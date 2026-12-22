@@ -38,6 +38,7 @@ from src.producers.names import remakes_of
 from src.producers.runner import Work
 from src.producers.runner import run as run_work
 from src.server.scheduler.inputs import Inputs
+from src.shared.producers import FOREVER
 from src.shared.waits import HELD, REASONS, SCAN, Waiting
 from tests.derived import saved
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
@@ -530,7 +531,7 @@ WORK, REDO = {"scope": "work"}, {"scope": "redo"}
 # Every reason due work can wait, as the scheduler meets it: how to close
 # the gate on a due clip, and how to open it.
 GATES: dict[str, Gate] = {
-    "paused": Gate("lumiverb.capture_time", _post("/v1/producers/{artifact}/pause", WORK), _post("/v1/producers/{artifact}/resume", WORK),
+    "paused": Gate("lumiverb.capture_time", _post("/v1/producers/{artifact}/pause", {**WORK, "minutes": FOREVER}), _post("/v1/producers/{artifact}/resume", WORK),
                    undo=_post("/v1/producers/{artifact}/resume", WORK)),
     "scheduler": Gate("lumiverb.capture_time", lambda case: setattr(case.h.acct, "settings_ready", False),
                       lambda case: setattr(case.h.acct, "settings_ready", True)),
@@ -693,7 +694,7 @@ def test_scans_paused_is_said_with_what_waits_for_a_scan_or_for_proxies(env):
         s.commit()
     _status(env, held=[{"kind": "lumiverb.capture_time", "why": "scan", "library_id": library_id, "clips": 1}])
     # The library's own Scans pause (ADR-018 phase 1).
-    r = client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id]}, headers=headers)
+    r = client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id], "minutes": FOREVER}, headers=headers)
     assert r.status_code == 204, r.text
     try:
         rows = {p["artifact"]: p for p in client.get("/v1/producers", params={"library_id": library_id},
@@ -721,7 +722,7 @@ def test_storage_isnt_said_while_everything_is_paused(env):
     said = _reasons(case)
     assert said["storage"] == {"reason": "storage", "clips": 1, "library_id": library_id,
                                "library_name": "PausedDrives", "checked": False}
-    assert client.post("/v1/producers/all/pause", json=WORK, headers=headers).status_code == 204
+    assert client.post("/v1/producers/all/pause", json={**WORK, "minutes": FOREVER}, headers=headers).status_code == 204
     try:
         said = _reasons(case)
         assert "storage" not in said and said["paused"]["clips"] == 1

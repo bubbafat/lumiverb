@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ProcessingSection, { duration } from "./ProcessingSection";
-import type { Producer } from "../../api/client";
+import { pauseEnds } from "../../lib/format";
+import { FOREVER, type Producer } from "../../api/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
 const fetchMock = vi.fn();
@@ -15,6 +16,9 @@ let queue: Record<string, unknown> = { live: false, at: null, running: {}, waiti
 // What's paused, as the server keeps it: the switches (Upkeep, each producer the scheduler makes), and each
 // library's scans as `scans:<library_id>` (ADR-018 phase 1).
 let paused = new Set<string>();
+// When each of those pauses ends by itself, by the same names (none: when someone resumes it).
+// Seconds each pause has left (ends_in), by switch or `scans:<library>`; unset: until someone resumes it.
+let ends: Record<string, number> = {};
 // Why a library's scans wait, as the queue says it on the library's row (each names its library_id).
 let scanWaits: { library_id: string }[] = [];
 const LIBS = [{ library_id: "lib_1", name: "Footage" }, { library_id: "lib_2", name: "Stills" }];
@@ -26,11 +30,11 @@ function switches() {
   const rows = [{ target: "upkeep", title: "Upkeep" },
                 ...producers.filter((p) => p.scheduled).map((p) => ({ target: p.artifact, title: p.title }))]
     .map((r) => ({ ...r, paused: paused.has(r.target), paused_at: paused.has(r.target) ? "2026-10-09T10:00:00Z" : null,
-                   paused_by: null, waits: [] }));
+                   paused_by: null, ends_in: paused.has(r.target) ? ends[r.target] ?? FOREVER : 0, waits: [] }));
   const libraries = [...LIBS.map((l) => {
     const on = paused.has(`scans:${l.library_id}`);
     return { ...l, reader: "server", paused: on, paused_at: on ? "2026-10-09T10:00:00Z" : null, paused_by: null,
-             waits: scanWaits.filter((w) => w.library_id === l.library_id) };
+             ends_in: on ? ends[`scans:${l.library_id}`] ?? FOREVER : 0, waits: scanWaits.filter((w) => w.library_id === l.library_id) };
   }), ...deviceLibs];
   const n = rows.filter((r) => r.paused).length + libraries.filter((l) => l.paused).length;
   const total = rows.length + libraries.length;
@@ -136,6 +140,8 @@ afterEach(() => {
   failures = [];
   queue = { live: false, at: null, running: {}, waiting: {}, pools: {}, gpu_hold: 0 };
   paused = new Set();
+  ends = {};
+  vi.useRealTimers();
   scanWaits = [];
   sent.length = 0;
 });
@@ -298,6 +304,35 @@ describe("ProcessingSection", () => {
     expect(within(scans).getAllByText("Read by this server")).toHaveLength(2);
   });
 
+  it("says when a pause ends by itself, by this browser's clock", async () => {
+    producers = [producer({})];
+    vi.useFakeTimers({ toFake: ["Date"] });  // the end, said from ends_in, is this clock's now plus it
+    vi.setSystemTime(new Date("2026-12-21T18:00:00Z"));
+    const soon = new Date(Date.now() + 90 * 60_000).toISOString();
+    paused = new Set(["upkeep", "scans:lib_1"]);
+    ends = { "scans:lib_1": 90 * 60 };
+    renderSection();
+    expect((await screen.findByLabelText("Scans of Footage resumes at")).textContent).toBe(`until ${pauseEnds(soon)}`);
+    expect(state("Upkeep")).toBe("paused");
+    expect(screen.queryByLabelText("Upkeep resumes at")).toBeNull();  // paused until someone resumes it
+    expect(screen.queryByLabelText("All processing resumes at")).toBeNull();  // Pause all isn't on
+  });
+
+  it("says when Pause all ends by itself, on it and on each switch it pauses", async () => {
+    producers = [producer({})];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T18:00:00Z"));
+    const end = new Date(Date.now() + 2 * 3600_000).toISOString();
+    paused = new Set([...switches().switches.map((r) => r.target), ...LIBS.map((l) => `scans:${l.library_id}`)]);
+    ends = Object.fromEntries([...paused].map((name) => [name, 2 * 3600]));
+    queue = { ...queue, paused_all: true, ends_in: 2 * 3600 };
+    renderSection();
+    expect((await screen.findByLabelText("All processing resumes at")).textContent).toBe(`until ${pauseEnds(end)}`);
+    expect(state("All processing")).toBe("paused");
+    expect(screen.getByLabelText("Upkeep resumes at").textContent).toBe(`until ${pauseEnds(end)}`);
+    expect(screen.getByLabelText(`${producers[0].title} resumes at`).textContent).toBe(`until ${pauseEnds(end)}`);
+  });
+
   it("says which device reads a library, and when it's not heard from", async () => {
     producers = [producer({})];
     deviceLibs = [{
@@ -330,7 +365,7 @@ describe("ProcessingSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume every library" }));
     await waitFor(() => expect(state("All processing")).toBe("running"));
     expect(sent.filter((r) => r.method === "POST").map((r) => [new URL(r.url, "http://x").pathname, r.body])).toEqual([
-      ["/v1/libraries/scans/pause", { all: true }], ["/v1/libraries/scans/resume", { all: true }]]);
+      ["/v1/libraries/scans/pause", { all: true, minutes: FOREVER }], ["/v1/libraries/scans/resume", { all: true }]]);
   });
 
   it("green → yellow → red → yellow → green → red → green, as the rows are flipped", async () => {

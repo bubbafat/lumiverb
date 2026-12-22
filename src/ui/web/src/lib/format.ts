@@ -66,3 +66,18 @@ export function timeAgo(iso: string, now: number = Date.now()): string {
   }
   return `${seconds} second${seconds === 1 ? "" : "s"} ago`;
 }
+
+/** When a pause ends by itself, in this browser's own time zone: "9:40 PM" today, "Tue 9:40 AM" within the week,
+ * "Mon, Dec 28, 9:40 AM" past it. Unlike when a clip was taken (formatTakenAt), it's when this person's server gets
+ * back to work, so it's told by their clock (Robert, Dec 21: "I need you to pause for 2 hours"). */
+export function pauseEnds(iso: string, now: Date = new Date()): string {
+  const end = new Date(iso);
+  if (Number.isNaN(end.getTime())) return "";
+  const time = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (end.toDateString() === now.toDateString()) return time;
+  const days = (end.getTime() - now.getTime()) / 86_400_000;
+  const day = days > 0 && days < 6
+    ? end.toLocaleDateString(undefined, { weekday: "short" })
+    : end.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + ",";
+  return `${day} ${time}`;
+}

@@ -55,3 +55,27 @@ def test_libraries_scans_count_toward_the_state():
     assert pause_state(targets, libraries_paused=2, libraries=3) == "partly"
     assert pause_state(targets, libraries_paused=3, libraries=3) == "paused"
     assert pause_state(set(), libraries_paused=0, libraries=3) == "running"
+
+
+def test_how_long_a_pause_lasts_is_one_number():
+    """Robert, Dec 21: "it's basically minutes to pause and int.max is forever
+    and anything less is minutes remaining". Asked in minutes: 1 to a week,
+    or FOREVER; read in seconds (ends_in): 0 running, FOREVER until someone
+    resumes it, else the seconds left, never 0 while it lasts."""
+    from datetime import UTC, datetime, timedelta
+
+    from src.server.repository.lineage import MOST_MINUTES, check_minutes, ends, ends_in
+    from src.shared.producers import FOREVER
+
+    assert FOREVER == 2_147_483_647  # the same in every language's int, and ~4,000 years of minutes
+    now = datetime(2026, 12, 21, 18, 0, tzinfo=UTC)
+    for bad in (0, -1, MOST_MINUTES + 1, FOREVER - 1, FOREVER + 1):
+        with pytest.raises(ValueError):
+            check_minutes(bad)
+    assert ends(1, now) == now + timedelta(minutes=1)
+    assert ends(MOST_MINUTES, now) == now + timedelta(days=7)
+    assert ends(FOREVER, now) is None
+    assert ends_in(None, now) == 0
+    assert ends_in({"paused_until": None}, now) == FOREVER
+    assert ends_in({"paused_until": now + timedelta(seconds=90)}, now) == 90
+    assert ends_in({"paused_until": now + timedelta(milliseconds=200)}, now) == 1  # about to end: still paused

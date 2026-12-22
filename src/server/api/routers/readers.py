@@ -112,6 +112,10 @@ class Paused(BaseModel):
     # What it makes from the originals that's paused (not to be made now), and whose remakes are stopped.
     work: list[str]
     remakes: list[str]
+    # Each paused work's seconds until its pause ends, or lineage.FOREVER until someone resumes it (Robert,
+    # Dec 21): the reader ends it by its own clock, since an end passing moves no mark. Older readers leave
+    # it alone.
+    ends_in: dict[str, int] = Field(default_factory=dict)
 
 
 class ReaderChanges(BaseModel):

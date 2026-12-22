@@ -1185,6 +1185,9 @@ export interface Producer {
   /** Admins only. */
   paused_by: string | null;
   paused_at: string | null;
+  /** How long its pause has left: 0 running, FOREVER until someone resumes it, else seconds. Older servers
+   * leave it out. */
+  ends_in?: number;
   /** Why its work waits now: its AI job is off, or has no machine (or none online). */
   waiting: string | null;
   /** What its work grows with: seconds of video, or clips. */
@@ -1280,6 +1283,10 @@ export interface SchedulerStatus {
   gpu_hold: number;
   /** The account's pause state, derived from its switches and its libraries' scans: none paused, some, or all. */
   state: "running" | "partly" | "paused";
+  /** Pause all is on, and how long it has left: 0 off, FOREVER until someone resumes it, else seconds as this
+   * was read (count down by this browser's clock: the server's needn't agree). */
+  paused_all?: boolean;
+  ends_in?: number;
   /** Every pause switch: Upkeep, then each producer the scheduler makes. */
   switches: PauseSwitch[];
   /** Each library (not in the trash): who reads it and its own Scans pause. Older servers leave it out. */
@@ -1296,6 +1303,9 @@ export interface PauseSwitch {
   /** Admins only. */
   paused_by: string | null;
   paused_at: string | null;
+  /** How long its pause (its own, or Pause all's) has left: 0 running, FOREVER until someone resumes it, else
+   * seconds. */
+  ends_in?: number;
   /** Why its work waits, as a producer's row says it. */
   waits?: ProducerWait[];
 }
@@ -1314,6 +1324,9 @@ export interface LibraryScans {
   /** Admins only. */
   paused_by: string | null;
   paused_at: string | null;
+  /** How long its pause (its own, or Pause all's) has left: 0 running, FOREVER until someone resumes it, else
+   * seconds. */
+  ends_in?: number;
   /** Why its scans wait: they keep failing. */
   waits?: ProducerWait[];
 }
@@ -1690,10 +1703,16 @@ export async function resumeRedo(artifact: string): Promise<void> {
   await apiFetch<void>(apiPath`/producers/${artifact}/resume`, { method: "POST", body: { scope: "redo" } });
 }
 
-/** Pause one switch's work ("upkeep" or a producer's artifact), or "all" (admins). The target is
- * always named. What's running finishes. 409 not_scheduled for what scans make (a library's scans pause it). */
+/** A pause until someone resumes it, as the API says it (Robert, Dec 21: "int.max is forever"): minutes when
+ * pausing, seconds in ends_in. One number, never a flag beside it; taken at its word it's still ~4,000 years. */
+export const FOREVER = 2 ** 31 - 1;
+
+/** Pause one switch's work ("upkeep" or a producer's artifact), or "all" (admins), until someone resumes it.
+ * The target is always named. What's running finishes. 409 not_scheduled for what scans make (a library's scans
+ * pause it). */
 export async function pauseProcessing(target: string): Promise<void> {
-  await apiFetch<void>(apiPath`/producers/${target}/pause`, { method: "POST", body: { scope: "work" } });
+  await apiFetch<void>(apiPath`/producers/${target}/pause`, {
+    method: "POST", body: { scope: "work", minutes: FOREVER } });
 }
 
 /** Resume one switch's work, or "all" (admins). */
@@ -1701,11 +1720,11 @@ export async function resumeProcessing(target: string): Promise<void> {
   await apiFetch<void>(apiPath`/producers/${target}/resume`, { method: "POST", body: { scope: "work" } });
 }
 
-/** Pause these libraries' scans, or every library's ("all", named, never inferred) (admins): no new or
- * changed files are found in them; everything else goes on. */
+/** Pause these libraries' scans, or every library's ("all", named, never inferred) (admins), until someone
+ * resumes them: no new or changed files are found in them; everything else goes on. */
 export async function pauseScans(libraries: string[] | "all"): Promise<void> {
   await apiFetch<void>(`/libraries/scans/pause`, {
-    method: "POST", body: libraries === "all" ? { all: true } : { library_ids: libraries } });
+    method: "POST", body: { ...(libraries === "all" ? { all: true } : { library_ids: libraries }), minutes: FOREVER } });
 }
 
 /** Scan these libraries again, or every library (admins). */

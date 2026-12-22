@@ -89,6 +89,7 @@ class Device:
         self.libraries: dict[str, dict] = {}  # those it reads, as its latest check-in heard them
         self.marks: dict[str, int] = {}  # each one's mark, as last fetched
         self.told: dict[str, dict] = {}  # each one's reader-changes
+        self.told_at: dict[str, float] = {}  # when each one's were fetched, by its clock (a pause's end)
         self.reached: dict[str, Any] = {}  # each one's originals here at the latest look (None: not here)
         self.to_send: dict[str, tuple[int, int]] = {}  # what each one's latest scan has left to send
         self.scanning: str | None = None
@@ -140,6 +141,7 @@ class Device:
                 if library_id not in self.libraries:  # gone: another reader's now, or in the trash
                     self.marks.pop(library_id, None)
                     self.told.pop(library_id, None)
+                    self.told_at.pop(library_id, None)
                     self.reached.pop(library_id, None)
                     self.to_send.pop(library_id, None)
             for library_id, library in self.libraries.items():
@@ -150,6 +152,7 @@ class Device:
                     changes = self.client.get(f"/v1/libraries/{library_id}/reader-changes",
                                               params={"since": self.marks.get(library_id, 0)}).json()
                     self.told[library_id] = changes
+                    self.told_at[library_id] = self._clock()
                     self.producers.told(changes.get("made_with") or {})
                     self.marks[library_id] = changes["mark"]
             return list(answer.get("gone") or [])
@@ -216,8 +219,7 @@ class Device:
             for library_id in list(self.libraries):
                 if self.reached.get(library_id) is None:
                     continue
-                paused = (self.told.get(library_id) or {}).get("paused") or {}
-                held = _ids(paused.get("work")) | (_ids(paused.get("remakes")) if field == "remakes" else set())
+                held = self.paused_work(library_id) | (self.stopped_remakes(library_id) if field == "remakes" else set())
                 for page in self._pages(library_id):
                     for artifact in ORDER:
                         if self.stopping.is_set():
@@ -232,6 +234,20 @@ class Device:
                             return done
         self.failures.flush()
         return done
+
+    def paused_work(self, library_id: str) -> set[str]:
+        """What of the library's work is paused now, as its latest reader-changes said: less what's paused
+        for a while whose time is up by this machine's clock since they were fetched (an end passing moves
+        no mark, so nothing new would be fetched). One until someone resumes it says lineage.FOREVER: 68
+        years of seconds, which this clock never reaches."""
+        paused = (self.told.get(library_id) or {}).get("paused") or {}
+        ends_in = paused.get("ends_in") or {}
+        since = self._clock() - self.told_at.get(library_id, self._clock())
+        return {a for a in _ids(paused.get("work")) if a not in ends_in or since < float(ends_in[a])}
+
+    def stopped_remakes(self, library_id: str) -> set[str]:
+        """The producers whose remakes are stopped in the library, as its latest reader-changes said."""
+        return _ids(((self.told.get(library_id) or {}).get("paused") or {}).get("remakes"))
 
     def scan_due(self) -> bool:
         """A scan of a library it reads is due: a full scan's time has come,

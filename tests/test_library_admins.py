@@ -24,6 +24,7 @@ from typer.testing import CliRunner
 from src.client.cli.client import LumiverbClient
 from src.client.cli.main import app as cli_app
 from src.server.config import get_settings
+from src.shared.producers import FOREVER
 from tests.test_library_access import PASSWORD, _key, _person
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
     File,
@@ -98,15 +99,15 @@ def test_a_librarys_admin_runs_their_library_and_nothing_else(env, team):
     assert _ok(env.client.get(f"/v1/libraries/{team.a}", headers=team.lead))["private"] is True
     _ok(env.client.patch(f"/v1/libraries/{team.a}", json={"infer_location": True}, headers=team.lead))
     assert _ok(env.client.get(f"/v1/libraries/{team.a}", headers=team.lead))["infer_location"] is True
-    _ok(env.client.post("/v1/libraries/scans/pause", json={"library_ids": [team.a]}, headers=team.lead), 204)
+    _ok(env.client.post("/v1/libraries/scans/pause", json={"library_ids": [team.a], "minutes": FOREVER}, headers=team.lead), 204)
     _ok(env.client.post("/v1/libraries/scans/resume", json={"library_ids": [team.a]}, headers=team.lead), 204)
 
     for r in (env.client.get(f"/v1/libraries/{team.b}/people", headers=team.lead),
               _role(env, team.b, team.member_id, "none", team.lead),
               env.client.patch(f"/v1/libraries/{team.b}", json={"private": True}, headers=team.lead),
               env.client.patch(f"/v1/libraries/{team.b}", json={"infer_location": True}, headers=team.lead),
-              env.client.post("/v1/libraries/scans/pause", json={"library_ids": [team.a, team.b]}, headers=team.lead),
-              env.client.post("/v1/libraries/scans/pause", json={"all": True}, headers=team.lead)):
+              env.client.post("/v1/libraries/scans/pause", json={"library_ids": [team.a, team.b], "minutes": FOREVER}, headers=team.lead),
+              env.client.post("/v1/libraries/scans/pause", json={"all": True, "minutes": FOREVER}, headers=team.lead)):
         _error(r, 403, "library_admin_required")
     # Not its editors' either.
     assert env.client.patch(f"/v1/libraries/{team.a}", json={"infer_location": False},

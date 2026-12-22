@@ -23,6 +23,20 @@ struct MenuBarView: View {
                 await appState.tryRestoreSession()
             }
         }
+        // The server's processing (admins): read when the menu opens, and every 30 seconds while
+        // something is paused, so a pause that ends by itself is seen to.
+        .onAppear {
+            Task { await appState.refreshProcessing() }
+        }
+        .task(id: appState.currentUser?.userId) {
+            await appState.refreshProcessing()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if appState.processing?.anyPaused == true {
+                    await appState.refreshProcessing()
+                }
+            }
+        }
     }
 
     // MARK: - Authenticated
@@ -63,6 +77,11 @@ struct MenuBarView: View {
             }
         }
 
+        if ProcessingPause.canPause(appState.currentUser) {
+            Divider()
+            processingSection
+        }
+
         Divider()
 
         Button("Open Lumiverb") {
@@ -86,6 +105,56 @@ struct MenuBarView: View {
             NSApplication.shared.terminate(nil)
         }
         .keyboardShortcut("q")
+    }
+
+    // MARK: - Pausing the server's processing (admins)
+
+    /// "I need you to pause for 2 hours" (Robert): everything the server does, paused until
+    /// someone resumes it or for a while, then on again by itself, as in Google Drive. The server
+    /// keeps the time, so it resumes even if this Mac sleeps or the app quits.
+    @ViewBuilder
+    private var processingSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let status = appState.processing {
+                Text(status.line(readAt: appState.processingReadAt))
+                    .accessibilityLabel("Processing: \(status.line(readAt: appState.processingReadAt))")
+                if let stays = status.staysPausedLine {
+                    Text(stays)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else if appState.processingError == nil {
+                Text("Processing: reading…")
+                    .foregroundColor(.secondary)
+            }
+            if let error = appState.processingError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundColor(.red)
+            }
+        }
+
+        Button("Pause \(ProcessingPause.computerName(serverURL: appState.serverURL)) for 2 hours") {
+            Task { await appState.pauseProcessing(minutes: ProcessingPause.usualMinutes) }
+        }
+
+        Menu("Pause…") {
+            ForEach(Array(ProcessingPause.choices().enumerated()), id: \.offset) { index, choice in
+                Button(choice.label) {
+                    // How long, from when it's chosen: the menu may have been open a while.
+                    let now = ProcessingPause.choices()
+                    let minutes = index < now.count ? now[index].minutes : choice.minutes
+                    Task { await appState.pauseProcessing(minutes: minutes) }
+                }
+            }
+        }
+        .fixedSize()
+
+        if appState.processing?.anyPaused == true {
+            Button("Resume") {
+                Task { await appState.resumeProcessing() }
+            }
+        }
     }
 
     // MARK: - Unauthenticated

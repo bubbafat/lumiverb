@@ -56,6 +56,12 @@ ARTIFACTS: tuple[str, ...] = LiveSeq(registry)  # type: ignore[assignment]
 PAUSE_ALL = "all"
 PAUSE_SCANS = "scans"
 PAUSE_UPKEEP = "upkeep"
+# A pause until someone resumes it, said as a number (Robert, Dec 21: "it's basically minutes to pause and
+# int.max is forever and anything less is minutes remaining"): 2**31 - 1, the same in every language's int.
+# Minutes when pausing, seconds when read (ends_in): one number, never a flag beside it or a missing value
+# ("if forever==true" bugs), and never 0, which reads as running. Taken at its word it's still forever:
+# about 4,000 years of minutes, 68 of seconds ("even if we're wrong we're right").
+FOREVER = 2**31 - 1
 assert not {PAUSE_ALL, PAUSE_SCANS, PAUSE_UPKEEP} & set(PRODUCERS), "a producer can't be named all, scans or upkeep"
 
 

@@ -27,7 +27,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator, model_serializer
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 from sqlmodel import Session
 
 from src.producers.names import now_called
@@ -41,7 +41,7 @@ from src.server.api.dependencies import (
     require_tenant_admin,
 )
 from src.server.api.devices import may_call
-from src.server.api.errors import ConflictError
+from src.server.api.errors import ApiError, ConflictError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS
 from src.server.api.routers.libraries import CheckedIn
@@ -229,10 +229,12 @@ class ProducerItem(BaseModel):
     redo_stopped: bool = False
     redo_stopped_by: str | None = None  # admins only
     redo_stopped_at: datetime | None = None
-    # An admin paused it: nothing more of it starts until it's resumed (what's running finishes).
+    # An admin paused it: nothing more of it starts until it's resumed (what's running finishes), or
+    # until its time is up. ends_in: 0 running, lineage.FOREVER until someone resumes it, else seconds left.
     paused: bool = False
     paused_by: str | None = None  # admins only
     paused_at: datetime | None = None
+    ends_in: int = 0
     # Why its work waits now (its AI job has no machine, none online, or is
     # off), in a sentence: waits says it too (ai_machines), with every other reason.
     waiting: str | None = None
@@ -381,7 +383,7 @@ def _with_state(item: ProducerItem, paused: lineage.Pauses, admin: bool) -> Prod
         item.redo_stopped_by = redo["paused_by"] if admin else None
         item.new_version = redo["paused_by"] is None  # lineage.hold_new_version, hold_new_defaults
     if (pause := paused.work.get(item.artifact)) is not None:
-        item.paused, item.paused_at = True, pause["paused_at"]
+        item.paused, item.paused_at, item.ends_in = True, pause["paused_at"], lineage.ends_in(pause)
         item.paused_by = pause["paused_by"] if admin else None
     return item
 
@@ -542,6 +544,19 @@ class PauseIn(BaseModel):
     # stale); "redo": a producer's redo alone (its stale clips wait; what's
     # missing is still made). Named, never inferred.
     scope: Literal["work", "redo"]
+    # How long a pause of work lasts (Robert, Dec 21: "full, permanent, pause and timed pause"), always
+    # said when pausing work: 1 to lineage.MOST_MINUTES, or lineage.FOREVER until someone resumes it.
+    # Pausing again sets the new one. Resuming takes none; a redo is stopped until someone resumes it,
+    # so minutes with scope redo is a 422.
+    minutes: int | None = None
+
+    @model_validator(mode="after")
+    def _minutes(self) -> PauseIn:
+        if self.minutes is not None:
+            if self.scope != "work":
+                raise ValueError("a redo is stopped until someone resumes it: it takes no minutes")
+            lineage.check_minutes(self.minutes)
+        return self
 
 
 def _targets(target: str, scope: str) -> list[str]:
@@ -591,12 +606,19 @@ def pause_switch(
     /v1/libraries/scans/pause. Scope redo: a producer's
     stale clips stay as they are until it's resumed (Remake), or a change of
     its settings or model says to remake them (what's missing is still made). What's running finishes. Again is
-    fine: who paused first stays."""
-    if target == PAUSE_ALL and body.scope == lineage.WORK:
-        lineage.pause_everything(session, by=user_id)
+    fine: who paused first stays. minutes (work only, always said): it ends by itself then, as if resumed, or
+    with lineage.FOREVER when someone resumes it; pausing again takes the new choice, as in Google Drive."""
+    everything = target == PAUSE_ALL and body.scope == lineage.WORK
+    names = [] if everything else _targets(target, body.scope)  # which, first: how long is about those
+    if body.scope == lineage.WORK and body.minutes is None:
+        raise ApiError(422, "minutes_required", "Say how long: minutes, 1 to "
+                       f"{lineage.MOST_MINUTES}, or {lineage.FOREVER} until someone resumes it.")
+    until = lineage.ends(body.minutes) if body.minutes is not None else None
+    if everything:
+        lineage.pause_everything(session, by=user_id, until=until)
     else:
-        for name in _targets(target, body.scope):
-            lineage.pause(session, name, body.scope, by=user_id)
+        for name in names:
+            lineage.pause(session, name, body.scope, by=user_id, until=until)
     session.commit()
 
 
@@ -658,6 +680,7 @@ class PauseSwitch(BaseModel):
     paused: bool = False
     paused_by: str | None = None  # admins only
     paused_at: datetime | None = None
+    ends_in: int = 0  # 0 running, lineage.FOREVER until someone resumes it, else seconds left
     # Why its work waits, as a producer's row says it (src/shared/waits.py).
     waits: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -675,6 +698,7 @@ class LibraryScans(BaseModel):
     paused: bool = False
     paused_by: str | None = None  # admins only
     paused_at: datetime | None = None
+    ends_in: int = 0  # 0 running, lineage.FOREVER until someone resumes it, else seconds left
     # Why its scans wait (src/shared/waits.py): its scans keep failing
     # (producer_waits.scan_waits).
     waits: list[dict[str, Any]] = Field(default_factory=list)
@@ -734,6 +758,12 @@ class SchedulerStatus(BaseModel):
     # scans (Robert, Oct 9): "running" (none paused: green), "partly" (some:
     # yellow), "paused" (all: red).
     state: Literal["running", "partly", "paused"] = "running"
+    # Pause all is on (every switch and every library's scans, those added later too), and its one
+    # number: 0 off, lineage.FOREVER until someone resumes it, else the seconds left as this was read (a
+    # client counts down by its own clock, so the two clocks needn't agree). A switch or library paused
+    # on its own keeps its own pause and end.
+    paused_all: bool = False
+    ends_in: int = 0
     # Every pause switch: Upkeep, then each producer the scheduler makes.
     switches: list[PauseSwitch] = Field(default_factory=list)
     # Each library (not in the trash): who reads it, and its Scans pause.
@@ -809,7 +839,7 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
 
     now = utcnow()
     status = read_status(session, now)
-    paused, admin = lineage.pauses(session), _admin(request)
+    paused, admin = lineage.pauses(session, now), _admin(request)
     held = paused.work
     from src.server import check_ins
     from src.server.api.routers.libraries import checked_in_of
@@ -822,15 +852,19 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
     failing = scan_waits(session, status, visible)
     status.state = pause_state(set(held), libraries_paused=sum(1 for lib in libraries if paused.scans_paused(lib[0])),
                                libraries=len(libraries))
+    status.paused_all = paused.everything
+    status.ends_in = lineage.ends_in({"paused_until": paused.until} if paused.everything else None, now)
     status.switches = [
         PauseSwitch(target=t, title=SWITCH_TITLES.get(t) or PRODUCERS[t].title, paused=t in held,
                     paused_at=held[t]["paused_at"] if t in held else None,
+                    ends_in=lineage.ends_in(held.get(t), now),
                     paused_by=held[t]["paused_by"] if t in held and admin else None)
         for t in pause_targets()]
     status.libraries = [
         LibraryScans(library_id=library_id, name=name, reader=reader, reader_name=names.get(reader),
                      checked_in=checked_in_of(checked.get(library_id)), paused=paused.scans_paused(library_id),
                      paused_at=paused.libraries.get(library_id, {}).get("paused_at"),
+                     ends_in=lineage.ends_in(paused.libraries.get(library_id), now),
                      paused_by=paused.libraries.get(library_id, {}).get("paused_by") if admin else None,
                      waits=[w for w in failing if w["library_id"] == library_id])
         for library_id, name, reader in libraries]

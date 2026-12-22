@@ -34,6 +34,7 @@ from sqlalchemy import bindparam, create_engine, text
 from sqlmodel import Session
 from testcontainers.postgres import PostgresContainer
 
+from src.shared.producers import FOREVER
 from tests.clips import make_clip
 from tests.conftest import PG_IMAGE, _ensure_psycopg2
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
@@ -506,7 +507,7 @@ def test_an_account_made_today_goes_down_and_up_as_it_was(env, data_dir):
         s.execute(text("INSERT INTO producer_pauses (target, scope, paused_by, paused_at) VALUES"
                        " ('my-facts', 'work', 'usr_1', now())"))
         s.commit()
-    assert client.post(f"/v1/producers/{TEXT}/pause", json={"scope": "work"}, headers=headers).status_code == 204
+    assert client.post(f"/v1/producers/{TEXT}/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
 
     video = _ingest_with(lib, "video.mov", vsha := _sha(), media_type="video")
     with _db(lib) as s:
