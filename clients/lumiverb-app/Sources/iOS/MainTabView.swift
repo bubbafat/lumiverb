@@ -4,6 +4,10 @@ import LumiverbKit
 /// Post-login root view. Tab bar mirrors Google Photos layout:
 /// Libraries (photo grid), Collections, People, Search, Settings.
 ///
+/// Trying the demo (`iOSAppState.isDemo`), a session that may only read,
+/// leaves out Collections and every control that changes something
+/// (`\.readsOnly`), as the web app does.
+///
 /// Owns the shared `BrowseState` and injects the cache bundle +
 /// collections state into the SwiftUI environment so all descendant
 /// views can read them via `@Environment`.
@@ -45,27 +49,29 @@ struct MainTabView: View {
                 Label("Photos", systemImage: "photo.fill")
             }
 
-            NavigationStack {
-                CollectionsListView(
-                    collectionsState: collectionsState,
-                    client: appState.client,
-                    showFavoritesLink: true
-                )
-                .navigationTitle("Collections")
-                .navigationDestination(for: FavoritesDestination.self) { _ in
-                    FavoritesView(appState: appState, browseState: browseState)
-                }
-                .navigationDestination(for: CollectionDetailRoute.self) { route in
-                    CollectionDetailDestinationView(
-                        route: route,
+            if !appState.isDemo {
+                NavigationStack {
+                    CollectionsListView(
                         collectionsState: collectionsState,
-                        browseState: browseState,
-                        client: appState.client
+                        client: appState.client,
+                        showFavoritesLink: true
                     )
+                    .navigationTitle("Collections")
+                    .navigationDestination(for: FavoritesDestination.self) { _ in
+                        FavoritesView(appState: appState, browseState: browseState)
+                    }
+                    .navigationDestination(for: CollectionDetailRoute.self) { route in
+                        CollectionDetailDestinationView(
+                            route: route,
+                            collectionsState: collectionsState,
+                            browseState: browseState,
+                            client: appState.client
+                        )
+                    }
                 }
-            }
-            .tabItem {
-                Label("Collections", systemImage: "rectangle.stack.fill")
+                .tabItem {
+                    Label("Collections", systemImage: "rectangle.stack.fill")
+                }
             }
 
             // PeopleView wraps itself in a NavigationStack — don't
@@ -74,7 +80,8 @@ struct MainTabView: View {
                 peopleState: peopleState,
                 browseState: browseState,
                 client: appState.client,
-                clusterReviewState: clusterReviewState
+                // Naming faces changes something: not in the demo.
+                clusterReviewState: appState.isDemo ? nil : clusterReviewState
             )
             .tabItem {
                 Label("People", systemImage: "person.2.fill")
@@ -100,6 +107,7 @@ struct MainTabView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .environment(\.readsOnly, appState.isDemo)
         .environment(\.cacheBundle, cacheBundle)
         .environment(\.collectionsState, collectionsState)
         .environmentObject(networkMonitor)
@@ -109,6 +117,7 @@ struct MainTabView: View {
         // and nothing would happen).
         .fullScreenCover(isPresented: lightboxBinding) {
             iOSLightboxView(browseState: browseState, client: appState.client)
+                .environment(\.readsOnly, appState.isDemo)
         }
     }
 

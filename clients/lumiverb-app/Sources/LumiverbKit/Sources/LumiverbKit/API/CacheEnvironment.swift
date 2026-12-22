@@ -68,3 +68,18 @@ public extension EnvironmentValues {
         set { self[CollectionsStateKey.self] = newValue }
     }
 }
+
+// MARK: - Reads only
+
+private struct ReadsOnlyKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    /// The session may only read (trying a demo server, `CurrentUser.demo`):
+    /// views leave out the controls that change something.
+    var readsOnly: Bool {
+        get { self[ReadsOnlyKey.self] }
+        set { self[ReadsOnlyKey.self] = newValue }
+    }
+}

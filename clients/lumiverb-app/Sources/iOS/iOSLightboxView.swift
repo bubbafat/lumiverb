@@ -101,16 +101,18 @@ struct iOSLightboxView: View {
                         .foregroundColor(showFaces ? .accentColor : .white)
                 }
 
-                Button {
-                    var updated = browseState.currentRating
-                    updated.favorite.toggle()
-                    browseState.currentRating = updated
-                    browseState.updateCurrentRating(
-                        RatingUpdateBody(favorite: updated.favorite)
-                    )
-                } label: {
-                    Image(systemName: browseState.currentRating.favorite ? "star.fill" : "star")
-                        .foregroundColor(browseState.currentRating.favorite ? .yellow : .white)
+                if !readsOnly {
+                    Button {
+                        var updated = browseState.currentRating
+                        updated.favorite.toggle()
+                        browseState.currentRating = updated
+                        browseState.updateCurrentRating(
+                            RatingUpdateBody(favorite: updated.favorite)
+                        )
+                    } label: {
+                        Image(systemName: browseState.currentRating.favorite ? "star.fill" : "star")
+                            .foregroundColor(browseState.currentRating.favorite ? .yellow : .white)
+                    }
                 }
 
                 Button { showDetails = true } label: {
@@ -126,6 +128,7 @@ struct iOSLightboxView: View {
     // MARK: - Image area
 
     @State private var showFaces = false
+    @Environment(\.readsOnly) private var readsOnly
 
     @ViewBuilder
     private var imageArea: some View {
@@ -174,11 +177,13 @@ struct iOSLightboxView: View {
             ) {
                 Task { await prepareShare() }
             }
-            bottomButton("Add to", systemImage: "plus.rectangle.on.folder") {
-                // TODO: add to collection
-            }
-            bottomButton("Trash", systemImage: "trash") {
-                // TODO: trash asset
+            if !readsOnly {
+                bottomButton("Add to", systemImage: "plus.rectangle.on.folder") {
+                    // TODO: add to collection
+                }
+                bottomButton("Trash", systemImage: "trash") {
+                    // TODO: trash asset
+                }
             }
         }
         .padding(.horizontal, 16)

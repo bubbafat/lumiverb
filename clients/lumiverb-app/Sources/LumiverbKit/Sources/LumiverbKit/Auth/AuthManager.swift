@@ -30,9 +30,31 @@ struct RefreshResponse: Decodable {
 /// token. The JWT has an `exp` (access expiry, ~1 hour) and a `refresh_exp`
 /// (refresh window, ~7 days). To refresh, send the expired JWT in the
 /// Authorization header to `POST /v1/auth/refresh`.
+///
+/// Each server's token is kept under its own key (`tokenKey(for:)`), so a
+/// token is only ever sent to the server it came from.
 public actor AuthManager {
     private let client: APIClient
     private let tokenStore: any TokenStore
+
+    /// Where this server's token is kept in `tokenStore`.
+    public nonisolated let tokenKey: String
+
+    /// The one key every server's token shared before each had its own.
+    /// A token found there may have come from another server than the one
+    /// now chosen, so it's dropped, never sent (`restoreSession`).
+    static let legacyTokenKey = "accessToken"
+
+    /// How long a sign-out waits for the server before giving up.
+    static let signOutTimeout: TimeInterval = 5
+
+    /// The key a server's token is kept under.
+    public static func tokenKey(for serverURL: URL) -> String {
+        "accessToken@" + serverURL.absoluteString
+    }
+
+    /// Called when the server won't renew the session (see `performRefresh`).
+    private var sessionEndedHandler: (@Sendable () async -> Void)?
 
     /// In-memory copy of the persisted token, populated on login,
     /// restoreSession, and refresh. The legacy macOS keychain used to
@@ -55,6 +77,7 @@ public actor AuthManager {
     public init(client: APIClient, tokenStore: any TokenStore = FileTokenStore()) {
         self.client = client
         self.tokenStore = tokenStore
+        self.tokenKey = Self.tokenKey(for: client.baseURL)
 
         // Wire up auto-refresh: when APIClient gets a 401, it calls this
         let authManager = self
@@ -73,10 +96,29 @@ public actor AuthManager {
         let response: LoginResponse = try await client.postUnauthenticated(
             "/v1/auth/login", body: body
         )
+        try await accept(response.accessToken)
+    }
 
-        await client.setAccessToken(response.accessToken)
-        try tokenStore.save(key: "accessToken", value: response.accessToken)
-        cachedToken = response.accessToken
+    /// Try a demo server as its viewer, with no password
+    /// (`POST /v1/auth/demo`, src/server/demo.py): a session that may only
+    /// read, which `/v1/me` marks `demo`. A server without a demo, or whose
+    /// demo is off, answers 404 (`APIError.serverError`).
+    public func loginAsDemo() async throws {
+        let response: LoginResponse = try await client.postUnauthenticated("/v1/auth/demo")
+        try await accept(response.accessToken)
+    }
+
+    private func accept(_ token: String) async throws {
+        await client.setAccessToken(token)
+        try tokenStore.save(key: tokenKey, value: token)
+        cachedToken = token
+    }
+
+    /// Called, once the token is forgotten, when the server won't renew the
+    /// session: past its refresh window, signed out elsewhere, or a demo that
+    /// was turned off. Not for a sign-out, nor when the server can't be reached.
+    public func setSessionEndedHandler(_ handler: @escaping @Sendable () async -> Void) {
+        sessionEndedHandler = handler
     }
 
     /// Refresh the access token by sending the current (possibly expired) JWT.
@@ -110,7 +152,7 @@ public actor AuthManager {
         let currentToken: String
         if let cached = cachedToken {
             currentToken = cached
-        } else if let read = try? tokenStore.read(key: "accessToken") {
+        } else if let read = try? tokenStore.read(key: tokenKey) {
             cachedToken = read
             currentToken = read
         } else {
@@ -126,18 +168,36 @@ public actor AuthManager {
                 token: currentToken
             )
             await client.setAccessToken(response.accessToken)
-            try tokenStore.save(key: "accessToken", value: response.accessToken)
+            try tokenStore.save(key: tokenKey, value: response.accessToken)
             cachedToken = response.accessToken
             return true
-        } catch {
+        } catch APIError.unauthorized {
+            // The server won't renew it, so the session is over, unless a
+            // sign-out or a new sign-in replaced the token meanwhile.
+            if cachedToken == currentToken {
+                await endSession()
+            }
             return false
+        } catch {
+            // Offline, or a server error: the session may still be good later.
+            return false
+        }
+    }
+
+    private func endSession() async {
+        await client.setAccessToken(nil)
+        cachedToken = nil
+        try? tokenStore.delete(key: tokenKey)
+        if let sessionEndedHandler {
+            await sessionEndedHandler()
         }
     }
 
     /// Restore a previous session from the token store. Returns `true` if a token
     /// was found and set on the client.
     public func restoreSession() async -> Bool {
-        guard let token = try? tokenStore.read(key: "accessToken") else {
+        try? tokenStore.delete(key: Self.legacyTokenKey)
+        guard let token = try? tokenStore.read(key: tokenKey) else {
             return false
         }
         cachedToken = token
@@ -145,16 +205,27 @@ public actor AuthManager {
         return true
     }
 
-    /// Clear all stored tokens and reset the client.
-    public func logout() async {
+    /// Sign out: forget this server's token here at once, then tell the
+    /// server, so the token can't be used again (it would otherwise stay
+    /// good for the rest of its refresh window). The returned task is that
+    /// sign-out: it gives up after `signOutTimeout` seconds, its failure
+    /// changes nothing here, and nobody needs to wait for it.
+    @discardableResult
+    public func logout() async -> Task<Void, Never>? {
+        let token = cachedToken ?? (try? tokenStore.read(key: tokenKey))
         await client.setAccessToken(nil)
         cachedToken = nil
-        try? tokenStore.delete(key: "accessToken")
+        try? tokenStore.delete(key: tokenKey)
+        guard let token else { return nil }
+        let client = self.client
+        return Task {
+            try? await client.signOut(token: token, timeout: Self.signOutTimeout)
+        }
     }
 
     /// Whether we have a stored token (may be expired).
     public func hasStoredCredentials() -> Bool {
         if cachedToken != nil { return true }
-        return (try? tokenStore.read(key: "accessToken")) != nil
+        return (try? tokenStore.read(key: tokenKey)) != nil
     }
 }

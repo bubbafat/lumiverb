@@ -61,4 +61,15 @@ final class CurrentUserTests: XCTestCase {
         let user = try decoder.decode(CurrentUser.self, from: json)
         XCTAssertEqual(user.displayName, "admin")
     }
+
+    func testDemoSession() throws {
+        let json = #"{"user_id": "usr_1", "email": "demo@example.com", "role": "viewer", "demo": true}"#
+        let user = try decoder.decode(CurrentUser.self, from: Data(json.utf8))
+        XCTAssertTrue(user.demo)
+    }
+
+    func testNotADemoWhenServerLeavesItOut() throws {
+        let user = try decoder.decode(CurrentUser.self, from: Data(#"{"role": "admin"}"#.utf8))
+        XCTAssertFalse(user.demo)
+    }
 }

@@ -147,7 +147,7 @@ final class AuthManagerTests: XCTestCase {
         try await auth.login(email: "user@test.com", password: "secret123")
 
         // Token stored in keychain
-        XCTAssertEqual(tokenStore.peek(key: "accessToken"), "jwt_abc")
+        XCTAssertEqual(tokenStore.peek(key: auth.tokenKey), "jwt_abc")
 
         // Token set on client
         let clientToken = await client.currentToken()
@@ -181,14 +181,14 @@ final class AuthManagerTests: XCTestCase {
         }
 
         // Token should NOT be stored
-        XCTAssertNil(tokenStore.peek(key: "accessToken"))
+        XCTAssertNil(tokenStore.peek(key: auth.tokenKey))
     }
 
     // MARK: - Refresh
 
     func testRefreshSuccessUpdatesToken() async throws {
         // Pre-store an expired token
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
 
         MockURLProtocol.requestHandler = { request in
             XCTAssertEqual(request.url?.path, "/v1/auth/refresh")
@@ -206,14 +206,18 @@ final class AuthManagerTests: XCTestCase {
 
         let success = await auth.refresh()
         XCTAssertTrue(success)
-        XCTAssertEqual(tokenStore.peek(key: "accessToken"), "fresh_jwt")
+        XCTAssertEqual(tokenStore.peek(key: auth.tokenKey), "fresh_jwt")
 
         let clientToken = await client.currentToken()
         XCTAssertEqual(clientToken, "fresh_jwt")
     }
 
-    func testRefreshReturnsFalseOnServerError() async throws {
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+    /// A refresh the server refuses (401) ends the session: the token is
+    /// forgotten and the app told (AuthManagerServerTests covers the rest).
+    func testRefreshRefusedEndsSession() async throws {
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
+        let ended = SendableCounter()
+        await auth.setSessionEndedHandler { ended.increment() }
 
         MockURLProtocol.requestHandler = { request in
             let response = HTTPURLResponse(
@@ -229,8 +233,28 @@ final class AuthManagerTests: XCTestCase {
         let success = await auth.refresh()
         XCTAssertFalse(success)
 
+        XCTAssertNil(tokenStore.peek(key: auth.tokenKey))
+        let clientToken = await client.currentToken()
+        XCTAssertNil(clientToken)
+        XCTAssertEqual(ended.value, 1)
+    }
+
+    /// A server error isn't a refusal: the session may still be good later.
+    func testRefreshReturnsFalseOnServerError() async throws {
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
+        let ended = SendableCounter()
+        await auth.setSessionEndedHandler { ended.increment() }
+
+        MockURLProtocol.requestHandler = { request in
+            jsonResponse(500, json: #"{"error": {"code": "internal", "message": "Oops"}}"#, for: request)
+        }
+
+        let success = await auth.refresh()
+        XCTAssertFalse(success)
+
         // Original token should still be there (not cleared by failed refresh)
-        XCTAssertEqual(tokenStore.peek(key: "accessToken"), "expired_jwt")
+        XCTAssertEqual(tokenStore.peek(key: auth.tokenKey), "expired_jwt")
+        XCTAssertEqual(ended.value, 0)
     }
 
     func testRefreshReturnsFalseWithNoStoredToken() async {
@@ -241,7 +265,7 @@ final class AuthManagerTests: XCTestCase {
     // MARK: - Session restore
 
     func testRestoreSessionSetsTokenFromStore() async throws {
-        try tokenStore.save(key: "accessToken", value: "stored_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "stored_jwt")
 
         let restored = await auth.restoreSession()
         XCTAssertTrue(restored)
@@ -262,12 +286,16 @@ final class AuthManagerTests: XCTestCase {
 
     func testLogoutClearsTokenAndStore() async throws {
         // Set up an authenticated state
-        try tokenStore.save(key: "accessToken", value: "active_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "active_jwt")
         await client.setAccessToken("active_jwt")
+        MockURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
 
-        await auth.logout()
+        // Wait for the server's sign-out too, so it can't land in a later test.
+        await auth.logout()?.value
 
-        XCTAssertNil(tokenStore.peek(key: "accessToken"))
+        XCTAssertNil(tokenStore.peek(key: auth.tokenKey))
         let clientToken = await client.currentToken()
         XCTAssertNil(clientToken)
     }
@@ -278,7 +306,7 @@ final class AuthManagerTests: XCTestCase {
         let before = await auth.hasStoredCredentials()
         XCTAssertFalse(before)
 
-        try tokenStore.save(key: "accessToken", value: "jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "jwt")
 
         let after = await auth.hasStoredCredentials()
         XCTAssertTrue(after)
@@ -289,7 +317,7 @@ final class AuthManagerTests: XCTestCase {
     /// Verifies the exact token used on the retry after a 401 → refresh cycle.
     /// This is the test that catches stale-token-on-retry bugs.
     func testRetryAfterRefreshUsesNewToken() async throws {
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
         await client.setAccessToken("expired_jwt")
 
         // Wait for refresh handler to be wired up
@@ -338,14 +366,14 @@ final class AuthManagerTests: XCTestCase {
         XCTAssertEqual(requests[2].auth, "Bearer fresh_jwt", "Retry MUST use the fresh token")
 
         // Token state should be updated everywhere
-        XCTAssertEqual(tokenStore.peek(key: "accessToken"), "fresh_jwt")
+        XCTAssertEqual(tokenStore.peek(key: auth.tokenKey), "fresh_jwt")
         let clientToken = await client.currentToken()
         XCTAssertEqual(clientToken, "fresh_jwt")
     }
 
     /// Verifies that getData (binary fetch) also retries with the fresh token.
     func testGetDataRetryAfterRefreshUsesNewToken() async throws {
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
         await client.setAccessToken("expired_jwt")
         try await Task.sleep(nanoseconds: 50_000_000)
 
@@ -385,7 +413,7 @@ final class AuthManagerTests: XCTestCase {
 
     /// Verifies that concurrent 401s coalesce into a single refresh call.
     func testConcurrent401sCoalesceIntoSingleRefresh() async throws {
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
         await client.setAccessToken("expired_jwt")
         try await Task.sleep(nanoseconds: 50_000_000)
 
@@ -436,7 +464,7 @@ final class AuthManagerTests: XCTestCase {
     /// a subsequent refresh() must reuse the cached token instead of doing
     /// another keychain.read.
     func testRefreshAfterRestoreSessionDoesNotReReadKeychain() async throws {
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
 
         let restored = await auth.restoreSession()
         XCTAssertTrue(restored)
@@ -460,12 +488,12 @@ final class AuthManagerTests: XCTestCase {
             tokenStore.readCount, 1,
             "refresh after restoreSession must use the cache, not re-read keychain"
         )
-        XCTAssertEqual(tokenStore.peek(key: "accessToken"), "fresh_jwt")
+        XCTAssertEqual(tokenStore.peek(key: auth.tokenKey), "fresh_jwt")
     }
 
     /// hasStoredCredentials() must hit the cache after restoreSession.
     func testHasStoredCredentialsAfterRestoreDoesNotReadKeychain() async throws {
-        try tokenStore.save(key: "accessToken", value: "stored_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "stored_jwt")
 
         _ = await auth.restoreSession()
         XCTAssertEqual(tokenStore.readCount, 1)
@@ -482,7 +510,7 @@ final class AuthManagerTests: XCTestCase {
     /// still work — fall back to a one-shot keychain read and populate the
     /// cache so subsequent operations don't read again.
     func testRefreshFallsBackToKeychainWhenCacheEmpty() async throws {
-        try tokenStore.save(key: "accessToken", value: "expired_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
 
         MockURLProtocol.requestHandler = { request in
             return jsonResponse(200, json: """
@@ -510,10 +538,13 @@ final class AuthManagerTests: XCTestCase {
     /// logout() must clear the in-memory cache, otherwise hasStoredCredentials
     /// would still report `true` after logout.
     func testLogoutClearsCacheNotJustKeychain() async throws {
-        try tokenStore.save(key: "accessToken", value: "stored_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "stored_jwt")
         _ = await auth.restoreSession()
+        MockURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
 
-        await auth.logout()
+        await auth.logout()?.value
 
         let has = await auth.hasStoredCredentials()
         XCTAssertFalse(has, "hasStoredCredentials must return false after logout")
@@ -523,7 +554,7 @@ final class AuthManagerTests: XCTestCase {
 
     func testAutoRefreshWiresUpOnInit() async throws {
         // Pre-store a token for refresh to find
-        try tokenStore.save(key: "accessToken", value: "old_jwt")
+        try tokenStore.save(key: auth.tokenKey, value: "old_jwt")
 
         var callCount = 0
         MockURLProtocol.requestHandler = { request in
@@ -567,6 +598,6 @@ final class AuthManagerTests: XCTestCase {
 
         let libs: [Library] = try await client.get("/v1/libraries")
         XCTAssertEqual(libs.count, 1)
-        XCTAssertEqual(tokenStore.peek(key: "accessToken"), "new_jwt")
+        XCTAssertEqual(tokenStore.peek(key: auth.tokenKey), "new_jwt")
     }
 }

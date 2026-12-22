@@ -26,4 +26,12 @@ public protocol BrowseAppContext: AnyObject {
     /// it as "no results".
     var embeddingModelId: String { get }
     var embeddingModelVersion: String { get }
+
+    /// The session may only read (trying a demo server, `CurrentUser.demo`):
+    /// BrowseState then asks for nothing a demo refuses, such as ratings.
+    var readsOnly: Bool { get }
+}
+
+public extension BrowseAppContext {
+    var readsOnly: Bool { false }
 }
