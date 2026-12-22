@@ -1182,7 +1182,8 @@ export function Lightbox({
             )}
           </div>
 
-          {/* Keyboard hint overlay: not on a touch screen, which has no keys to press */}
+          {/* Keyboard hint overlay: not on a touch screen, which usually has no keys to
+              press (an iPad with a keyboard and no trackpad does, and goes without them). */}
           <div
             className={`absolute bottom-12 inset-x-0 flex justify-center pointer-events-none touch:hidden transition-opacity duration-500 motion-reduce:transition-none ${
               showHints ? "opacity-100" : "opacity-0"

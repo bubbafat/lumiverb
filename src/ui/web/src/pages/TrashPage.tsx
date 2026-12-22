@@ -205,7 +205,7 @@ export default function TrashPage() {
       )}
 
       {selected.size > 0 && (
-        <div className="fixed bottom-safe-offset-20 left-1/2 z-40 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 md:bottom-6">
+        <div className="fixed bottom-safe-offset-20 left-1/2 z-40 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 md:bottom-6 sideways:bottom-safe-offset-12">
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 whitespace-nowrap rounded-xl border border-gray-700 bg-gray-900/95 px-4 py-2.5 shadow-2xl backdrop-blur-xs">
             <span className="text-sm font-medium text-gray-300">{selected.size} selected</span>
             <button

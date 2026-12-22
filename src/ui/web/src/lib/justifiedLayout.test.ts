@@ -51,6 +51,16 @@ describe("justified rows", () => {
     expect(rowWidth(rows[0])).toBeLessThan(702);
   });
 
+  it("weigh a stretch as drawn, capped, against shrinking (table review)", () => {
+    // At the largest zoom, an upright photo (0.5) then a panorama (3): alone the photo
+    // would stretch to 1404 (3.3x) but is drawn at 630 (1.5x); with the panorama, both
+    // shrink to 199 (0.47x). Drawn at 1.5x is nearer, so it closes alone.
+    const rows = computeJustifiedRows(ar(0.5, 3), 702, 420);
+    expect(rows.map((r) => r.items)).toEqual([[0], [1]]);
+    expect(rows[0].height).toBe(420 * MAX_STRETCH);
+    expect(rows[1].height).toBeCloseTo(702 / 3, 5);
+  });
+
   it("shrink a last row that would be wider than the container, at a large zoom", () => {
     // One 16:9 clip at 420 is 747 wide: the page scrolled sideways on a 702 px grid.
     const rows = computeJustifiedRows(ar(16 / 9), 702, 420);
@@ -70,6 +80,12 @@ describe("justified rows", () => {
             expect(rowWidth(row)).toBeLessThanOrEqual(width + 1e-6);
             expect(row.height).toBeLessThanOrEqual(target * MAX_STRETCH + 1e-6);
             if (i === rows.length - 1) expect(row.height).toBeLessThanOrEqual(target);
+            // No full row under 1/MAX_STRETCH of the target, unless it's one clip
+            // too wide for the grid even alone (clamped to 3, as the layout does).
+            else if (row.height < target / MAX_STRETCH - 1e-6) {
+              expect(row.items).toHaveLength(1);
+              expect(Math.min(items[row.items[0]].aspectRatio, 3) * target).toBeGreaterThan(width);
+            }
           });
         }
       }

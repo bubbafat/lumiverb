@@ -17,7 +17,7 @@ export const MAX_STRETCH = 1.5;
  *
  * When the next clip would overflow a row, the row either closes without it
  * (and is stretched to fill) or takes it too (and shrinks): whichever lands
- * nearer the target height, compared as a ratio. Always closing without it
+ * nearer the target height as drawn, compared as a ratio. Always closing without it
  * stretched a lone 16:9 clip on a 702 px wide grid (a phone held sideways) to
  * 395 px, 1.8 times the 220 target and taller than the screen, where the two
  * side by side are 196. No row is wider than the container, the last one
@@ -73,7 +73,11 @@ export function computeJustifiedRows(
       currentAspectSum += ar;
       continue;
     }
-    const stretched = fillHeight(currentItems.length, currentAspectSum);
+    // Each as it would be drawn: a stretch past MAX_STRETCH is drawn at it.
+    // Compared uncapped, a narrow photo before a panorama at the largest
+    // zoom shrank both to under half the target, where alone it's 1.5x.
+    const stretched = Math.min(fillHeight(currentItems.length, currentAspectSum),
+                               targetRowHeight * MAX_STRETCH);
     const shrunk = fillHeight(nextItems.length, currentAspectSum + ar);
     if (stretched / targetRowHeight <= targetRowHeight / shrunk) {
       pushRow(currentItems, currentAspectSum, false);
