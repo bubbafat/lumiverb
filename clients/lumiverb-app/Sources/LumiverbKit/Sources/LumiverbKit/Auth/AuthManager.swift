@@ -185,6 +185,11 @@ public actor AuthManager {
             try tokenStore.save(key: tokenKey, value: response.accessToken)
             cachedToken = response.accessToken
             await client.setAccessToken(response.accessToken)
+            if cachedToken != response.accessToken {
+                // A sign-out (or sign-in) came in during that wait: the client
+                // follows it, not this token.
+                await client.setAccessToken(cachedToken)
+            }
             return true
         } catch APIError.unauthorized {
             // The server won't renew it, so the session is over, unless a
