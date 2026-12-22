@@ -182,6 +182,27 @@ public actor APIClient {
         return try decoder.decode(T.self, from: data)
     }
 
+    /// `POST /v1/auth/logout` with an explicit token, so the server refuses
+    /// it from then on. Gives up after `timeout` seconds: a sign-out mustn't
+    /// wait long on a server that doesn't answer. Throws unless it's a 2xx.
+    public func signOut(token: String, timeout: TimeInterval) async throws {
+        var urlRequest = URLRequest(url: baseURL.appendingPathComponent("/v1/auth/logout"))
+        urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = timeout
+        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let response: URLResponse
+        do {
+            (_, response) = try await session.data(for: urlRequest)
+        } catch {
+            throw APIError.networkError(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw APIError.serverError(statusCode: status, message: "Sign-out refused")
+        }
+    }
+
     /// POST without requiring an access token (used for login).
     public func postUnauthenticated<T: Decodable>(
         _ path: String,

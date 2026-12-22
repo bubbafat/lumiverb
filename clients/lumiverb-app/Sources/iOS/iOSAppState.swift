@@ -8,72 +8,162 @@ class iOSAppState: ObservableObject {
     @Published var connectionError: String?
     @Published var currentUser: CurrentUser?
     @Published var libraries: [Library] = []
+    /// The server of the session now open.
     @Published var serverURL: String = ""
+    /// What the sign-in screen offers: the demo, then servers signed in to.
+    @Published private(set) var servers: SavedServers
 
     private(set) var client: APIClient?
     private(set) var authManager: AuthManager?
+    private var triedLastSession = false
+
+    /// Trying the demo: a session that may only read (`CurrentUser.demo`).
+    var isDemo: Bool { currentUser?.demo == true }
 
     init() {
-        if let saved = UserDefaults.standard.string(forKey: "serverURL"), !saved.isEmpty {
-            serverURL = saved
-        }
+        servers = SavedServers.load(from: .standard)
+        servers.save(to: .standard)
+        // The token every server shared before each had its own. It may
+        // belong to any server, so it's never sent anywhere.
+        try? KeychainHelper().delete(key: AuthManager.legacyTokenKey)
     }
 
-    func configure(serverURL: String) {
-        guard let url = URL(string: serverURL) else { return }
-        self.serverURL = serverURL
-        UserDefaults.standard.set(serverURL, forKey: "serverURL")
-
-        let newClient = APIClient(baseURL: url)
-        self.client = newClient
+    /// A client for `server` whose token is that server's own: a token is
+    /// only ever sent to the server it came from.
+    private func connection(to server: String) -> (APIClient, AuthManager)? {
+        guard let url = URL(string: server) else { return nil }
+        let client = APIClient(baseURL: url)
         // iOS uses the data-protection keychain (the default on iOS),
         // which never prompts and is the right home for credentials.
         // The macOS app's default `FileTokenStore` is needed only
         // because the legacy macOS keychain prompts for ad-hoc dev
         // builds.
-        self.authManager = AuthManager(client: newClient, tokenStore: KeychainHelper())
+        let auth = AuthManager(client: client, tokenStore: KeychainHelper()) { [weak self] auth in
+            await self?.sessionEnded(auth)
+        }
+        return (client, auth)
     }
 
-    func tryRestoreSession() async {
-        guard let authManager else { return }
+    private func use(_ client: APIClient, _ auth: AuthManager, for server: String) {
+        self.client = client
+        self.authManager = auth
+        self.serverURL = server
+    }
+
+    /// At launch, open the session of the server last signed in to, if
+    /// its token is still here. Sends nothing when there's no token, so a
+    /// fresh install sends nothing to the demo until it's chosen.
+    func restoreLastSession() async {
+        guard !triedLastSession else { return }
+        triedLastSession = true
+        guard let server = servers.lastUsed,
+              case let (client, auth)? = connection(to: server) else { return }
         isConnecting = true
-        let restored = await authManager.restoreSession()
-        if restored {
+        if await auth.restoreSession() {
+            use(client, auth, for: server)
             await fetchUserAndLibraries()
         }
         isConnecting = false
     }
 
-    func login(email: String, password: String) async {
-        guard let authManager else { return }
+    /// Sign in with a password. `server` joins the list only once the
+    /// session works: signed in, and its libraries read.
+    func login(server: String, email: String, password: String) async {
+        await connect(to: server) { auth in
+            try await auth.login(email: email, password: password)
+        }
+    }
+
+    /// Try the demo as its viewer, with no password.
+    func tryTheDemo() async {
+        await connect(to: SavedServers.demo, asDemo: true) { auth in
+            try await auth.loginAsDemo()
+        }
+    }
+
+    private func connect(to server: String, asDemo: Bool = false,
+                         signIn: (AuthManager) async throws -> Void) async {
+        guard case let (client, auth)? = connection(to: server) else {
+            connectionError = "That doesn't look like a server address."
+            return
+        }
         isConnecting = true
         connectionError = nil
+        defer { isConnecting = false }
 
         do {
-            try await authManager.login(email: email, password: password)
-            await fetchUserAndLibraries()
-        } catch let error as APIError {
-            switch error {
-            case .unauthorized:
-                connectionError = "Invalid email or password"
-            case .serverError(_, let message):
-                connectionError = message
-            case .networkError(let message):
-                connectionError = "Connection failed: \(message)"
-            default:
-                connectionError = "Login failed"
-            }
+            try await signIn(auth)
         } catch {
-            connectionError = error.localizedDescription
+            connectionError = Self.message(for: error, asDemo: asDemo)
+            return
         }
-        isConnecting = false
+        use(client, auth, for: server)
+        await fetchUserAndLibraries()
+        if isAuthenticated {
+            servers.signedIn(to: server)
+            servers.save(to: .standard)
+        } else if authManager === auth {
+            // Signed in, but the session doesn't work: don't keep a token
+            // nobody can sign out of from here.
+            let error = connectionError
+            await auth.logout()
+            endSession(message: error)
+        }
     }
 
+    /// Off the list, and signed out of it if a token for it is still here
+    /// (only when the app couldn't reach it at launch).
+    func removeServer(_ server: String) async {
+        servers.remove(server)
+        servers.save(to: .standard)
+        if case let (_, auth)? = connection(to: server) {
+            await auth.logout()
+        }
+    }
+
+    /// Back to the sign-in screen at once. The token is forgotten first; the
+    /// server is told in the background, and isn't waited for
+    /// (`AuthManager.logout`).
     func logout() async {
-        await authManager?.logout()
+        let auth = authManager
+        await auth?.logout()
+        endSession(message: nil)
+    }
+
+    /// The server won't renew the session: past its 7 days, signed out
+    /// elsewhere, or a demo that was turned off.
+    private func sessionEnded(_ auth: AuthManager) {
+        guard auth === authManager else { return }
+        endSession(message: serverURL == SavedServers.demo
+                   ? "Your demo session has ended."
+                   : "Your session has ended. Please sign in again.")
+    }
+
+    private func endSession(message: String?) {
         isAuthenticated = false
         currentUser = nil
         libraries = []
+        client = nil
+        authManager = nil
+        connectionError = message
+        // Another person, or another server, may sign in next.
+        IOSThumbnailDiskCache().removeAll()
+    }
+
+    private static func message(for error: Error, asDemo: Bool) -> String {
+        guard let error = error as? APIError else { return error.localizedDescription }
+        switch error {
+        case .serverError(404, _) where asDemo:
+            return "The demo isn't available right now."
+        case .unauthorized:
+            return "Invalid email or password"
+        case .serverError(_, let message):
+            return message
+        case .networkError(let message):
+            return "Connection failed: \(message)"
+        default:
+            return "Login failed"
+        }
     }
 
     private func fetchUserAndLibraries() async {
@@ -97,9 +187,10 @@ class iOSAppState: ObservableObject {
                 } catch {
                     connectionError = "After refresh: \(error)"
                 }
-            } else {
+            } else if authManager != nil {
                 connectionError = "First attempt: \(firstError)"
             }
+            // authManager nil: the session ended, and said so (sessionEnded).
         }
     }
 }

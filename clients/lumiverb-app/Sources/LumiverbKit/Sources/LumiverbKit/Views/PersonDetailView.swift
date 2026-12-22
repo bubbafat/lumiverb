@@ -18,6 +18,7 @@ struct PersonDetailView: View {
     let client: APIClient?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.readsOnly) private var readsOnly
 
     @State private var showRenameSheet = false
     @State private var showMergeSheet = false
@@ -87,37 +88,40 @@ struct PersonDetailView: View {
         }
         .navigationTitle(current.displayName)
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if peopleState.mode == .active {
-                    Button {
-                        showRenameSheet = true
-                    } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                    .disabled(isPending)
+            // Rename, merge, restore and delete all change something.
+            if !readsOnly {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if peopleState.mode == .active {
+                        Button {
+                            showRenameSheet = true
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        .disabled(isPending)
 
-                    Button {
-                        peopleState.resetMergeSearch()
-                        showMergeSheet = true
-                    } label: {
-                        Label("Merge…", systemImage: "arrow.triangle.merge")
+                        Button {
+                            peopleState.resetMergeSearch()
+                            showMergeSheet = true
+                        } label: {
+                            Label("Merge…", systemImage: "arrow.triangle.merge")
+                        }
+                        .disabled(isPending)
+                    } else {
+                        Button {
+                            showRestoreSheet = true
+                        } label: {
+                            Label("Restore", systemImage: "arrow.uturn.backward.circle")
+                        }
+                        .disabled(isPending)
                     }
-                    .disabled(isPending)
-                } else {
-                    Button {
-                        showRestoreSheet = true
+
+                    Button(role: .destructive) {
+                        confirmDelete = true
                     } label: {
-                        Label("Restore", systemImage: "arrow.uturn.backward.circle")
+                        Label("Delete", systemImage: "trash")
                     }
                     .disabled(isPending)
                 }
-
-                Button(role: .destructive) {
-                    confirmDelete = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-                .disabled(isPending)
             }
         }
         .sheet(isPresented: $showRenameSheet) {

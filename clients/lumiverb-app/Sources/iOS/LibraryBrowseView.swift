@@ -43,6 +43,10 @@ struct LibraryBrowseView: View {
             )
         } else {
             ScrollView {
+                if appState.isDemo {
+                    DemoNotice()
+                        .padding(.horizontal)
+                }
                 LazyVGrid(
                     columns: [GridItem(.flexible()), GridItem(.flexible())],
                     spacing: 12
@@ -255,5 +259,17 @@ struct LibraryBrowseView: View {
         guard let lastId = UserDefaults.standard.string(forKey: "lastLibraryId") else { return }
         guard appState.libraries.contains(where: { $0.libraryId == lastId }) else { return }
         browseState.selectedLibraryId = lastId
+    }
+}
+
+/// Says so when the session is trying the demo, as the web app's banner does.
+struct DemoNotice: View {
+    var body: some View {
+        Label("You're trying Lumiverb as a viewer. You can look around, but not change anything.",
+              systemImage: "eye")
+            .font(.footnote)
+            .foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
     }
 }

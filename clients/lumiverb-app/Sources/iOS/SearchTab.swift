@@ -12,6 +12,7 @@ struct SearchTab: View {
 
     // M7: similar-by-image state
     @State private var imageSimilarPickedItem: PhotosPickerItem?
+    @Environment(\.readsOnly) private var readsOnly
     @State private var imageSimilarSource: UIImage?
     @State private var imageSimilarHits: [SimilarHit] = []
     @State private var imageSimilarLoading = false
@@ -33,13 +34,16 @@ struct SearchTab: View {
         }
         .navigationTitle("Search")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                PhotosPicker(
-                    selection: $imageSimilarPickedItem,
-                    matching: .images,
-                    photoLibrary: .shared()
-                ) {
-                    Image(systemName: "photo.badge.magnifyingglass")
+            // Searching by a photo of your own sends it (POST): not in the demo.
+            if !readsOnly {
+                ToolbarItem(placement: .topBarTrailing) {
+                    PhotosPicker(
+                        selection: $imageSimilarPickedItem,
+                        matching: .images,
+                        photoLibrary: .shared()
+                    ) {
+                        Image(systemName: "photo.badge.magnifyingglass")
+                    }
                 }
             }
         }

@@ -723,8 +723,12 @@ public class BrowseState: ObservableObject {
             assetDetail = detail
             // Fetch rating in parallel with the detail load would be ideal,
             // but the detail call is fast and we need the assetId confirmed.
-            let ratings = try await client.lookupRatings(assetIds: [assetId])
-            currentRating = ratings[assetId] ?? .empty
+            // A demo session may only read, and a demo server answers
+            // ratings lookups 404: ask only where stars can be set.
+            if !appContext.readsOnly {
+                let ratings = try await client.lookupRatings(assetIds: [assetId])
+                currentRating = ratings[assetId] ?? .empty
+            }
         } catch {
             self.error = "Failed to load asset: \(error)"
         }

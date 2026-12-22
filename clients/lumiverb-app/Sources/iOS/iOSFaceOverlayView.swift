@@ -20,6 +20,7 @@ struct iOSFaceOverlayView: View {
     @ObservedObject var browseState: BrowseState
 
     @StateObject private var vm = iOSFaceOverlayViewModel()
+    @Environment(\.readsOnly) private var readsOnly
 
     var body: some View {
         GeometryReader { proxy in
@@ -42,7 +43,10 @@ struct iOSFaceOverlayView: View {
                         )
                         .frame(width: boxW, height: boxH)
                         .contentShape(Rectangle())
-                        .onTapGesture { vm.selectedFace = face }
+                        .onTapGesture {
+                            // Naming a face changes something: not in the demo.
+                            if !readsOnly { vm.selectedFace = face }
+                        }
                         .position(x: boxX + boxW / 2, y: boxY + boxH / 2)
                     }
                 }

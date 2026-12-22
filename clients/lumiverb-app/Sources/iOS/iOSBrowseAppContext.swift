@@ -19,4 +19,6 @@ final class iOSBrowseAppContext: BrowseAppContext {
     // The server's CLIP model, so `/v1/similar` looks up the indexed vectors.
     var embeddingModelId: String { "clip" }
     var embeddingModelVersion: String { "ViT-B-32-openai" }
+
+    var readsOnly: Bool { appState.isDemo }
 }

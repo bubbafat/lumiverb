@@ -8,7 +8,12 @@ struct iOSSettingsView: View {
     var body: some View {
         List {
             Section("Account") {
-                if let user = appState.currentUser {
+                if appState.isDemo {
+                    DemoNotice()
+                    Label(appState.serverURL, systemImage: "server.rack")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else if let user = appState.currentUser {
                     Label(user.displayName, systemImage: "person.circle.fill")
                     Label(appState.serverURL, systemImage: "server.rack")
                         .font(.caption)
@@ -23,7 +28,7 @@ struct iOSSettingsView: View {
             }
 
             Section {
-                Button("Log Out", role: .destructive) {
+                Button(appState.isDemo ? "Leave the Demo" : "Log Out", role: .destructive) {
                     Task { await appState.logout() }
                 }
             }
