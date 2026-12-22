@@ -207,6 +207,26 @@ final class AuthManagerServerTests: XCTestCase {
         XCTAssertEqual(Set(signOuts), ["Bearer old_jwt", "Bearer new_jwt"])
     }
 
+    /// "Remove from this list" signs out with a manager made just for that,
+    /// which never restored the session: the stored token is still sent.
+    func testLogoutFromAFreshManagerSendsTheStoredToken() async throws {
+        let (_, auth) = makeAuth("https://a.example.com")
+        try tokenStore.save(key: auth.tokenKey, value: "left_jwt")
+        let seen = RequestRecorder()
+        MockURLProtocol.requestHandler = { request in
+            seen.record(path: "\(request.httpMethod ?? "") \(request.url?.path ?? "")",
+                        auth: request.value(forHTTPHeaderField: "Authorization"))
+            return (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let signOut = await auth.logout()
+        await signOut?.value
+
+        XCTAssertNil(tokenStore.peek(key: auth.tokenKey))
+        XCTAssertEqual(seen.requests.map(\.path), ["POST /v1/auth/logout"])
+        XCTAssertEqual(seen.requests.first?.auth, "Bearer left_jwt")
+    }
+
     func testLogoutWhenServerCantBeReached() async throws {
         let (_, auth) = makeAuth("https://a.example.com")
         try tokenStore.save(key: auth.tokenKey, value: "live_jwt")

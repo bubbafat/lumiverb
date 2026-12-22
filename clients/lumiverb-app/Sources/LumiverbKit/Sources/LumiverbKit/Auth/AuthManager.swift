@@ -180,9 +180,11 @@ public actor AuthManager {
                 Task { try? await client.signOut(token: stale, timeout: Self.signOutTimeout) }
                 return false
             }
-            await client.setAccessToken(response.accessToken)
+            // Kept before the next wait (on the client), so a sign-out that
+            // comes in during it finds this token, and ends it.
             try tokenStore.save(key: tokenKey, value: response.accessToken)
             cachedToken = response.accessToken
+            await client.setAccessToken(response.accessToken)
             return true
         } catch APIError.unauthorized {
             // The server won't renew it, so the session is over, unless a
