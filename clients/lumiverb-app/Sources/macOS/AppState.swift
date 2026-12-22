@@ -109,7 +109,19 @@ class AppState: ObservableObject {
 
         let newClient = APIClient(baseURL: url)
         self.client = newClient
-        self.authManager = AuthManager(client: newClient, tokenStore: tokenStore)
+        self.authManager = AuthManager(client: newClient, tokenStore: tokenStore) { [weak self] auth in
+            await self?.sessionEnded(auth)
+        }
+    }
+
+    /// The server won't renew the session (past its 7 days, or signed out
+    /// elsewhere): its token is already forgotten, so back to sign-in.
+    private func sessionEnded(_ auth: AuthManager) {
+        guard auth === authManager else { return }
+        isAuthenticated = false
+        currentUser = nil
+        libraries = []
+        connectionError = "Your session has ended. Please sign in again."
     }
 
     func tryRestoreSession() async {

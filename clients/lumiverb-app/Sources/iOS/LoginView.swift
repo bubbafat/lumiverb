@@ -21,7 +21,7 @@ struct LoginView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Server", selection: $choice) {
+                    Picker("Server", selection: pickedByHand) {
                         Text("Lumiverb demo").tag(ServerChoice.demo)
                         ForEach(appState.servers.added, id: \.self) { server in
                             Text(SavedServers.label(for: server)).tag(ServerChoice.saved(server))
@@ -40,6 +40,9 @@ struct LoginView: View {
                 } footer: {
                     if choice == .demo {
                         Text("Look around a shared library of sample photos at try.lumiverb.io. No account needed.")
+                    } else if choice == .add, !newServer.trimmingCharacters(in: .whitespaces).isEmpty,
+                              SavedServers.normalize(newServer) == nil {
+                        Text("That doesn't look like a server address.")
                     }
                 }
 
@@ -90,10 +93,9 @@ struct LoginView: View {
             }
             .navigationTitle("Lumiverb")
             .onAppear {
+                // Not through `pickedByHand`: a message about the session
+                // that just ended has to stay on screen.
                 choice = Self.choice(for: appState.servers.lastUsed, in: appState.servers)
-            }
-            .onChange(of: choice) {
-                appState.connectionError = nil
             }
             .confirmationDialog(
                 "Remove this server from the list?",
@@ -102,17 +104,28 @@ struct LoginView: View {
             ) {
                 Button("Remove", role: .destructive) {
                     if case .saved(let server) = choice {
-                        appState.removeServer(server)
+                        Task { await appState.removeServer(server) }
                     }
                     choice = .demo
                 }
             } message: {
-                Text("Nothing on the server changes. You can add it again later.")
+                Text("You can add it again later.")
             }
             .task {
                 await appState.restoreLastSession()
             }
         }
+    }
+
+    /// The picker's choice. A choice made by hand clears the last message.
+    private var pickedByHand: Binding<ServerChoice> {
+        Binding(
+            get: { choice },
+            set: { picked in
+                choice = picked
+                appState.connectionError = nil
+            }
+        )
     }
 
     /// The server to sign in to: a saved one, or the address being added.

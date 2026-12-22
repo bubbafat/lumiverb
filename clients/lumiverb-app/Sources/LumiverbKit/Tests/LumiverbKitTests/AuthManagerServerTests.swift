@@ -155,6 +155,58 @@ final class AuthManagerServerTests: XCTestCase {
         XCTAssertEqual(seen.requests.first?.auth, "Bearer live_jwt")
     }
 
+    /// Log Out while a refresh is out (the hourly token ran out a moment
+    /// before): the token the refresh brings back is never kept, and the
+    /// server is told to end it too, or the next launch would sign back in.
+    func testLogoutDuringRefreshNeverKeepsTheNewToken() async throws {
+        let (client, auth) = makeAuth("https://a.example.com")
+        try tokenStore.save(key: auth.tokenKey, value: "old_jwt")
+        _ = await auth.restoreSession()
+
+        let refreshArrived = DispatchSemaphore(value: 0)
+        let refreshHeld = DispatchSemaphore(value: 0)
+        let seen = RequestRecorder()
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            seen.record(path: "\(request.httpMethod ?? "") \(path)",
+                        auth: request.value(forHTTPHeaderField: "Authorization"))
+            if path == "/v1/auth/refresh" {
+                refreshArrived.signal()
+                _ = refreshHeld.wait(timeout: .now() + 10)  // the server hasn't answered yet
+                return self.reply(200, #"{"access_token": "new_jwt", "token_type": "bearer", "expires_in": 3600}"#,
+                                  to: request)
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let refreshing = Task { await auth.refresh() }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                _ = refreshArrived.wait(timeout: .now() + 10)
+                done.resume()
+            }
+        }
+        let signOut = await auth.logout()
+        refreshHeld.signal()
+        let renewed = await refreshing.value
+        await signOut?.value
+
+        XCTAssertFalse(renewed)
+        XCTAssertNil(tokenStore.peek(key: auth.tokenKey))
+        let current = await client.currentToken()
+        XCTAssertNil(current)
+        let stillThere = await auth.hasStoredCredentials()
+        XCTAssertFalse(stillThere)
+
+        // The refreshed token's sign-out isn't waited for by anyone.
+        let deadline = Date().addingTimeInterval(5)
+        while !seen.requests.contains(where: { $0.auth == "Bearer new_jwt" }) && Date() < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let signOuts = seen.requests.filter { $0.path == "POST /v1/auth/logout" }.compactMap(\.auth)
+        XCTAssertEqual(Set(signOuts), ["Bearer old_jwt", "Bearer new_jwt"])
+    }
+
     func testLogoutWhenServerCantBeReached() async throws {
         let (_, auth) = makeAuth("https://a.example.com")
         try tokenStore.save(key: auth.tokenKey, value: "live_jwt")
@@ -184,7 +236,7 @@ final class AuthManagerServerTests: XCTestCase {
         let (_, auth) = makeAuth("https://a.example.com")
         try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
         let ended = SendableCounter()
-        await auth.setSessionEndedHandler { ended.increment() }
+        await auth.setSessionEndedHandler { _ in ended.increment() }
         MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
 
         let renewed = await auth.refresh()
@@ -201,7 +253,7 @@ final class AuthManagerServerTests: XCTestCase {
         try tokenStore.save(key: auth.tokenKey, value: "demo_jwt")
         _ = await auth.restoreSession()
         let ended = SendableCounter()
-        await auth.setSessionEndedHandler { ended.increment() }
+        await auth.setSessionEndedHandler { _ in ended.increment() }
         await client.setRefreshHandler { await auth.refresh() }
         MockURLProtocol.requestHandler = { request in
             self.reply(401, #"{"error": {"code": "unauthorized", "message": "The demo is over"}}"#, to: request)

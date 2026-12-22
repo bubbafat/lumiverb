@@ -43,7 +43,7 @@ public actor AuthManager {
     /// The one key every server's token shared before each had its own.
     /// A token found there may have come from another server than the one
     /// now chosen, so it's dropped, never sent (`restoreSession`).
-    static let legacyTokenKey = "accessToken"
+    public static let legacyTokenKey = "accessToken"
 
     /// How long a sign-out waits for the server before giving up.
     static let signOutTimeout: TimeInterval = 5
@@ -54,7 +54,7 @@ public actor AuthManager {
     }
 
     /// Called when the server won't renew the session (see `performRefresh`).
-    private var sessionEndedHandler: (@Sendable () async -> Void)?
+    private var sessionEndedHandler: (@Sendable (AuthManager) async -> Void)?
 
     /// In-memory copy of the persisted token, populated on login,
     /// restoreSession, and refresh. The legacy macOS keychain used to
@@ -74,10 +74,16 @@ public actor AuthManager {
     /// refreshes would each revoke the previous result, causing a cascade.
     private var refreshTask: Task<Bool, Never>?
 
-    public init(client: APIClient, tokenStore: any TokenStore = FileTokenStore()) {
+    /// `onSessionEnded` is called, with this manager, once the token is
+    /// forgotten because the server won't renew the session: past its
+    /// refresh window, signed out elsewhere, or a demo that was turned off.
+    /// Not for a sign-out, nor when the server can't be reached.
+    public init(client: APIClient, tokenStore: any TokenStore = FileTokenStore(),
+                onSessionEnded: (@Sendable (AuthManager) async -> Void)? = nil) {
         self.client = client
         self.tokenStore = tokenStore
         self.tokenKey = Self.tokenKey(for: client.baseURL)
+        self.sessionEndedHandler = onSessionEnded
 
         // Wire up auto-refresh: when APIClient gets a 401, it calls this
         let authManager = self
@@ -114,10 +120,8 @@ public actor AuthManager {
         cachedToken = token
     }
 
-    /// Called, once the token is forgotten, when the server won't renew the
-    /// session: past its refresh window, signed out elsewhere, or a demo that
-    /// was turned off. Not for a sign-out, nor when the server can't be reached.
-    public func setSessionEndedHandler(_ handler: @escaping @Sendable () async -> Void) {
+    /// Replaces the `onSessionEnded` given to `init`.
+    public func setSessionEndedHandler(_ handler: @escaping @Sendable (AuthManager) async -> Void) {
         sessionEndedHandler = handler
     }
 
@@ -167,6 +171,15 @@ public actor AuthManager {
                 "/v1/auth/refresh",
                 token: currentToken
             )
+            guard cachedToken == currentToken else {
+                // Signed out, or signed in anew, while the refresh was out.
+                // The new token belongs to that ended session: never keep
+                // it, and end it on the server too.
+                let client = self.client
+                let stale = response.accessToken
+                Task { try? await client.signOut(token: stale, timeout: Self.signOutTimeout) }
+                return false
+            }
             await client.setAccessToken(response.accessToken)
             try tokenStore.save(key: tokenKey, value: response.accessToken)
             cachedToken = response.accessToken
@@ -189,7 +202,7 @@ public actor AuthManager {
         cachedToken = nil
         try? tokenStore.delete(key: tokenKey)
         if let sessionEndedHandler {
-            await sessionEndedHandler()
+            await sessionEndedHandler(self)
         }
     }
 

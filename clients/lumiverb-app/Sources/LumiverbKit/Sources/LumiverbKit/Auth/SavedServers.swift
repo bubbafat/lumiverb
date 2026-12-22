@@ -77,8 +77,8 @@ public struct SavedServers: Equatable, Sendable {
     }
 
     /// A typed address as the list keeps it: `https://` added when no scheme
-    /// is given; scheme and host in lower case; no name or password, query,
-    /// fragment or trailing slash. Nil unless it's http(s) with a host.
+    /// is given; scheme and host in lower case; no default port, name or
+    /// password, query, fragment or trailing slash. Nil unless it's http(s) with a host.
     public static func normalize(_ typed: String) -> String? {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
@@ -92,6 +92,9 @@ public struct SavedServers: Equatable, Sendable {
         }
         parts.scheme = scheme
         parts.host = host.lowercased()
+        if (scheme == "https" && parts.port == 443) || (scheme == "http" && parts.port == 80) {
+            parts.port = nil
+        }
         parts.user = nil
         parts.password = nil
         parts.query = nil

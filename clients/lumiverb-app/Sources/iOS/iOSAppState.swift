@@ -23,6 +23,9 @@ class iOSAppState: ObservableObject {
     init() {
         servers = SavedServers.load(from: .standard)
         servers.save(to: .standard)
+        // The token every server shared before each had its own. It may
+        // belong to any server, so it's never sent anywhere.
+        try? KeychainHelper().delete(key: AuthManager.legacyTokenKey)
     }
 
     /// A client for `server` whose token is that server's own: a token is
@@ -35,15 +38,13 @@ class iOSAppState: ObservableObject {
         // The macOS app's default `FileTokenStore` is needed only
         // because the legacy macOS keychain prompts for ad-hoc dev
         // builds.
-        let auth = AuthManager(client: client, tokenStore: KeychainHelper())
+        let auth = AuthManager(client: client, tokenStore: KeychainHelper()) { [weak self] auth in
+            await self?.sessionEnded(auth)
+        }
         return (client, auth)
     }
 
-    private func use(_ client: APIClient, _ auth: AuthManager, for server: String) async {
-        await auth.setSessionEndedHandler { [weak self, weak auth] in
-            guard let auth else { return }
-            await self?.sessionEnded(auth)
-        }
+    private func use(_ client: APIClient, _ auth: AuthManager, for server: String) {
         self.client = client
         self.authManager = auth
         self.serverURL = server
@@ -59,14 +60,14 @@ class iOSAppState: ObservableObject {
               case let (client, auth)? = connection(to: server) else { return }
         isConnecting = true
         if await auth.restoreSession() {
-            await use(client, auth, for: server)
+            use(client, auth, for: server)
             await fetchUserAndLibraries()
         }
         isConnecting = false
     }
 
     /// Sign in with a password. `server` joins the list only once the
-    /// sign-in works.
+    /// session works: signed in, and its libraries read.
     func login(server: String, email: String, password: String) async {
         await connect(to: server) { auth in
             try await auth.login(email: email, password: password)
@@ -96,26 +97,37 @@ class iOSAppState: ObservableObject {
             connectionError = Self.message(for: error, asDemo: asDemo)
             return
         }
-        servers.signedIn(to: server)
-        servers.save(to: .standard)
-        await use(client, auth, for: server)
+        use(client, auth, for: server)
         await fetchUserAndLibraries()
-    }
-
-    func removeServer(_ server: String) {
-        servers.remove(server)
-        servers.save(to: .standard)
-        if let url = URL(string: server) {
-            try? KeychainHelper().delete(key: AuthManager.tokenKey(for: url))
+        if isAuthenticated {
+            servers.signedIn(to: server)
+            servers.save(to: .standard)
+        } else if authManager === auth {
+            // Signed in, but the session doesn't work: don't keep a token
+            // nobody can sign out of from here.
+            let error = connectionError
+            await auth.logout()
+            endSession(message: error)
         }
     }
 
-    /// Back to the sign-in screen at once. The server is told in the
-    /// background, and isn't waited for (`AuthManager.logout`).
+    /// Off the list, and signed out of it if a token for it is still here
+    /// (only when the app couldn't reach it at launch).
+    func removeServer(_ server: String) async {
+        servers.remove(server)
+        servers.save(to: .standard)
+        if case let (_, auth)? = connection(to: server) {
+            await auth.logout()
+        }
+    }
+
+    /// Back to the sign-in screen at once. The token is forgotten first; the
+    /// server is told in the background, and isn't waited for
+    /// (`AuthManager.logout`).
     func logout() async {
         let auth = authManager
-        endSession(message: nil)
         await auth?.logout()
+        endSession(message: nil)
     }
 
     /// The server won't renew the session: past its 7 days, signed out

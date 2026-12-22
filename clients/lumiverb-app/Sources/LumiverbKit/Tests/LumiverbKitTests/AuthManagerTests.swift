@@ -217,7 +217,7 @@ final class AuthManagerTests: XCTestCase {
     func testRefreshRefusedEndsSession() async throws {
         try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
         let ended = SendableCounter()
-        await auth.setSessionEndedHandler { ended.increment() }
+        await auth.setSessionEndedHandler { _ in ended.increment() }
 
         MockURLProtocol.requestHandler = { request in
             let response = HTTPURLResponse(
@@ -243,7 +243,7 @@ final class AuthManagerTests: XCTestCase {
     func testRefreshReturnsFalseOnServerError() async throws {
         try tokenStore.save(key: auth.tokenKey, value: "expired_jwt")
         let ended = SendableCounter()
-        await auth.setSessionEndedHandler { ended.increment() }
+        await auth.setSessionEndedHandler { _ in ended.increment() }
 
         MockURLProtocol.requestHandler = { request in
             jsonResponse(500, json: #"{"error": {"code": "internal", "message": "Oops"}}"#, for: request)
