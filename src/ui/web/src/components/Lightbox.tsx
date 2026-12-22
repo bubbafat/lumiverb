@@ -20,6 +20,7 @@ import { foundBy } from "../lib/foundBy";
 import { HeartButton, StarPicker, ColorPicker } from "./RatingControls";
 import { basename, formatFileSize, formatDate, formatExposure, formatTakenAt } from "../lib/format";
 import { PREVIEW, THUMBNAIL } from "../lib/names";
+import { useSideways } from "../lib/sideways";
 
 /** How long a running slideshow says how to stop it, from its start or the mouse's last move. */
 export const SLIDESHOW_HINT_MS = 5000;
@@ -285,7 +286,10 @@ export function Lightbox({
   const navigate = useNavigate();
   const [showSimilar, setShowSimilar] = useState(false);
   const [showFaces, setShowFaces] = useLocalStorage("lv_show_faces", false);
-  const [metaOpen, setMetaOpen] = useState(true);
+  // Details start open, but closed on a phone held sideways, where they'd take
+  // the lower 40% of a screen 320 to 430 tall; they follow the phone as it turns.
+  const sideways = useSideways();
+  const [metaOpen, setMetaOpen] = useState(!sideways);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHints, setShowHints] = useState(true);
   const [slideshowActive, setSlideshowActive] = useState(false);
@@ -306,8 +310,10 @@ export function Lightbox({
   // Reset state when asset changes
   useEffect(() => {
     setShowSimilar(false);
-    setMetaOpen(true);
   }, [asset.asset_id]);
+  useEffect(() => {
+    setMetaOpen(!sideways);
+  }, [asset.asset_id, sideways]);
 
   // Keyboard hint: show for 3s on open, reset on key use
   const resetHintTimer = useCallback(() => {
@@ -1052,7 +1058,7 @@ export function Lightbox({
                 <img
                   src={mediaUrl}
                   alt={filename}
-                  className={`max-w-full object-contain ${isFullscreen ? "max-h-[calc(100svh-4rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-4rem)]"}`}
+                  className={`max-w-full object-contain ${isFullscreen ? "max-h-[calc(100svh-4rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-4rem)] sideways:max-h-[calc(100svh-5.5rem)]"}`}
                 />
                 {detail?.live_photo && (
                   <LiveMotion
@@ -1176,9 +1182,10 @@ export function Lightbox({
             )}
           </div>
 
-          {/* Keyboard hint overlay */}
+          {/* Keyboard hint overlay: not on a touch screen, which usually has no keys to
+              press (an iPad with a keyboard and no trackpad does, and goes without them). */}
           <div
-            className={`absolute bottom-12 inset-x-0 flex justify-center pointer-events-none transition-opacity duration-500 motion-reduce:transition-none ${
+            className={`absolute bottom-12 inset-x-0 flex justify-center pointer-events-none touch:hidden transition-opacity duration-500 motion-reduce:transition-none ${
               showHints ? "opacity-100" : "opacity-0"
             }`}
             aria-hidden
@@ -1210,11 +1217,11 @@ export function Lightbox({
                 : "max-h-14 overflow-hidden"
             } lg:overflow-y-auto lg:max-h-none`}
           >
-            {/* Details toggle — mobile only */}
+            {/* Details toggle — on a phone only, upright or sideways */}
             <button
               type="button"
               aria-expanded={metaOpen}
-              className="flex w-full items-center justify-between md:hidden mb-4"
+              className="flex w-full items-center justify-between md:hidden sideways:flex mb-4"
               onClick={() => setMetaOpen((o) => !o)}
             >
               <span className="text-sm font-medium text-gray-300">Details</span>

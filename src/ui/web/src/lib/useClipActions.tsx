@@ -191,7 +191,7 @@ export function useClipActions(onDone?: () => void) {
         )}
       </Modal>
       {notice && (
-        <div className="fixed bottom-safe-offset-20 left-1/2 z-50 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 md:bottom-6">
+        <div className="fixed bottom-safe-offset-20 left-1/2 z-50 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 md:bottom-6 sideways:bottom-safe-offset-12">
           <div
             role={notice.error ? "alert" : "status"}
             className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 text-sm shadow-2xl backdrop-blur-xs ${
