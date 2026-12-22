@@ -877,7 +877,7 @@ def _pausing(args: argparse.Namespace) -> int:
     from src.server.plugin_producers import refresh
     from src.server.repository import lineage
     from src.server.repository.control_plane import TenantRepository
-    from src.shared.producers import PAUSE_ALL, PAUSE_SCANS, pause_state, pause_targets
+    from src.shared.producers import FOREVER, PAUSE_ALL, PAUSE_SCANS, pause_state, pause_targets
 
     pausing = args.command == "pause"
     if args.library and args.name != PAUSE_SCANS:
@@ -910,13 +910,15 @@ def _pausing(args: argparse.Namespace) -> int:
                         {"l": args.library}).scalars().all() if args.library else None
                     if libraries == []:
                         continue  # no such library in this account
-                    body = library_routes.ScansPauseRequest(library_ids=libraries, all=libraries is None)
+                    # A pause from here lasts until someone resumes it, always said (Robert, Dec 21).
+                    body = library_routes.ScansPauseRequest(library_ids=libraries, all=libraries is None,
+                                                            minutes=FOREVER if pausing else None)
                     if pausing:
                         library_routes.pause_scans(body, session, None)
                     else:
                         library_routes.resume_scans(body, session)
                 else:
-                    work = producer_routes.PauseIn(scope=lineage.WORK)
+                    work = producer_routes.PauseIn(scope=lineage.WORK, minutes=FOREVER if pausing else None)
                     if pausing:
                         producer_routes.pause_switch(target, work, session, None)
                     else:

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { basename, formatFileSize, formatDate, formatTakenAt, mediaCount, timeAgo } from "./format";
+import { basename, formatFileSize, formatDate, formatTakenAt, mediaCount, pauseEnds, timeAgo } from "./format";
 
 describe("timeAgo", () => {
   const now = Date.parse("2026-10-08T12:00:00Z");
@@ -109,5 +109,31 @@ describe("formatTakenAt", () => {
 
   it("says Unknown for no date or one it can't read", () => {
     expect([formatTakenAt(null), formatTakenAt(undefined), formatTakenAt("soon")]).toEqual(["Unknown", "Unknown", "Unknown"]);
+  });
+});
+
+describe("pauseEnds", () => {
+  const now = new Date(2026, 11, 21, 18, 0); // a Monday, 6 PM by this browser's clock
+  const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+  it("says only the time today", () => {
+    const end = new Date(2026, 11, 21, 21, 40);
+    expect(pauseEnds(end.toISOString(), now)).toBe(time(end));
+  });
+
+  it("says the weekday within the week", () => {
+    const end = new Date(2026, 11, 22, 9, 40);
+    expect(pauseEnds(end.toISOString(), now)).toBe(`${end.toLocaleDateString(undefined, { weekday: "short" })} ${time(end)}`);
+  });
+
+  it("says the date a week away, where the weekday alone would say today", () => {
+    const end = new Date(2026, 11, 28, 9, 40);
+    const said = pauseEnds(end.toISOString(), now);
+    expect(said).toContain(end.toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+    expect(said).toContain(time(end));
+  });
+
+  it("says nothing for a time it can't read", () => {
+    expect(pauseEnds("soon", now)).toBe("");
   });
 });

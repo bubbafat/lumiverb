@@ -23,6 +23,20 @@ struct MenuBarView: View {
                 await appState.tryRestoreSession()
             }
         }
+        // The server's processing (admins): read when the menu opens, and every 30 seconds while
+        // something is paused, so a pause that ends by itself is seen to.
+        .onAppear {
+            Task { await appState.refreshProcessing() }
+        }
+        .task(id: appState.currentUser?.userId) {
+            await appState.refreshProcessing()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if appState.processing?.anyPaused == true {
+                    await appState.refreshProcessing()
+                }
+            }
+        }
     }
 
     // MARK: - Authenticated
@@ -63,6 +77,11 @@ struct MenuBarView: View {
             }
         }
 
+        if ProcessingPause.canPause(appState.currentUser) {
+            Divider()
+            processingSection
+        }
+
         Divider()
 
         Button("Open Lumiverb") {
@@ -86,6 +105,70 @@ struct MenuBarView: View {
             NSApplication.shared.terminate(nil)
         }
         .keyboardShortcut("q")
+    }
+
+    // MARK: - Pausing the server's processing (admins)
+
+    /// "I need you to pause for 2 hours" (Robert): everything the server does, paused until
+    /// someone resumes it or for a while, then on again by itself, as in Google Drive. The server
+    /// keeps the time, so it resumes even if this Mac sleeps or the app quits.
+    @ViewBuilder
+    private var processingSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let status = appState.processing {
+                Text(status.line(readAt: appState.processingReadAt))
+                    .accessibilityLabel("Processing: \(status.line(readAt: appState.processingReadAt))")
+                if let stays = status.staysPausedLine {
+                    Text(stays)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else if appState.processingError == nil {
+                Text("Processing: reading…")
+                    .foregroundColor(.secondary)
+            }
+            if let error = appState.processingError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundColor(.red)
+            }
+        }
+
+        let computer = ProcessingPause.computerName(serverURL: appState.serverURL)
+        if appState.processing?.timedPauses == true {
+            Button("Pause \(computer) for 2 hours") {
+                Task { await appState.pauseProcessing(minutes: ProcessingPause.usualMinutes) }
+            }
+
+            Menu("Pause…") {
+                ForEach(ProcessingPause.choices(), id: \.label) { choice in
+                    Button(choice.label) {
+                        // How long, from when it's clicked: the menu may have been open a while.
+                        if let minutes = choice.minutes(at: Date()) {
+                            Task { await appState.pauseProcessing(minutes: minutes) }
+                        } else {
+                            appState.processingError = "That time has passed. Choose again."
+                        }
+                    }
+                }
+            }
+            .fixedSize()
+        } else if appState.processing != nil {
+            // A server from before timed pauses would ignore how long and pause until someone
+            // resumes it, so that's the only choice offered, named as what it does.
+            Button("Pause \(computer) until I resume") {
+                Task { await appState.pauseProcessing(minutes: ProcessingPause.forever) }
+            }
+            Text("Pausing for a while needs a newer Lumiverb on the server.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+
+        if appState.processing?.anyPaused == true {
+            Button("Resume everything") {
+                Task { await appState.resumeProcessing() }
+            }
+        }
     }
 
     // MARK: - Unauthenticated

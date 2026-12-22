@@ -21,6 +21,7 @@ from src.server.repository import lineage
 from src.server.scheduler.kinds import KINDS
 from src.server.scheduler.queue import candidates
 from src.server.scheduler.service import _job_models
+from src.shared.producers import FOREVER
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha, _want
 from tests.test_reconciler import _counts, _library
@@ -331,7 +332,7 @@ def test_what_scans_make_is_remade_and_its_remakes_stop_and_go_on(env):
             assert client.post(f"/v1/producers/{artifact}/pause", json={"scope": "redo"},
                                headers=headers).status_code == 204
             assert _producer(lib, artifact)["redo_stopped"] is True
-            r = client.post(f"/v1/producers/{artifact}/pause", json={"scope": "work"}, headers=headers)
+            r = client.post(f"/v1/producers/{artifact}/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers)
             assert r.status_code == 409 and _error(r)["code"] == "not_scheduled"  # its work is scans'
         finally:
             assert client.post(f"/v1/producers/{artifact}/resume", json={"scope": "redo"},
@@ -383,7 +384,7 @@ def test_a_new_model_asks_with_the_count_then_redoes_and_resumes(env):
             assert "remake them too, after everything else" in err["message"]
             assert "paused" not in err["message"] and "all_paused" not in err["details"]
             # Paused, the question says nothing is made until it's resumed.
-            assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+            assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
             err = _error(client.put("/v1/ai/jobs/vision", json={"model": "m2"}, headers=headers))
             client.post("/v1/producers/all/resume", json={"scope": "work"}, headers=headers)
             assert "Paused, so not made until it's resumed" in err["message"]

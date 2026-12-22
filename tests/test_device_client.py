@@ -27,6 +27,7 @@ from sqlalchemy import create_engine, text
 
 from src.processing.device import Device
 from src.producers.names import ANALYSIS_PROXY
+from src.shared.producers import FOREVER
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_scan_outcomes import Lib, _image, _video
 
@@ -184,7 +185,7 @@ def test_what_is_paused_waits(env, device):
     client, headers, *_ = env
     lib, reader, _ = device
     _video(lib, "videos/b.mp4")
-    r = client.post("/v1/producers/lumiverb.video.analysis_proxy/pause", json={"scope": "work"}, headers=headers)
+    r = client.post("/v1/producers/lumiverb.video.analysis_proxy/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers)
     assert r.status_code == 204, r.text
     try:
         reader.once()
@@ -193,6 +194,35 @@ def test_what_is_paused_waits(env, device):
         client.post("/v1/producers/lumiverb.video.analysis_proxy/resume", json={"scope": "work"}, headers=headers)
     reader.once()
     assert _clips(env, lib)["videos/b.mp4"]["analysis_proxy_key"]
+
+
+def test_work_paused_for_a_while_goes_on_by_its_own_clock(env, device, monkeypatch):
+    """An end passing moves no mark, so nothing new is fetched: the device is
+    told how long each pause has left (ends_in) and ends it by its own clock,
+    whatever the time on the server's."""
+    from tests.test_timed_pause import move_clock
+
+    client, headers, *_ = env
+    lib, reader, _ = device
+    ticks = [5000.0]
+    reader._clock = lambda: ticks[0]
+    _video(lib, "videos/later.mp4")
+    r = client.post(f"/v1/producers/{ANALYSIS_PROXY}/pause", json={"scope": "work", "minutes": 1}, headers=headers)
+    assert r.status_code == 204, r.text
+    try:
+        reader.once()
+        assert not _clips(env, lib)["videos/later.mp4"]["analysis_proxy_key"], "paused for a minute: waits"
+        assert 50 < reader.told[lib.id]["paused"]["ends_in"][ANALYSIS_PROXY] <= 60
+        assert reader.paused_work(lib.id) == {ANALYSIS_PROXY}
+        ticks[0] += 59
+        assert reader.paused_work(lib.id) == {ANALYSIS_PROXY}
+        ticks[0] += 2
+        assert reader.paused_work(lib.id) == set()  # its own clock: a minute has passed
+        move_clock(monkeypatch)(2)  # and the server's, which hands the work out again
+        reader.once()
+        assert _clips(env, lib)["videos/later.mp4"]["analysis_proxy_key"]
+    finally:
+        client.post(f"/v1/producers/{ANALYSIS_PROXY}/resume", json={"scope": "work"}, headers=headers)
 
 
 def test_it_reads_only_its_own_libraries(env, device, tmp_path: Path):

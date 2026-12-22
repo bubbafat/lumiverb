@@ -20,6 +20,7 @@ from rich.markup import escape
 
 from src.client.cli.client import LumiverbClient
 from src.client.cli.words import resolved, shown, switches_listed
+from src.shared.producers import FOREVER
 
 console = Console()
 
@@ -63,10 +64,13 @@ def _act(command: str, name: str | None, library: str | None = None) -> None:
     if library and name != "scans":
         console.print("[red]--library goes with scans: a library's own Scans pause.[/red]")
         raise typer.Exit(2)
+    # A pause from here lasts until someone resumes it: always said, as one number (Robert, Dec 21).
+    # A server from before it ignores it.
+    forever = {"minutes": FOREVER} if command == "pause" else {}
     if name == "scans":
         # Each library's own: the one named, or every one (named, never inferred).
         body = {"library_ids": [_library_id(client, library)]} if library else {"all": True}
-        r = client.raw("POST", f"/v1/libraries/scans/{command}", json=body)
+        r = client.raw("POST", f"/v1/libraries/scans/{command}", json={**body, **forever})
     else:
         # "all" is a target like any other; a switch's work, never only its redo. Sent as the server lists it
         # (when it can't say, by the name of what each makes, which every server from v0.1.105 takes).
@@ -74,7 +78,7 @@ def _act(command: str, name: str | None, library: str | None = None) -> None:
 
         listed = switches_listed(client) or ["all", *pause_targets()]
         name = resolved(name, listed, "switch", server_says=True)
-        r = client.raw("POST", f"/v1/producers/{name}/{command}", json={"scope": "work"})
+        r = client.raw("POST", f"/v1/producers/{name}/{command}", json={"scope": "work", **forever})
     if r.status_code >= 400:
         what = f"{name} of {library}" if library else shown(name or "")
         console.print(f"[red]Couldn't {escape(command)} {escape(what)}: {escape(_error(r))}[/red]")

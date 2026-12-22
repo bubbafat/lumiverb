@@ -25,6 +25,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from src.producers import registry
 from src.producers.names import FILES, WAS, makers
+from src.shared.producers import FOREVER
 from tests.derived import saved
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _row, _sha, _state, _want
@@ -259,12 +260,13 @@ def test_the_producers_routes_take_a_name_and_refuse_an_old_word_naming_it(env):
             _renamed(client.post(f"/v1/producers/vision/{action}", json={"scope": scope}, headers=headers),
                      404, "vision", "lumiverb.image.description")
             assert _producers(env)["lumiverb.image.description"][field] is False, scope
-        r = client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": scope}, headers=headers)
+        r = client.post("/v1/producers/lumiverb.image.description/pause",
+                        json={"scope": scope, **({"minutes": FOREVER} if scope == "work" else {})}, headers=headers)
         assert r.status_code == 204 and _producers(env)["lumiverb.image.description"][field] is True, r.text
         r = client.post("/v1/producers/lumiverb.image.description/resume", json={"scope": scope}, headers=headers)
         assert r.status_code == 204 and _producers(env)["lumiverb.image.description"][field] is False, r.text
     # A plug-in's work before part 3, plugin_<id>: its id now.
-    _renamed(client.post("/v1/producers/plugin_geonames/pause", json={"scope": "work"}, headers=headers),
+    _renamed(client.post("/v1/producers/plugin_geonames/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers),
              404, "plugin_geonames", "geonames")
 
     # A body naming an old word: 422 naming it, nothing recorded.

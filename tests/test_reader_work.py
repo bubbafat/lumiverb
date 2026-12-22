@@ -19,7 +19,7 @@ import pytest
 from sqlalchemy import text
 
 from src.producers.names import remakes_of
-from src.shared.producers import PRODUCERS
+from src.shared.producers import FOREVER, PRODUCERS
 from tests.producer_fakes import due
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha, _want
@@ -229,17 +229,17 @@ def test_paused_work_is_not_listed(env):
     lib = _library(env, "ReaderPaused")
     library_id = lib[2]
     video, _ = _video(lib, "a.mov", capture=False)
-    _post(lib, "/v1/producers/lumiverb.capture_time/pause", {"scope": "work"})
+    _post(lib, "/v1/producers/lumiverb.capture_time/pause", {"scope": "work", "minutes": FOREVER})
     try:
         assert _work(lib) == {video: (["lumiverb.preview", "lumiverb.video.format", "lumiverb.video.analysis_proxy"], [])}
     finally:
         _post(lib, "/v1/producers/lumiverb.capture_time/resume", {"scope": "work"})
-    _post(lib, "/v1/libraries/scans/pause", {"library_ids": [library_id]})
+    _post(lib, "/v1/libraries/scans/pause", {"library_ids": [library_id], "minutes": FOREVER})
     try:  # only a scan makes previews
         assert _work(lib) == {video: (["lumiverb.video.format", "lumiverb.capture_time", "lumiverb.video.analysis_proxy"], [])}
     finally:
         _post(lib, "/v1/libraries/scans/resume", {"library_ids": [library_id]})
-    _post(lib, "/v1/producers/all/pause", {"scope": "work"})
+    _post(lib, "/v1/producers/all/pause", {"scope": "work", "minutes": FOREVER})
     try:
         assert _work(lib) == {}
     finally:

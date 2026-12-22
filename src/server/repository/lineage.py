@@ -33,6 +33,7 @@ made). Both live in producer_pauses and are read in one go (`pauses`).
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -46,6 +47,7 @@ from src.producers.live import LiveMap, LiveSet, Made
 from src.server import cursors
 from src.shared.content_hash import FP1, FULL_UP_TO, SHA256
 from src.shared.producers import (
+    FOREVER,
     MADE_AT_SCAN,
     SCHEDULED,
     PERSON,
@@ -444,12 +446,15 @@ SCOPES = (WORK, REDO)
 
 @dataclass(frozen=True)
 class Pauses:
-    """What's paused, by scope: {target: {paused_by, paused_at}} each; the
-    libraries whose scans are paused, {library_id: {paused_by, paused_at}}
-    (ADR-018 phase 1: a library's own, the libraries' columns); and whether
-    Pause all is on (everything: the "all" row), when nothing, the
-    scheduler's own look at each library's storage included, touches the
-    library drives."""
+    """What's paused, by scope: {target: {paused_by, paused_at, paused_until}}
+    each; the libraries whose scans are paused, {library_id: {paused_by,
+    paused_at, paused_until}} (ADR-018 phase 1: a library's own, the
+    libraries' columns); and whether Pause all is on (everything: the "all"
+    row), when nothing, the scheduler's own look at each library's storage
+    included, touches the library drives. A pause with an end (paused_until)
+    counts until then and not after: there's no timer, every reader asks
+    pauses(). until: when Pause all ends, None while it's on until someone
+    resumes it (or when it's off)."""
 
     work: dict[str, dict[str, Any]] = field(default_factory=dict)
     redo: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -457,6 +462,7 @@ class Pauses:
     libraries: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Every library not in the trash, paused or not.
     library_ids: tuple[str, ...] = ()
+    until: datetime | None = None
 
     def scans_paused(self, library_id: str | None = None) -> bool:
         """Whether the library's scans are paused (its own, or Pause all);
@@ -473,45 +479,120 @@ class Pauses:
 # new producer.
 ALL = "all"
 
+# The longest a pause with an end may last (Robert, Dec 21: "full, permanent,
+# pause and timed pause"; a longer one is a pause until someone resumes it).
+MOST_MINUTES = 7 * 24 * 60
 
-def pauses(session: Session) -> Pauses:
+
+
+def pauses(session: Session, now: datetime | None = None) -> Pauses:
     """Every pause, in one read: the switches paused (WORK), the producers
     whose redo is stopped (REDO) and the libraries whose scans are paused
     (those in the trash aren't scanned anyway). What's paused starts nothing
     more; what's running finishes. While Pause all is on, every switch there
     is now and every library show as paused, by whoever paused all (unless
-    paused alone before), and everything is True."""
+    paused alone before), and everything is True. A pause whose end has
+    passed is left out, as if resumed then (its row goes at the next pause
+    or resume: _drop_ended)."""
     from src.shared.producers import pause_targets
 
+    now = now or utcnow()
     work: dict[str, dict[str, Any]] = {}
     redo: dict[str, dict[str, Any]] = {}
-    for target, scope, by, at in session.execute(text(
-            "SELECT target, scope, paused_by, paused_at FROM producer_pauses")):
-        (work if scope == WORK else redo)[target] = {"paused_by": by, "paused_at": at}
+    for target, scope, by, at, until in session.execute(text(
+            "SELECT target, scope, paused_by, paused_at, paused_until FROM producer_pauses"
+            " WHERE paused_until IS NULL OR paused_until > :now"), {"now": now}):
+        (work if scope == WORK else redo)[target] = {"paused_by": by, "paused_at": at, "paused_until": until}
     everything = work.pop(ALL, None)
     libraries: dict[str, dict[str, Any]] = {}
     library_ids = []
-    for library_id, by, at in session.execute(text(
-            "SELECT library_id, scans_paused_by, scans_paused_at FROM libraries WHERE status = 'active'")):
+    for library_id, by, at, until in session.execute(text(
+            "SELECT library_id, scans_paused_by, scans_paused_at, scans_paused_until FROM libraries"
+            " WHERE status = 'active'")):
         library_ids.append(library_id)
-        if at is not None:
-            libraries[library_id] = {"paused_by": by, "paused_at": at}
+        if at is not None and (until is None or until > now):
+            libraries[library_id] = {"paused_by": by, "paused_at": at, "paused_until": until}
         elif everything is not None:
             libraries[library_id] = everything
     if everything is not None:
+        # One paused on its own as well keeps its own who and when, but lasts as long as the
+        # longer of the two (its own end is kept as stored, for when Pause all is split:
+        # _end_pause_all). Reading only its own would say it ends while Pause all still
+        # holds it, and a reader device, counting down by its clock, would start it then.
+        for held in (work, libraries):
+            for key, own in held.items():
+                if own is not everything:
+                    held[key] = {**own, "paused_until": _later(own["paused_until"], everything["paused_until"])}
         for target in pause_targets():
             work.setdefault(target, everything)
     return Pauses(work=work, redo=redo, everything=everything is not None, libraries=libraries,
-                  library_ids=tuple(library_ids))
+                  library_ids=tuple(library_ids), until=everything["paused_until"] if everything else None)
 
 
-def pause(session: Session, target: str, scope: str, *, by: str | None) -> None:
-    """Pause a switch's work, or stop a producer's redo. Again is fine: who
-    paused it first, and when, stays. Doesn't commit."""
-    assert scope in SCOPES, scope
+def _later(a: datetime | None, b: datetime | None) -> datetime | None:
+    """When two pauses holding the same thing have both ended: None (until
+    someone resumes it) if either has no end."""
+    return None if a is None or b is None else max(a, b)
+
+
+def check_minutes(minutes: int) -> int:
+    """How long a pause lasts, as asked: 1 to MOST_MINUTES, or FOREVER;
+    anything else (0 too: to not wait, resume; true, which is no number) is
+    a ValueError."""
+    if type(minutes) is not int or (minutes != FOREVER and not 1 <= minutes <= MOST_MINUTES):
+        raise ValueError(f"minutes: 1 to {MOST_MINUTES} for a while, or {FOREVER} until someone resumes it")
+    return minutes
+
+
+def ends(minutes: int, now: datetime | None = None) -> datetime | None:
+    """When a pause of so many minutes ends, by this server's clock; None for
+    FOREVER, one that lasts until someone resumes it."""
+    if check_minutes(minutes) == FOREVER:
+        return None
+    return (now or utcnow()) + timedelta(minutes=minutes)
+
+
+def ends_in(pause: Mapping[str, Any] | None, now: datetime | None = None) -> int:
+    """A pause's one number, as read (pauses()): 0 for none (running), FOREVER
+    for one until someone resumes it, else the seconds left, at least 1
+    while it lasts, so a pause about to end never reads as running."""
+    if pause is None:
+        return 0
+    if (until := pause.get("paused_until")) is None:
+        return FOREVER
+    return max(1, math.ceil((until - (now or utcnow())).total_seconds()))
+
+
+def _drop_ended(session: Session, now: datetime | None = None) -> None:
+    """Pauses whose end has passed go: rows and libraries' columns, as if
+    resumed then (pauses() already leaves them out). Every pause and resume
+    does this first, so a pause made now never meets an ended one's who and
+    when. Doesn't commit."""
+    now = now or utcnow()
+    # Asked first: a DELETE moves every library's reader mark (the table's statement trigger), rows or none.
+    if session.execute(text("SELECT EXISTS (SELECT 1 FROM producer_pauses WHERE paused_until <= :now)"),
+                       {"now": now}).scalar():
+        session.execute(text("DELETE FROM producer_pauses WHERE paused_until <= :now"), {"now": now})
     session.execute(text(
-        "INSERT INTO producer_pauses (target, scope, paused_by, paused_at) VALUES (:t, :s, :by, :now)"
-        " ON CONFLICT (target, scope) DO NOTHING"), {"t": target, "s": scope, "by": by, "now": utcnow()})
+        "UPDATE libraries SET scans_paused_at = NULL, scans_paused_by = NULL, scans_paused_until = NULL,"
+        " scans_paused_of_all = false WHERE scans_paused_until <= :now"), {"now": now})
+
+
+def pause(session: Session, target: str, scope: str, *, by: str | None, until: datetime | None = None) -> None:
+    """Pause a switch's work, or stop a producer's redo: until someone
+    resumes it, or until `until` (work only). Again is fine: who paused it
+    first, and when, stays, and the latest choice of end wins, as in Google
+    Drive (Robert, Dec 21: no need to resume first to say "for 2 hours
+    now"). A switch that was paused as part of Pause all (of_all) becomes a
+    pause of its own. Doesn't commit."""
+    assert scope in SCOPES, scope
+    assert until is None or scope == WORK, "only work is paused for a while"
+    _drop_ended(session)
+    session.execute(text(
+        "INSERT INTO producer_pauses (target, scope, paused_by, paused_at, paused_until)"
+        " VALUES (:t, :s, :by, :now, :until)"
+        " ON CONFLICT (target, scope) DO UPDATE SET paused_until = EXCLUDED.paused_until, of_all = false"),
+        {"t": target, "s": scope, "by": by, "now": utcnow(), "until": until})
 
 
 def keep_made(session: Session, artifacts: list[str] | tuple[str, ...], *, by: str) -> None:
@@ -534,6 +615,7 @@ def resume(session: Session, targets: list[str] | tuple[str, ...], scope: str) -
     assert scope in SCOPES, scope
     if not targets:
         return
+    _drop_ended(session)
     if scope == WORK:
         _end_pause_all(session)
     session.execute(text("DELETE FROM producer_pauses WHERE target = ANY(:t) AND scope = :s"),
@@ -543,32 +625,52 @@ def resume(session: Session, targets: list[str] | tuple[str, ...], scope: str) -
 def _end_pause_all(session: Session) -> None:
     """Pause all (the "all" row) becomes what it paused, each paused on its
     own by whoever paused all: every switch there is now, and every library's
-    scans. Nothing when it isn't on. Doesn't commit."""
+    scans. Each keeps Pause all's end, so splitting never makes a pause that
+    lasts until someone resumes it out of one that had an end, and is marked
+    as Pause all's (of_all), so a later Pause all, or its end, is theirs too.
+    What was paused on its own as well keeps its own pause, and the later of
+    the two ends, as every read said just before (pauses()): one whose own end
+    came first takes Pause all's and is Pause all's from then on, so a reader
+    told that end isn't proved wrong by a split. Nothing when it isn't on.
+    Doesn't commit."""
     from src.shared.producers import pause_targets
 
     everything = session.execute(text(
-        "DELETE FROM producer_pauses WHERE target = :all AND scope = :s RETURNING paused_by, paused_at"
+        "DELETE FROM producer_pauses WHERE target = :all AND scope = :s RETURNING paused_by, paused_at, paused_until"
     ), {"all": ALL, "s": WORK}).first()
     if everything is None:
         return
+    # Ended ones are gone already (_drop_ended): each of these still holds something.
+    until = everything[2]
+    sooner = "IS NOT NULL" if until is None else "< :until"
+    session.execute(text(
+        f"UPDATE producer_pauses SET paused_until = :until, of_all = true WHERE scope = :s AND paused_until {sooner}"),
+        {"s": WORK, "until": until})
+    session.execute(text(
+        "UPDATE libraries SET scans_paused_until = :until, scans_paused_of_all = true"
+        f" WHERE scans_paused_at IS NOT NULL AND scans_paused_until {sooner}"), {"until": until})
     for target in pause_targets():
         session.execute(text(
-            "INSERT INTO producer_pauses (target, scope, paused_by, paused_at) VALUES (:t, :s, :by, :at)"
-            " ON CONFLICT (target, scope) DO NOTHING"),
-            {"t": target, "s": WORK, "by": everything[0], "at": everything[1]})
+            "INSERT INTO producer_pauses (target, scope, paused_by, paused_at, paused_until, of_all)"
+            " VALUES (:t, :s, :by, :at, :until, true) ON CONFLICT (target, scope) DO NOTHING"),
+            {"t": target, "s": WORK, "by": everything[0], "at": everything[1], "until": everything[2]})
     session.execute(text(
-        "UPDATE libraries SET scans_paused_at = :at, scans_paused_by = :by WHERE scans_paused_at IS NULL"),
-        {"by": everything[0], "at": everything[1]})
+        "UPDATE libraries SET scans_paused_at = :at, scans_paused_by = :by, scans_paused_until = :until,"
+        " scans_paused_of_all = true WHERE scans_paused_at IS NULL"),
+        {"by": everything[0], "at": everything[1], "until": everything[2]})
 
 
-def pause_scans(session: Session, library_ids: list[str], *, by: str | None) -> None:
+def pause_scans(session: Session, library_ids: list[str], *, by: str | None, until: datetime | None = None) -> None:
     """Pause these libraries' scans: no new or changed files are found in
-    them (ADR-018 phase 1). Again is fine: who paused first, and when, stays.
-    Doesn't commit."""
+    them (ADR-018 phase 1), until someone resumes them or until `until`.
+    Again is fine: who paused first, and when, stays, and the latest choice
+    of end wins (pause). Doesn't commit."""
+    _drop_ended(session)
     session.execute(text(
-        "UPDATE libraries SET scans_paused_at = :now, scans_paused_by = :by"
-        " WHERE library_id = ANY(:ids) AND scans_paused_at IS NULL"),
-        {"ids": list(library_ids), "by": by, "now": utcnow()})
+        "UPDATE libraries SET scans_paused_by = CASE WHEN scans_paused_at IS NULL THEN :by ELSE scans_paused_by END,"
+        " scans_paused_at = COALESCE(scans_paused_at, :now), scans_paused_until = :until,"
+        " scans_paused_of_all = false WHERE library_id = ANY(:ids)"),
+        {"ids": list(library_ids), "by": by, "now": utcnow(), "until": until})
 
 
 def resume_scans(session: Session, library_ids: list[str]) -> None:
@@ -576,16 +678,26 @@ def resume_scans(session: Session, library_ids: list[str]) -> None:
     else stays paused, each on its own (_end_pause_all). Doesn't commit."""
     if not library_ids:
         return
+    _drop_ended(session)
     _end_pause_all(session)
     session.execute(text(
-        "UPDATE libraries SET scans_paused_at = NULL, scans_paused_by = NULL WHERE library_id = ANY(:ids)"),
+        "UPDATE libraries SET scans_paused_at = NULL, scans_paused_by = NULL, scans_paused_until = NULL,"
+        " scans_paused_of_all = false WHERE library_id = ANY(:ids)"),
         {"ids": list(library_ids)})
 
 
-def pause_everything(session: Session, *, by: str | None) -> None:
+def pause_everything(session: Session, *, by: str | None, until: datetime | None = None) -> None:
     """Pause all: every switch's work paused, now and any added later (the
-    "all" row; a switch paused alone before keeps who paused it). Doesn't commit."""
-    pause(session, ALL, WORK, by=by)
+    "all" row; a switch paused alone before keeps who paused it, and its own
+    end), until someone resumes it or until `until`. Pause all again sets
+    the new end, and what an earlier Pause all became when one switch was
+    resumed (of_all) is Pause all's again: one pause, one end. Doesn't commit."""
+    _drop_ended(session)
+    pause(session, ALL, WORK, by=by, until=until)
+    session.execute(text("DELETE FROM producer_pauses WHERE of_all AND scope = :s"), {"s": WORK})
+    session.execute(text(
+        "UPDATE libraries SET scans_paused_at = NULL, scans_paused_by = NULL, scans_paused_until = NULL,"
+        " scans_paused_of_all = false WHERE scans_paused_of_all"))
 
 
 def resume_everything(session: Session) -> None:
@@ -593,8 +705,8 @@ def resume_everything(session: Session) -> None:
     stopped redo stays stopped). Doesn't commit."""
     session.execute(text("DELETE FROM producer_pauses WHERE scope = :s"), {"s": WORK})
     session.execute(text(
-        "UPDATE libraries SET scans_paused_at = NULL, scans_paused_by = NULL WHERE scans_paused_at IS NOT NULL"))
-
+        "UPDATE libraries SET scans_paused_at = NULL, scans_paused_by = NULL, scans_paused_until = NULL,"
+        " scans_paused_of_all = false WHERE scans_paused_at IS NOT NULL"))
 
 _VERSION_SEEN = "producer.{}.version_seen"
 
@@ -698,8 +810,10 @@ def upkeep_paused(session: Session) -> bool:
     face names wait; search sync goes on, so the site keeps up with edits."""
     from src.shared.producers import PAUSE_UPKEEP
 
-    return session.execute(text("SELECT 1 FROM producer_pauses WHERE target IN (:t, :all) AND scope = :s"),
-                           {"t": PAUSE_UPKEEP, "all": ALL, "s": WORK}).first() is not None
+    # As pauses() reads them: one whose end has passed doesn't count, row or not.
+    return session.execute(text("SELECT 1 FROM producer_pauses WHERE target IN (:t, :all) AND scope = :s"
+                                " AND (paused_until IS NULL OR paused_until > :now)"),
+                           {"t": PAUSE_UPKEEP, "all": ALL, "s": WORK, "now": utcnow()}).first() is not None
 
 
 def would_redo(session: Session, artifact: str, want: dict[str, Any]) -> int:

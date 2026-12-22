@@ -31,7 +31,7 @@ from src.server.database import get_control_session, get_tenant_session, tenant_
 from src.server.lifecycle import cli
 from src.server.plugin_producers import refresh
 from src.server.repository.plugin_outputs import PluginOutputRepository
-from src.shared.producers import PRODUCERS
+from src.shared.producers import FOREVER, PRODUCERS
 from src.shared.waits import HELD, PLUGIN_DOWN
 from tests.clips import make_clip
 from tests.producer_fakes import FakeAccount, due, run_job, scheduler_client
@@ -376,7 +376,7 @@ def test_what_an_uninstalled_plug_ins_work_left_breaks_nothing(facts):
     r = f.client.post("/v1/producers/failures", json={"items": [
         {"asset_id": clip, "artifact": ARTIFACT, "error": "it couldn't"} for clip in (a, b)]}, headers=f.robert)
     assert r.status_code == 200 and r.json() == {"recorded": 2}, r.text
-    assert f.client.post(f"/v1/producers/{ARTIFACT}/pause", json={"scope": "work"}, headers=f.robert).status_code == 204
+    assert f.client.post(f"/v1/producers/{ARTIFACT}/pause", json={"scope": "work", "minutes": FOREVER}, headers=f.robert).status_code == 204
     failing = f.client.get("/v1/producers/failures", headers=f.robert).json()["items"]
     assert [i["artifact"] for i in failing] == [ARTIFACT, ARTIFACT]
     assert cli.main(["plugins", "uninstall", "facts", "--trash", "--yes", "--env", str(f.env)]) == 0
@@ -520,7 +520,7 @@ def test_deleted_now_everything_it_left_goes_from_every_account(facts):
     r = f.client.put("/v1/plugins/facts/server-settings", json={"settings": {"token": "s3cret"}}, headers=f.robert)
     assert r.status_code == 200, r.text
     _job(f)
-    assert f.client.post(f"/v1/producers/{ARTIFACT}/pause", json={"scope": "work"}, headers=f.robert).status_code == 204
+    assert f.client.post(f"/v1/producers/{ARTIFACT}/pause", json={"scope": "work", "minutes": FOREVER}, headers=f.robert).status_code == 204
     _uninstall(f, "delete")
     assert _account_rows(f) == {"outputs": 0, "lineage": 0, "settings": 0, "switch": 0, "pauses": 0}
     with get_control_session() as session:

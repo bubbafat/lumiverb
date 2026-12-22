@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
+from src.shared.producers import FOREVER
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha, _want
 
@@ -160,11 +161,11 @@ def test_the_mark_moves_with_what_the_reader_acts_on(env):
     moves("the account's filter", add_default)
     moves("the account's filter removed",
           lambda: ok(client.delete(f"/v1/tenant/filter-defaults/{default['id']}", headers=headers), 204))
-    moves("its scans paused", lambda: ok(client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id]},
+    moves("its scans paused", lambda: ok(client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id], "minutes": FOREVER},
                                                      headers=headers), 204))
     moves("its scans resumed", lambda: ok(client.post("/v1/libraries/scans/resume", json={"library_ids": [library_id]},
                                                       headers=headers), 204))
-    moves("a producer paused", lambda: ok(client.post("/v1/producers/lumiverb.video.format/pause", json={"scope": "work"},
+    moves("a producer paused", lambda: ok(client.post("/v1/producers/lumiverb.video.format/pause", json={"scope": "work", "minutes": FOREVER},
                                                       headers=headers), 204))
     moves("a producer resumed", lambda: ok(client.post("/v1/producers/lumiverb.video.format/resume", json={"scope": "work"},
                                                        headers=headers), 204))
@@ -222,7 +223,7 @@ def test_what_changed_is_everything_a_reader_acts_on(env):
                     headers=headers), 201)
     _ok(client.post(f"/v1/libraries/{library_id}/filters", json={"type": "include", "pattern": "Footage/**"},
                     headers=headers), 201)
-    _ok(client.post("/v1/producers/lumiverb.capture_time/pause", json={"scope": "work"}, headers=headers), 204)
+    _ok(client.post("/v1/producers/lumiverb.capture_time/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers), 204)
     try:
         r = _ok(client.get(f"/v1/libraries/{library_id}/reader-changes", params={"since": 5}, headers=headers))
         mark = _mark(lib)
@@ -241,7 +242,8 @@ def test_what_changed_is_everything_a_reader_acts_on(env):
         want = _want(lib, artifact, None)
         assert (made["producer"], made["version"], made["settings_hash"]) == (
             want["producer"], want["version"], want["settings_hash"]), artifact
-    assert r["paused"] == {"work": ["lumiverb.capture_time"], "remakes": []}
+    # Paused until someone resumes it: one number, FOREVER (Robert, Dec 21).
+    assert r["paused"] == {"work": ["lumiverb.capture_time"], "remakes": [], "ends_in": {"lumiverb.capture_time": FOREVER}}
     assert client.get("/v1/libraries/lib_nope/reader-changes", headers=headers).status_code == 404
 
 
@@ -330,7 +332,7 @@ def test_who_can_ask_for_a_scan_and_when(env):
     assert client.post(f"/v1/libraries/{library_id}/scan-now", headers=_key_with_role(env, "viewer")).status_code == 403
     assert client.post(f"/v1/libraries/{library_id}/scan-now", headers=_key_with_role(env, "editor")).status_code == 204
     assert client.post("/v1/libraries/lib_nope/scan-now", headers=headers).status_code == 404
-    _ok(client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id]}, headers=headers), 204)
+    _ok(client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id], "minutes": FOREVER}, headers=headers), 204)
     try:
         r = client.post(f"/v1/libraries/{library_id}/scan-now", headers=headers)
         assert r.status_code == 409 and r.json()["error"]["code"] == "scans_paused", r.text

@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.processing.api import LumiverbAPIError
+from src.shared.producers import FOREVER
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_archive_trash_safety import _key_with_role
 from tests.test_reconciler import _library
@@ -58,10 +59,11 @@ def test_a_librarys_scans_pause_on_their_own_and_the_rest_go_on(env, resumed):
     a = _library(env, "PausedAlone")[2]
     b = _library(env, "StillScanned")[2]
     assert _row(env, a) == {"library_id": a, "name": "PausedAlone", "reader": "server", "reader_name": None,
-                            "checked_in": None, "paused": False, "paused_at": None, "paused_by": None, "waits": []}
+                            "checked_in": None, "paused": False, "paused_at": None, "paused_by": None,
+                            "ends_in": 0, "waits": []}
     assert _listed(env, a)["reader"] == "server" and _listed(env, a)["scans_paused"] is False
 
-    assert client.post(PAUSE, json={"library_ids": [a]}, headers=headers).status_code == 204
+    assert client.post(PAUSE, json={"library_ids": [a], "minutes": FOREVER}, headers=headers).status_code == 204
     row = _row(env, a)
     assert row["paused"] is True and row["paused_at"] and row["paused_by"]
     assert _listed(env, a)["scans_paused"] is True
@@ -70,7 +72,7 @@ def test_a_librarys_scans_pause_on_their_own_and_the_rest_go_on(env, resumed):
     assert all(not s["paused"] for s in _queue(env)["switches"])  # nothing else is paused
 
     first = row["paused_at"]
-    assert client.post(PAUSE, json={"library_ids": [a]}, headers=headers).status_code == 204  # again: fine
+    assert client.post(PAUSE, json={"library_ids": [a], "minutes": FOREVER}, headers=headers).status_code == 204  # again: fine
     assert _row(env, a)["paused_at"] == first  # who paused it first, and when, stay
 
     assert client.post(RESUME, json={"library_ids": [a]}, headers=headers).status_code == 204
@@ -85,10 +87,10 @@ def test_every_library_is_named_never_inferred(env, resumed):
     for body in ({}, {"library_ids": [a], "all": True}):
         r = client.post(PAUSE, json=body, headers=headers)
         assert r.status_code == 400 and r.json()["error"]["code"] == "scope_required", r.text
-    assert client.post(PAUSE, json={"library_ids": ["lib_NOPE"]}, headers=headers).status_code == 404
+    assert client.post(PAUSE, json={"library_ids": ["lib_NOPE"], "minutes": FOREVER}, headers=headers).status_code == 404
     assert _row(env, a)["paused"] is False
 
-    assert client.post(PAUSE, json={"all": True}, headers=headers).status_code == 204
+    assert client.post(PAUSE, json={"all": True, "minutes": FOREVER}, headers=headers).status_code == 204
     q = _queue(env)
     assert q["libraries"] and all(lib["paused"] for lib in q["libraries"])
     assert q["state"] == "partly"  # the switches still run
@@ -104,7 +106,7 @@ def test_only_admins_pause_a_librarys_scans_and_only_they_see_who(env, resumed):
     for path in (PAUSE, RESUME):
         for who in (editor, viewer):
             assert client.post(path, json={"library_ids": [a]}, headers=who).status_code == 403, path
-    assert client.post(PAUSE, json={"library_ids": [a]}, headers=headers).status_code == 204
+    assert client.post(PAUSE, json={"library_ids": [a], "minutes": FOREVER}, headers=headers).status_code == 204
     seen = _row(env, a, viewer)
     assert seen["paused"] is True and seen["paused_at"] and seen.get("paused_by") is None
 
@@ -117,7 +119,7 @@ def test_pause_all_pauses_every_librarys_scans_and_resuming_one_keeps_the_rest_p
     client, headers, *_ = env
     a = _library(env, "UnderPauseAll")[2]
     b = _library(env, "StaysPaused")[2]
-    assert client.post("/v1/producers/all/pause", json=WORK, headers=headers).status_code == 204
+    assert client.post("/v1/producers/all/pause", json={**WORK, "minutes": FOREVER}, headers=headers).status_code == 204
     q = _queue(env)
     assert q["state"] == "paused" and all(lib["paused"] and lib["paused_by"] for lib in q["libraries"])
     assert _listed(env, a)["scans_paused"] is False  # its own pause isn't set: Pause all is the account's
@@ -163,11 +165,11 @@ def test_nobody_scans_a_paused_library(env, resumed):
         return r.status_code
 
     assert started() == 200
-    assert client.post(PAUSE, json={"library_ids": [a]}, headers=headers).status_code == 204
+    assert client.post(PAUSE, json={"library_ids": [a], "minutes": FOREVER}, headers=headers).status_code == 204
     assert started() == 409
     assert client.post(RESUME, json={"library_ids": [a]}, headers=headers).status_code == 204
     assert started() == 200
-    assert client.post("/v1/producers/all/pause", json=WORK, headers=headers).status_code == 204
+    assert client.post("/v1/producers/all/pause", json={**WORK, "minutes": FOREVER}, headers=headers).status_code == 204
     assert started() == 409
 
 

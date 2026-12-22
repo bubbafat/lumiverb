@@ -14,6 +14,8 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
+from src.shared.producers import FOREVER
+
 pytestmark = pytest.mark.fast
 
 SWITCHES = [{"target": "upkeep", "title": "Upkeep"},
@@ -57,7 +59,9 @@ def _run(*args: str):
 def test_pause_or_resume_one_switch_or_all_and_say_the_state(client, args, path):
     result = _run(*args)
     assert result.exit_code == 0, result.output
-    client.raw.assert_called_once_with("POST", path, json={"scope": "work"})
+    # A pause from the command line lasts until someone resumes it, always said (Robert, Dec 21).
+    sent = {"scope": "work", "minutes": FOREVER} if args[0] == "pause" else {"scope": "work"}
+    client.raw.assert_called_once_with("POST", path, json=sent)
     out = " ".join(result.output.split())
     assert "Processing: Partly paused" in out and "Paused: Descriptions and tags" in out
 
@@ -80,9 +84,9 @@ def test_without_a_name_nothing_happens_and_the_names_are_listed(client, command
 
 
 @pytest.mark.parametrize(("args", "body"), [
-    (["pause", "scans"], {"all": True}),
+    (["pause", "scans"], {"all": True, "minutes": FOREVER}),
     (["resume", "scans"], {"all": True}),
-    (["pause", "scans", "--library", "Stills"], {"library_ids": ["lib_2"]}),
+    (["pause", "scans", "--library", "Stills"], {"library_ids": ["lib_2"], "minutes": FOREVER}),
     (["resume", "scans", "--library", "lib_1"], {"library_ids": ["lib_1"]}),
 ])
 def test_scans_are_each_librarys_every_one_or_one_named(client, args, body):
@@ -120,7 +124,7 @@ def test_what_no_switch_is_called_is_asked_of_the_server_by_its_name(client):
     # The server says why a producer has no switch (what scans make): asked by its name.
     client.raw.return_value = _response(409, {"error": {"code": "not_scheduled", "message": "made by scans"}})
     result = _run("pause", "preview")
-    client.raw.assert_called_once_with("POST", "/v1/producers/lumiverb.preview/pause", json={"scope": "work"})
+    client.raw.assert_called_once_with("POST", "/v1/producers/lumiverb.preview/pause", json={"scope": "work", "minutes": FOREVER})
     assert result.exit_code == 1 and "made by scans" in result.output
 
 
@@ -132,7 +136,7 @@ def test_a_name_or_a_plug_ins_id_is_sent_and_an_old_word_refused_here(client):
         client.raw.reset_mock()
         result = _run("pause", typed)
         assert result.exit_code == 0, result.output
-        client.raw.assert_called_once_with("POST", f"/v1/producers/{path}/pause", json={"scope": "work"})
+        client.raw.assert_called_once_with("POST", f"/v1/producers/{path}/pause", json={"scope": "work", "minutes": FOREVER})
     client.raw.reset_mock()
     # Since ADR-024's part 5: nothing sent, the name to type said.
     for typed, name in (("vision", "image.description"), ("plugin_geonames", "geonames"), ("proxy", "preview")):

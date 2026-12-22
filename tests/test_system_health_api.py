@@ -17,6 +17,7 @@ import bcrypt
 import pytest
 from sqlalchemy import text
 
+from src.shared.producers import FOREVER
 from src.shared.utils import utcnow
 from tests.clips import make_clip
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
@@ -195,7 +196,7 @@ def test_storage_while_scans_are_paused_is_what_the_latest_look_found(env):
     # files; the scheduler still looks at each library's storage itself.
     client, headers, library_id, *_ = env
     try:
-        r = client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id]}, headers=headers)
+        r = client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id], "minutes": FOREVER}, headers=headers)
         assert r.status_code == 204, r.text
         _status(env, storage={library_id: _seen(120, away=1)})
         row, dots = _storage_and_dots(env)
@@ -212,7 +213,7 @@ def test_storage_while_all_processing_is_paused_says_when_each_was_last_seen(env
     # Pause all: nothing touches the drives, the scheduler's look included.
     client, headers, library_id, *_ = env
     try:
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         _status(env, storage={library_id: _seen(120, away=1)})
         row, dots = _storage_and_dots(env)
         assert row["state"] == "yellow"
@@ -341,13 +342,13 @@ def test_processing_follows_the_pause_switches(env):
     _status(env)
     assert _rows(env)["processing"]["reason"] == "Running."
     try:
-        r = client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id]}, headers=headers)
+        r = client.post("/v1/libraries/scans/pause", json={"library_ids": [library_id], "minutes": FOREVER}, headers=headers)
         assert r.status_code == 204, r.text
         row = _rows(env)["processing"]
         assert row["state"] == "yellow" and row["reason"].startswith("Partly paused: Scans of Footage"), row
-        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/upkeep/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         assert _rows(env)["processing"]["reason"].startswith("Partly paused: Scans of Footage and Upkeep")
-        assert client.post("/v1/producers/all/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/all/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         row = _rows(env)["processing"]
         assert row["state"] == "red" and row["reason"].startswith("Paused")
     finally:

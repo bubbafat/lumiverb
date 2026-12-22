@@ -23,6 +23,7 @@ from sqlalchemy import text
 from src.server.repository import lineage
 from src.server.scheduler.kinds import KINDS
 from src.server.scheduler.service import _crashed_in_database, _from_database
+from src.shared.producers import FOREVER
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha, _want
 from tests.test_reconciler import _library
@@ -128,7 +129,7 @@ def test_a_new_versions_hold_is_found_while_its_producer_is_paused(env):
     client, headers, library_id, *_ = lib
     _made_by_an_older_version(lib, "a.jpg")
     try:
-        assert client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": "work"}, headers=headers).status_code == 204
+        assert client.post("/v1/producers/lumiverb.image.description/pause", json={"scope": "work", "minutes": FOREVER}, headers=headers).status_code == 204
         # No AI machines and no slots: nothing runs, only what's due is listed.
         acct = FakeAccount(env[4], vision=0, transcripts=0, clip=0, faces=0, libraries=(library_id,), reachable=(library_id,))
         Scheduler(lambda: {env[4]: acct}, capacity={}, scan=MagicMock(), inline_refill=True).tick()

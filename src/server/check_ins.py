@@ -153,7 +153,10 @@ def changes(session: Session, tenant_id: str, library_id: str, since: int) -> di
         " WHERE library_id = :l"), {"l": library_id}).mappings().first()
     if lib is None:
         return None
-    paused = lineage.pauses(session)
+    from src.shared.utils import utcnow
+
+    now = utcnow()
+    paused = lineage.pauses(session, now)
     filters = PathFilterRepository(session)
 
     def patterns(rows: list) -> dict[str, list[str]]:
@@ -170,7 +173,12 @@ def changes(session: Session, tenant_id: str, library_id: str, since: int) -> di
                     "library": patterns(filters.list_for_library(library_id))},
         "made_with": {a: _made_with(session, a) for a in READER_MAKES},
         "paused": {"work": sorted(a for a in FROM_ORIGINALS if a in paused.work),
-                   "remakes": sorted(a for a in FROM_ORIGINALS if a in paused.redo)},
+                   "remakes": sorted(a for a in FROM_ORIGINALS if a in paused.redo),
+                   # Each paused work's one number (lineage.ends_in): seconds until its pause ends,
+                   # or lineage.FOREVER. The reader ends it by its own clock (an end passing moves no
+                   # mark), so the two clocks needn't agree.
+                   "ends_in": {a: lineage.ends_in(paused.work[a], now) for a in FROM_ORIGINALS
+                               if a in paused.work}},
     }
 
 

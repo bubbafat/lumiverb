@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LibraryScansSection from "./LibraryScansSection";
+import { FOREVER } from "../api/client";
 
 const fetchMock = vi.fn();
 let role = "admin";
@@ -78,7 +79,7 @@ describe("LibraryScansSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume scans" }));
     await screen.findByRole("button", { name: "Pause scans" });
     expect(sent.filter((r) => r.method === "POST").map((r) => [new URL(r.url, "http://x").pathname, r.body])).toEqual([
-      ["/v1/libraries/scans/pause", { library_ids: ["lib_v"] }],
+      ["/v1/libraries/scans/pause", { library_ids: ["lib_v"], minutes: FOREVER }],
       ["/v1/libraries/scans/resume", { library_ids: ["lib_v"] }]]);
   });
 
