@@ -150,10 +150,13 @@ public struct ProcessingStatus: Decodable, Sendable, Equatable {
     public let running: [String: Int]
     public let switches: [Switch]
     public let libraries: [LibraryScans]
+    /// The server can end a pause by itself: its queue says `ends_in`. A server from
+    /// before that ignores `minutes`, so any pause sent there lasts until someone resumes it.
+    public let timedPauses: Bool
 
     public init(
         live: Bool, state: String, pausedAll: Bool, endsIn: Int, running: [String: Int] = [:],
-        switches: [Switch] = [], libraries: [LibraryScans] = []
+        switches: [Switch] = [], libraries: [LibraryScans] = [], timedPauses: Bool = true
     ) {
         self.live = live
         self.state = state
@@ -162,6 +165,7 @@ public struct ProcessingStatus: Decodable, Sendable, Equatable {
         self.running = running
         self.switches = switches
         self.libraries = libraries
+        self.timedPauses = timedPauses
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -177,6 +181,7 @@ public struct ProcessingStatus: Decodable, Sendable, Equatable {
         running = try c.decodeIfPresent([String: Int].self, forKey: .running) ?? [:]
         switches = try c.decodeIfPresent([Switch].self, forKey: .switches) ?? []
         libraries = try c.decodeIfPresent([LibraryScans].self, forKey: .libraries) ?? []
+        timedPauses = c.contains(.endsIn)
     }
 
     /// Something is paused.

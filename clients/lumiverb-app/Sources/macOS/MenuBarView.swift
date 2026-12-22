@@ -134,21 +134,33 @@ struct MenuBarView: View {
             }
         }
 
-        Button("Pause \(ProcessingPause.computerName(serverURL: appState.serverURL)) for 2 hours") {
-            Task { await appState.pauseProcessing(minutes: ProcessingPause.usualMinutes) }
-        }
+        let computer = ProcessingPause.computerName(serverURL: appState.serverURL)
+        if appState.processing?.timedPauses == true {
+            Button("Pause \(computer) for 2 hours") {
+                Task { await appState.pauseProcessing(minutes: ProcessingPause.usualMinutes) }
+            }
 
-        Menu("Pause…") {
-            ForEach(Array(ProcessingPause.choices().enumerated()), id: \.offset) { index, choice in
-                Button(choice.label) {
-                    // How long, from when it's chosen: the menu may have been open a while.
-                    let now = ProcessingPause.choices()
-                    let minutes = index < now.count ? now[index].minutes : choice.minutes
-                    Task { await appState.pauseProcessing(minutes: minutes) }
+            Menu("Pause…") {
+                ForEach(Array(ProcessingPause.choices().enumerated()), id: \.offset) { index, choice in
+                    Button(choice.label) {
+                        // How long, from when it's chosen: the menu may have been open a while.
+                        let now = ProcessingPause.choices()
+                        let minutes = index < now.count ? now[index].minutes : choice.minutes
+                        Task { await appState.pauseProcessing(minutes: minutes) }
+                    }
                 }
             }
+            .fixedSize()
+        } else if appState.processing != nil {
+            // A server from before timed pauses would ignore how long and pause until someone
+            // resumes it, so that's the only choice offered, named as what it does.
+            Button("Pause \(computer) until I resume") {
+                Task { await appState.pauseProcessing(minutes: ProcessingPause.forever) }
+            }
+            Text("Pausing for a while needs a newer Lumiverb on the server.")
+                .font(.caption)
+                .foregroundColor(.secondary)
         }
-        .fixedSize()
 
         if appState.processing?.anyPaused == true {
             Button("Resume") {

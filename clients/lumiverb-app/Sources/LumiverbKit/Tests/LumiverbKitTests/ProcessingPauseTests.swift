@@ -118,6 +118,7 @@ extension ProcessingPauseTests {
             libraries: [.init(libraryId: "lib_1", name: "Beach", paused: true, endsIn: 7200)]))
         XCTAssertEqual(status.running.values.sorted(), [1, 2])
         XCTAssertEqual(status.finishing, 3)
+        XCTAssertTrue(status.timedPauses)
     }
 
     func testAServerFromBeforeTimedPausesReadsAsPausedUntilResumed() throws {
@@ -127,6 +128,8 @@ extension ProcessingPauseTests {
         XCTAssertEqual(status.endsIn, 0)
         XCTAssertEqual(status.switches.first?.endsIn, ProcessingPause.forever)
         XCTAssertEqual(status.line(readAt: Date()), "Paused")
+        // It would ignore minutes and pause until someone resumes, so the menu offers only that.
+        XCTAssertFalse(status.timedPauses)
     }
 
     // MARK: - The status line
