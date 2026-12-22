@@ -14,7 +14,7 @@ import type { QueryItem } from "../api/client";
 import { AssetCell } from "../components/AssetCell";
 import { ProjectPicker } from "../components/ProjectPicker";
 import { SetLocationModal } from "../components/SetLocationModal";
-import { useCanEdit, useIsDemo } from "../lib/useCanEdit";
+import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { useRatings, type RatingUpdate } from "../lib/useRatings";
 import { useRevisionRefresh } from "../lib/useRevisionRefresh";
@@ -357,6 +357,8 @@ export default function UnifiedBrowsePage() {
   );
   const selection = useSelection(orderedAssetIds);
   const canEdit = useCanEdit();
+  // Clips go by their library's role, which can differ from the account's: any library here, each clip's in the viewer.
+  const canEditClips = useCanEditClips();
   // Trying it as a viewer: nothing that changes anything (ratings, projects, saved searches) is offered.
   const demo = useIsDemo();
   const clipActions = useClipActions(selection.clear);
@@ -822,11 +824,11 @@ export default function UnifiedBrowsePage() {
           onNavigate={handleLightboxNavigate}
           onDateClick={handleLightboxDateClick}
           onAddToProject={canEdit && !demo ? (assetId) => setPickerAssetIds([assetId]) : undefined}
-          onArchive={canEdit ? (assetId) => {
+          onArchive={canEditClips ? (assetId) => {
             setLightboxAsset(null);
             void clipActions.archive([assetId]);
           } : undefined}
-          onTrash={canEdit ? (assetId) => {
+          onTrash={canEditClips ? (assetId) => {
             setLightboxAsset(null);
             clipActions.trash([assetId]);
           } : undefined}
@@ -890,17 +892,20 @@ export default function UnifiedBrowsePage() {
             />
           </>
         )}
-        {/* Projects are an editor's (the API's require_editor): a viewer rates, and that's all. */}
+        {(canEdit || canEditClips) && <div className="h-4 w-px bg-gray-700" />}
+        {/* Projects are the account's editors' (the API's require_editor, naming no library): a viewer rates. */}
         {canEdit && (
+          <button
+            type="button"
+            onClick={() => setPickerAssetIds(selection.toArray())}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
+          >
+            Add to project
+          </button>
+        )}
+        {/* Location, archive and trash are each library's editors'. */}
+        {canEditClips && (
           <>
-            <div className="h-4 w-px bg-gray-700" />
-            <button
-              type="button"
-              onClick={() => setPickerAssetIds(selection.toArray())}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
-            >
-              Add to project
-            </button>
             <button
               type="button"
               onClick={() => setLocationAssetIds(selection.toArray())}

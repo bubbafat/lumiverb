@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { Lightbox } from "./Lightbox";
-import { getAsset } from "../api/client";
+import { getAsset, listLibraries } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 
 const detail = {
@@ -14,10 +14,14 @@ const detail = {
 };
 
 let role = "editor";
+// The libraries the person sees, with their role on each: by default one, where it's the account's.
+let libraries: { library_id: string; name: string; role: string }[] | null = null;
 
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
   getCurrentUser: vi.fn(async () => ({ role })),
+  // A clip goes by its library's role: by default the same as the account's.
+  listLibraries: vi.fn(async () => libraries ?? [{ library_id: "lib_1", name: "Trips", role }]),
   getAsset: vi.fn(async () => detail),
   findSimilar: vi.fn(async () => ({ hits: [] })),
   listFaces: vi.fn(async () => ({ faces: [] })),
@@ -32,6 +36,8 @@ vi.mock("../api/usePlayback", () => ({
 afterEach(() => {
   cleanup();
   role = "editor";
+  libraries = null;
+  detail.library_id = "";
 });
 
 const asset = {
@@ -153,6 +159,31 @@ describe("Lightbox signed in", () => {
     expect(onArchive).toHaveBeenCalledWith("ast_1");
     fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
     expect(onTrash).toHaveBeenCalledWith("ast_1");
+  });
+
+  it("goes by the clip's own library: an account editor who only views it can't archive, trash or correct it", async () => {
+    detail.library_id = "lib_v";
+    libraries = [
+      { library_id: "lib_1", name: "Trips", role: "editor" },
+      { library_id: "lib_v", name: "Family", role: "viewer" },
+    ];
+    renderLightbox(false);
+    await screen.findByText("No transcript");
+    await waitFor(() => expect(vi.mocked(listLibraries)).toHaveBeenCalled());
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move to trash" })).toBeNull();
+    expect(screen.queryByText("Upload SRT")).toBeNull();
+    screen.getByText("Add to project");  // projects go by the account's role
+  });
+
+  it("and an account viewer who edits the clip's library can", async () => {
+    role = "viewer";
+    detail.library_id = "lib_1";
+    libraries = [{ library_id: "lib_1", name: "Trips", role: "editor" }];
+    renderLightbox(false);
+    await screen.findByRole("button", { name: "Archive" });
+    await screen.findByText("Upload SRT");
   });
 
   it("fills the window where the browser has no element fullscreen (an iPhone)", async () => {

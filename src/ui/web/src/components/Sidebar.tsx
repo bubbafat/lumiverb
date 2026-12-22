@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getApiKey, listLibraries, listSavedViews, deleteSavedView, updateSavedView, logout } from "../api/client";
 import type { SavedViewItem } from "../api/client";
-import { useCanEdit, useIsDemo } from "../lib/useCanEdit";
+import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { DirectoryTree } from "./DirectoryTree";
 import { AdminAlertDot } from "./HealthDot";
@@ -165,6 +165,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
   const demo = useIsDemo(Boolean(getApiKey()));
   const folderActions = useClipActions();
   const { libraryId } = useParams<{ libraryId: string }>();
+  const canEditClips = useCanEditClips(libraryId, Boolean(getApiKey()));
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -352,7 +353,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                       activePath={activePath}
                       onNavigate={onNavigate}
                       onExcludeFolder={
-                        canEdit
+                        canEditClips
                           ? (path) =>
                               navigate(
                                 `/libraries/${libraryId}/settings?tab=filters&exclude=${encodeURIComponent(path + "/**")}`,
@@ -360,7 +361,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                           : undefined
                       }
                       onArchiveFolder={
-                        canEdit ? (path, count) => folderActions.archiveFolder(libraryId, path, count) : undefined
+                        canEditClips ? (path, count) => folderActions.archiveFolder(libraryId, path, count) : undefined
                       }
                     />
                   )}

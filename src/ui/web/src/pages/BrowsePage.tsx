@@ -32,7 +32,7 @@ import type { LeafFilter } from "../lib/queryFilter";
 import { useScrollContainer } from "../context/ScrollContainerContext";
 import { groupAssetsByDate } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
-import { useCanEdit, useIsDemo } from "../lib/useCanEdit";
+import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { useRatings, type RatingUpdate } from "../lib/useRatings";
 import { useRevisionRefresh } from "../lib/useRevisionRefresh";
@@ -473,6 +473,7 @@ export default function BrowsePage() {
   );
   const selection = useSelection(orderedAssetIds);
   const canEdit = useCanEdit(isAuthenticated);
+  const canEditClips = useCanEditClips(libraryId, isAuthenticated);
   // Trying it as a viewer: nothing that changes anything (ratings, projects, saved searches) is offered.
   const demo = useIsDemo(isAuthenticated);
   const clipActions = useClipActions(selection.clear);
@@ -760,7 +761,7 @@ export default function BrowsePage() {
               setDrawerOpen(false);
             }}
             onExcludeFolder={
-              canEdit
+              canEditClips
                 ? (path) => {
                     setDrawerOpen(false);
                     navigate(
@@ -770,7 +771,7 @@ export default function BrowsePage() {
                 : undefined
             }
             onArchiveFolder={
-              canEdit
+              canEditClips
                 ? (path, count) => {
                     setDrawerOpen(false);
                     clipActions.archiveFolder(libraryId, path, count);
@@ -1060,11 +1061,11 @@ export default function BrowsePage() {
           }}
           onDateClick={handleLightboxDateClick}
           onAddToProject={canEdit && !demo ? (assetId) => setPickerAssetIds([assetId]) : undefined}
-          onArchive={canEdit ? (assetId) => {
+          onArchive={canEditClips ? (assetId) => {
             setLightboxAsset(null);
             void clipActions.archive([assetId]);
           } : undefined}
-          onTrash={canEdit ? (assetId) => {
+          onTrash={canEditClips ? (assetId) => {
             setLightboxAsset(null);
             clipActions.trash([assetId]);
           } : undefined}

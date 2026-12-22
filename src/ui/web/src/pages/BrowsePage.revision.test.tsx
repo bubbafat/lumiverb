@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   getTenantSettings: vi.fn(),
   listProjects: vi.fn(),
+  listLibraries: vi.fn(),
 }));
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
@@ -120,6 +121,8 @@ beforeEach(() => {
   api.getCurrentUser.mockResolvedValue({ role: "editor" });
   api.getTenantSettings.mockResolvedValue({});
   api.listProjects.mockResolvedValue([]);
+  // Folder actions are the library's editors': the person edits lib_1.
+  api.listLibraries.mockResolvedValue([{ library_id: "lib_1", name: "Trips", role: "editor" }]);
 });
 
 afterEach(() => {

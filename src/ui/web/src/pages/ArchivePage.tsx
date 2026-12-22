@@ -13,7 +13,7 @@ import {
 import { HiddenClipGrid } from "../components/HiddenClipGrid";
 import { Modal } from "../components/Modal";
 import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
-import { useCanEdit, useRole } from "../lib/useCanEdit";
+import { useCanEditClips, useRole } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { shortDate } from "../lib/format";
 
@@ -32,7 +32,7 @@ export default function ArchivePage() {
   const libraryId = params.get("library") ?? undefined;
   const path = params.get("path") ?? undefined;
   const kind = (KINDS.find((k) => k.value === params.get("kind"))?.value ?? "all") as Kind;
-  const canEdit = useCanEdit();
+  const canEdit = useCanEditClips(libraryId);
   const isAdmin = useRole() === "admin";
   // Deleting missing clips for good: how many the server said, and the projects using them once it asks.
   const [purging, setPurging] = useState<{ count: number; listedAt: string; usage?: ProjectUsage } | null>(null);
