@@ -239,7 +239,7 @@ sudo rm -rf /var/lib/lumiverb/.cache/lumiverb
 
 If an update leaves Lumiverb broken, an earlier version can be put back. What was saved since stays, except what only the newer version could hold: stepping a database down removes what the newer version added to it, with anything saved there. The order matters: the databases are stepped down while the newer version is still installed, because only it knows how to undo its own changes. Do steps 1 to 4 in one terminal, as they share `OLD`. (Rehearsed on the test machine on 2026-12-23: v0.1.175 back to v0.1.174, which has the same database revisions, and on to v0.1.169, which doesn't.)
 
-1. Say which version, and find its database revisions. Nothing changes yet. `OLD` is a release (`v0.1.174`), or the commit the bad update started from: its log's `Before:` line names it (`/var/log/lumiverb/update-latest.log`, or the `update-…` log of that update):
+1. Say which version, and find its database revisions. Nothing changes yet. `OLD` is a release (`v0.1.174`), or the commit the bad update started from: its log's `Before:` line names it (`/var/log/lumiverb/update-latest.log`, or the `update-…` log of that update). An update that stopped before its summary has no `Before:` line: take the `After:` line of the update before it.
 
 ```bash
 OLD=v0.1.174
@@ -253,7 +253,7 @@ sudo -u lumiverb git -C /opt/lumiverb fetch -q --tags origin
 sudo -u lumiverb bash -c 'set -eo pipefail; d=$(mktemp -d); trap "rm -rf $d" EXIT; git -C /opt/lumiverb archive "$1" migrations alembic-tenant.ini alembic-control.ini | tar -x -C "$d"; cd "$d"; for db in tenant control; do rev=$(/opt/lumiverb/.venv/bin/python -I -m alembic -c alembic-$db.ini heads); echo "$db: $rev"; done' _ "$OLD"
 ```
 
-It prints one revision for each, such as `tenant: b7d3f9a1c5e2 (head)` and `control: a1f5d9c3e7b2 (head)` for v0.1.169. If it stops with an error, or a line holds two revisions, stop here: that version can't be gone back to this way.
+It prints one revision for each, such as `tenant: b7d3f9a1c5e2 (head)` and `control: a1f5d9c3e7b2 (head)` for v0.1.169. If it stops with an error, or either database shows more than one revision, stop here: that version can't be gone back to this way.
 
 2. Stop Lumiverb, and back it up as it is now:
 
@@ -303,15 +303,15 @@ systemctl is-active lumiverb-api lumiverb-scheduler lumiverb-plugins
 sudo bash /opt/lumiverb/scripts/update.sh --branch main
 ```
 
-**If the update damaged what's in the databases**, going back isn't enough: after step 5, restore a backup made at the older version's revisions, normally the one the bad update made before migrating (its log's `Backed up` line names it; Settings › Backups lists them all). Every backup of the last 7 days is kept. An update with nothing to migrate makes none, and nor does one whose backup failed (a warning in its log): then take the newest nightly whose revisions match. Check a backup's revisions before restoring it; each must match what step 1 printed (`control_plane` against `control`, each account against `tenant`):
+**If the update damaged what's in the databases**, going back isn't enough: after step 5, restore a backup made at the older version's revisions, normally the one the bad update made before migrating (its log's `Backed up` line names it; Settings › Backups lists them all). Every backup of the last 7 days is kept; after that only some are (one a week, and the newest 3 made before an update), so the one needed may be gone. If no backup matches, a restore can't bring the older version's data back. An update with nothing to migrate makes none, and nor does one whose backup failed (a warning in its log): then take the newest backup whose revisions match. Check a backup's revisions before restoring it; each must match what step 1 printed (`control_plane` against `control`, each account against `tenant`):
 
 ```bash
-sudo bash -c 'for f in "$1"/*.dump; do echo "$(basename "$f" .dump): $(pg_restore --data-only --table=alembic_version -f - "$f" | sed -n "/^COPY .*alembic_version/{n;p;q}")"; done' _ BACKUP_FOLDER
+sudo bash -c 'set -eo pipefail; shopt -s failglob; for f in "$1"/*.dump; do rev=$(pg_restore --data-only --table=alembic_version -f - "$f" | grep -xE "[0-9a-z_]+" | paste -sd " "); echo "$(basename "$f" .dump): $rev"; done' _ BACKUP_FOLDER
 ```
 
-(`BACKUP_FOLDER` is the backup's full path, such as `/mnt/ssd2/lumiverb/backups/lumiverb-2026-12-23-074530-before-upgrade`.)
+(`BACKUP_FOLDER` is the backup's full path, such as `/mnt/ssd2/lumiverb/backups/lumiverb-2026-12-23-074530-before-upgrade`. It stops with an error if a file can't be read or the folder has none.)
 
-A backup at newer revisions mustn't be restored with the older version installed: the restore swaps its databases in, then fails to migrate them, leaving revisions the older version doesn't know. If that happens, restore the `-before-restore` backup it made first, which undoes it. Restore after going back, never before: a restore migrates up to the version installed. A restore drops everything saved after its backup was made, such as ratings, people, notes and projects. Lumiverb runs on the damaged data from step 4 until the restore stops it; what it writes meanwhile goes with the restore.
+A backup at newer revisions mustn't be restored with the older version installed: the restore swaps its databases in, then fails to migrate them, leaving revisions the older version doesn't know. If that happens, restore the backup it made first, the one its `What was here:` line names: that undoes it. Restore after going back, never before: a restore migrates up to the version installed. A restore drops everything saved after its backup was made, such as ratings, people, notes and projects. Lumiverb runs on the damaged data from step 4 until the restore stops it; what it writes meanwhile goes with the restore.
 
 ## Backups
 
