@@ -175,4 +175,15 @@ describe("ResetPasswordPage", () => {
     answerOld(new Response(JSON.stringify({ api_keys_revoked: 0 }), { status: 200 }));
     expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
   });
+
+  it("still says when the link pasted in doesn't work", async () => {
+    answer = new Response(JSON.stringify({ error: { code: "bad_request", message: "x", details: {} } }), { status: 400 });
+    at("/reset-password");
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    fireEvent.change(await screen.findByLabelText("New password"), { target: { value: "correct horse battery" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "correct horse battery" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+    expect(await screen.findByText("This reset link is invalid, expired, or already used.")).toBeTruthy();
+    expect(posted?.token).toBe("tok-pasted");
+  });
 });
