@@ -6,7 +6,7 @@ import ResetPasswordPage from "./ResetPasswordPage";
 const fetchMock = vi.fn();
 
 let posted: { token: string; password: string } | null = null;
-let answer: Response;
+let answer: Response | Promise<Response>;
 
 beforeEach(() => {
   posted = null;
@@ -132,6 +132,33 @@ describe("ResetPasswordPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
     await waitFor(() => expect(screen.queryByText("This reset link is invalid, expired, or already used.")).toBeNull());
     expect(screen.getByTestId("where").textContent).toBe("/reset-password");
+    answer = new Response(JSON.stringify({ api_keys_revoked: 0 }), { status: 200 });
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+    expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
+  });
+
+  it("shows the form again for a link pasted in after a reset went through", async () => {
+    answer = new Response(JSON.stringify({ api_keys_revoked: 2 }), { status: 200 });
+    resetWith("correct horse battery");
+    expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    expect(await screen.findByLabelText("New password")).toBeTruthy();
+    expect(screen.queryByText("Password updated. You can now sign in.")).toBeNull();
+    expect(screen.queryByText(/API keys you made/)).toBeNull();
+  });
+
+  it("doesn't put an old link's late failure on the one pasted in since", async () => {
+    let answerOld!: (r: Response) => void;
+    answer = new Promise<Response>((resolve) => (answerOld = resolve));
+    resetWith("correct horse battery");
+    await waitFor(() => expect(posted?.token).toBe("tok-from-the-link"));
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    answerOld(new Response(JSON.stringify({ error: { code: "bad_request", message: "x", details: {} } }), { status: 400 }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Set new password" }).hasAttribute("disabled")).toBe(false),
+    );
+    expect(screen.queryByText("This reset link is invalid, expired, or already used.")).toBeNull();
     answer = new Response(JSON.stringify({ api_keys_revoked: 0 }), { status: 200 });
     fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
     expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();

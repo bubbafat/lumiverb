@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
@@ -15,8 +15,13 @@ const inputClass =
  * password, and is signed in. The link works once, for 7 days.
  */
 export default function JoinPage() {
-  // Read once, then out of the address bar (lib/linkToken).
+  // Out of the address bar once read; a link pasted in later replaces it (lib/linkToken).
   const token = useLinkToken();
+  // The link on the page now: an answer for one it no longer shows says nothing about this one.
+  const tokenNow = useRef(token);
+  useEffect(() => {
+    tokenNow.current = token;
+  }, [token]);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +46,11 @@ export default function JoinPage() {
     }
     setLoading(true);
     setError(null);
+    const sent = token;
+    // An old link's failure isn't the new one's. Its success still stands: that person did join.
+    const fail = (message: string) => {
+      if (tokenNow.current === sent) setError(message);
+    };
     try {
       const res = await fetch("/v1/auth/join", {
         method: "POST",
@@ -54,9 +64,9 @@ export default function JoinPage() {
         return;
       }
       const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-      setError(body?.error?.message ?? "Something went wrong. Try again.");
+      fail(body?.error?.message ?? "Something went wrong. Try again.");
     } catch {
-      setError("Couldn't reach Lumiverb. Try again.");
+      fail("Couldn't reach Lumiverb. Try again.");
     } finally {
       setLoading(false);
     }

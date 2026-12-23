@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { FormEvent } from "react";
 import { useLinkToken } from "../lib/linkToken";
 
 export default function ResetPasswordPage() {
-  // Read once, then out of the address bar (lib/linkToken).
+  // Out of the address bar once read; a link pasted in later replaces it (lib/linkToken).
   const token = useLinkToken();
+  // The link on the page now: an answer for one it no longer shows says nothing about this one.
+  const tokenNow = useRef(token);
+  useEffect(() => {
+    tokenNow.current = token;
+  }, [token]);
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -14,11 +19,12 @@ export default function ResetPasswordPage() {
   const [keysRevoked, setKeysRevoked] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // What a link pasted in since was told (it was used, or expired) isn't the new one's.
+  // What a link pasted in since was told (done, or used, or expired) isn't the new one's.
   const [errorFor, setErrorFor] = useState(token);
   if (errorFor !== token) {
     setErrorFor(token);
     setError(null);
+    setDone(false);
   }
 
   const MIN_PASSWORD_LENGTH = 12;
@@ -33,6 +39,11 @@ export default function ResetPasswordPage() {
 
     setLoading(true);
     setError(null);
+    const sent = token;
+    // An old link's failure isn't the new one's. Its success still stands: that password was set.
+    const fail = (message: string) => {
+      if (tokenNow.current === sent) setError(message);
+    };
 
     try {
       const res = await fetch("/v1/auth/reset-password", {
@@ -45,12 +56,12 @@ export default function ResetPasswordPage() {
         setKeysRevoked(typeof data.api_keys_revoked === "number" ? data.api_keys_revoked : 0);
         setDone(true);
       } else if (res.status === 400) {
-        setError("This reset link is invalid, expired, or already used.");
+        fail("This reset link is invalid, expired, or already used.");
       } else {
-        setError("Could not reach server");
+        fail("Could not reach server");
       }
     } catch {
-      setError("Could not reach server");
+      fail("Could not reach server");
     } finally {
       setLoading(false);
     }

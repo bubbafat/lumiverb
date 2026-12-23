@@ -14,8 +14,9 @@ function carriesToken(hash: string, search: string): boolean {
 }
 
 /**
- * The link's token, kept once read. The address is then cleared through the router, so the token isn't left in the
- * address bar, in history, or in the router's own location. An address without one is left alone.
+ * The link's token, kept once read, until a link pasted in brings another. The address is then cleared through the
+ * router, so the token isn't left in the address bar, in history, or in the router's own location. An address without
+ * one is left alone.
  */
 export function useLinkToken(): string {
   const { pathname, hash, search } = useLocation();

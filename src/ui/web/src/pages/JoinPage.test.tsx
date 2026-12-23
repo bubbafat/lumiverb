@@ -7,7 +7,7 @@ import { getApiKey, onSignIn } from "../api/client";
 const fetchMock = vi.fn();
 
 let posted: { token: string; password: string } | null = null;
-let answer: Response;
+let answer: Response | Promise<Response>;
 
 beforeEach(() => {
   posted = null;
@@ -144,6 +144,24 @@ describe("JoinPage", () => {
     expect(await screen.findByText(message)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
     await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe("/join");
+    answer = new Response(JSON.stringify({ access_token: "tok-new-person" }), { status: 200 });
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText("Libraries")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
+  });
+
+  it("doesn't put an old link's late failure on the one pasted in since", async () => {
+    const message = "This link has been used or has expired. Ask whoever invited you for a new one.";
+    let answerOld!: (r: Response) => void;
+    answer = new Promise<Response>((resolve) => (answerOld = resolve));
+    at("/join?token=old");
+    fill("correct horse battery", "correct horse battery");
+    await waitFor(() => expect(posted?.token).toBe("old"));
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    answerOld(new Response(JSON.stringify({ error: { code: "invite_not_valid", message, details: {} } }), { status: 400 }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Join" }).hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText(message)).toBeNull();
     answer = new Response(JSON.stringify({ access_token: "tok-new-person" }), { status: 200 });
     fill("correct horse battery", "correct horse battery");
     expect(await screen.findByText("Libraries")).toBeTruthy();
