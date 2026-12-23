@@ -55,6 +55,17 @@ env_append() {
 SVC_ENV=(env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null UV_NO_CONFIG=1)
 as_svc() { sudo -u "$SVC_USER" "${SVC_ENV[@]}" "$@"; }
 
+# The Python the repo pins (.python-version), for every uv from here on, once the code is in place. uv skips that file
+# under UV_NO_CONFIG and would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. Only
+# uv's own build (only-managed), so every machine gets the same one. The file is the service user's: read as it, at
+# most 64 bytes, and only 3.N is taken (no leading zero: 3.012 would never equal the venv's 3.12). A path or a name would have uv run that interpreter, and a patch (3.12.11)
+# would never equal the venv's 3.N, so every update would rebuild it.
+pin_python() {
+  PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" 2>/dev/null || true)"
+  [[ "$PY_PIN" =~ ^3\.[1-9][0-9]{0,2}$ ]] || fail "${APP_DIR}/.python-version should hold a Python version alone, like 3.12"
+  SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)
+}
+
 # A folder in DATA_DIR for the service user, made and handed over by root. The service user owns DATA_DIR, so it
 # could have put a symbolic link where the folder goes, which mkdir and chown would follow: any link stops it
 # before a folder is made or handed over. chown -h changes the folder itself, never what a link put there since
@@ -133,6 +144,8 @@ if systemctl is-enabled lumiverb-scheduler >/dev/null 2>&1 || systemctl is-enabl
   # Before anything changes too: the scheduler's caches need the data disk.
   [[ -n "$DATA_DIR" ]] || fail "No DATA_DIR in ${ENV_FILE}: the scheduler's caches need the data disk"
 fi
+# Before anything changes too: a pin that isn't 3.N.
+pin_python
 # A Lumiverb command run with sudo (setup, backup, site-visits) leaves Python's
 # cache folders in the checkout and its venv, owned by root. uv, as the service
 # user, can't empty one: it would stop with that package half removed, and the
@@ -141,10 +154,10 @@ fi
 chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 # A new Python makes uv sync delete the venv and download it all again. So
 # download first, into a side venv, while the API and scheduler run; then stop
-# them only for the swap, which the warm cache makes quick. Both files are the
-# service user's, read as it.
+# them only for the swap, which the warm cache makes quick. The venv's
+# pyvenv.cfg is the service user's, read as it.
 HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9]*\.[0-9]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
-WANT_PY="$(as_svc grep -m1 -oE '[0-9]+\.[0-9]+' "$APP_DIR/.python-version" 2>/dev/null | head -1 || true)"
+WANT_PY="$PY_PIN"
 # From here a failure may leave Lumiverb stopped (now, or by an earlier run): say so.
 # The scheduler isn't started for you: the code may be half-deployed.
 stopped_after_failure() {
@@ -176,7 +189,8 @@ if [[ -n "$HAVE_PY" && -n "$WANT_PY" && "$HAVE_PY" != "$WANT_PY" ]]; then
     printf '[Service]\nKillMode=mixed\n' > /etc/systemd/system/lumiverb-worker.service.d/stop.conf
     systemctl daemon-reload
   fi
-  for unit in lumiverb-scheduler lumiverb-worker; do
+  # The plug-in runner too: it runs from .venv, and one that fell over mid-swap would be started again into half of one.
+  for unit in lumiverb-scheduler lumiverb-worker lumiverb-plugins; do
     systemctl is-enabled "$unit" >/dev/null 2>&1 && systemctl stop "$unit"
   done
   systemctl stop lumiverb-api

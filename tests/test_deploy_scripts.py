@@ -757,7 +757,7 @@ def test_every_env_file_append_goes_through_the_helper():
     assert text.replace(_env_append(), "").count('>> "$ENV_FILE"') == 0
 
 
-def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", fail_on: str = "",
+def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12\n", fail_on: str = "",
                    ok: bool = True) -> tuple[list[str], str, str]:
     """Run update-api.sh's dependencies step with systemctl and sudo stubbed.
 
@@ -767,7 +767,8 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", fa
     app = tmp_path / "app"
     (app / ".venv").mkdir(parents=True, exist_ok=True)
     (app / ".venv-next").mkdir(exist_ok=True)  # what the side build leaves
-    (app / ".python-version").write_text(pin)
+    if pin is not None:
+        (app / ".python-version").write_text(pin)
     if venv_cfg is not None:
         (app / ".venv" / "pyvenv.cfg").write_text(venv_cfg)
     calls = tmp_path / "calls"
@@ -789,7 +790,7 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", fa
         # What it reads as the service user (sed, grep) is read, as us; the rest is noted.
         f'sudo() {{ echo "sudo $*" >> "{calls}"; [[ -z "{fail_on}" || "$*" != *"{fail_on}"* ]] || return 1; '
         'shift 2; if [[ "$1" == env ]]; then shift; while [[ "$1" == *=* ]]; do shift; done; fi; '
-        'case "$1" in sed|grep) "$@" ;; esac; }\n'
+        'case "$1" in sed|grep|timeout) "$@" ;; esac; }\n'
         f'APP_DIR="{app}"; SVC_USER=lumiverb; UV_BIN=/usr/local/bin/uv; ENV_FILE="{env_file}"\n'
         # Never this machine's own units (prod's may be here).
         + _update_helpers() + block.replace("/etc/systemd/system/", f"{units}/")
@@ -800,6 +801,9 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", fa
 
 
 VENV_CFG = "home = /usr/bin\nimplementation = CPython\nuv = 0.7.12\nversion_info = {}\nprompt = lumiverb\n"
+# What every uv after pin_python is run with, and the sync of .venv itself (not the side venv's).
+PINNED_UV = "UV_NO_CONFIG=1 UV_PYTHON=3.12 UV_PYTHON_PREFERENCE=only-managed "
+VENV_SYNC = PINNED_UV + "/usr/local/bin/uv sync"
 
 
 def test_a_new_python_is_built_beside_the_running_one_then_swapped_in(tmp_path):
@@ -812,8 +816,14 @@ def test_a_new_python_is_built_beside_the_running_one_then_swapped_in(tmp_path):
     side = next(i for i, c in enumerate(calls) if "UV_PROJECT_ENVIRONMENT=" in c and ".venv-next" in c)
     stop_worker = calls.index("systemctl stop lumiverb-scheduler")
     stop_api = calls.index("systemctl stop lumiverb-api")
+    # It runs from .venv too, and one that fell over mid-swap would be started again into half of one (Gemini).
+    stop_plugins = calls.index("systemctl stop lumiverb-plugins")
     swap = max(i for i, c in enumerate(calls) if " sync " in c and "UV_PROJECT_ENVIRONMENT" not in c)
-    assert install < side < stop_worker < swap and side < stop_api < swap
+    assert install < side < stop_worker < swap and side < stop_api < swap and side < stop_plugins < swap
+    # 2026-12-22: under UV_NO_CONFIG, uv skipped .python-version and kept the 3.14 venv, so every update did this again.
+    uv = [c for c in calls if "/usr/local/bin/uv" in c]
+    assert uv and all(PINNED_UV in c for c in uv), uv
+    assert VENV_SYNC in calls[swap]
     assert not (tmp_path / "app" / ".venv-next").exists()
 
 
@@ -853,7 +863,7 @@ def test_a_half_made_side_venv_is_cleared_before_building(tmp_path):
 
 def test_a_failure_while_stopped_says_how_to_recover(tmp_path):
     # The swap fails after the services were stopped: say so plainly.
-    calls, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on="UV_NO_CONFIG=1 /usr/local/bin/uv sync", ok=False)
+    calls, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
     assert "systemctl stop lumiverb-api" in calls
     assert "isn't running" in err and "update.sh" in err
 
@@ -861,7 +871,7 @@ def test_a_failure_while_stopped_says_how_to_recover(tmp_path):
 def test_a_rerun_that_fails_while_still_stopped_says_so_too(tmp_path):
     # Python already swapped (3.12 = 3.12), the API still down from last time.
     (tmp_path / "stopped").write_text("")
-    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.12.15"), fail_on="UV_NO_CONFIG=1 /usr/local/bin/uv sync", ok=False)
+    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.12.15"), fail_on=VENV_SYNC, ok=False)
     assert "isn't running" in err
 
 
@@ -1457,14 +1467,14 @@ def test_an_api_that_doesnt_answer_in_90_s_fails_before_the_scheduler_starts(tmp
 
 
 def test_a_failure_with_the_scheduler_stopped_says_how_to_start_it(tmp_path):
-    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on="UV_NO_CONFIG=1 /usr/local/bin/uv sync", ok=False)
+    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
     assert "The scheduler is stopped" in err and "sudo systemctl start lumiverb-scheduler" in err
 
 
 def test_under_update_sh_the_scheduler_line_is_update_sh_s(tmp_path, monkeypatch):
     """update.sh says it once, before its Result line."""
     monkeypatch.setenv("LUMIVERB_UPDATE_LOG", str(tmp_path / "log"))
-    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on="UV_NO_CONFIG=1 /usr/local/bin/uv sync", ok=False)
+    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
     assert "isn't running" in err and "The scheduler is stopped" not in err
 
 
@@ -2124,7 +2134,8 @@ def test_root_reads_and_writes_nothing_in_the_service_users_home():
     assert '\nchmod 600 "$CLI_CONFIG"' not in tenant and 'sudo -u "${SVC_USER}" chmod 600 "$CLI_CONFIG"' in tenant
     assert '(umask 077 && sudo -u "${SVC_USER}" tee "$CLI_CONFIG"' in tenant
     # Its .python-version and venv's pyvenv.cfg, read as it too.
-    assert 'HAVE_PY="$(as_svc sed ' in update and 'WANT_PY="$(as_svc grep ' in update
+    assert 'HAVE_PY="$(as_svc sed ' in update and 'WANT_PY="$PY_PIN"' in update
+    assert 'PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" ' in update
 
 
 def test_the_carried_cli_config_reaches_the_env_file_as_single_lines_only(tmp_path):
@@ -2291,3 +2302,145 @@ def test_git_ignores_the_web_link_and_its_builds(tmp_path):
     out = subprocess.run(["git", "-C", str(tmp_path), "status", "--porcelain", "--untracked-files=all"],
                          capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["??", ".gitignore", "??", "src/ui/web/.gitignore"]
+
+
+# --- The pinned Python (.python-version) for every uv, new installs and updates alike -------------------------------
+# uv skips .python-version under UV_NO_CONFIG, so a new install took the machine's own Python (3.14.4 on Ubuntu 26.04),
+# and an update built 3.12 beside it, stopped Lumiverb and kept 3.14: every update (measured, uv 0.7.12, 2026-12-22).
+
+def _pin_python(text: str) -> str:
+    start = text.index("pin_python() {")
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def test_deploy_and_update_pin_python_the_same_way():
+    deploy, update = DEPLOY_API.read_text(), UPDATE_API.read_text()
+    assert _pin_python(deploy) == _pin_python(update)
+    assert 'SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)' in _pin_python(update)
+
+
+def test_the_pin_reaches_uv_only_once_the_code_is_in_place():
+    # Not where SVC_ENV is made: a new install has no checkout yet, and an update hasn't pulled (Gemini, Claude).
+    update = UPDATE_API.read_text()
+    call = update.index("\npin_python\n")
+    assert update.count("\npin_python\n") == 1
+    assert update.index('exec bash "$APP_DIR/scripts/update-api.sh"') < call < update.index('"$UV_BIN" python install')
+    assert call < update.index('"${SVC_ENV[@]}" bash "$APP_DIR/scripts/migrate.sh"')  # its uv run, pinned too
+    deploy = DEPLOY_API.read_text()
+    call = deploy.index("\npin_python\n")
+    assert deploy.count("\npin_python\n") == 1
+    assert deploy.index("# 6. Clone / update application") < call < deploy.index('as_svc "$UV_BIN" sync')
+    assert deploy.index('if [[ "$DRY_RUN" == "true" ]]') < call  # a dry run reads no checkout
+
+
+BAD_PINS = {"path": "/usr/bin/python3.12\n", "name": "pypy3.12\n", "major only": "3\n", "patch": "3.12.11\n",
+            "two lines": "3.12\nrm -rf /\n", "trailing junk": "3.12 x\n", "too long": "3." + "1" * 70 + "\n",
+            "leading zero": "3.012\n", "empty": "", "missing": None}
+
+
+@pytest.mark.parametrize("pin", BAD_PINS.values(), ids=BAD_PINS.keys())
+def test_an_update_with_a_bad_pin_stops_before_anything_changes(tmp_path, pin):
+    # A path or a name would have uv run that interpreter; a patch would never equal the venv's 3.N (a rebuild at every
+    # update, Gemini). The file is the service user's, and what it holds isn't printed.
+    calls, out, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), pin=pin, ok=False)
+    assert ".python-version should hold a Python version alone, like 3.12" in err
+    assert "rm -rf" not in out + err and "pypy" not in out + err
+    assert not [c for c in calls if c.startswith(("systemctl stop", "chown")) or "/usr/local/bin/uv" in c], calls
+
+
+@pytest.mark.parametrize("pin", ["3.12\n", "3.12"], ids=["with-line-ending", "without"])
+def test_a_pin_of_3_n_is_taken(tmp_path, pin):
+    calls, out, _ = _update_python(tmp_path, VENV_CFG.format("3.12.11"), pin=pin)
+    assert "Python changes" not in out and VENV_SYNC in " ".join(calls)
+
+
+def _deploy_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", ok: bool = True,
+                   units: tuple[str, ...] = (), fail_on: str = "") -> tuple[list[str], str, str]:
+    """Run deploy-api.sh's Python step with systemctl and sudo stubbed, `units` installed: calls, stdout, stderr.
+    A sudo call holding `fail_on` fails, and no unit is active."""
+    unit_dir = tmp_path / "units"
+    unit_dir.mkdir()
+    for unit in units:
+        (unit_dir / f"{unit}.service").write_text("")
+    app = tmp_path / "app"
+    (app / ".venv").mkdir(parents=True)
+    (app / ".python-version").write_text(pin)
+    if venv_cfg is not None:
+        (app / ".venv" / "pyvenv.cfg").write_text(venv_cfg)
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    text = DEPLOY_API.read_text()
+    helpers = text[text.index("SVC_ENV=("):text.index("pin_python() {")] + _pin_python(text)
+    block = text.split('step "Installing Python dependencies"', 1)[1].split("# ----", 1)[0]
+    script = (
+        'RED=""; NC=""; ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
+        f'systemctl() {{ echo "systemctl $*" >> "{calls}"; [[ "$1" != is-active ]]; }}\n'
+        f'sudo() {{ echo "sudo $*" >> "{calls}"; [[ -z {shlex.quote(fail_on)} || "$*" != *{shlex.quote(fail_on)}* ]] || return 1; '
+        'shift 2; if [[ "$1" == env ]]; then shift; '
+        'while [[ "$1" == *=* ]]; do shift; done; fi; case "$1" in sed|timeout) "$@" ;; esac; }\n'
+        f'APP_DIR="{app}"; SVC_USER=lumiverb; UV_BIN=/usr/local/bin/uv; WITH_WORKER=true\n' + helpers
+        + block.replace("/etc/systemd/system/", f"{unit_dir}/")  # never this machine's own units
+    )
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
+    assert (out.returncode == 0) == ok, out.stdout + out.stderr
+    return calls.read_text().splitlines(), out.stdout, out.stderr
+
+
+ALL_UNITS = ("lumiverb-scheduler", "lumiverb-plugins", "lumiverb-api")
+
+
+@pytest.mark.parametrize("cfg", [None, VENV_CFG.format("3.12.11")], ids=["new-install", "same-python"])
+def test_an_install_builds_on_the_pin_and_stops_nothing(tmp_path, cfg):
+    calls, out, _ = _deploy_python(tmp_path, cfg, units=ALL_UNITS if cfg else ())
+    assert not [c for c in calls if c.startswith("systemctl")] and "Python changes" not in out
+    assert [c for c in calls if "/usr/local/bin/uv" in c] == [
+        f"sudo -u lumiverb env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null {VENV_SYNC} "
+        "--extra cli --extra embeddings --extra face_recognition --extra workers"]
+
+
+def test_an_install_rerun_over_another_python_stops_what_runs_from_the_venv_first(tmp_path):
+    # Its uv sync replaces the venv in place: what runs from it stops first, and "Starting services" and "Starting the
+    # scheduler" start them again (Gemini).
+    calls, out, _ = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), units=ALL_UNITS)
+    assert "warn: Python changes from 3.14 to 3.12" in out
+    sync = next(i for i, c in enumerate(calls) if VENV_SYNC in c)
+    for unit in ALL_UNITS:
+        assert calls.index(f"systemctl stop {unit}") < sync, unit
+    assert "systemctl stop lumiverb-worker" not in calls  # not installed here
+    deploy = DEPLOY_API.read_text()
+    assert "systemctl enable --now lumiverb-api lumiverb-plugins" in deploy.split('step "Starting services"', 1)[1]
+    assert "systemctl restart lumiverb-scheduler" in deploy.split('step "Starting the scheduler"', 1)[1]
+
+
+@pytest.mark.parametrize("pin", [p for p in BAD_PINS.values() if p is not None], ids=[k for k, p in BAD_PINS.items() if p is not None])
+def test_an_install_with_a_bad_pin_stops_before_uv(tmp_path, pin):
+    calls, _, err = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), pin=pin, ok=False, units=ALL_UNITS)
+    assert ".python-version should hold a Python version alone, like 3.12" in err
+    assert not [c for c in calls if c.startswith("systemctl") or "/usr/local/bin/uv" in c], calls
+
+
+def test_an_install_rerun_that_fails_after_the_stop_says_lumiverb_isnt_running(tmp_path):
+    # update-api.sh says so after a failed swap; the rerun has to as well (Claude, patch review).
+    calls, _, err = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), units=ALL_UNITS, fail_on="uv sync", ok=False)
+    assert "systemctl stop lumiverb-api" in calls
+    assert "Lumiverb isn't running: it was stopped to rebuild its environment" in err and "run this again" in err
+
+
+@pytest.mark.parametrize("cfg", [VENV_CFG.format("3.12.11"), None], ids=["same-python", "new-install"])
+def test_an_install_that_fails_without_stopping_anything_doesnt_say_so(tmp_path, cfg):
+    calls, _, err = _deploy_python(tmp_path, cfg, units=ALL_UNITS if cfg else (), fail_on="uv sync", ok=False)
+    assert not [c for c in calls if c.startswith("systemctl")] and "isn't running" not in err
+
+
+def test_an_install_rerun_stops_the_old_worker_so_its_ffmpeg_finishes(tmp_path):
+    # Killed with its ffmpeg, the worker would save an empty transcript: update-api.sh adds KillMode=mixed first.
+    calls, _, _ = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), units=(*ALL_UNITS, "lumiverb-worker"))
+    drop_in = tmp_path / "units" / "lumiverb-worker.service.d" / "stop.conf"
+    assert drop_in.read_text() == "[Service]\nKillMode=mixed\n"
+    assert calls.index("systemctl daemon-reload") < calls.index("systemctl stop lumiverb-worker")
+
+
+def test_svc_env_is_made_once_so_the_pin_stays_on_it():
+    # migrate.sh's uv run gets "${SVC_ENV[@]}" after pin_python: nothing may make SVC_ENV again in between.
+    for script in (DEPLOY_API, UPDATE_API):
+        assert script.read_text().count("SVC_ENV=(") == 1, script.name

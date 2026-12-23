@@ -152,6 +152,17 @@ account_made() {
 SVC_ENV=(env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null UV_NO_CONFIG=1)
 as_svc() { sudo -u "$SVC_USER" "${SVC_ENV[@]}" "$@"; }
 
+# The Python the repo pins (.python-version), for every uv from here on, once the code is in place. uv skips that file
+# under UV_NO_CONFIG and would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. Only
+# uv's own build (only-managed), so every machine gets the same one. The file is the service user's: read as it, at
+# most 64 bytes, and only 3.N is taken (no leading zero: 3.012 would never equal the venv's 3.12). A path or a name would have uv run that interpreter, and a patch (3.12.11)
+# would never equal the venv's 3.N, so every update would rebuild it.
+pin_python() {
+  PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" 2>/dev/null || true)"
+  [[ "$PY_PIN" =~ ^3\.[1-9][0-9]{0,2}$ ]] || fail "${APP_DIR}/.python-version should hold a Python version alone, like 3.12"
+  SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)
+}
+
 # A folder in DATA_DIR for the service user, made and handed over by root. The service user owns DATA_DIR, so it
 # could have put a symbolic link where the folder goes, which mkdir and chown would follow: any link stops it
 # before a folder is made or handed over. chown -h changes the folder itself, never what a link put there since
@@ -635,8 +646,32 @@ chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 # ---------------------------------------------------------------------------
 step "Installing Python dependencies"
 
+pin_python
 EXTRAS=(--extra cli --extra embeddings --extra face_recognition)
 [[ "$WITH_WORKER" != "true" ]] || EXTRAS+=(--extra workers)
+# A rerun over a venv on another Python (an install whose uv took the machine's own): uv sync replaces it, so what
+# runs from it stops first. "Starting services" and "Starting the scheduler" start them again.
+HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9]*\.[0-9]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
+if [[ -n "$HAVE_PY" && "$HAVE_PY" != "$PY_PIN" ]]; then
+  warn "Python changes from ${HAVE_PY} to ${PY_PIN}: Lumiverb stops while its environment is rebuilt (a few GB)"
+  # From here a failure leaves Lumiverb stopped: say so. Running this again starts it.
+  stopped_for_python() {
+    [[ $? -ne 0 ]] || return 0
+    systemctl is-active --quiet lumiverb-api || echo -e "${RED}  ✗ Lumiverb isn't running: it was stopped to rebuild its \
+environment. Fix the error above, then run this again.${NC}" >&2
+  }
+  trap stopped_for_python EXIT
+  # The old worker's stop reaches only its main process, as in update-api.sh: killed with its ffmpeg, it would save an
+  # empty transcript. "Starting the scheduler" removes the worker.
+  if [[ -f /etc/systemd/system/lumiverb-worker.service ]]; then
+    mkdir -p /etc/systemd/system/lumiverb-worker.service.d
+    printf '[Service]\nKillMode=mixed\n' > /etc/systemd/system/lumiverb-worker.service.d/stop.conf
+    systemctl daemon-reload
+  fi
+  for unit in lumiverb-scheduler lumiverb-worker lumiverb-plugins lumiverb-api; do
+    [[ ! -f "/etc/systemd/system/${unit}.service" ]] || systemctl stop "$unit"
+  done
+fi
 as_svc "$UV_BIN" sync "${EXTRAS[@]}"
 ok "Python venv ready (${EXTRAS[*]})"
 
