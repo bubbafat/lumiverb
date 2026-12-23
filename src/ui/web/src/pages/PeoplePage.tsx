@@ -221,6 +221,7 @@ function ClusterCard({
 
   // The clips the faces are in, for the lightbox: a video's face opens it at the moment it's from.
   const lightboxAssets: AssetPageItem[] = useMemo(() => displayFaces.map(clipOfFace), [displayFaces]);
+  const facesFetching = allFacesQuery.isFetching; // read while drawing (see PersonDetailPage)
   const shown = lightboxIndex !== null ? displayFaces[lightboxIndex] : undefined;
 
   // Naming, assigning and dismissing clusters need an editor, as on the server.
@@ -451,7 +452,15 @@ function ClusterCard({
           asset={lightboxAssets[lightboxIndex]}
           assets={lightboxAssets}
           onClose={() => setLightboxIndex(null)}
-          onNavigate={(i) => setLightboxIndex(i)}
+          onNavigate={(i) => {
+            // Near the end of the faces loaded, the next page; Next past them waits for it. Not while they're
+            // fetched again after a tag (see PersonDetailPage).
+            if (expanded && allFacesQuery.hasNextPage && !facesFetching
+                && i >= lightboxAssets.length - 20) {
+              void allFacesQuery.fetchNextPage();
+            }
+            if (lightboxAssets[i]) setLightboxIndex(i);
+          }}
           hasMore={expanded && allFacesQuery.hasNextPage}
           highlightFaceId={shown?.face_id}
           startAt={shown && isVideoFace(shown) && shown.frame_ms != null ? shown.frame_ms / 1000 : undefined}
