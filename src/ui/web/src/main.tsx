@@ -41,7 +41,7 @@ import SecuritySection from "./pages/settings/SecuritySection";
 import ApiKeysSection from "./pages/settings/ApiKeysSection";
 import DevicesSection from "./pages/settings/DevicesSection";
 import PluginsSection from "./pages/settings/PluginsSection";
-import { getApiKey } from "./api/client";
+import { followSignOutElsewhere, getApiKey, onSignIn } from "./api/client";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -52,6 +52,11 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// A sign-in starts afresh: nothing kept from a public page or another person's session. A sign-out in another tab
+// reloads this one.
+onSignIn(() => queryClient.clear());
+followSignOutElsewhere();
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const location = useLocation();

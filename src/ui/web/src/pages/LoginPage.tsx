@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { FormEvent } from "react";
-import { setApiKey } from "../api/client";
+import { signedIn } from "../api/client";
 import { signInNext } from "../lib/signInNext";
 import { fetchSetupStatus } from "./SetupPage";
 
@@ -47,7 +47,7 @@ export default function LoginPage() {
       const res = await fetch("/v1/auth/demo", { method: "POST" });
       if (res.ok) {
         const data = (await res.json()) as { access_token: string };
-        setApiKey(data.access_token);
+        signedIn(data.access_token);
         navigate(signInNext(next));
       } else if (res.status === 429) {
         setError("Too many tries from here just now. Wait a minute and try again.");
@@ -76,7 +76,7 @@ export default function LoginPage() {
       });
       if (res.ok) {
         const data = (await res.json()) as { access_token: string };
-        setApiKey(data.access_token);
+        signedIn(data.access_token);
         navigate(signInNext(next));
       } else if (res.status === 401) {
         setError("Invalid email or password");

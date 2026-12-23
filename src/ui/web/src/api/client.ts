@@ -78,6 +78,32 @@ export function setApiKey(token: string): void {
   }
 }
 
+const signInListeners = new Set<() => void>();
+
+/** Called on each sign-in (the sign-in, join and setup pages): main.tsx lets go of what the tab kept from before. */
+export function onSignIn(listener: () => void): () => void {
+  signInListeners.add(listener);
+  return () => signInListeners.delete(listener);
+}
+
+/** A sign-in's token: stored, and what this tab kept from before (another person's, or a public page's) let go.
+ * A sign-in goes on with navigate(), not a reload, so nothing else would. A refresh's token isn't one: setApiKey. */
+export function signedIn(token: string): void {
+  setApiKey(token);
+  for (const listener of signInListeners) listener();
+}
+
+/** Another tab signed out (its token gone from localStorage): this one reloads, so it shows nothing more of the
+ * person who was signed in, and a page that needs signing in goes to sign-in. A refresh replacing the token, or a
+ * sign-in storing one, changes nothing here. A storage event only reaches the other tabs. */
+export function followSignOutElsewhere(reload: () => void = () => window.location.reload()): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === API_KEY_STORAGE_KEY && !event.newValue) reload();
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
+
 export function clearApiKey(): void {
   try {
     localStorage.removeItem(API_KEY_STORAGE_KEY);
@@ -93,11 +119,6 @@ export function getApiKey(): string {
   return getStoredApiKey();
 }
 
-const authHeaders = (): Record<string, string> => {
-  const key = getApiKey();
-  return key ? { Authorization: `Bearer ${key}` } : {};
-};
-
 let _refreshing: Promise<boolean> | null = null;
 
 /**
@@ -108,12 +129,19 @@ async function tryRefresh(): Promise<boolean> {
   if (_refreshing) return _refreshing;
   _refreshing = (async () => {
     try {
+      const sent = getStoredApiKey();
       const res = await fetch("/v1/auth/refresh", {
         method: "POST",
-        headers: authHeaders(),
+        headers: sent ? { Authorization: `Bearer ${sent}` } : {},
       });
       if (res.ok) {
         const data = (await res.json()) as { access_token: string };
+        if (getStoredApiKey() !== sent) {
+          // Signed out (or in again) while it was out: keep what's stored, and end the session this one made, which
+          // nothing holds. authFetch retries with a token stored meanwhile.
+          endSession(data.access_token).catch(() => {});
+          return false;
+        }
         setApiKey(data.access_token);
         return true;
       }
@@ -137,13 +165,30 @@ function handleUnauthorized(): void {
   window.location.href = "/login";
 }
 
+/** How long signing out waits for the server to end the session before going to sign-in anyway. */
+export const LOGOUT_WAIT_MS = 3000;
+
+/** The server ends a token's session (it's refused from then on). */
+async function endSession(token: string, signal?: AbortSignal): Promise<void> {
+  await fetch("/v1/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal });
+}
+
 export async function logout(): Promise<void> {
-  try {
-    await fetch("/v1/auth/logout", { method: "POST", headers: authHeaders() });
-  } catch {
-    // Best-effort — server may be unreachable.
-  }
+  // Forgotten first, so a server that's slow or gone can't keep this browser signed in, and other tabs follow at
+  // once (followSignOutElsewhere). Then the server ends the session, waited for a few seconds at most.
+  const token = getStoredApiKey();
   clearApiKey();
+  if (token) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), LOGOUT_WAIT_MS);
+    try {
+      await endSession(token, stop.signal);
+    } catch {
+      // Best-effort — server may be unreachable.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   window.location.href = "/login";
 }
 

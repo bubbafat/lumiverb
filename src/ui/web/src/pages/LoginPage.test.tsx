@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { API_KEY_STORAGE_KEY } from "../api/client";
+import { API_KEY_STORAGE_KEY, getApiKey, onSignIn } from "../api/client";
 import LoginPage from "./LoginPage";
 
 const fetchMock = vi.fn();
@@ -53,6 +53,14 @@ async function signInFrom(entry: string): Promise<string> {
 }
 
 describe("LoginPage", () => {
+  it("lets go of what the tab kept from before, once the token is stored", async () => {
+    const seen: string[] = [];
+    const stop = onSignIn(() => seen.push(getApiKey()));
+    await signInFrom("/login");
+    expect(seen).toEqual(["t"]);
+    stop();
+  });
+
   it("goes back to the page that sent the visitor to sign in", async () => {
     expect(await signInFrom(`/login?next=${encodeURIComponent("/browse?f=library:lib_1")}`))
       .toBe("/browse?f=library:lib_1");
@@ -78,10 +86,14 @@ describe("LoginPage", () => {
 describe("LoginPage on a demo server", () => {
   it("signs a visitor in as a viewer, with no password, and goes where they were headed", async () => {
     demo = true;
+    const signIns = vi.fn();
+    const stop = onSignIn(signIns);
     renderAt(`/login?next=${encodeURIComponent("/people")}`);
     fireEvent.click(await screen.findByRole("button", { name: "Try it as a viewer" }));
     expect((await screen.findByTestId("where")).textContent).toBe("/people");
     expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe("demo");
+    expect(signIns).toHaveBeenCalledTimes(1);
+    stop();
     expect(fetchMock).toHaveBeenCalledWith("/v1/auth/demo", { method: "POST" });
     expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
   });
