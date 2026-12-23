@@ -47,9 +47,11 @@ def _answer(kind: str, attributes: dict) -> str:
                        "errors": [], "result": "success", "version": "38ubuntu0~24.04", "warnings": []})
 
 
-def _is_attached(attached: bool) -> str:
-    return _answer("IsAttached", {"contract_remaining_days": 0, "contract_status": "active" if attached else None,
-                                  "is_attached": attached, "is_attached_and_contract_valid": attached})
+def _is_attached(attached: bool, valid: bool | None = None) -> str:
+    valid = attached if valid is None else valid
+    return _answer("IsAttached", {"contract_remaining_days": 30 if valid else 0,
+                                  "contract_status": ("active" if valid else "expired") if attached else None,
+                                  "is_attached": attached, "is_attached_and_contract_valid": valid})
 
 
 def _enabled(*names: str) -> str:
@@ -57,7 +59,7 @@ def _enabled(*names: str) -> str:
         {"name": n, "variant_enabled": False, "variant_name": None} for n in names]})
 
 
-UNATTACHED = {IS_ATTACHED: (_is_attached(False), 0), ENABLED: (_enabled(), 0)}
+UNATTACHED = {IS_ATTACHED: (_is_attached(False), 0)}  # services aren't asked of a machine not attached
 
 
 def _attached(*enabled: str) -> dict[str, tuple[str, int]]:
@@ -126,14 +128,19 @@ def _warnings(out: subprocess.CompletedProcess) -> list[str]:
     return [line[4:] for line in plain.splitlines()]
 
 
-@pytest.mark.parametrize("pro", [UNATTACHED, _attached("esm-infra", "livepatch"), _attached()],
-                         ids=["unattached", "attached-without-it", "attached-nothing-on"])
+LAPSED = {IS_ATTACHED: (_is_attached(True, valid=False), 0), ENABLED: (_enabled("esm-apps"), 0)}
+
+
+@pytest.mark.parametrize("pro", [UNATTACHED, _attached("esm-infra", "livepatch"), _attached(), LAPSED],
+                         ids=["unattached", "attached-without-it", "attached-nothing-on", "contract-ended"])
 def test_esm_apps_off_with_the_media_packages_names_them(tmp_path, pro):
+    # A contract that ended still lists ESM Apps as enabled, and apt gets no more fixes from it (Claude, round 2).
     assert _warnings(_run(tmp_path, pro=pro, installed=ALL)) == [_pro_line(FFMPEG, LIBVIPS, LIBDE265)]
     calls = (tmp_path / "calls").read_text()
     # pro's local answers, each with a time limit; never `pro status`, which asks Canonical (Claude, round 1).
-    assert f"timeout -k 5 10 pro api {IS_ATTACHED}" in calls and f"timeout -k 5 10 pro api {ENABLED}" in calls
-    assert "status " not in calls
+    assert f"timeout -k 1 10 pro api {IS_ATTACHED}" in calls and "status " not in calls
+    # Its services only of a machine attached, with a contract that holds (Gemini, round 2).
+    assert (f"timeout -k 1 10 pro api {ENABLED}" in calls) == (pro not in (UNATTACHED, LAPSED))
     assert "apt-cache show ffmpeg=1.0-1" in calls  # the installed version's own record
 
 
@@ -184,15 +191,18 @@ def test_esm_apps_on_says_nothing(tmp_path, pro):
 
 
 @pytest.mark.parametrize("os_release", [
-    'VERSION="25.10 (Questing Quokka)"\n',  # Ubuntu Pro covers LTS releases only
-    'VERSION="12 (bookworm)"\n', "", None,
-], ids=["interim", "debian", "empty", "none"])
+    'ID=ubuntu\nVERSION="25.10 (Questing Quokka)"\n',  # Ubuntu Pro covers LTS releases only
+    'ID=debian\nVERSION="12 (bookworm)"\n', "", None,
+    'ID=pop\nVERSION="24.04 LTS"\n',  # a derivative's LTS isn't Ubuntu's (Gemini, round 2)
+    'VERSION="24.04.5 LTS (Noble Numbat)"\n',  # no ID
+], ids=["interim", "debian", "empty", "none", "derivative", "no-id"])
 def test_unattached_off_an_lts_release_says_nothing(tmp_path, os_release):
     assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=ALL, os_release=os_release)) == []
 
 
-@pytest.mark.parametrize("os_release", ['VERSION="26.04.1 LTS (Resolute Raccoon)"\n', "VERSION='24.04 LTS'\n",
-                                        'NAME="Ubuntu"\nVERSION="24.04.5 LTS (Noble Numbat)"'],
+@pytest.mark.parametrize("os_release", ['ID=ubuntu\nVERSION="26.04.1 LTS (Resolute Raccoon)"\n',
+                                        "ID='ubuntu'\nVERSION='24.04 LTS'\n",
+                                        'NAME="Ubuntu"\nVERSION="24.04.5 LTS (Noble Numbat)"\nID="ubuntu"'],
                          ids=["26.04", "single-quoted", "no-newline"])
 def test_unattached_on_an_lts_release_is_off(tmp_path, os_release):
     assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=("ffmpeg",), os_release=os_release)) == [
@@ -204,12 +214,15 @@ ODD = [
     (_is_attached(False), 124),  # timeout's own: pro took over 10 s
     (_is_attached(False).replace('"success"', '"failure"'), 0),
     (_is_attached(False).replace("false", '"no"', 1), 0),  # not a yes or no
+    (_is_attached(True).replace('"is_attached_and_contract_valid": true', '"is_attached_and_contract_valid": 1'), 0),
+    (_is_attached(False, valid=True), 0),  # not attached with a contract: not one of pro's answers
     (json.dumps({"result": "success", "data": {}}), 0),
 ]
 
 
 @pytest.mark.parametrize(("answer", "rc"), ODD, ids=["fails", "not-json", "list", "then-fails", "timed-out",
-                                                     "failure", "not-a-bool", "no-attributes"])
+                                                     "failure", "not-a-bool", "valid-not-a-bool", "unattached-valid",
+                                                     "no-attributes"])
 def test_a_pro_that_fails_or_says_nothing_readable_says_nothing(tmp_path, answer, rc):
     # The services enabled answer as an attached machine's without ESM Apps: only a sure yes or no is read.
     assert _warnings(_run(tmp_path, pro={IS_ATTACHED: (answer, rc), ENABLED: (_enabled(), 0)}, installed=ALL)) == []
@@ -282,9 +295,9 @@ def test_it_changes_nothing_and_never_fails():
     code = "\n".join(line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith("#"))
     assert "set -uo pipefail" in code and "set -e" not in code and code.rstrip().endswith("exit 0")
     words = code.replace("sudo reboot, when", "")
-    for writer in ("apt ", "apt-get", "dpkg ", "rm ", "mv ", "cp ", "ln ", "tee", "sed", "install ", "touch",
-                   "mkdir", "chmod", "chown", "systemctl", "curl", "wget"):
-        assert writer not in words, writer
+    for writer in ("apt", "apt-get", "dpkg", "rm", "mv", "cp", "ln", "tee", "sed", "install", "touch", "mkdir",
+                   "chmod", "chown", "systemctl", "curl", "wget"):
+        assert not re.search(rf"(?<![\w.-]){re.escape(writer)}(?![\w-])", words), writer
     assert set(re.findall(r"\bpro (\w+)", code)) == {"api"}  # pro is only asked its local questions: no attach
     assert ">" not in re.sub(r"2?>/dev/null|2>&1", "", code), "a redirect to a file"
     assert re.findall(r"open\(([^)]*)\)", code) == ['os.environ["OS_RELEASE"], encoding="utf-8"']  # read only

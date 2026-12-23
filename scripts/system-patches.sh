@@ -22,33 +22,48 @@ REBOOT_REQUIRED="${LUMIVERB_REBOOT_REQUIRED:-/var/run/reboot-required}"
 OS_RELEASE="${LUMIVERB_OS_RELEASE:-/etc/os-release}"
 
 # pro's answer to one of its local questions (no network: checked with strace on 24.04 and 26.04), or a failure.
-pro_api() { timeout -k 5 10 pro api "$1" 2>/dev/null; }
+pro_api() { timeout -k 1 10 pro api "$1" 2>/dev/null; }
 
-# What ESM Apps is here: on (attached, and among the services enabled), off (attached and not enabled, or not
-# attached on an LTS release, which Ubuntu Pro covers), or anything else (another release, an answer that fails or
-# can't be read, nothing printed): only "off" is said.
-esm_apps() {
-  local attached enabled
-  attached="$(pro_api u.pro.status.is_attached.v1)" || { echo unknown; return 0; }
-  enabled="$(pro_api u.pro.status.enabled_services.v1)" || { echo unknown; return 0; }
-  PRO_ATTACHED="$attached" PRO_ENABLED="$enabled" OS_RELEASE="$OS_RELEASE" python3 -I -c 'import json, os
-def attributes(name):
-    answer = json.loads(os.environ[name])
+# What one of those answers says (PRO_ANSWER), or this machine's release: attached (with a contract that holds),
+# lapsed (attached, the contract ended), unattached; on or off (ESM Apps among the services enabled); lts or other
+# (Ubuntu's, and an LTS: what Ubuntu Pro covers). Anything else, or what can't be read, is unknown.
+PRO_READ='import json, os, sys
+def attributes():
+    answer = json.loads(os.environ["PRO_ANSWER"])
     return answer["data"]["attributes"] if answer["result"] == "success" else {}
+def release():
+    with open(os.environ["OS_RELEASE"], encoding="utf-8") as text:
+        pairs = (line.rstrip("\n").split("=", 1) for line in text if "=" in line)
+        return {key: value.strip().strip("\x27\"") for key, value in pairs}
 try:
-    attached = attributes("PRO_ATTACHED").get("is_attached")
-    if attached is True:
-        names = {s["name"] for s in attributes("PRO_ENABLED")["enabled_services"]}
-        said = "on" if "esm-apps" in names else "off"
-    elif attached is False:
-        with open(os.environ["OS_RELEASE"], encoding="utf-8") as release:
-            version = next((line.split("=", 1)[1] for line in release if line.startswith("VERSION=")), "")
-        said = "off" if "LTS" in version.strip().strip("\x27\"").split() else "unknown"
+    if sys.argv[1] == "attached":
+        attached, valid = attributes().get("is_attached"), attributes().get("is_attached_and_contract_valid")
+        said = {(False, False): "unattached", (True, True): "attached", (True, False): "lapsed"}.get(
+            (attached, valid) if isinstance(attached, bool) and isinstance(valid, bool) else None, "unknown")
+    elif sys.argv[1] == "enabled":
+        said = "on" if "esm-apps" in {s["name"] for s in attributes()["enabled_services"]} else "off"
     else:
-        said = "unknown"
+        os_release = release()
+        said = "lts" if os_release.get("ID") == "ubuntu" and "LTS" in os_release.get("VERSION", "") else "other"
 except Exception:
     said = "unknown"
-print(said)' 2>/dev/null
+print(said)'
+pro_read() { OS_RELEASE="$OS_RELEASE" python3 -I -c "$PRO_READ" "$1" 2>/dev/null; }
+
+# ESM Apps here: on (attached, and among the services enabled), off (attached without it or with a contract that
+# ended, or not attached on an Ubuntu LTS), or anything else: only "off" is said. Services are asked only of a
+# machine attached.
+esm_apps() {
+  local answer
+  answer="$(pro_api u.pro.status.is_attached.v1)" || { echo unknown; return 0; }
+  case "$(PRO_ANSWER="$answer" pro_read attached)" in
+    attached)
+      answer="$(pro_api u.pro.status.enabled_services.v1)" || { echo unknown; return 0; }
+      PRO_ANSWER="$answer" pro_read enabled ;;
+    lapsed) echo off ;;
+    unattached) if [[ "$(pro_read release)" == lts ]]; then echo off; else echo unknown; fi ;;
+    *) echo unknown ;;
+  esac
 }
 
 # Installed here (held or not), and that copy is from Ubuntu's universe, as the archive's record of its version says
