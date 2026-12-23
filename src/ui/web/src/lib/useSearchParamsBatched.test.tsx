@@ -41,6 +41,7 @@ function Page({ hook }: { hook: () => [URLSearchParams, SetURLSearchParams] }) {
       <button onClick={() => { set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); set((p) => { p.set("a", "1"); return p; }, { state: { searchRun: "r1" } }); }}>both marked</button>
       <button onClick={() => { set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); setFilter(set, "media", "video"); }}>marked then filter</button>
       <button onClick={() => { setFilter(set, "media", "video"); set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); }}>filter then marked</button>
+      <button onClick={() => { set((p) => { p.set("a", "1"); return p; }, { state: null }); set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); }}>none then marked</button>
       <button onClick={() => { setFilter(set, "media", "video"); navigate("/elsewhere"); }}>video then leave</button>
       <button onClick={() => { setFilter(set, "iso", "100", true); setFilter(set, "media", "video"); }}>replace then push</button>
       <button onClick={() => {
@@ -184,6 +185,8 @@ describe("useSearchParamsBatched", () => {
     expect(shown()).toBe("?q=boat&f=media:video");
     expect(screen.getByTestId("state").textContent).toBe("null");
     await click("filter then marked");
+    expect(screen.getByTestId("state").textContent).toBe("null");
+    await click("none then marked");
     expect(screen.getByTestId("state").textContent).toBe("null");
   });
 

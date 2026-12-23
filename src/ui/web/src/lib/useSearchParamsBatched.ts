@@ -66,7 +66,7 @@ export function useSearchParamsBatched(): [URLSearchParams, SetURLSearchParams] 
       batch.next = next;
     }
     if (!navigateOptions?.replace) batch.replace = false;
-    if (navigateOptions?.state === undefined) batch.everyState = false;
+    if (navigateOptions?.state === undefined || navigateOptions.state === null) batch.everyState = false;
     for (const [key, value] of Object.entries(navigateOptions ?? {})) {
       if (value !== undefined) (batch.options as Record<string, unknown>)[key] = value;
     }

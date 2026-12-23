@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import UnifiedBrowsePage from "./UnifiedBrowsePage";
 
@@ -340,6 +340,38 @@ describe("UnifiedBrowsePage, Back after typing a search", () => {
     expect(where()).toBe("");
     await back();
     expect(screen.getByText("Before Lumiverb")).toBeTruthy();
+  });
+});
+
+describe("UnifiedBrowsePage, under the browser's own history", () => {
+  it("keeps a run of typing to one entry, and Back leaves the search", async () => {
+    window.history.replaceState(null, "", "/browse");
+    const startLength = window.history.length;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ScrollContainerContext.Provider value={document.createElement("div")}>
+          <BrowserRouter>
+            <UnifiedBrowsePage />
+            <Where />
+          </BrowserRouter>
+        </ScrollContainerContext.Provider>
+      </QueryClientProvider>,
+    );
+    await advance(0);
+    await typeAndPause("cas");
+    await typeAndPause("castle");
+    expect(window.location.search).toBe("?f=query%3Acastle");
+    expect(window.history.length).toBe(startLength + 1);
+    expect(window.history.state?.usr?.searchRun).toBeTruthy();
+    await act(async () => {
+      const popped = new Promise((r) => window.addEventListener("popstate", r, { once: true }));
+      window.history.back();
+      await vi.advanceTimersByTimeAsync(10);
+      await popped;
+    });
+    expect(where()).toBe("");
+    expect((box() as HTMLInputElement).value).toBe("");
   });
 });
 
