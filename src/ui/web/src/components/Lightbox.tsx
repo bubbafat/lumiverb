@@ -1,7 +1,7 @@
 import { useEffect, useCallback, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getAsset, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations } from "../api/client";
+import { ApiError, getAsset, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations } from "../api/client";
 import { LocationRow } from "./LocationRow";
 import { PluginFactsSection } from "./PluginFactsSection";
 import { CorrectableTags, CorrectableText } from "./CorrectableFields";
@@ -92,6 +92,23 @@ function SimilarThumbnail({
   );
 }
 
+/** Why saving or deleting a note failed, said as a failed save says it (lib/saveFailure in PR 478). */
+function noteFailure(doing: "save" | "delete", err: unknown): string {
+  const done = doing === "save" ? "saved" : "deleted";
+  if (err instanceof ApiError) {
+    // A proxy's error page over HTTP/2 has no JSON and no status text: no reason at all.
+    const reason = err.message.trim();
+    return reason ? `Couldn't ${doing} the note: ${reason}`
+      : `Couldn't ${doing} the note: the server answered ${err.status}. Try again.`;
+  }
+  // fetch rejects with a TypeError when no answer came back.
+  if (err instanceof TypeError) return `Couldn't reach Lumiverb, so the note wasn't ${done}. Try again.`;
+  // Anything else went wrong after an answer, so it may have been done.
+  return `Couldn't tell whether the note was ${done}.`;
+}
+
+/** The note on one clip: the Lightbox keys it by the clip, so moving on drops a draft rather than saving it to the
+ * next clip. */
 function NoteSection({
   asset,
   note,
@@ -112,20 +129,47 @@ function NoteSection({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  // What's on its way, one at a time (a second click before the page draws again does nothing), and what failed.
+  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
+  const busyRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
 
   const startEdit = () => {
     setDraft(note || "");
+    setError(null);
     setEditing(true);
   };
 
-  const save = async () => {
-    await updateNote(asset.asset_id, draft);
+  /** Runs a save or delete; a failure is said and leaves things as they were (the draft kept). */
+  const run = async (doing: "save" | "delete", call: () => Promise<unknown>): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(doing);
+    setError(null);
+    try {
+      await call();
+    } catch (err) {
+      setError(noteFailure(doing, err));
+      // It may have been done: show the note as it is.
+      if (!(err instanceof ApiError) && !(err instanceof TypeError)) {
+        queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
+      }
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusy(null);
+    }
     queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
-    setEditing(false);
+    return true;
+  };
+
+  const save = async () => {
+    if (await run("save", () => updateNote(asset.asset_id, draft))) setEditing(false);
   };
 
   const cancel = () => {
     setEditing(false);
+    setError(null);
   };
 
   return (
@@ -152,13 +196,11 @@ function NoteSection({
               </button>
               <button
                 type="button"
-                className="text-xs text-red-400 hover:text-red-300"
-                onClick={async () => {
-                  await deleteNote(asset.asset_id);
-                  queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
-                }}
+                className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
+                disabled={busy === "delete"}
+                onClick={() => run("delete", () => deleteNote(asset.asset_id))}
               >
-                Delete
+                {busy === "delete" ? "Deleting…" : "Delete"}
               </button>
             </div>
           )}
@@ -171,17 +213,23 @@ function NoteSection({
               className="w-full rounded-sm border border-gray-600 bg-gray-900 p-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus:outline-hidden resize-y"
               rows={3}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError(null);
+              }}
               placeholder="Add a note..."
+              aria-label="Note"
               autoFocus
             />
+            {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
             <div className="flex gap-2">
               <button
                 type="button"
-                className="rounded-sm bg-indigo-600 px-3 py-1 text-xs text-white hover:bg-indigo-500"
+                className="rounded-sm bg-indigo-600 px-3 py-1 text-xs text-white hover:bg-indigo-500 disabled:opacity-50"
+                disabled={busy === "save"}
                 onClick={save}
               >
-                Save
+                {busy === "save" ? "Saving…" : "Save"}
               </button>
               <button
                 type="button"
@@ -193,12 +241,15 @@ function NoteSection({
             </div>
           </div>
         ) : note ? (
-          <p
-            className={`text-sm text-gray-300 whitespace-pre-wrap ${readOnly ? "" : "cursor-pointer hover:text-gray-200"}`}
-            onClick={readOnly ? undefined : startEdit}
-          >
-            {note}
-          </p>
+          <>
+            <p
+              className={`text-sm text-gray-300 whitespace-pre-wrap ${readOnly ? "" : "cursor-pointer hover:text-gray-200"}`}
+              onClick={readOnly ? undefined : startEdit}
+            >
+              {note}
+            </p>
+            {error && <p role="alert" className="mt-1 text-xs text-red-400">{error}</p>}
+          </>
         ) : readOnly ? null : (
           <button
             type="button"
@@ -1532,6 +1583,7 @@ export function Lightbox({
               {/* Section: Notes (a visitor sees one only if there's one to show) */}
               {(!isPublic || !!detail?.note) && (
               <NoteSection
+                key={asset.asset_id}
                 readOnly={!canCorrect}
                 asset={asset}
                 note={detail?.note ?? null}
