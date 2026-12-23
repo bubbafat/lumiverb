@@ -319,9 +319,12 @@ export default function LibrarySettingsPage() {
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["library-filters", libraryId] });
-    void queryClient.invalidateQueries({ queryKey: ["assets"] });
+    // Every grid and its facets, not just this library's: a grid across libraries holds its clips too. Only those on
+    // screen refetch now; the rest when next shown.
+    void queryClient.invalidateQueries({ queryKey: ["unified-query"] });
+    void queryClient.invalidateQueries({ queryKey: ["filtered-facets"] });
     void queryClient.invalidateQueries({ queryKey: ["directories"] });
-    void queryClient.invalidateQueries({ queryKey: ["revision"] });
+    void queryClient.invalidateQueries({ queryKey: ["library-revision", libraryId] });
   };
 
   const clearExcludeParam = () => {
@@ -349,11 +352,19 @@ export default function LibrarySettingsPage() {
   const addExcludeMutation = useMutation({
     mutationFn: ({ pattern, trashMatching, removeFromProjects }: ExcludeVars) =>
       addLibraryFilter(libraryId!, "exclude", pattern, trashMatching, removeFromProjects ?? false),
-    onSuccess: () => {
+    onSuccess: (added, { trashMatching, removeFromProjects }) => {
       setExcludeAddError(null);
       setProjectsAsk(null);
       clearExcludeParam();
       invalidateAll();
+      if (trashMatching && added.trashed_count) {
+        // The clips it matched went to the trash, and out of their projects when that was asked.
+        void queryClient.invalidateQueries({ queryKey: ["trash"] });
+        if (removeFromProjects) {
+          void queryClient.invalidateQueries({ queryKey: ["projects"] });
+          void queryClient.invalidateQueries({ queryKey: ["project-assets"] });
+        }
+      }
     },
     onError: (err: ApiError, vars) => {
       if (err.code === "in_projects" && err.details) {
