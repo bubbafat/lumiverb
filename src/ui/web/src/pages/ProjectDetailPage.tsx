@@ -285,29 +285,29 @@ export default function ProjectDetailPage() {
   });
 
   // To the trash, then to the list, which offers an undo. A failure is said in the settings, where it was asked.
+  // A project now in the trash. Shown: the page goes to the list, which offers an undo. Not shown (the page has moved
+  // on): what's kept of it goes, as nothing on screen reads it, so going back to it reads it afresh and finds it gone
+  // rather than showing it as it was.
+  const trashDone = (trashed: ProjectItem) => {
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
+    if (trashed.project_id === shownProjectId.current) {
+      navigate("/projects", { state: { justTrashed: trashed } });
+    } else {
+      queryClient.removeQueries({ queryKey: ["project", trashed.project_id] });
+      queryClient.removeQueries({ queryKey: ["project-assets", trashed.project_id] });
+    }
+  };
+
   const trashMutation = useMutation({
     mutationKey: ["project-trash"],
-    // The project it was started for, as the save: the page goes to the list after it only if it still shows it;
-    // if not, that project is read again when it's shown (it'll be gone).
+    // The project it was started for, as the save: the page goes to the list after it only if it still shows it.
     mutationFn: (trashed: ProjectItem) => trashProject(trashed.project_id),
     onMutate: () => setSettingsError(""),
-    onSuccess: (_answer, trashed) => {
-      if (trashed.project_id === shownProjectId.current) {
-        queryClient.invalidateQueries({ queryKey: ["projects"] });
-        navigate("/projects", { state: { justTrashed: trashed } });
-      } else {
-        refreshProject(trashed.project_id);
-      }
-    },
+    onSuccess: (_answer, trashed) => trashDone(trashed),
     onError: (err: unknown, trashed) => {
       // Not there any more: an earlier try went through after all (or another tab did it), so it's in the trash.
       if (err instanceof ApiError && err.status === 404 && err.code === "not_found") {
-        if (trashed.project_id === shownProjectId.current) {
-          queryClient.invalidateQueries({ queryKey: ["projects"] });
-          navigate("/projects", { state: { justTrashed: trashed } });
-        } else {
-          refreshProject(trashed.project_id);
-        }
+        trashDone(trashed);
         return;
       }
       refreshProject(trashed.project_id);

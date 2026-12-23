@@ -460,7 +460,28 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     fireEvent.click(screen.getByRole("button", { name: "First project" }));
     await screen.findByText("Test");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect((screen.getByRole("button", { name: "Saving..." }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ["Saving...", "Cancel", "Move to trash"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it("keeps a project's settings busy while its trash is out, after one started on another project too", async () => {
+    api.trashProject.mockImplementation(() => new Promise(() => {})); // neither comes back
+    renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    await waitFor(() => expect(api.trashProject).toHaveBeenCalledWith("prj_2"));
+    fireEvent.click(screen.getByRole("button", { name: "First project" }));
+    await screen.findByText("Test");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    for (const name of ["Save", "Cancel", "Move to trash"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
   });
 
   describe("a trash started on one project that comes back after the page has moved to another", () => {
@@ -488,14 +509,23 @@ describe("ProjectDetailPage's grid follows its sort", () => {
         }));
         const client = await trashFirstThenMove();
         settle();
-        // Answered: the first project is read again when it's shown (it'll be gone), the one shown left alone.
-        await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
-        expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true);
+        // Answered: what was kept of the first project goes; the one shown is left alone.
+        await waitFor(() => expect(client.getQueryState(["project", "prj_1"])).toBeUndefined());
+        expect(client.getQueryState(["project-assets", "prj_1"])).toBeUndefined();
         await new Promise((r) => setTimeout(r, 20));
         expect(screen.queryByText(/Projects list/)).toBeNull();
         expect(screen.queryByText(/Couldn't/)).toBeNull();
         expect(client.getQueryState(["project", "prj_2"])?.isInvalidated).toBe(false);
         secondsSettingsAreFree();
+        // Going back to it finds it gone, not the project as it was.
+        api.getProject.mockImplementation(async (id: string) => {
+          if (id === "prj_1") throw new ApiError(404, "Project not found", "not_found");
+          return { ...baseProject, project_id: id, name: "Second" };
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        fireEvent.click(screen.getByRole("button", { name: "First project" }));
+        expect(await screen.findByText("Project not found")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
       });
     }
 
