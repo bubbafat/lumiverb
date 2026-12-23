@@ -6,6 +6,8 @@ import {
   type SetURLSearchParams,
 } from "react-router-dom";
 
+type Batch = { next: URLSearchParams; options: NavigateOptions; replace: boolean; from: string };
+
 /**
  * useSearchParams, except that changes made one after another in one click
  * are all kept, and written to the address once.
@@ -17,29 +19,42 @@ import {
  * on, and "Filter by this camera" kept only the lens. Here every change until
  * the click is over applies to the same copy, and the address is written once,
  * as one history entry: a replace only if every change asked for one.
+ *
+ * A change after that write but before the page draws again starts from what
+ * was written, not from the address the last render had. A click that also
+ * leaves for another page writes nothing here: the new page's address stays.
  */
 export function useSearchParamsBatched(): [URLSearchParams, SetURLSearchParams] {
   const [searchParams, setSearchParams] = useSearchParams();
   const latest = useRef({ searchParams, setSearchParams });
+  // What the last batch wrote, until a render has the address it left.
+  const written = useRef<{ params: URLSearchParams; over: URLSearchParams } | null>(null);
+  if (written.current && written.current.over !== searchParams) written.current = null;
   latest.current = { searchParams, setSearchParams };
-  const pending = useRef<{ next: URLSearchParams; options: NavigateOptions; replace: boolean } | null>(null);
+  const pending = useRef<Batch | null>(null);
 
   const set = useCallback<SetURLSearchParams>((nextInit, navigateOptions) => {
+    const base = pending.current?.next ?? written.current?.params ?? latest.current.searchParams;
+    // Worked out before anything is queued: a change that throws leaves nothing to write.
+    const next = createSearchParams(typeof nextInit === "function" ? nextInit(new URLSearchParams(base)) : nextInit);
     let batch = pending.current;
     if (batch === null) {
-      batch = { next: new URLSearchParams(latest.current.searchParams), options: {}, replace: true };
+      batch = { next, options: {}, replace: true, from: window.location.href };
       pending.current = batch;
       queueMicrotask(() => {
         const done = pending.current;
         pending.current = null;
-        if (done) latest.current.setSearchParams(done.next, { ...done.options, replace: done.replace });
+        if (!done || window.location.href !== done.from) return;
+        written.current = { params: done.next, over: latest.current.searchParams };
+        latest.current.setSearchParams(done.next, { ...done.options, replace: done.replace });
       });
+    } else {
+      batch.next = next;
     }
-    batch.next = createSearchParams(
-      typeof nextInit === "function" ? nextInit(new URLSearchParams(batch.next)) : nextInit,
-    );
     if (!navigateOptions?.replace) batch.replace = false;
-    batch.options = { ...batch.options, ...navigateOptions };
+    for (const [key, value] of Object.entries(navigateOptions ?? {})) {
+      if (value !== undefined) (batch.options as Record<string, unknown>)[key] = value;
+    }
   }, []);
 
   return [searchParams, set];

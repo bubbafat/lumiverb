@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { BrowserRouter, useLocation, useSearchParams, type SetURLSearchParams } from "react-router-dom";
+import { BrowserRouter, useLocation, useNavigate, useSearchParams, type SetURLSearchParams } from "react-router-dom";
 import { useSearchParamsBatched } from "./useSearchParamsBatched";
 import browsePage from "../pages/BrowsePage.tsx?raw";
 import unifiedBrowsePage from "../pages/UnifiedBrowsePage.tsx?raw";
@@ -22,12 +22,24 @@ function setFilter(set: SetURLSearchParams, type: string, value: string | null, 
   }, { replace });
 }
 
+// The page's setter, for changes made outside a click.
+let grabbed: SetURLSearchParams = () => {};
+
 function Page({ hook }: { hook: () => [URLSearchParams, SetURLSearchParams] }) {
   const [, set] = hook();
-  const { search } = useLocation();
+  grabbed = set;
+  const { pathname, search, key } = useLocation();
+  const navigate = useNavigate();
   return (
     <>
       <output data-testid="search">{decodeURIComponent(search)}</output>
+      <output data-testid="where">{pathname}</output>
+      <output data-testid="key">{key}</output>
+      <button onClick={() => { setFilter(set, "media", "video"); navigate("/elsewhere"); }}>video then leave</button>
+      <button onClick={() => { setFilter(set, "iso", "100", true); setFilter(set, "media", "video"); }}>replace then push</button>
+      <button onClick={() => {
+        try { set(() => { throw new Error("broken change"); }); } catch { /* the page's own error */ }
+      }}>broken</button>
       {/* FilterBar's camera select set back to "Any" */}
       <button onClick={() => { setFilter(set, "camera_make", null); setFilter(set, "camera_model", null); }}>any camera</button>
       {/* The Lightbox's "Filter by this camera" */}
@@ -99,6 +111,40 @@ describe("useSearchParamsBatched", () => {
     expect(shown()).toBe("?f=media:video");
     await click("clear");
     expect(shown()).toBe("");
+  });
+
+  it("pushes one entry when only some changes ask to replace", async () => {
+    open("/?f=media:photo");
+    const before = window.history.length;
+    await click("replace then push");
+    expect(window.history.length).toBe(before + 1);
+    expect(shown()).toBe("?f=iso:100&f=media:video");
+  });
+
+  it("starts a change made after a write, before the page draws again, from what was written", async () => {
+    open("/");
+    await act(async () => {
+      setFilter(grabbed, "media", "video");
+      await Promise.resolve();  // the first change is written...
+      await Promise.resolve();
+      setFilter(grabbed, "iso", "100");  // ...and the page hasn't drawn it yet
+    });
+    expect(shown()).toBe("?f=media:video&f=iso:100");
+  });
+
+  it("writes nothing when the same click leaves for another page", async () => {
+    open("/?f=media:photo");
+    await click("video then leave");
+    expect(screen.getByTestId("where").textContent).toBe("/elsewhere");
+    expect(shown()).toBe("");
+  });
+
+  it("writes nothing for a change that throws", async () => {
+    open("/?f=media:photo");
+    const key = screen.getByTestId("key").textContent;
+    await click("broken");
+    expect(screen.getByTestId("key").textContent).toBe(key);
+    expect(shown()).toBe("?f=media:photo");
   });
 
   it("starts the next click from the address the last one left", async () => {
