@@ -2331,6 +2331,26 @@ def test_deploy_and_update_build_the_web_ui_the_same_way_as_the_service_user():
     assert build.endswith("vite build"), build
 
 
+def test_deploy_web_gives_the_service_user_its_home_as_deploy_api_does():
+    # npm keeps its cache in the service user's home. On a fresh machine with only the web UI, nothing made that
+    # home, and npm ci stopped at EACCES on /var/lib/lumiverb: deploy-web.sh makes it as deploy-api.sh does.
+    home = 'SVC_HOME="/var/lib/lumiverb"\n'
+    assert home in DEPLOY_API.read_text() and home in DEPLOY_WEB.read_text()
+    block = DEPLOY_WEB.read_text().split('step "Ensuring service user"', 1)[1].split("# ----", 1)[0]
+    for user_exists in ("0", "1"):
+        script = (
+            'ok() { echo "ok: $1"; }\n'
+            f'id() {{ return {user_exists}; }}\n'
+            'useradd() { echo "useradd $*"; }; mkdir() { echo "mkdir $*"; }; chown() { echo "chown $*"; }\n'
+            'SVC_USER=lumiverb; ' + home + block)
+        out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0, out.stdout + out.stderr
+        made = (["useradd --system --shell /usr/sbin/nologin --home /var/lib/lumiverb lumiverb"]
+                if user_exists == "1" else [])
+        assert out.stdout.splitlines() == made + [
+            "mkdir -p /var/lib/lumiverb", "chown -h lumiverb:lumiverb /var/lib/lumiverb", "ok: User lumiverb"]
+
+
 def test_git_ignores_the_web_link_and_its_builds(tmp_path):
     # git doesn't count a link as a folder: "dist/" didn't hide it.
     shutil.copy(REPO / ".gitignore", tmp_path / ".gitignore")
