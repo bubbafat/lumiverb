@@ -15,7 +15,11 @@ from src.server.api.dependencies import get_tenant_session
 from src.server.api.errors import ApiError
 from src.server.api.library_access import names
 from src.server.api.limits import MAX_IMAGE_B64, MAX_SIMILAR, MAX_SIMILAR_OFFSET
-from src.server.api.rate_limit import anonymous_search_limited, image_search_limited
+from src.server.api.rate_limit import (
+    anonymous_search_limited,
+    image_search_limited,
+    image_search_limiter,
+)
 from src.server.models.similarity import CameraSpec, DateRange, SimilarityScope
 from src.server.repository.assets import AssetEmbeddingRepository, AssetRepository
 from src.server.repository.libraries import LibraryRepository
@@ -347,6 +351,7 @@ def search_by_image(
 @names(sees=("body.library_id",))
 def search_by_vector(
     body: VectorSimilarityRequest,
+    request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
 ) -> ImageSimilarityResponse:
     """Search by pre-computed embedding vector. For clients that embed
@@ -363,6 +368,8 @@ def search_by_vector(
 
     image_bytes = None
     if body.image_b64 is not None:
+        # The face model looks at the picture, as a search by picture's does: it counts as one (rate_limit).
+        image_search_limiter.check(request)
         image_bytes = _decode_image(body.image_b64)
         try:  # refused here, as by image, rather than skipped by the face path
             images.opened(image_bytes).close()
