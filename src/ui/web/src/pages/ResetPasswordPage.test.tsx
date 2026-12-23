@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import ResetPasswordPage from "./ResetPasswordPage";
 
 const fetchMock = vi.fn();
@@ -33,7 +33,13 @@ function Where() {
   return <output data-testid="where">{pathname + search + hash}</output>;
 }
 
-function at(path: string) {
+/** Pasting a link into the address bar while the page is open: only the part after # changes. */
+function Paste({ link }: { link: string }) {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(link)}>Paste the link</button>;
+}
+
+function at(path: string, pasted = "/reset-password#token=tok-pasted") {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -43,6 +49,7 @@ function at(path: string) {
             <>
               <ResetPasswordPage />
               <Where />
+              <Paste link={pasted} />
             </>
           }
         />
@@ -109,5 +116,25 @@ describe("ResetPasswordPage", () => {
     expect(screen.getByTestId("where").textContent).toBe("/reset-password?from=elsewhere");
     fireEvent.click(screen.getByRole("link", { name: "Request a new link" }));
     expect(await screen.findByText("Forgot password")).toBeTruthy();
+  });
+
+  it("prefers the token after # when a link has both", async () => {
+    resetWith("correct horse battery", "/reset-password?token=tok-in-the-query#token=tok-after-the-hash");
+    expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-after-the-hash", password: "correct horse battery" });
+    expect(screen.getByTestId("where").textContent).toBe("/reset-password");
+  });
+
+  it("reads a link pasted in while the page is open, and forgets what the old one was told", async () => {
+    answer = new Response(JSON.stringify({ error: { code: "bad_request", message: "x", details: {} } }), { status: 400 });
+    resetWith("correct horse battery");
+    expect(await screen.findByText("This reset link is invalid, expired, or already used.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    await waitFor(() => expect(screen.queryByText("This reset link is invalid, expired, or already used.")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe("/reset-password");
+    answer = new Response(JSON.stringify({ api_keys_revoked: 0 }), { status: 200 });
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+    expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
   });
 });

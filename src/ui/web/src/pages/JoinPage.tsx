@@ -20,6 +20,12 @@ export default function JoinPage() {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // What a link pasted in since was told (it was used, or expired) isn't the new one's.
+  const [errorFor, setErrorFor] = useState(token);
+  if (errorFor !== token) {
+    setErrorFor(token);
+    setError(null);
+  }
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 

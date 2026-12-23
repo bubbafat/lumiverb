@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import JoinPage from "./JoinPage";
 import { getApiKey, onSignIn } from "../api/client";
 
@@ -35,7 +35,13 @@ function Where() {
   return <output data-testid="where">{pathname + search + hash}</output>;
 }
 
-function at(path: string) {
+/** Pasting a link into the address bar while the page is open: only the part after # changes. */
+function Paste({ link }: { link: string }) {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(link)}>Paste the link</button>;
+}
+
+function at(path: string, pasted = "/join#token=tok-pasted") {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -45,6 +51,7 @@ function at(path: string) {
             <>
               <JoinPage />
               <Where />
+              <Paste link={pasted} />
             </>
           }
         />
@@ -112,9 +119,35 @@ describe("JoinPage", () => {
 
   it("prefers the token after # when a link has both", async () => {
     at("/join?token=tok-in-the-query#token=tok-after-the-hash");
+    expect((await screen.findByTestId("where")).textContent).toBe("/join");
     fill("correct horse battery", "correct horse battery");
     expect(await screen.findByText("Libraries")).toBeTruthy();
     expect(posted).toEqual({ token: "tok-after-the-hash", password: "correct horse battery" });
+  });
+
+  it("reads a link pasted in while the page is open", async () => {
+    at("/join");
+    expect(await screen.findByText(/missing its last part/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.getByTestId("where").textContent).toBe("/join");
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText("Libraries")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
+  });
+
+  it("forgets what an old link was told once a new one is pasted in", async () => {
+    const message = "This link has been used or has expired. Ask whoever invited you for a new one.";
+    answer = new Response(JSON.stringify({ error: { code: "invite_not_valid", message, details: {} } }), { status: 400 });
+    at("/join?token=old");
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText(message)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    answer = new Response(JSON.stringify({ access_token: "tok-new-person" }), { status: 200 });
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText("Libraries")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
   });
 
   it("leaves an address without a token alone", async () => {

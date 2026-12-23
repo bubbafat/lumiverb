@@ -14,6 +14,12 @@ export default function ResetPasswordPage() {
   const [keysRevoked, setKeysRevoked] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What a link pasted in since was told (it was used, or expired) isn't the new one's.
+  const [errorFor, setErrorFor] = useState(token);
+  if (errorFor !== token) {
+    setErrorFor(token);
+    setError(null);
+  }
 
   const MIN_PASSWORD_LENGTH = 12;
 

@@ -14,13 +14,16 @@ function carriesToken(hash: string, search: string): boolean {
 }
 
 /**
- * The link's token, read once. The address is then cleared through the router, so the token isn't left in the
+ * The link's token, kept once read. The address is then cleared through the router, so the token isn't left in the
  * address bar, in history, or in the router's own location. An address without one is left alone.
  */
 export function useLinkToken(): string {
   const { pathname, hash, search } = useLocation();
   const navigate = useNavigate();
-  const [token] = useState(() => tokenFrom(hash, search));
+  const [token, setToken] = useState(() => tokenFrom(hash, search));
+  // A link pasted in while its page is open changes only the part after #, so the page stays: its token is read here.
+  const found = tokenFrom(hash, search);
+  if (found && found !== token) setToken(found);
   useEffect(() => {
     if (carriesToken(hash, search)) navigate(pathname, { replace: true });
   }, [pathname, hash, search, navigate]);
