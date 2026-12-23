@@ -172,3 +172,60 @@ describe("AdminUsersPage", () => {
     expect(posts).toEqual([{ url: "/v1/users", body: { email: "guest@b.co", role: "viewer", every_library: false } }]);
   });
 });
+
+describe("AdminUsersPage when the list doesn't load", () => {
+  function usersAnswer(first: () => Promise<Response>) {
+    const real = fetchMock.getMockImplementation()!;
+    let answered = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/users") && !init?.method && !answered) { answered = true; return first(); }
+      return real(url, init);
+    });
+  }
+
+  it("says why, not that there are no users, and loads them on Try again", async () => {
+    usersAnswer(async () => new Response(JSON.stringify({ error: { code: "internal", message: "The database didn't answer",
+                                                                    details: {} } }), { status: 500 }));
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load the users: The database didn't answer Try again");
+    expect(screen.queryByText("No users yet.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("2 hours ago")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says what the server answered when its page wasn't Lumiverb's (a proxy's, over HTTP/2)", async () => {
+    usersAnswer(async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load the users: the server answered 502. Try again");
+  });
+
+  it("shows it's loading again while it tries", async () => {
+    let answer!: (r: Response) => void;
+    const real = fetchMock.getMockImplementation()!;
+    let calls = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/users") && !init?.method) {
+        calls += 1;
+        if (calls === 1) return new Response("{}", { status: 500 });
+        return new Promise<Response>((r) => { answer = r; });
+      }
+      return real(url, init);
+    });
+    renderPage();
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(document.querySelector(".animate-pulse")).toBeTruthy();
+    answer(new Response(JSON.stringify([{ user_id: "u1", email: "a@b.c", role: "admin", created_at: hoursAgo(100),
+                                          last_login_at: hoursAgo(2) }]), { status: 200 }));
+    expect(await screen.findByText("2 hours ago")).toBeTruthy();
+  });
+
+  it("says Lumiverb wasn't reached when no answer came", async () => {
+    usersAnswer(async () => { throw new TypeError("Failed to fetch"); });
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again");
+  });
+});
+
