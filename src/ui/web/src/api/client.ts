@@ -1,4 +1,5 @@
 import type { UnderstoodPart } from "../lib/understood";
+import { forgetPictures } from "./pictureMemory";
 import type {
   AccountItem,
   AccountMade,
@@ -120,6 +121,7 @@ export function signedIn(token: string): void {
   setApiKey(token);
   shownFor = personOf(getStoredApiKey());
   signingOut = false;
+  forgetPictures();
   for (const listener of signInListeners) listener();
 }
 
@@ -151,7 +153,9 @@ export function followOtherTabs(reload: () => void = () => window.location.reloa
   };
 }
 
+/** Signing out, or a session that ended: the token is forgotten, and so are the pictures this tab kept. */
 export function clearApiKey(): void {
+  forgetPictures();
   try {
     localStorage.removeItem(API_KEY_STORAGE_KEY);
     for (const key of LEGACY_AUTH_KEYS) {
