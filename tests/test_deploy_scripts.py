@@ -2160,3 +2160,134 @@ def test_postgresql_lets_no_process_of_the_service_user_in_without_the_password(
     assert 'SVC_USER="lumiverb"' in text and 'PG_USER="app"' in text
     for config in ("pg_hba", "pg_ident", "CREATE ROLE", "CREATE USER lumiverb", " trust"):
         assert config not in text, config
+
+
+# --- The web build goes beside the one being served, then nginx is switched to it ---------------------------------
+# A build inside the folder nginx serves answered 403 while Vite emptied it (67 ms on the test machine, each update).
+
+BUILD_WEB = REPO / "scripts" / "build-web.sh"
+
+
+def _web_checkout(tmp_path: Path) -> Path:
+    """A checkout with build-web.sh, and an npm whose build writes an index.html naming the run that made it."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(BUILD_WEB, tmp_path / "scripts" / "build-web.sh")
+    web = tmp_path / "src" / "ui" / "web"
+    web.mkdir(parents=True)
+    _fake_bin(tmp_path, "npm", '[[ "$1" == ci ]] && exit 0\n'
+                               '[[ "$*" == "run build -- --outDir "*" --emptyOutDir" ]] || { echo "npm $*" >&2; exit 2; }\n'
+                               '[[ -n "${FAIL_BUILD:-}" ]] && exit 1\n'
+                               'rm -rf "$5" && mkdir -p "$5" && echo "$RUN" > "$5/index.html"\n')
+    _fake_bin(tmp_path, "id", '[ "$1" = "-u" ] && echo "${FAKE_UID:-1000}" || /usr/bin/id "$@"\n')
+    return web
+
+
+def _build_web(tmp_path: Path, run: str, **env: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", str(tmp_path / "scripts" / "build-web.sh")], capture_output=True, text=True,
+                          timeout=30, env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "RUN": run,
+                                           **env})
+
+
+def test_each_web_build_goes_in_the_slot_not_served_then_the_link_moves(tmp_path):
+    web = _web_checkout(tmp_path)
+    for run, slot, kept in (("one", "a", None), ("two", "b", "one"), ("three", "a", "two")):
+        out = _build_web(tmp_path, run)
+        assert out.returncode == 0, out.stdout + out.stderr
+        assert os.readlink(web / "dist") == f"builds/{slot}"
+        assert (web / "dist" / "index.html").read_text() == f"{run}\n"
+        if kept:  # the build before stays in its slot until the next one
+            assert (web / "builds" / ("b" if slot == "a" else "a") / "index.html").read_text() == f"{kept}\n"
+    assert sorted(p.name for p in web.iterdir()) == ["builds", "dist"]
+
+
+def test_the_first_build_keeps_an_old_installs_dist_folder_in_the_other_slot(tmp_path):
+    web = _web_checkout(tmp_path)
+    (web / "dist").mkdir()
+    (web / "dist" / "index.html").write_text("before\n")
+    out = _build_web(tmp_path, "new")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert os.readlink(web / "dist") == "builds/a" and (web / "dist" / "index.html").read_text() == "new\n"
+    assert (web / "builds" / "b" / "index.html").read_text() == "before\n"
+
+
+def test_a_failed_web_build_leaves_the_site_as_it_was(tmp_path):
+    web = _web_checkout(tmp_path)
+    assert _build_web(tmp_path, "good").returncode == 0
+    out = _build_web(tmp_path, "bad", FAIL_BUILD="1")
+    assert out.returncode != 0
+    assert os.readlink(web / "dist") == "builds/a" and (web / "dist" / "index.html").read_text() == "good\n"
+    assert _build_web(tmp_path, "next").returncode == 0  # and the next update goes on as usual
+    assert os.readlink(web / "dist") == "builds/b" and (web / "dist" / "index.html").read_text() == "next\n"
+
+
+def test_a_web_build_gets_past_what_a_stopped_one_left(tmp_path):
+    web = _web_checkout(tmp_path)
+    assert _build_web(tmp_path, "one").returncode == 0
+    (web / "dist.next").mkdir()  # left by a stop between making the next link and moving it (here, the worst kind)
+    (web / "dist.next" / "x").write_text("x")
+    assert _build_web(tmp_path, "two").returncode == 0
+    assert os.readlink(web / "dist") == "builds/b" and not (web / "dist.next").exists()
+    (web / "dist").unlink()  # a stop between an old install's two renames: no dist at all
+    assert _build_web(tmp_path, "three").returncode == 0
+    assert (web / "dist" / "index.html").read_text() == "three\n"
+
+
+def test_one_web_build_at_a_time(tmp_path):
+    import fcntl
+    web = _web_checkout(tmp_path)
+    assert _build_web(tmp_path, "one").returncode == 0
+    with open(web / "builds" / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # another build is running
+        out = _build_web(tmp_path, "two")
+    assert out.returncode != 0 and "another web build is running" in out.stderr
+    assert os.readlink(web / "dist") == "builds/a" and not (web / "builds" / "b").exists()
+
+
+def test_a_web_build_never_goes_into_the_folder_being_served(tmp_path):
+    # dist reached builds/a through another link: its name says nothing, where it leads does.
+    web = _web_checkout(tmp_path)
+    (web / "builds" / "a").mkdir(parents=True)
+    (web / "builds" / "a" / "index.html").write_text("live\n")
+    (web / "elsewhere").symlink_to("builds/a")
+    (web / "dist").symlink_to("elsewhere")
+    out = _build_web(tmp_path, "x")
+    assert out.returncode != 0 and "not building into the folder being served" in out.stderr
+    assert (web / "dist" / "index.html").read_text() == "live\n"
+
+
+def test_root_doesnt_build_the_web_ui(tmp_path):
+    # Root's builds would leave folders the service user can't replace; update-web.sh runs it as the service user.
+    web = _web_checkout(tmp_path)
+    out = _build_web(tmp_path, "x", FAKE_UID="0")
+    assert out.returncode != 0 and "service user" in out.stderr
+    assert list(web.iterdir()) == []
+
+
+def test_deploy_and_update_build_the_web_ui_the_same_way_as_the_service_user():
+    for name in ("deploy-web.sh", "update-web.sh"):
+        text = SCRIPTS[name].read_text()
+        assert text.count('as_svc bash "$APP_DIR/scripts/build-web.sh"') == 1, name
+        # What a build root ran left there is the service user's first, or it can't move the old dist folder.
+        chown = 'chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"\n'
+        assert text.index(chown) < text.index('as_svc bash "$APP_DIR/scripts/build-web.sh"'), name
+        assert "npm run build" not in text.replace("#   2. npm ci + npm run build", ""), name
+    # build-web.sh's words for the build reach `vite build` only while it's the last command of the build script.
+    import json
+    build = json.loads((REPO / "src" / "ui" / "web" / "package.json").read_text())["scripts"]["build"]
+    assert build.endswith("vite build"), build
+
+
+def test_git_ignores_the_web_link_and_its_builds(tmp_path):
+    # git doesn't count a link as a folder: "dist/" didn't hide it.
+    shutil.copy(REPO / ".gitignore", tmp_path / ".gitignore")
+    web = tmp_path / "src" / "ui" / "web"
+    web.mkdir(parents=True)
+    shutil.copy(REPO / "src" / "ui" / "web" / ".gitignore", web / ".gitignore")
+    (web / "builds" / "a").mkdir(parents=True)
+    (web / "builds" / "a" / "index.html").write_text("x")
+    (web / "dist").symlink_to("builds/a")
+    (web / "dist.next").symlink_to("builds/a")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    out = subprocess.run(["git", "-C", str(tmp_path), "status", "--porcelain", "--untracked-files=all"],
+                         capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["??", ".gitignore", "??", "src/ui/web/.gitignore"]

@@ -9,7 +9,7 @@
 #
 # What it does:
 #   1. git pull
-#   2. npm ci + npm run build
+#   2. npm ci + npm run build, beside the live build, then switched to (build-web.sh)
 #   3. Give the nginx site what deploy-web.sh's has gained since (playback
 #      streams, cache headers for the page and the built files, CSP, HSTS on
 #      HTTPS, and src/server/lifecycle/site_update.py's: headers, compression,
@@ -115,11 +115,11 @@ fi
 
 # ---------------------------------------------------------------------------
 step "Rebuilding web UI"
-cd "$APP_DIR/src/ui/web"
-as_svc npm ci --no-audit --no-fund
-as_svc npm run build
+# A build root ran (an older script, or a build with sudo) left folders the service user can't move: its first.
+chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"
+# Beside the live build, then switched to in one step: a visitor never meets an empty folder (build-web.sh).
+as_svc bash "$APP_DIR/scripts/build-web.sh"
 ok "Web UI built"
-cd "$APP_DIR"
 
 # ---------------------------------------------------------------------------
 step "Updating the nginx site"
