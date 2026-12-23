@@ -9,7 +9,8 @@
 #
 # What it does:
 #   1. git pull
-#   2. npm ci + npm run build, beside the live build, then switched to (build-web.sh)
+#   2. npm ci + npm run build with Lumiverb's own Node (install-node.sh), beside
+#      the live build, then switched to (build-web.sh)
 #   3. Give the nginx site what deploy-web.sh's has gained since (playback
 #      streams, cache headers for the page and the built files, CSP, HSTS on
 #      HTTPS, and src/server/lifecycle/site_update.py's: headers, compression,
@@ -115,6 +116,8 @@ fi
 
 # ---------------------------------------------------------------------------
 step "Rebuilding web UI"
+# With Lumiverb's own Node, the version src/ui/web/.node-version names (install-node.sh), not the machine's.
+bash "$APP_DIR/scripts/install-node.sh"
 # A build root ran (an older script, or a build with sudo) left folders the service user can't move: its first.
 chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"
 # Beside the live build, then switched to in one step: a visitor never meets an empty folder (build-web.sh).
@@ -275,6 +278,11 @@ if ! nginx -t; then
 fi
 nginx -s reload
 ok "nginx reloaded"
+
+# The Node versions before this one, now that the site is built with it. Last, and only a warning: it changes
+# nothing the site needs, so it never keeps an update from its other steps.
+bash "$APP_DIR/scripts/install-node.sh" --prune \
+  || warn "Older versions of Lumiverb's Node are still in /usr/local/lib/lumiverb/node (above): the next update removes them"
 
 # ---------------------------------------------------------------------------
 echo ""

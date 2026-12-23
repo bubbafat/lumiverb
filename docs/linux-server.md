@@ -60,7 +60,7 @@ Add `--dry-run` to see the settings it will use without changing anything. Once 
 sudo bash scripts/deploy-web.sh --domain _ --api-upstream http://127.0.0.1:8100 --no-firewall
 ```
 
-Lumiverb is then at http://192.168.86.166 and http://100.94.35.123.
+Lumiverb is then at http://192.168.86.166 and http://100.94.35.123. The web UI is built with Lumiverb's own Node, never the machine's (Updating, below).
 
 `--domain` is a domain name (or `_` for any name or address) and `--api-upstream` the API's address, `http://HOST:PORT` (a name, an IPv4 or a bracketed IPv6 address): both go into nginx's config as they're typed, so anything else is refused before anything is installed.
 
@@ -224,6 +224,10 @@ sudo -v && sudo -u lumiverb git -C /opt/lumiverb fetch -q origin && sudo -u lumi
 ```
 
 The repo pins Python 3.12 (`.python-version`), the version the tests run on; this box's own Python is 3.14. Installs and updates use uv's own build of the pinned version, never the machine's, so every machine runs the same one; uv downloads it for the `lumiverb` user from GitHub, where uv itself comes from. An install whose environment is on another Python (installs from late 2026 could have taken the machine's own) moves to 3.12 at its next update, with a few GB of packages (torch, CUDA). It downloads everything into a side environment while Lumiverb keeps running, then stops the API, scheduler (or worker) and plug-in runner for the swap (seconds from the warm cache) and the rest of the update (migrations, units), typically under a minute, and starts them again. A `.python-version` that holds anything but a version like `3.12` stops the install or update before anything changes. Every update ends by clearing uv's cache, which frees the old Python's packages. If anything fails while they're stopped, it says so: fix the error and run the update again, and it carries on.
+
+The web UI is built with Lumiverb's own Node, the version `src/ui/web/.node-version` pins (the one the GitHub checks run on too), never the machine's. `scripts/install-node.sh` downloads it from nodejs.org, checks it against the sha256 `scripts/node-sha256.txt` holds for it, and installs it in `/usr/local/lib/lumiverb/node/v<version>`, root's. The build runs it by that path, without any package's own install script, and once a build has worked and nginx has the site, the versions before it are removed (if that fails, the update only warns, and the next one tries again). A new pin is downloaded at the next update (for 26.x about 64 MB, 230 MB installed, and about 520 MB on `/` while the old one is still there), before the API's step, so a download that fails stops the update before the migrations. Going back to an older release downloads its Node again, if it has one (below). Every week, and on any change to them, the sums are checked against nodejs.org's, along with Node's security releases and the line's end of support (`.github/workflows/node-pin.yml`); `scripts/node_pin.py bump VERSION` moves the pin, once Node's list of sums is signed by one of its active releasers, and says whose key it was. To run it by hand, give its full path: `/usr/local/lib/lumiverb/node/v$(cat /opt/lumiverb/src/ui/web/.node-version)/bin/node`.
+
+The machine's own Node is left as it is. Installs before this one put Node 20 there from NodeSource (`/etc/apt/sources.list.d/nodesource.list` or `nodesource.sources`), which nothing of Lumiverb's uses now. If nothing else on the machine uses it either, `sudo apt-get remove nodejs` and removing that file take it away. Releases from before Lumiverb's own Node build with that one, though: once it's gone, going back to one of them stops at its web UI's build and leaves the site as it was, until that release's `sudo bash scripts/deploy-web.sh` puts Node 20 back.
 
 Caches used to live in the `lumiverb` user's home, on the root disk. They are now all under `/mnt/ssd2/lumiverb/cache`, so after updating, the old ones can be deleted:
 

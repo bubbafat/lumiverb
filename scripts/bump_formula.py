@@ -2,9 +2,11 @@
 """The Homebrew formula's release: its url and sha256 set to a tagged
 release's source archive (scripts/release.sh runs it on the tap's
 Formula/lumiverb.rb). The first release adds them, after `homepage`; a later
-one replaces them. Nothing else in the formula changes.
+one replaces them. Its Node build dependency becomes the line the release's
+src/ui/web/.node-version pins (node@26 for 26.15.1), the one Linux installs
+build with. Nothing else in the formula changes.
 
-    bump_formula.py FORMULA URL SHA256
+    bump_formula.py FORMULA URL SHA256 NODE_VERSION
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from pathlib import Path
 _URL = re.compile(r'^  url "[^"]*"\n', re.MULTILINE)
 _SHA = re.compile(r'^  sha256 "[0-9a-f]{64}"\n', re.MULTILINE)
 _HOMEPAGE = re.compile(r'^  homepage "[^"]*"\n', re.MULTILINE)
+_NODE = re.compile(r'^  depends_on "node(@[0-9]+)?" => :build\n', re.MULTILINE)
 
 
 class FormulaError(ValueError):
@@ -43,13 +46,23 @@ def bumped(formula: str, url: str, sha256: str) -> str:
     return formula[:homepage.end()] + release + formula[homepage.end():]
 
 
+def with_node(formula: str, node_version: str) -> str:
+    """The formula built with the Node line `node_version` (a release's src/ui/web/.node-version) is in."""
+    version = re.fullmatch(r"([1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})", node_version)
+    if not version:
+        raise FormulaError(f"Not a Node version: {node_version!r}")
+    if len(_NODE.findall(formula)) != 1:
+        raise FormulaError("The formula hasn't one node build dependency: bump it by hand")
+    return _NODE.sub(f'  depends_on "node@{version[1]}" => :build\n', formula)
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    if len(argv) != 4:
         print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
         return 2
-    path, url, sha256 = Path(argv[0]), argv[1], argv[2]
+    path, url, sha256, node_version = Path(argv[0]), argv[1], argv[2], argv[3]
     try:
-        path.write_text(bumped(path.read_text(), url, sha256))
+        path.write_text(with_node(bumped(path.read_text(), url, sha256), node_version))
     except (OSError, FormulaError) as exc:
         print(f"✗ {exc}", file=sys.stderr)
         return 1

@@ -158,6 +158,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Before the API's step: a Node that won't download stops the update here, not after the migrations and the
+# API's restart, with the new API and the old web UI.
+if [[ -f "$NGINX_SITE" ]]; then
+  step "Node for the web UI (install-node.sh)"
+  bash "$APP_DIR/scripts/install-node.sh"
+fi
+
+# ---------------------------------------------------------------------------
 step "API, database, scheduler (update-api.sh)"
 bash "$APP_DIR/scripts/update-api.sh"
 

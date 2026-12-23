@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the web UI beside the one being served, then switch to it in one step.
 #
-# Run as the service user (update-web.sh and deploy-web.sh do):
+# Run as the service user (update-web.sh and deploy-web.sh do), once install-node.sh
+# has installed the Node it builds with:
 #   sudo -u lumiverb bash /opt/lumiverb/scripts/build-web.sh
 #
 # nginx serves src/ui/web/dist, a link to builds/a or builds/b. The new build goes
@@ -19,6 +20,16 @@ fail() { echo "build-web.sh: $1" >&2; exit 1; }
 
 cd "$(dirname "$0")/../src/ui/web"
 
+# Lumiverb's own Node, the version .node-version names (install-node.sh installs it), never another on the
+# machine: npm by its full path, and its folder first on the path for what npm runs (tsc, vite).
+pin="$(head -c 64 .node-version 2>/dev/null || true)"
+[[ "$pin" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$ ]] \
+  || fail "src/ui/web/.node-version should hold a Node version alone, like 26.15.1"
+node_bin="${LUMIVERB_NODE_ROOT:-/usr/local/lib/lumiverb/node}/v${pin}/bin"
+[[ -x "$node_bin/node" && -x "$node_bin/npm" && "$("$node_bin/node" --version 2>/dev/null)" == "v${pin}" ]] \
+  || fail "Node ${pin} isn't installed: sudo bash $(cd ../../.. && pwd)/scripts/install-node.sh installs it"
+export PATH="${node_bin}:${PATH}"
+
 # One build at a time: two would both pick the slot not served, and the second would empty it once it was.
 mkdir -p builds
 exec 9>builds/.lock
@@ -34,9 +45,10 @@ if [[ -e dist && "$(realpath dist)" == "$(realpath -m "builds/$next")" ]]; then
   fail "dist already points at builds/$next: not building into the folder being served"
 fi
 
-npm ci --no-audit --no-fund
+# No package's own install script runs, as in the GitHub check (none is needed on Linux).
+"$node_bin/npm" ci --ignore-scripts --no-audit --no-fund
 # package.json's build is `tsc -b && vite build`, so these words reach vite build.
-npm run build -- --outDir "builds/$next" --emptyOutDir
+"$node_bin/npm" run build -- --outDir "builds/$next" --emptyOutDir
 [[ -f "builds/$next/index.html" ]] || fail "the build made no builds/$next/index.html"
 
 rm -rf dist.next
