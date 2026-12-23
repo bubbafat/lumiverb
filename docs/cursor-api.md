@@ -634,7 +634,7 @@ Projects are transient, many-to-many sets of clips for one job (ADR-016), across
 
 **Public project endpoints (no auth required):**
 
-- **GET /v1/public/projects/{id}** — Returns privacy-stripped project metadata: `{ "project_id", "name", "description", "cover_asset_id", "asset_count" }`. 404 if project not found, not public, or in the trash. Resolved via `public_projects` control plane table.
+- **GET /v1/public/projects/{id}** — Returns privacy-stripped project metadata: `{ "project_id", "name", "description", "cover_asset_id", "asset_count", "sort_order" }`; `sort_order` (`manual`, `added_at` or `taken_at`) is the order `/assets` lists its clips in, which the page groups them by. 404 if project not found, not public, or in the trash. Resolved via `public_projects` control plane table.
 - **GET /v1/public/projects/{id}/assets** — Query: `after` (cursor), `limit` (1–500, default 200). Returns privacy-stripped asset list: `{ "items": [{ "asset_id", "media_type", "width", "height", "taken_at", "duration_sec" }], "next_cursor" }`. No rel_path, no camera info, no GPS.
 - Asset thumbnails, proxies and video previews served via `/v1/assets/{id}/artifacts/{type}?public_project_id={id}` — verifies asset membership in the public project.
 

@@ -35,7 +35,11 @@ To add clips, select them, or open one in the viewer, and click **Add to project
 
 To take clips out, open the project, select them and click **Remove from project**.
 
-A project's page shows its clips under a heading for each day, with **Export** and **Settings** at the top. In **Settings**, the project's owner changes its **Name**, **Description**, **Sort order** (**Manual**, **Date added** or **Date taken**) and **Visibility**, or clicks **Move to trash**. The sort order is the order an export lists the clips in.
+A project's page shows its clips in its sort order, with **Export** and **Settings** at the top. In **Settings**, the project's owner changes its **Name**, **Description**, **Sort order** and **Visibility**, or clicks **Move to trash**. The sort order is how the page and its public page show the clips, and the order an export lists them in:
+
+- **Manual** (the default): the order they were added in (or arranged in through the API), as one grid.
+- **Date added**: oldest added first, as one grid.
+- **Date taken**: under a heading for each day, oldest first. On the page, clips with no date taken come last, under **Unknown date**; an export puts them by their file's date.
 
 The **Projects** page has three tabs. **Active** shows your projects and those shared with you, each with its first clip as a cover; one someone else owns says **Shared**, and a public one **Public**. Hover over one of yours for **Archive**, which moves it to **Archived** (still readable and exportable; **Restore** brings it back), or **Delete**, which moves it to **Trash** with **Undo**. In **Trash**, click **Restore**, **Delete forever** or **Empty trash**. A project from before projects had owners belongs to nobody: everyone who can see its clips reads it, and only an account admin changes, archives or deletes it, and finds it in their trash. A project in the trash is deleted for good after the account's trash days (30 unless an admin changes them in **Settings › Files**).
 
@@ -82,7 +86,7 @@ Visitors must be able to reach your server: see [Network, phones and HTTPS](netw
 
 Visitors see:
 
-- a project's name, description and how many items it has; or a library's grid, which they can search (a limited number of times a minute), narrow to photos or videos and to dates, sorted by date taken;
+- a project's name, description and how many items it has, and its clips in its sort order; or a library's grid, which they can search (a limited number of times a minute), narrow to photos or videos and to dates, sorted by date taken;
 - each photo, and each video's first 10 seconds unless an admin changes that in **Settings › Playback**;
 - descriptions, tags, the text in photos, and a video's transcript as far as it plays.
 
