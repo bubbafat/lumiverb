@@ -69,7 +69,12 @@ function Where() {
 
 function Back() {
   const navigate = useNavigate();
-  return <button onClick={() => navigate(-1)}>Back</button>;
+  return (
+    <>
+      <button onClick={() => navigate(-1)}>Back</button>
+      <button onClick={() => navigate(1)}>Forward</button>
+    </>
+  );
 }
 
 /** Another write of the address while a search is typed: a page's own filter click. */
@@ -165,10 +170,77 @@ describe("UnifiedBrowsePage, Back after typing a search", () => {
     await typeAndPause("cas");
     fireEvent.change(box(), { target: { value: "castle" } });
     fireEvent.keyDown(box(), { key: "Enter" });
+    await advance(0);
+    expect(where()).toBe("?f=query:castle");  // at once
+    await advance(600);
+    await back();
+    expect(where()).toBe("");
+  });
+
+  it("adds nothing for a second Enter before the page draws", async () => {
+    renderPage();
+    await advance(0);
+    fireEvent.change(box(), { target: { value: "castle" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await advance(600);
+    await back();
+    expect(where()).toBe("");
+  });
+
+  it("drops a pause still waiting when Back is pressed, and shows what that entry searched", async () => {
+    renderPage();
+    await advance(0);
+    await typeAndPause("castle");
+    fireEvent.blur(box());
+    fireEvent.focus(box());
+    await typeAndPause("bridge");
+    fireEvent.change(box(), { target: { value: "bridges" } });
+    await back();
+    expect((box() as HTMLInputElement).value).toBe("castle");
     await advance(600);
     expect(where()).toBe("?f=query:castle");
     await back();
     expect(where()).toBe("");
+  });
+
+  it("starts a new entry when typing after Forward onto a search", async () => {
+    renderPage();
+    await advance(0);
+    await typeAndPause("castle");
+    await back();
+    fireEvent.click(screen.getByRole("button", { name: "Forward" }));
+    await advance(0);
+    expect(where()).toBe("?f=query:castle");
+    expect((box() as HTMLInputElement).value).toBe("castle");
+    await typeAndPause("castles");
+    await back();
+    expect(where()).toBe("?f=query:castle");
+  });
+
+  it("starts a new entry when typing again soon after leaving the box", async () => {
+    renderPage();
+    await advance(0);
+    await typeAndPause("cas");
+    fireEvent.change(box(), { target: { value: "cast" } });
+    fireEvent.blur(box());
+    fireEvent.focus(box());
+    await typeAndPause("castle");
+    expect(where()).toBe("?f=query:castle");
+    await back();
+    expect(where()).toBe("?f=query:cas");
+  });
+
+  it("gives the clear button its own entry, so Back brings the search back", async () => {
+    renderPage();
+    await advance(0);
+    await typeAndPause("castle");
+    fireEvent.blur(box());
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await advance(600);
+    expect(where()).toBe("");
+    await back();
+    expect(where()).toBe("?f=query:castle");
   });
 
   it("starts a new entry after leaving the box", async () => {
@@ -205,6 +277,33 @@ describe("UnifiedBrowsePage, Back after typing a search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Videos only" }));
     await advance(0);
     await typeAndPause("castles");
+    expect(where()).toBe("?f=media:video&f=query:castles");
+    await back();
+    expect(where()).toBe("?f=query:castle&f=media:video");
+  });
+
+  it("starts a new entry after a filter is picked in the bar", async () => {
+    renderPage();
+    await advance(0);
+    await typeAndPause("castle");
+    fireEvent.click(screen.getByRole("button", { name: "Videos" }));
+    await advance(0);
+    await typeAndPause("castles");
+    expect(where()).toBe("?f=media:video&f=query:castles");
+    await back();
+    expect(where()).toBe("?f=query:castle&f=media:video");
+    await back();
+    expect(where()).toBe("?f=query:castle");
+  });
+
+  it("gives what was typed before a filter click its own entry after the filter's", async () => {
+    renderPage();
+    await advance(0);
+    await typeAndPause("castle");
+    fireEvent.change(box(), { target: { value: "castles" } });
+    fireEvent.click(screen.getByRole("button", { name: "Videos" }));
+    await advance(0);  // the page draws the click, as a browser does within a frame
+    await advance(600);
     expect(where()).toBe("?f=media:video&f=query:castles");
     await back();
     expect(where()).toBe("?f=query:castle&f=media:video");

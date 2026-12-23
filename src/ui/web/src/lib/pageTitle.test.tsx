@@ -25,6 +25,7 @@ afterEach(() => {
 
 describe("photoTitle", () => {
   it("is the day it was taken, by the camera's clock", () => {
+    expect(new Date("2024-06-12T01:30:00Z").getDate()).toBe(11);  // the test's clock really is west of UTC
     const title = photoTitle("2024-06-12T01:30:00Z", "image/jpeg");
     expect(title).toMatch(/\b12\b/);
     expect(title).toContain("2024");
@@ -63,6 +64,29 @@ describe("usePageTitle", () => {
     expect(document.title).toBe("Jun 12, 2024 · Holidays · Lumiverb");
     rerender(<Page names={["Holidays"]} />);
     expect(document.title).toBe("Holidays · Lumiverb");
+  });
+
+  it("keeps the newer page's title when an older one goes after it", () => {
+    const { rerender } = render(
+      <>
+        <Page key="a" names={["Archive"]} />
+        <Page key="b" names={["Trash"]} />
+      </>,
+    );
+    expect(document.title).toBe("Trash · Lumiverb");
+    rerender(<Page key="b" names={["Trash"]} />);
+    expect(document.title).toBe("Trash · Lumiverb");
+  });
+
+  it("keeps a photo open in a newer viewer when an older one with the same date closes", () => {
+    const { rerender } = render(
+      <>
+        <Photo key="a" label="Photo" />
+        <Photo key="b" label="Photo" />
+      </>,
+    );
+    rerender(<Photo key="b" label="Photo" />);
+    expect(document.title).toBe("Photo · Lumiverb");
   });
 
   it("follows the page that's shown, and goes back to Lumiverb with none", () => {

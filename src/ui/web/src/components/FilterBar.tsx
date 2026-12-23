@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigationType } from "react-router-dom";
 import type { FacetsResponse } from "../api/types";
 import { RATING_COLORS, COLOR_HEX } from "../api/types";
 // formatExposure available if exposure filter UI is restored
@@ -315,25 +315,27 @@ export function FilterBar({
 
   // Typed search writes the address at each pause. The first write of a run of typing adds a Back entry and the rest
   // of the run replace it, so Back goes to before the search, not through "cas" on the way to "castle". The run's entry
-  // carries the run's id in its history state. Any other write (a filter, Back, a link) leaves an entry without it,
-  // which ends the run; so do Enter and leaving the box.
+  // carries the run's id in its history state. Any other write (a filter, a link) leaves an entry without it, which
+  // ends the run; so do Back and Forward, Enter, and leaving the box.
   const location = useLocation();
   const entryRun = (location.state as { searchRun?: unknown } | null)?.searchRun ?? null;
-  const seen = useRef({ entryRun, q });
-  useEffect(() => {
-    seen.current = { entryRun, q };
-  }, [entryRun, q]);
+  const seenQ = useRef(q);
   const run = useRef<string | null>(null);
   const endRunAfterWrite = useRef(false);
+  useEffect(() => {
+    seenQ.current = q;
+    if (entryRun !== run.current) run.current = null;
+  }, [entryRun, q]);
 
   const applySearch = useCallback(
     (value: string) => {
       const trimmed = value.trim();
       // What the address already says writes nothing: no second entry for one search.
-      const wanted = trimmed.length > 0 ? trimmed : userTypingRef.current ? null : seen.current.q;
-      if (wanted !== seen.current.q) {
+      const wanted = trimmed.length > 0 ? trimmed : userTypingRef.current ? null : seenQ.current;
+      if (wanted !== seenQ.current) {
         let how: SearchWrite;
-        if (run.current !== null && seen.current.entryRun === run.current) {
+        // A run still going: the entry it pushed is the one shown (the effect above ends it otherwise).
+        if (run.current !== null) {
           how = { replace: true, state: { searchRun: run.current } };
         } else {
           run.current = `${Date.now().toString(36)}-${++runsStarted}`;
@@ -341,6 +343,8 @@ export function FilterBar({
         }
         onSetFilter("query", wanted, how);
         if (wanted !== null && canAssist && !assisted && assistRemembered()) onSetFilter("assist", "yes", how);
+        // What the address will say, before the page draws it: a second Enter at once writes nothing more.
+        seenQ.current = wanted;
       }
       // An empty box the user didn't clear was emptied by the sync effect (a chiclet was made): nothing to write.
       if (endRunAfterWrite.current) {
@@ -351,7 +355,7 @@ export function FilterBar({
     [onSetFilter, canAssist, assisted],
   );
 
-  /** Enter, or leaving the box: the run is over once what's typed is written. */
+  /** Leaving the box: the run is over once what's typed is written, or as soon as typing starts again. */
   const endRun = useCallback(() => {
     if (userTypingRef.current) endRunAfterWrite.current = true;
     else run.current = null;
@@ -365,21 +369,24 @@ export function FilterBar({
     } catch { /* ignore */ }
   };
 
-  // A pause in typing searches. Enter searches at once, and cancels the pause waiting.
-  const pause = useRef<number | undefined>(undefined);
   useEffect(() => {
     const handle = window.setTimeout(() => {
       applySearch(inputValue);
       userTypingRef.current = false;
     }, 500);
-    pause.current = handle;
     return () => window.clearTimeout(handle);
   }, [inputValue, applySearch]);
+
+  // Back and Forward: the box shows what that entry searched. That drops a pause still waiting for what was typed (the
+  // effect above starts again), so it can't write over where Back went.
+  const navigationType = useNavigationType();
+  useEffect(() => {
+    if (navigationType === "POP") setInputValue(q ?? "");
+  }, [location.key, navigationType, q]);
 
   const handleKeyDown: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      window.clearTimeout(pause.current);
       endRunAfterWrite.current = true;
       applySearch(inputValue);
       userTypingRef.current = false;
@@ -396,7 +403,11 @@ export function FilterBar({
   const handleClear = () => {
     userTypingRef.current = true;
     setInputValue("");
-    onSetFilter("query", null);
+    // Its own Back entry, so Back brings the search back; none when there's no search to clear.
+    if (q !== null) {
+      onSetFilter("query", null);
+      seenQ.current = null;
+    }
   };
 
   const applyPreset = (preset: DatePreset) => {
@@ -477,7 +488,15 @@ export function FilterBar({
             className="w-full rounded-lg border border-gray-700 bg-gray-800 pl-9 pr-8 py-2 text-sm text-gray-100 placeholder:text-gray-500 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500 [&::-webkit-search-cancel-button]:appearance-none"
             placeholder="Search ..."
             value={inputValue}
-            onChange={(e) => { userTypingRef.current = true; setInputValue(e.target.value); }}
+            onChange={(e) => {
+              if (endRunAfterWrite.current) {
+                // Typing again after leaving the box: what was waiting is superseded, and this is a new run.
+                endRunAfterWrite.current = false;
+                run.current = null;
+              }
+              userTypingRef.current = true;
+              setInputValue(e.target.value);
+            }}
             onKeyDown={handleKeyDown}
             onFocus={() => setSearchFocused(true)}
             onBlur={endRun}

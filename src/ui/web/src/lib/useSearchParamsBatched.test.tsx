@@ -29,13 +29,18 @@ let grabbed: SetURLSearchParams = () => {};
 function Page({ hook }: { hook: () => [URLSearchParams, SetURLSearchParams] }) {
   const [, set] = hook();
   grabbed = set;
-  const { pathname, search, key } = useLocation();
+  const { pathname, search, key, state } = useLocation();
   const navigate = useNavigate();
   return (
     <>
       <output data-testid="search">{decodeURIComponent(search)}</output>
       <output data-testid="where">{pathname}</output>
       <output data-testid="key">{key}</output>
+      <output data-testid="state">{JSON.stringify(state)}</output>
+      {/* Typed search marks its entry; a filter in the same click doesn't */}
+      <button onClick={() => { set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); set((p) => { p.set("a", "1"); return p; }, { state: { searchRun: "r1" } }); }}>both marked</button>
+      <button onClick={() => { set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); setFilter(set, "media", "video"); }}>marked then filter</button>
+      <button onClick={() => { setFilter(set, "media", "video"); set((p) => { p.set("q", "boat"); return p; }, { state: { searchRun: "r1" } }); }}>filter then marked</button>
       <button onClick={() => { setFilter(set, "media", "video"); navigate("/elsewhere"); }}>video then leave</button>
       <button onClick={() => { setFilter(set, "iso", "100", true); setFilter(set, "media", "video"); }}>replace then push</button>
       <button onClick={() => {
@@ -165,6 +170,21 @@ describe("useSearchParamsBatched", () => {
     await click("this camera");
     await click("any camera");
     expect(shown()).toBe("?f=lens:50mm");
+  });
+
+  it("keeps the entry's state when every change of the click gives it", async () => {
+    open("/");
+    await click("both marked");
+    expect(screen.getByTestId("state").textContent).toBe('{"searchRun":"r1"}');
+  });
+
+  it("drops the entry's state when any change of the click gives none, whichever comes first", async () => {
+    open("/");
+    await click("marked then filter");
+    expect(shown()).toBe("?q=boat&f=media:video");
+    expect(screen.getByTestId("state").textContent).toBe("null");
+    await click("filter then marked");
+    expect(screen.getByTestId("state").textContent).toBe("null");
   });
 
   it("is what both browse pages use, never react-router's own", () => {

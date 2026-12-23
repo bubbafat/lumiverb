@@ -7,10 +7,10 @@ import { useEffect } from "react";
  */
 const BRAND = "Lumiverb";
 let page: readonly string[] = [];
-let photo: string | null = null;
+let photo: { label: string } | null = null;
 
 function write(): void {
-  document.title = [photo, ...page, BRAND].filter(Boolean).join(" · ");
+  document.title = [photo?.label, ...page, BRAND].filter(Boolean).join(" · ");
 }
 
 /** This page's names, most specific first. A name not loaded yet is left out until it is. */
@@ -33,10 +33,12 @@ export function usePageTitle(...names: (string | null | undefined)[]): void {
 /** While a photo is open, it goes first. */
 export function usePhotoTitle(label: string): void {
   useEffect(() => {
-    photo = label;
+    const mine = { label };
+    photo = mine;
     write();
     return () => {
-      if (photo === label) {
+      // Another viewer may have opened since.
+      if (photo === mine) {
         photo = null;
         write();
       }
