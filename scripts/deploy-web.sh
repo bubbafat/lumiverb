@@ -129,6 +129,7 @@ APP_DIR="/opt/lumiverb"
 
 # Use lumiverb user if it exists (same-machine with deploy-api), else create it
 SVC_USER="lumiverb"
+SVC_HOME="/var/lib/lumiverb"
 
 # ---------------------------------------------------------------------------
 # Whether the domain points here: Let's Encrypt checks it on port 80 at the
@@ -199,7 +200,10 @@ ok "System packages installed (nginx, git, certbot)"
 # ---------------------------------------------------------------------------
 step "Ensuring service user"
 
-id -u "$SVC_USER" >/dev/null 2>&1 || useradd --system --shell /usr/sbin/nologin --home /var/lib/lumiverb "$SVC_USER"
+id -u "$SVC_USER" >/dev/null 2>&1 || useradd --system --shell /usr/sbin/nologin --home "$SVC_HOME" "$SVC_USER"
+# Its home, where npm keeps its cache. deploy-api.sh makes it too, but a machine with only the web UI never runs that.
+mkdir -p "$SVC_HOME"
+chown -h "$SVC_USER":"$SVC_USER" "$SVC_HOME"
 ok "User $SVC_USER"
 
 # ---------------------------------------------------------------------------
