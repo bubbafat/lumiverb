@@ -98,3 +98,25 @@ describe("a running slideshow", () => {
     expect(hint()).toBeNull();
   });
 });
+
+describe("a running slideshow while someone types", () => {
+  it("waits while a text field has the focus (a note, a description), and goes on after", () => {
+    const onNavigate = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <Lightbox asset={assets[0]} assets={assets} onClose={() => {}} onNavigate={onNavigate} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    space();
+    const field = document.body.appendChild(document.createElement("textarea"));
+    act(() => field.focus());
+    later(9000);
+    expect(onNavigate).not.toHaveBeenCalled();
+    act(() => field.blur());
+    later(3000);
+    expect(onNavigate).toHaveBeenCalledWith(1);
+    field.remove();
+  });
+});

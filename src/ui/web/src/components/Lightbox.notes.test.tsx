@@ -27,7 +27,7 @@ vi.mock("../api/useAuthenticatedImage", () => ({
   useAuthenticatedImage: () => ({ url: "blob:x", isLoading: false, error: null, generating: false }),
 }));
 
-import { ApiError, deleteNote, updateNote } from "../api/client";
+import { ApiError, deleteNote, getAsset, updateNote } from "../api/client";
 
 afterEach(() => {
   cleanup();
@@ -150,5 +150,60 @@ describe("Lightbox notes", () => {
     await typeNote("Beach");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Couldn't tell whether the note was saved.");
+  });
+
+  it("says it can't tell whether a note was deleted, when it wasn't after all", async () => {
+    notes.ast_a = "Grandma's 80th";
+    vi.mocked(deleteNote).mockRejectedValue(new SyntaxError("Unexpected token '<'"));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't tell whether the note was deleted.");
+    expect(screen.getByText("Grandma's 80th")).toBeTruthy();
+  });
+
+  it("can't open the note to edit while it's being deleted, so it can't be saved back", async () => {
+    notes.ast_a = "Grandma's 80th";
+    let answer!: () => void;
+    vi.mocked(deleteNote).mockReturnValue(new Promise((r) => { answer = () => { notes.ast_a = null; r(undefined as never); }; }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect((screen.getByRole("button", { name: "Edit" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("Grandma's 80th"));
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    answer();
+    expect(await screen.findByRole("button", { name: "Add note" })).toBeTruthy();
+  });
+
+  it("holds the draft and Cancel while a save is on its way", async () => {
+    let answer!: () => void;
+    vi.mocked(updateNote).mockReturnValue(new Promise((r) => { answer = () => r({} as never); }));
+    show();
+    await typeNote("Beach");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).readOnly).toBe(true);
+    expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+    answer();
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull());
+  });
+
+  it("closes the editor onto the note as saved, not the one before", async () => {
+    notes.ast_a = "Old words";
+    vi.mocked(updateNote).mockImplementation(async (id, text) => { notes[id] = text; return {} as never; });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note" }), { target: { value: "New words" } });
+    // The clip fetched again after the save answers only when let.
+    let letIn!: () => void;
+    const gate = new Promise<void>((r) => { letIn = r; });
+    const fetchClip = vi.mocked(getAsset).getMockImplementation()!;
+    vi.mocked(getAsset).mockImplementationOnce(async (...args) => { await gate; return fetchClip(...args); });
+    const fetched = vi.mocked(getAsset).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(vi.mocked(getAsset).mock.calls.length).toBe(fetched + 1));
+    expect(screen.queryByText("Old words")).toBeNull(); // still the editor, saving
+    letIn();
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull());
+    expect(screen.queryByText("Old words")).toBeNull();
+    expect(screen.getByText("New words")).toBeTruthy();
   });
 });

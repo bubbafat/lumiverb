@@ -92,6 +92,13 @@ function SimilarThumbnail({
   );
 }
 
+/** Whether a text field has the focus: keys are typing then, and a slideshow waits (moving on would drop what's
+ * typed: a note, a description, a name). */
+function isTyping(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  return el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || !!el?.isContentEditable;
+}
+
 /** Why saving or deleting a note failed, said as a failed save says it (lib/saveFailure in PR 478). */
 function noteFailure(doing: "save" | "delete", err: unknown): string {
   const done = doing === "save" ? "saved" : "deleted";
@@ -135,6 +142,8 @@ function NoteSection({
   const [error, setError] = useState<string | null>(null);
 
   const startEdit = () => {
+    // Not while a delete is on its way: the note it shows is going.
+    if (busyRef.current) return;
     setDraft(note || "");
     setError(null);
     setEditing(true);
@@ -148,6 +157,8 @@ function NoteSection({
     setError(null);
     try {
       await call();
+      // The editor closes onto the note as it now is, not the one before.
+      await queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
     } catch (err) {
       setError(noteFailure(doing, err));
       // It may have been done: show the note as it is.
@@ -159,7 +170,6 @@ function NoteSection({
       busyRef.current = false;
       setBusy(null);
     }
-    queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
     return true;
   };
 
@@ -189,7 +199,8 @@ function NoteSection({
             <div className="flex gap-2">
               <button
                 type="button"
-                className="text-xs text-indigo-400 hover:text-indigo-300"
+                className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                disabled={busy !== null}
                 onClick={startEdit}
               >
                 Edit
@@ -197,7 +208,7 @@ function NoteSection({
               <button
                 type="button"
                 className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
-                disabled={busy === "delete"}
+                disabled={busy !== null}
                 onClick={() => run("delete", () => deleteNote(asset.asset_id))}
               >
                 {busy === "delete" ? "Deleting…" : "Delete"}
@@ -219,6 +230,8 @@ function NoteSection({
               }}
               placeholder="Add a note..."
               aria-label="Note"
+              // What's typed while it saves wouldn't be in what's saved.
+              readOnly={busy === "save"}
               autoFocus
             />
             {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
@@ -226,14 +239,16 @@ function NoteSection({
               <button
                 type="button"
                 className="rounded-sm bg-indigo-600 px-3 py-1 text-xs text-white hover:bg-indigo-500 disabled:opacity-50"
-                disabled={busy === "save"}
+                disabled={busy !== null}
                 onClick={save}
               >
                 {busy === "save" ? "Saving…" : "Save"}
               </button>
               <button
                 type="button"
-                className="rounded-sm bg-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-600"
+                className="rounded-sm bg-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-600 disabled:opacity-50"
+                // A save on its way can't be called back: its outcome is said here.
+                disabled={busy !== null}
                 onClick={cancel}
               >
                 Cancel
@@ -383,6 +398,7 @@ export function Lightbox({
     clearInterval(slideshowRef.current);
     if (!slideshowActive) return;
     slideshowRef.current = window.setInterval(() => {
+      if (isTyping()) return;
       onNavigate(Math.min(currentIndex + 1, assets.length - 1));
     }, 3000);
     return () => clearInterval(slideshowRef.current);
@@ -881,13 +897,7 @@ export function Lightbox({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      const el = document.activeElement as HTMLElement | null;
-      if (
-        el?.tagName === "INPUT" ||
-        el?.tagName === "TEXTAREA" ||
-        el?.isContentEditable
-      )
-        return;
+      if (isTyping()) return;
 
       switch (e.key) {
         case "Escape":
