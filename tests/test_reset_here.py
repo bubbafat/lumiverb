@@ -70,6 +70,7 @@ def test_on_the_mac_forgot_password_leads_straight_to_a_new_one(admin, mac):
         assert asked.status_code == 200, asked.text
         reset_url = asked.json()["reset_url"]
         assert reset_url.startswith("/reset-password#token="), "after #: never sent, so never logged"
+        assert "?" not in reset_url
         token = reset_url.split("#token=", 1)[1]
         assert client.post("/v1/auth/reset-password", json={"token": token, "password": NEW}).status_code == 200
         assert _login(client, NEW) == 200 and _login(client, PASSWORD) == 401
@@ -126,15 +127,16 @@ def test_on_a_server_with_email_its_own_machine_is_emailed_like_anyone(admin, em
 
 def test_the_emailed_link_carries_its_token_after_the_hash(admin, monkeypatch):
     """A browser never sends what follows "#", so the token reaches no server's log, nor a Referer."""
-    for key, value in {"SMTP_HOST": "smtp.example.com", "SMTP_USER": "apikey", "SMTP_PASSWORD": "secret",
-                       "SMTP_FROM": "noreply@example.com", "APP_HOST": "https://lumiverb.example.com/"}.items():
+    for key, value in {"SMTP_HOST": "smtp.example.com", "SMTP_PORT": "2525", "SMTP_USER": "apikey",
+                       "SMTP_PASSWORD": "secret", "SMTP_FROM": "noreply@example.com",
+                       "APP_HOST": "https://lumiverb.example.com/"}.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
     mails = []
 
     class Outbox:
         def __init__(self, host: str, port: int):
-            assert (host, port) == ("smtp.example.com", 587)
+            assert (host, port) == ("smtp.example.com", 2525)
 
         def __enter__(self):
             return self
