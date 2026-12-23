@@ -129,6 +129,8 @@ seconds while it does. When the new version changes the database, it backs it up
 <div class="cmd"><pre><code>sudo bash /opt/lumiverb/scripts/update.sh</code></pre></div>
 <p>It brings the code up to date from GitHub, then installs what's new, backs up the databases when the update
 changes them, updates them, and restarts the services. One update runs at a time.</p>
+<p>Now and then an update also brings a newer release of Python, with its fixes. It downloads it, and the few GB
+of packages that go with it, while Lumiverb keeps running, then stops Lumiverb for about a minute to swap them in.</p>
 <p>Everything it does is shown and also written to <code>/var/log/lumiverb/update-latest.log</code>, which ends with
 <code>Result: OK</code> or <code>Result: FAILED</code>. It keeps the settings in <code>/etc/lumiverb/env</code> and any changes you made to nginx's
 site.</p>

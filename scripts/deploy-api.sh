@@ -136,7 +136,6 @@ SVC_USER="lumiverb"
 SVC_HOME="/var/lib/lumiverb"
 PG_USER="app"
 PG_DB="control_plane"
-UV_VERSION="0.7.12"
 UV_BIN="/usr/local/bin/uv"
 
 # The service user's CLI config: the first account is made only while it holds no key (step 12). Read as that user:
@@ -152,15 +151,32 @@ account_made() {
 SVC_ENV=(env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null UV_NO_CONFIG=1)
 as_svc() { sudo -u "$SVC_USER" "${SVC_ENV[@]}" "$@"; }
 
-# The Python the repo pins (.python-version), for every uv from here on, once the code is in place. uv skips that file
-# under UV_NO_CONFIG and would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. Only
-# uv's own build (only-managed), so every machine gets the same one. The file is the service user's: read as it, at
-# most 64 bytes, and only 3.N is taken (no leading zero: 3.012 would never equal the venv's 3.12). A path or a name would have uv run that interpreter, and a patch (3.12.11)
-# would never equal the venv's 3.N, so every update would rebuild it.
+# The Python the repo pins (.python-version), once the code is in place. uv skips that file under UV_NO_CONFIG and
+# would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. The file is the service
+# user's: read as it, at most 64 bytes, and only 3.N is taken (no leading zero: 3.012 isn't 3.12). A path or a name
+# would have uv run that interpreter. Which patch release of 3.N is python_patch's to say, not the file's.
 pin_python() {
   PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" 2>/dev/null || true)"
   [[ "$PY_PIN" =~ ^3\.[1-9][0-9]{0,2}$ ]] || fail "${APP_DIR}/.python-version should hold a Python version alone, like 3.12"
-  SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)
+}
+
+# Which patch release of the pinned 3.N: the newest that Lumiverb's own uv offers (scripts/install-uv.sh), from its own
+# list, read without the network. So every machine on one uv gets the same one, and moving uv's pin moves it
+# (scripts/uv_pin.py). Every uv from here on is given it whole: given 3.N alone, uv keeps the patch release a venv
+# already has (uv 0.13.17 kept 0.7.12's 3.12.11). Only uv's own build (only-managed), so every machine gets the same
+# one, and nothing put on the service user's PATH (~/.local/bin).
+python_patch() {
+  local offered
+  offered="$(as_svc "$UV_BIN" python list "$PY_PIN" --only-downloads --output-format json)" \
+    || fail "uv couldn't list the Python ${PY_PIN} downloads it offers"
+  PY_WANT="$(python3 -I -c 'import json, re, sys
+found = [d.get("version") for d in json.load(sys.stdin) if d.get("implementation") == "cpython"
+         and d.get("variant", "default") == "default"
+         and re.fullmatch(re.escape(sys.argv[1]) + r"\.[0-9]{1,3}", str(d.get("version")))]
+print(max(found, key=lambda v: int(v.split(".")[2]), default=""))' "$PY_PIN" <<< "$offered" 2>/dev/null || true)"
+  [[ "$PY_WANT" =~ ^3\.[1-9][0-9]{0,2}\.(0|[1-9][0-9]{0,2})$ && "${PY_WANT%.*}" == "$PY_PIN" ]] \
+    || fail "Lumiverb's uv offers no CPython ${PY_PIN}: .python-version or scripts/uv-version needs moving"
+  SVC_ENV+=(UV_PYTHON="$PY_WANT" UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0)
 }
 
 # A folder in DATA_DIR for the service user, made and handed over by root. The service user owns DATA_DIR, so it
@@ -241,6 +257,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo "WORKER=${WITH_WORKER}"
   echo "EXPOSURE=${EXPOSURE}"
   echo "ROOT_MAPS=${ROOT_MAPS[*]-}"
+  echo "UV=the version ${BRANCH}'s scripts/uv-version names, Lumiverb's own (scripts/install-uv.sh)"
   exit 0
 fi
 
@@ -355,8 +372,7 @@ mkdir -p "$DATA_DIR" || fail "Cannot create data directory: $DATA_DIR"
 
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64)  RUST_TARGET="x86_64-unknown-linux-gnu" ;;
-  aarch64) RUST_TARGET="aarch64-unknown-linux-gnu" ;;
+  x86_64|aarch64) ;;
   *) fail "Unsupported architecture: $ARCH (only x86_64 and aarch64 are supported)" ;;
 esac
 
@@ -420,30 +436,9 @@ fi
 ok "System packages installed (PostgreSQL ${PG_VERSION})"
 
 # ---------------------------------------------------------------------------
-# 2. uv (Python package manager)
+# 2. uv (Python package manager): with the code, at step 7
 # ---------------------------------------------------------------------------
-step "Installing uv"
-
-if [[ ! -x "$UV_BIN" ]]; then
-  UV_ARCHIVE="uv-${RUST_TARGET}.tar.gz"
-  # Downloaded into a folder of root's own, never to a fixed name in /tmp, where another user could have put a
-  # file or a link first; gone when the install ends, however it ends.
-  UV_TMP="$(mktemp -d)"
-  trap 'rm -rf -- "$UV_TMP"' EXIT
-  curl -LsSf "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${UV_ARCHIVE}" \
-    -o "$UV_TMP/uv.tar.gz"
-  curl -LsSf "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${UV_ARCHIVE}.sha256" \
-    -o "$UV_TMP/uv.sha256"
-  EXPECTED_HASH="$(awk '{print $1}' "$UV_TMP/uv.sha256")"
-  ACTUAL_HASH="$(sha256sum "$UV_TMP/uv.tar.gz" | awk '{print $1}')"
-  [[ "$EXPECTED_HASH" == "$ACTUAL_HASH" ]] || fail "uv checksum verification failed"
-  tar -xzf "$UV_TMP/uv.tar.gz" -C "$UV_TMP"
-  install -m 0755 "$UV_TMP/uv-${RUST_TARGET}/uv" "$UV_BIN"
-  install -m 0755 "$UV_TMP/uv-${RUST_TARGET}/uvx" /usr/local/bin/uvx
-  rm -rf -- "$UV_TMP"
-  trap - EXIT
-fi
-ok "uv $($UV_BIN --version)"
+# Lumiverb's own uv, the version the code pins (scripts/uv-version), so it comes once the code is here.
 
 # ---------------------------------------------------------------------------
 # 3. Service user and directories
@@ -647,13 +642,16 @@ chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 step "Installing Python dependencies"
 
 pin_python
+bash "$APP_DIR/scripts/install-uv.sh"
+python_patch
 EXTRAS=(--extra cli --extra embeddings --extra face_recognition)
 [[ "$WITH_WORKER" != "true" ]] || EXTRAS+=(--extra workers)
-# A rerun over a venv on another Python (an install whose uv took the machine's own): uv sync replaces it, so what
-# runs from it stops first. "Starting services" and "Starting the scheduler" start them again.
-HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9]*\.[0-9]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
-if [[ -n "$HAVE_PY" && "$HAVE_PY" != "$PY_PIN" ]]; then
-  warn "Python changes from ${HAVE_PY} to ${PY_PIN}: Lumiverb stops while its environment is rebuilt (a few GB)"
+# A rerun over a venv on another Python (another patch release, or an install whose uv took the machine's own): uv sync
+# replaces it, so what runs from it stops first. pyvenv.cfg's whole version, but only what a version is made of: it's
+# printed. "Starting services" and "Starting the scheduler" start them again.
+HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
+if [[ -n "$HAVE_PY" && "$HAVE_PY" != "$PY_WANT" ]]; then
+  warn "Python changes from ${HAVE_PY} to ${PY_WANT}: Lumiverb stops while its environment is rebuilt (a few GB)"
   # From here a failure leaves Lumiverb stopped: say so. Running this again starts it.
   stopped_for_python() {
     [[ $? -ne 0 ]] || return 0

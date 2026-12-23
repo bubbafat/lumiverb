@@ -2,8 +2,9 @@
 commit, never a tag or branch that could be moved to other code, the
 dependency audit runs the release's own audit (scripts/audit_release.py)
 on what changes what's installed and every week, the web app's checks run
-on what changes it, with the Node a Linux install builds it with, and that
-Node's pin is checked every week and on what changes it."""
+on what changes it, with the Node a Linux install builds it with, that
+Node's pin is checked every week and on what changes it, and uv's every
+month and on what changes it."""
 
 from __future__ import annotations
 
@@ -67,3 +68,17 @@ def test_the_node_pin_is_checked_every_week_and_on_what_changes_it():
         assert text.count(f"- {changed}") == 2, changed  # pull requests and main
     assert "schedule:" in text and "cron:" in text and "workflow_dispatch:" in text
     assert "permissions:\n  contents: read" in text and "persist-credentials: false" in text
+
+
+def test_the_uv_pin_is_checked_every_month_and_on_what_changes_it():
+    # The pin decides which patch release of Python a Linux install runs (scripts/install-uv.sh, python_patch).
+    text = (WORKFLOWS / "uv-pin.yml").read_text()
+    assert "run: python3 -I scripts/uv_pin.py check\n" in text
+    for changed in ("scripts/uv-version", "scripts/uv-sha256.txt", "scripts/uv_pin.py", "scripts/install-uv.sh",
+                    ".github/workflows/uv-pin.yml"):
+        assert text.count(f"- {changed}") == 2, changed  # pull requests and main
+    # On the 1st of each month, and by hand.
+    assert re.search(r'\n  schedule:\n    - cron: "\d+ \d+ 1 \* \*"', text) and "\n  workflow_dispatch:\n" in text
+    assert "permissions:\n  contents: read" in text and "persist-credentials: false" in text
+    # GitHub's API counts a machine without a token against a low limit: the workflow's own, read-only one.
+    assert "GITHUB_TOKEN: ${{ github.token }}" in text and "secrets." not in text
