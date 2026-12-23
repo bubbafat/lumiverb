@@ -150,9 +150,10 @@ describe("LibrarySettingsPage: what a filter change refreshes", () => {
   });
 
   it("does the same when the trashed clips were in projects and that was confirmed", async () => {
-    api.addLibraryFilter.mockImplementation(async (_l: string, _t: string, _p: string, _tm: boolean, remove: boolean) => {
+    api.addLibraryFilter.mockImplementation(async (_l: string, _t: string, _p: string, trash: boolean, remove: boolean) => {
       if (!remove) throw new ApiError(409, "in projects", "in_projects", usage);
-      return { filter_id: "f2", type: "exclude", pattern: "Rejects/**", created_at: "2026-12-23T00:00:00Z", trashed_count: 5 };
+      // As the server: clips are trashed only when that's asked.
+      return { filter_id: "f2", type: "exclude", pattern: "Rejects/**", created_at: "2026-12-23T00:00:00Z", trashed_count: trash ? 5 : 0 };
     });
     const client = seeded();
     await excludeRejects(client);
