@@ -57,14 +57,17 @@ describe("SetupPage", () => {
   it("makes the first admin, logs them in, and goes on to setting up", async () => {
     const signIns = vi.fn();
     const stop = onSignIn(signIns);
-    at("/setup");
-    await screen.findByText(/Create your account/);
-    fill(" robert@example.com ", "correct horse battery", "correct horse battery");
-    expect(await screen.findByText("Set up Lumiverb")).toBeTruthy();
-    expect(posted).toEqual({ email: "robert@example.com", password: "correct horse battery" });
-    expect(getApiKey()).toBe("tok-first-admin");
-    expect(signIns).toHaveBeenCalledTimes(1);
-    stop();
+    try {
+      at("/setup");
+      await screen.findByText(/Create your account/);
+      fill(" robert@example.com ", "correct horse battery", "correct horse battery");
+      expect(await screen.findByText("Set up Lumiverb")).toBeTruthy();
+      expect(posted).toEqual({ email: "robert@example.com", password: "correct horse battery" });
+      expect(getApiKey()).toBe("tok-first-admin");
+      expect(signIns).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 
   it("on another device says where to finish, with no form", async () => {

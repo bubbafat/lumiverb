@@ -50,13 +50,16 @@ describe("JoinPage", () => {
   it("sets their password from the link and signs them in", async () => {
     const signIns = vi.fn();
     const stop = onSignIn(signIns);
-    at("/join?token=tok-from-the-link");
-    fill("correct horse battery", "correct horse battery");
-    expect(await screen.findByText("Libraries")).toBeTruthy();
-    expect(posted).toEqual({ token: "tok-from-the-link", password: "correct horse battery" });
-    expect(getApiKey()).toBe("tok-new-person");
-    expect(signIns).toHaveBeenCalledTimes(1);
-    stop();
+    try {
+      at("/join?token=tok-from-the-link");
+      fill("correct horse battery", "correct horse battery");
+      expect(await screen.findByText("Libraries")).toBeTruthy();
+      expect(posted).toEqual({ token: "tok-from-the-link", password: "correct horse battery" });
+      expect(getApiKey()).toBe("tok-new-person");
+      expect(signIns).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 
   it("checks the password before sending it", async () => {

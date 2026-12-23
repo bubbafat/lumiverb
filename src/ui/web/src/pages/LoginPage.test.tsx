@@ -56,9 +56,12 @@ describe("LoginPage", () => {
   it("lets go of what the tab kept from before, once the token is stored", async () => {
     const seen: string[] = [];
     const stop = onSignIn(() => seen.push(getApiKey()));
-    await signInFrom("/login");
-    expect(seen).toEqual(["t"]);
-    stop();
+    try {
+      await signInFrom("/login");
+      expect(seen).toEqual(["t"]);
+    } finally {
+      stop();
+    }
   });
 
   it("goes back to the page that sent the visitor to sign in", async () => {
@@ -88,12 +91,15 @@ describe("LoginPage on a demo server", () => {
     demo = true;
     const signIns = vi.fn();
     const stop = onSignIn(signIns);
-    renderAt(`/login?next=${encodeURIComponent("/people")}`);
-    fireEvent.click(await screen.findByRole("button", { name: "Try it as a viewer" }));
-    expect((await screen.findByTestId("where")).textContent).toBe("/people");
-    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe("demo");
-    expect(signIns).toHaveBeenCalledTimes(1);
-    stop();
+    try {
+      renderAt(`/login?next=${encodeURIComponent("/people")}`);
+      fireEvent.click(await screen.findByRole("button", { name: "Try it as a viewer" }));
+      expect((await screen.findByTestId("where")).textContent).toBe("/people");
+      expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe("demo");
+      expect(signIns).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
     expect(fetchMock).toHaveBeenCalledWith("/v1/auth/demo", { method: "POST" });
     expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
   });
