@@ -1,5 +1,6 @@
 import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -93,7 +94,7 @@ function pageItem(item: QueryItem): AssetPageItem {
 
 export default function BrowsePage() {
   const { libraryId } = useParams<{ libraryId: string }>();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsBatched();
   const parentEl = useScrollContainer();
   const isFetchingNextPageRef = useRef(false);
   const hasNextPageRef = useRef(false);

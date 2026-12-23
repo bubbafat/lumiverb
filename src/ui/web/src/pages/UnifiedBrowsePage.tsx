@@ -1,5 +1,6 @@
 import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -82,7 +83,7 @@ function browseItem(item: QueryItem): BrowseItem {
 }
 
 export default function UnifiedBrowsePage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsBatched();
   const location = useLocation();
   const queryClient = useQueryClient();
   const parentEl = useScrollContainer();
