@@ -1,16 +1,11 @@
-import { useState, useRef } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import type { FormEvent } from "react";
+import { useLinkToken } from "../lib/linkToken";
 
 export default function ResetPasswordPage() {
-  const [searchParams] = useSearchParams();
-  // Capture the token once, then strip it from the URL to avoid leaking
-  // in browser history, referer headers, or shoulder-surfing.
-  const tokenRef = useRef(searchParams.get("token") ?? "");
-  const token = tokenRef.current;
-  if (searchParams.has("token")) {
-    window.history.replaceState(null, "", "/reset-password");
-  }
+  // Read once, then out of the address bar (lib/linkToken).
+  const token = useLinkToken();
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -59,7 +54,9 @@ export default function ResetPasswordPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-950">
         <div className="w-full max-w-sm rounded-xl border border-gray-800 bg-gray-900 p-8 shadow-xl text-center">
-          <p className="text-sm text-red-400">Missing reset token.</p>
+          <p className="text-sm text-gray-300">
+            This link is missing its last part. Copy the whole link from the email, or ask for a new one.
+          </p>
           <Link to="/forgot-password" className="mt-4 block text-sm text-indigo-400 hover:text-indigo-300">
             Request a new link
           </Link>

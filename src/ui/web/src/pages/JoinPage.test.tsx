@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import JoinPage from "./JoinPage";
 import { getApiKey, onSignIn } from "../api/client";
 
@@ -29,11 +29,25 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** The router's own address, as the page leaves it. */
+function Where() {
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="where">{pathname + search + hash}</output>;
+}
+
 function at(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/join" element={<JoinPage />} />
+        <Route
+          path="/join"
+          element={
+            <>
+              <JoinPage />
+              <Where />
+            </>
+          }
+        />
         <Route path="/" element={<p>Libraries</p>} />
       </Routes>
     </MemoryRouter>,
@@ -78,6 +92,35 @@ describe("JoinPage", () => {
     fill("correct horse battery", "correct horse battery");
     expect(await screen.findByText(message)).toBeTruthy();
     expect(getApiKey()).toBeFalsy();
+  });
+
+  it("reads the token after #, where it never reaches the server", async () => {
+    at("/join#token=tok-after-the-hash");
+    expect((await screen.findByTestId("where")).textContent).toBe("/join");
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText("Libraries")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-after-the-hash", password: "correct horse battery" });
+  });
+
+  it("takes the token out of the router's address, from the query too", async () => {
+    at("/join?token=tok-from-the-link");
+    expect((await screen.findByTestId("where")).textContent).toBe("/join");
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText("Libraries")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-from-the-link", password: "correct horse battery" });
+  });
+
+  it("prefers the token after # when a link has both", async () => {
+    at("/join?token=tok-in-the-query#token=tok-after-the-hash");
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText("Libraries")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-after-the-hash", password: "correct horse battery" });
+  });
+
+  it("leaves an address without a token alone", async () => {
+    at("/join?from=elsewhere#top");
+    expect(await screen.findByText(/missing its last part/)).toBeTruthy();
+    expect(screen.getByTestId("where").textContent).toBe("/join?from=elsewhere#top");
   });
 
   it("without its token, says to copy the whole link", async () => {

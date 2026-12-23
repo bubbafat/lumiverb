@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
+import { useLinkToken } from "../lib/linkToken";
 
 /** As for any user (the server checks it too). */
 const MIN_PASSWORD_LENGTH = 12;
@@ -14,12 +15,8 @@ const inputClass =
  * password, and is signed in. The link works once, for 7 days.
  */
 export default function JoinPage() {
-  const [params] = useSearchParams();
-  // Taken once, then out of the address bar: not left in history or a Referer.
-  const token = useRef(params.get("token") ?? "").current;
-  if (params.has("token")) {
-    window.history.replaceState(null, "", "/join");
-  }
+  // Read once, then out of the address bar (lib/linkToken).
+  const token = useLinkToken();
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);

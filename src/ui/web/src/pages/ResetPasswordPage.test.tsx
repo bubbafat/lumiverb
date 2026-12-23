@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import ResetPasswordPage from "./ResetPasswordPage";
 
 const fetchMock = vi.fn();
@@ -27,14 +27,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function resetWith(password: string) {
+/** The router's own address, as the page leaves it. */
+function Where() {
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="where">{pathname + search + hash}</output>;
+}
+
+function at(path: string) {
   render(
-    <MemoryRouter initialEntries={["/reset-password?token=tok-from-the-link"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/reset-password"
+          element={
+            <>
+              <ResetPasswordPage />
+              <Where />
+            </>
+          }
+        />
+        <Route path="/forgot-password" element={<p>Forgot password</p>} />
       </Routes>
     </MemoryRouter>,
   );
+}
+
+function resetWith(password: string, path = "/reset-password?token=tok-from-the-link") {
+  at(path);
   fireEvent.change(screen.getByLabelText("New password"), { target: { value: password } });
   fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: password } });
   fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
@@ -68,5 +87,27 @@ describe("ResetPasswordPage", () => {
     answer = new Response(JSON.stringify({ error: { code: "bad_request", message: "x", details: {} } }), { status: 400 });
     resetWith("correct horse battery");
     expect(await screen.findByText("This reset link is invalid, expired, or already used.")).toBeTruthy();
+  });
+
+  it("reads the token after #, where it never reaches the server", async () => {
+    resetWith("correct horse battery", "/reset-password#token=tok-after-the-hash");
+    expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
+    expect(posted).toEqual({ token: "tok-after-the-hash", password: "correct horse battery" });
+    expect(screen.getByTestId("where").textContent).toBe("/reset-password");
+  });
+
+  it("takes the token out of the router's address, from the query too", async () => {
+    at("/reset-password?token=tok-from-the-link");
+    expect((await screen.findByTestId("where")).textContent).toBe("/reset-password");
+    expect(screen.getByLabelText("New password")).toBeTruthy();
+  });
+
+  it("without its token, says to copy the whole link and offers a new one", async () => {
+    at("/reset-password?from=elsewhere");
+    expect(await screen.findByText(/missing its last part/)).toBeTruthy();
+    expect(screen.queryByLabelText("New password")).toBeNull();
+    expect(screen.getByTestId("where").textContent).toBe("/reset-password?from=elsewhere");
+    fireEvent.click(screen.getByRole("link", { name: "Request a new link" }));
+    expect(await screen.findByText("Forgot password")).toBeTruthy();
   });
 });
