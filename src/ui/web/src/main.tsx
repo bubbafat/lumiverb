@@ -70,7 +70,7 @@ createRoot(document.getElementById("root")!).render(
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
-            <Route path="/public/projects/:projectId" element={<PublicProjectPage />} />
+            <Route path="/public/projects/:projectId" element={<FollowOtherTabs><PublicProjectPage /></FollowOtherTabs>} />
             <Route
               path="/public/collections/:projectId"
               element={<LegacyProjectRedirect base="/public/projects" />}

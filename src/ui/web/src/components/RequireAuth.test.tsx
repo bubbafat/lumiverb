@@ -45,7 +45,7 @@ describe("RequireAuth", () => {
     expect(stopFollowing).toHaveBeenCalled();
   });
 
-  it("shows a page that needs no sign-in to anyone, following other tabs only for someone signed in", () => {
+  it("shows a page that needs no sign-in to anyone, following other tabs signed in or not", () => {
     const shown = () =>
       render(
         <MemoryRouter>
@@ -54,17 +54,16 @@ describe("RequireAuth", () => {
           </FollowOtherTabs>
         </MemoryRouter>,
       );
-    shown();
-    expect(screen.getByText("Public library")).toBeTruthy();
-    expect(followOtherTabs).not.toHaveBeenCalled();
-    cleanup();
-
-    setApiKey("tok");
-    const { unmount } = shown();
-    expect(screen.getByText("Public library")).toBeTruthy();
-    expect(followOtherTabs).toHaveBeenCalled();
-    unmount();
-    expect(stopFollowing).toHaveBeenCalled();
+    for (const token of ["", "tok"]) {
+      if (token) setApiKey(token);
+      const { unmount } = shown();
+      expect(screen.getByText("Public library")).toBeTruthy();
+      expect(followOtherTabs).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(stopFollowing).toHaveBeenCalledTimes(1);
+      vi.mocked(followOtherTabs).mockClear();
+      stopFollowing.mockClear();
+    }
   });
 
   it("sends anyone else to sign in, following nothing", () => {

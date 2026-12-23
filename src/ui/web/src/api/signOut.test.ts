@@ -97,6 +97,21 @@ describe("logout", () => {
     expect(getApiKey()).toBe("");
   });
 
+  it("isn't reloaded by following other tabs while it waits", async () => {
+    signedIn(jwt("u_robert"));
+    const reload = vi.fn();
+    const stop = followOtherTabs(reload);
+    const answer = held<Response>();
+    stubFetch(() => answer.promise);
+    const out = logout();
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    window.dispatchEvent(new Event("pageshow"));
+    expect(reload).not.toHaveBeenCalled();
+    answer.settle(new Response(null, { status: 204 }));
+    await out;
+    stop();
+  });
+
   it("asks nothing of the server when nobody is signed in", async () => {
     clearApiKey();
     const calls = stubFetch(async () => json(204));
@@ -117,6 +132,8 @@ describe("personOf", () => {
   it("falls back to the token itself, and to nothing for none", () => {
     expect(personOf("lv_an_api_key")).toBe("lv_an_api_key");
     expect(personOf("a.not-base64-json!.c")).toBe("a.not-base64-json!.c");
+    const [head, claims] = jwt("u_robert").split(".");
+    expect(personOf(`${head}.${claims}`)).toBe(`${head}.${claims}`); // two parts: not a JWT
     expect(personOf("")).toBe("");
   });
 });
@@ -162,6 +179,31 @@ describe("followOtherTabs", () => {
     const reload = vi.fn();
     const stop = followOtherTabs(reload);
     expect(reload).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("on a page shown signed out, reloads when someone signs in elsewhere, and not before", () => {
+    clearApiKey();
+    signedIn(""); // this tab's page is for nobody
+    const reload = vi.fn();
+    const stop = followOtherTabs(reload);
+    elsewhere(() => localStorage.setItem("lumiverb_something_else", "x"));
+    expect(reload).not.toHaveBeenCalled();
+    elsewhere(() => setApiKey(jwt("u_robert")));
+    expect(reload).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("follows what this tab could store at its sign-in", () => {
+    signedIn(jwt("u_robert"));
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+    signedIn(jwt("u_alice")); // couldn't be stored: Robert's token is still the one used
+    full.mockRestore();
+    const reload = vi.fn();
+    const stop = followOtherTabs(reload);
+    expect(reload).not.toHaveBeenCalled();
     stop();
   });
 
@@ -290,6 +332,80 @@ describe("a 401's refresh", () => {
     expect(getApiKey()).toBe(jwt("u_robert", 2));
   });
 
+  it("tries a token another tab stored before refreshing, as a refresh would use it up", async () => {
+    setApiKey(jwt("u_robert", 1));
+    const answer = held<Response>();
+    const calls = stubFetch(async () => (calls.length === 1 ? answer.promise : json(200, { person_id: "p_1" })));
+    const result = dismissCluster("fc_1");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    setApiKey(jwt("u_robert", 2)); // refreshed in another tab while this request was out
+    answer.settle(json(401));
+    await expect(result).resolves.toEqual({ person_id: "p_1" });
+    expect(calls.map((c) => c.url)).not.toContain("/v1/auth/refresh");
+    expect(calls.map((c) => c.auth)).toEqual([`Bearer ${jwt("u_robert", 1)}`, `Bearer ${jwt("u_robert", 2)}`]);
+  });
+
+  it("waits for a third tab's refresh when the token another tab stored is used up too", async () => {
+    setApiKey(jwt("u_robert", 1));
+    const answer = held<Response>();
+    const calls = stubFetch(async (url) => {
+      if (url === "/v1/auth/refresh") {
+        setTimeout(() => setApiKey(jwt("u_robert", 3)), REFUSED_RECHECK_MS / 5);
+        return json(401);
+      }
+      if (calls.length === 1) return answer.promise;
+      const auth = calls[calls.length - 1].auth;
+      return auth === `Bearer ${jwt("u_robert", 3)}` ? json(200, { person_id: "p_1" }) : json(401);
+    });
+    const result = dismissCluster("fc_1");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    setApiKey(jwt("u_robert", 2));
+    answer.settle(json(401));
+    await expect(result).resolves.toEqual({ person_id: "p_1" });
+    expect(getApiKey()).toBe(jwt("u_robert", 3));
+  });
+
+  it("refreshes the token the server refused, not one stored since", async () => {
+    setApiKey(jwt("u_robert", 1));
+    const first = held<Response>();
+    const calls = stubFetch(async (url) => {
+      const auth = calls[calls.length - 1].auth;
+      if (url === "/v1/auth/refresh") return json(401); // used up by the tab that made token 3
+      if (calls.length === 1) return first.promise;
+      if (auth === `Bearer ${jwt("u_robert", 2)}`) {
+        setApiKey(jwt("u_robert", 3)); // a third tab refreshed token 2 while this retry was out
+        return json(401);
+      }
+      return json(200, { person_id: "p_1" });
+    });
+    const result = dismissCluster("fc_1");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    setApiKey(jwt("u_robert", 2));
+    first.settle(json(401));
+    await expect(result).resolves.toEqual({ person_id: "p_1" });
+    expect(calls.filter((c) => c.url === "/v1/auth/refresh").map((c) => c.auth)).toEqual([`Bearer ${jwt("u_robert", 2)}`]);
+    expect(getApiKey()).toBe(jwt("u_robert", 3));
+  });
+
+  it("leaves someone else's sign-in alone when it arrives while a refused refresh waits", async () => {
+    stubFetch(async (url) => {
+      if (url === "/v1/auth/refresh") {
+        setTimeout(() => signedIn("someone-else"), REFUSED_RECHECK_MS / 5);
+        return json(401);
+      }
+      return json(401);
+    });
+    const err = await dismissCluster("fc_1").catch((e: unknown) => e);
+    expect((err as ApiError).status).toBe(401);
+    expect(getApiKey()).toBe("someone-else");
+  });
+
+  it("stores nothing from an answer that isn't Lumiverb's, and keeps the person signed in", async () => {
+    stubFetch(async (url) => (url === "/v1/auth/refresh" ? json(200, { welcome: "Sign in to the café's Wi-Fi" }) : json(401)));
+    await expect(dismissCluster("fc_1")).rejects.toBeInstanceOf(TypeError);
+    expect(getApiKey()).toBe("old-token");
+  });
+
   it("signs out when the refresh is refused and nothing arrives", async () => {
     stubFetch(async () => json(401));
     const err = await dismissCluster("fc_1").catch((e: unknown) => e);
@@ -311,6 +427,21 @@ describe("a 401's refresh", () => {
     retry.settle(json(401));
     expect(((await result) as ApiError).status).toBe(401);
     expect(getApiKey()).toBe("someone-else");
+  });
+
+  it("retries only with the token its own refresh stored, for each request sharing it", async () => {
+    let retries = 0;
+    const calls = stubFetch(async (url) => {
+      if (url === "/v1/auth/refresh") return json(200, { access_token: "new-token" });
+      if (calls.filter((c) => c.url === url).length === 1) return json(401);
+      retries += 1;
+      if (retries === 1) signedIn("someone-else"); // the first retry's answer comes as someone else signs in
+      return json(200, { person_id: "p_1" });
+    });
+    const [a, b] = await Promise.all([dismissCluster("fc_1"), dismissCluster("fc_2")].map((p) => p.catch((e) => e)));
+    const sentAs = calls.filter((c) => c.url !== "/v1/auth/refresh").map((c) => c.auth);
+    expect(sentAs).not.toContain("Bearer someone-else");
+    expect([a, b].filter((r) => r instanceof ApiError).map((r) => (r as ApiError).status)).toEqual([401]);
   });
 
   it("refreshes each token apart, not sharing one token's refresh with another's", async () => {
