@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import PublicProjectPage from "./PublicProjectPage";
@@ -112,5 +112,78 @@ describe("PublicProjectPage's visit (ADR-025)", () => {
     renderPage();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(fetchMock.mock.calls.map(([u]) => String(u))).toContain("/v1/public/projects/prj_1");
+  });
+});
+
+describe("PublicProjectPage when something doesn't load", () => {
+  // The project's own answer, then the real one for the rest.
+  function projectAnswers(first: () => Promise<Response>) {
+    const real = fetchMock.getMockImplementation()!;
+    let answered = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!url.includes("/assets") && !answered) { answered = true; return first(); }
+      return real(url, init);
+    });
+  }
+
+  it("says not found only when the server says so", async () => {
+    projectAnswers(async () => new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 }));
+    renderPage();
+    expect(await screen.findByText("Project not found")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says a project that didn't load didn't load, and loads it on Try again", async () => {
+    projectAnswers(async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
+    const { container } = renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load this project.");
+    expect(screen.queryByText("Project not found")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Shared")).toBeTruthy();
+    await waitFor(() => expect(thumbs(container).length).toBe(2));
+  });
+
+  it("says so when there's no connection, rather than not found", async () => {
+    projectAnswers(async () => { throw new TypeError("Failed to fetch"); });
+    renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load this project.");
+  });
+
+  it("says what's in it didn't load, not that it's empty, and loads it on Try again", async () => {
+    const real = fetchMock.getMockImplementation()!;
+    let failed = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/assets") && !failed) { failed = true; return new Response("{}", { status: 500 }); }
+      return real(url, init);
+    });
+    const { container } = renderPage();
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load what's in this project.");
+    expect(screen.queryByText("This project is empty.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(thumbs(container).length).toBe(2));
+  });
+
+  it("loads both again on Try again when neither came", async () => {
+    const real = fetchMock.getMockImplementation()!;
+    let offline = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (offline) throw new TypeError("Failed to fetch");
+      return real(url, init);
+    });
+    const { container } = renderPage();
+    await screen.findByRole("alert");
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/assets"))).toBe(true));
+    offline = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(thumbs(container).length).toBe(2));
+  });
+
+  it("still says an empty project is empty", async () => {
+    const real = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes("/assets") ? new Response(JSON.stringify({ items: [], next_cursor: null }), { status: 200 }) : real(url, init));
+    renderPage();
+    expect(await screen.findByText("This project is empty.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

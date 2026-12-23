@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AssetCell } from "../components/AssetCell";
 import { Lightbox } from "../components/Lightbox";
+import { ApiError } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 import { apiPath } from "../api/paths";
 import { cameFromQuery } from "../lib/cameFrom";
@@ -43,7 +44,8 @@ interface PublicAssetsResponse {
 async function fetchPublicProject(projectId: string): Promise<PublicProjectDetail> {
   // Where the visitor came from goes with it (ADR-025).
   const res = await fetch(`/v1${apiPath`/public/projects/${projectId}`}${cameFromQuery()}`);
-  if (!res.ok) throw new Error("Project not found");
+  // Its status goes with the failure: only a 404 says there's no such public project.
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
   return res.json();
 }
 
@@ -55,7 +57,7 @@ async function fetchPublicAssets(
   if (cursor) qs.set("after", cursor);
   qs.set("limit", String(PAGE_SIZE));
   const res = await fetch(`/v1${apiPath`/public/projects/${projectId}/assets`}?${qs.toString()}`);
-  if (!res.ok) throw new Error("Failed to load assets");
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
   return res.json();
 }
 
@@ -68,7 +70,7 @@ export default function PublicProjectPage() {
   const [containerWidth, setContainerWidth] = useState(0);
   const [lightboxAsset, setLightboxAsset] = useState<AssetPageItem | null>(null);
 
-  const { data: project, isLoading: isProjectLoading, error } = useQuery({
+  const { data: project, isLoading: isProjectLoading, error, refetch: refetchProject } = useQuery({
     queryKey: ["public-project", projectId],
     queryFn: () => fetchPublicProject(projectId!),
     enabled: !!projectId,
@@ -80,6 +82,8 @@ export default function PublicProjectPage() {
     hasNextPage,
     isFetchingNextPage,
     isLoading: isAssetsLoading,
+    isError: isAssetsError,
+    refetch: refetchAssets,
   } = useInfiniteQuery({
     queryKey: ["public-project-assets", projectId],
     queryFn: ({ pageParam }) => fetchPublicAssets(projectId!, pageParam),
@@ -194,6 +198,26 @@ export default function PublicProjectPage() {
     );
   }
 
+  // Only the server's 404 means there's no such public project; anything else (a passing 502, no connection)
+  // is a project that didn't load, and may on another try.
+  if (error && !(error instanceof ApiError && error.status === 404)) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-3 bg-gray-950 text-gray-500">
+        <p role="alert">Couldn't load this project.</p>
+        <button
+          type="button"
+          onClick={() => {
+            void refetchProject();
+            if (isAssetsError) void refetchAssets();
+          }}
+          className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
   if (error || !project) {
     return (
       <div className="flex h-screen items-center justify-center bg-gray-950 text-gray-500">
@@ -221,6 +245,18 @@ export default function PublicProjectPage() {
           {isAssetsLoading ? (
             <div className="flex h-32 items-center justify-center text-gray-500">
               Loading...
+            </div>
+          ) : orderedAssets.length === 0 && isAssetsError ? (
+            // Not "empty": what's in it didn't come.
+            <div className="flex h-32 flex-col items-center justify-center gap-3 text-gray-500">
+              <p role="alert">Couldn't load what's in this project.</p>
+              <button
+                type="button"
+                onClick={() => void refetchAssets()}
+                className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800"
+              >
+                Try again
+              </button>
             </div>
           ) : orderedAssets.length === 0 ? (
             <div className="flex h-32 items-center justify-center text-gray-500">
