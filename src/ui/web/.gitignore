@@ -1,3 +1,6 @@
 node_modules/
-dist/
+# dist is a link to the live build in builds/ (scripts/build-web.sh).
+/dist
+/dist.next
+/builds/
 tsconfig.tsbuildinfo

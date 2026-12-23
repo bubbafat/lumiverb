@@ -239,11 +239,9 @@ cd "$APP_DIR"
 # ---------------------------------------------------------------------------
 step "Building web UI"
 
-cd "$APP_DIR/src/ui/web"
-as_svc npm ci --no-audit --no-fund
-as_svc npm run build
+# As update-web.sh builds it: beside the live build, then switched to, so a rerun here never empties the site.
+as_svc bash "$APP_DIR/scripts/build-web.sh"
 ok "Web UI built"
-cd "$APP_DIR"
 
 # ---------------------------------------------------------------------------
 # 5. nginx configuration

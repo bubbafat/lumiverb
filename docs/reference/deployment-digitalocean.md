@@ -233,12 +233,12 @@ uv run python -m src.cli create-user --email admin@example.com --role admin
 ## Build web UI
 
 ```bash
-cd /opt/lumiverb/src/ui/web
-npm ci
-npm run build
+cd /opt/lumiverb
+sudo -u lumiverb bash scripts/build-web.sh
 ```
 
-The `dist/` directory is served by nginx.
+nginx serves `src/ui/web/dist`, a link to the live build in `src/ui/web/builds/`. The script builds beside it and then
+moves the link, so visitors never meet an empty folder.
 
 Preferred production flow: build in CI, deploy artifact. Building on the Droplet is acceptable for manual deployments.
 
@@ -408,7 +408,7 @@ git checkout <release-tag-or-commit>
 uv sync --all-extras
 uv run alembic -c alembic-control.ini upgrade head
 bash scripts/migrate.sh
-cd src/ui/web && npm ci && npm run build && cd /opt/lumiverb
+sudo -u lumiverb bash scripts/build-web.sh
 systemctl restart lumiverb-api lumiverb-worker
 systemctl status --no-pager lumiverb-api lumiverb-worker lumiverb-quickwit
 ```
