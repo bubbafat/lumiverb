@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createSavedView } from "../api/client";
 import { saveFailure } from "../lib/saveFailure";
+import { isSubmitEnter } from "../lib/submitEnter";
 
 interface Props {
   /** The search to keep, as the address has it (f=...&sort=...). */
@@ -72,8 +73,7 @@ export function SaveSearchModal({ queryParams, onClose }: Props) {
             setName(e.target.value);
             setError(null);
           }}
-          // Enter that finishes composing a word (Japanese, Chinese...) isn't a save.
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void save(); }}
+          onKeyDown={(e) => { if (isSubmitEnter(e)) void save(); }}
           placeholder="Search name"
           autoFocus
           className="mb-3 w-full rounded-md border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"

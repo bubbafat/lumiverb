@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createProject } from "../api/client";
 import { Modal } from "./Modal";
 import { saveFailure } from "../lib/saveFailure";
+import { isSubmitEnter } from "../lib/submitEnter";
 import type { SavedQueryV2 } from "../lib/queryFilter";
 import { savedQueryLabels } from "../lib/queryFilter";
 
@@ -75,7 +76,7 @@ export function SaveSearchAsProjectModal({ savedQuery, onClose }: Props) {
           className="w-full rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 placeholder:text-gray-500 focus:border-indigo-500 focus:outline-hidden"
           autoFocus
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) save();
+            if (isSubmitEnter(e)) save();
           }}
         />
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}

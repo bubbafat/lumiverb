@@ -20,11 +20,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 let unmount = () => {};
+let client = new QueryClient();
 
 function modal() {
   const onClose = vi.fn();
+  client = new QueryClient();
   ({ unmount } = render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <SaveSearchModal queryParams={search} onClose={onClose} />
     </QueryClientProvider>,
   ));
@@ -133,17 +135,21 @@ describe("SaveSearchModal", () => {
     let finish: (v: SavedViewItem) => void = () => {};
     create.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const onClose = modal();
+    const refresh = vi.spyOn(client, "invalidateQueries");
     name("Canon");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     unmount();  // Cancel: the page takes the dialog away
     await act(async () => finish({ view_id: "view_1" } as SavedViewItem));
     expect(onClose).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledWith({ queryKey: ["saved-views"] });  // the sidebar still learns of it
   });
 
   it("Enter that finishes composing a word doesn't save", () => {
     modal();
     name("東京");
-    fireEvent.keyDown(screen.getByPlaceholderText("Search name"), { key: "Enter", isComposing: true });
+    const input = screen.getByPlaceholderText("Search name");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });  // Safari's way
     expect(create).not.toHaveBeenCalled();
   });
 

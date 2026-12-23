@@ -20,11 +20,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 let unmount = () => {};
+let client = new QueryClient();
 
 function modal() {
   const onClose = vi.fn();
+  client = new QueryClient();
   ({ unmount } = render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <SaveSearchAsProjectModal savedQuery={search} onClose={onClose} />
     </QueryClientProvider>,
   ));
@@ -93,12 +95,14 @@ describe("SaveSearchAsProjectModal", () => {
     let finish: (v: ProjectItem) => void = () => {};
     create.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const onClose = modal();
+    const refresh = vi.spyOn(client, "invalidateQueries");
     fireEvent.change(screen.getByPlaceholderText("Project name"), { target: { value: "Canon" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(create).toHaveBeenCalled());
     unmount();
     await act(async () => finish({ project_id: "col_1" } as ProjectItem));
     expect(onClose).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledWith({ queryKey: ["projects"] });
   });
 
   it("stays open on a stray click outside while saving", async () => {
@@ -108,6 +112,26 @@ describe("SaveSearchAsProjectModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(screen.getByRole("dialog").parentElement!);
     expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on a click outside when nothing is on its way", () => {
+    const onClose = modal();
+    fireEvent.click(screen.getByRole("dialog").parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Enter that finishes composing a word doesn't save", async () => {
+    modal();
+    const input = screen.getByPlaceholderText("Project name");
+    fireEvent.change(input, { target: { value: "東京" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });  // Safari's way
+    await new Promise((r) => setTimeout(r, 20));  // a mutation starts its request a tick later
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });  // and a plain Enter does
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   });
 
   it("needs a name", () => {
