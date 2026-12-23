@@ -49,6 +49,23 @@ describe("failed requests", () => {
     expect(sent()).toHaveLength(1); // said once
   });
 
+  it("is said as whoever the answered request went as, not someone signed in since", async () => {
+    const { authFetch, setApiKey } = await client();
+    fetchMock.mockRejectedValueOnce(new TypeError("Load failed"));
+    await expect(authFetch("/projects")).rejects.toThrow("Load failed");
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((done) => (answer = done)));
+    const out = authFetch("/me");
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    setApiKey("someone-else"); // signed in in another tab while /me was out
+    fetchMock.mockResolvedValue(ok());
+    answer(ok());
+    await out;
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === "/v1/me/failed-requests")!;
+    expect(init.headers.Authorization).toBe("Bearer tok");
+  });
+
   it("a request the app called off isn't one", async () => {
     const { authFetch } = await client();
     fetchMock.mockRejectedValueOnce(new DOMException("aborted", "AbortError"));

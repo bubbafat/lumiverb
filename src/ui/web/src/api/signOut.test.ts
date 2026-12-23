@@ -112,6 +112,17 @@ describe("logout", () => {
     stop();
   });
 
+  it("is followed again when Back brings the page back from the back-forward cache", async () => {
+    signedIn(jwt("u_robert"));
+    const reload = vi.fn();
+    const stop = followOtherTabs(reload);
+    stubFetch(async () => new Response(null, { status: 204 }));
+    await logout(); // left for sign-in, in a real browser
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("asks nothing of the server when nobody is signed in", async () => {
     clearApiKey();
     const calls = stubFetch(async () => json(204));
@@ -385,6 +396,24 @@ describe("a 401's refresh", () => {
     await expect(result).resolves.toEqual({ person_id: "p_1" });
     expect(calls.filter((c) => c.url === "/v1/auth/refresh").map((c) => c.auth)).toEqual([`Bearer ${jwt("u_robert", 2)}`]);
     expect(getApiKey()).toBe(jwt("u_robert", 3));
+  });
+
+  it("doesn't refresh when someone else signed in while the stored token's retry was out", async () => {
+    setApiKey(jwt("u_robert", 1));
+    const first = held<Response>();
+    const calls = stubFetch(async (url) => {
+      if (url === "/v1/auth/refresh") return json(200, { access_token: jwt("u_robert", 9) });
+      if (calls.length === 1) return first.promise;
+      signedIn("someone-else"); // while the retry with token 2 is out
+      return json(401);
+    });
+    const result = dismissCluster("fc_1").catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    setApiKey(jwt("u_robert", 2));
+    first.settle(json(401));
+    expect(((await result) as ApiError).status).toBe(401);
+    expect(calls.map((c) => c.url)).not.toContain("/v1/auth/refresh");
+    expect(getApiKey()).toBe("someone-else");
   });
 
   it("leaves someone else's sign-in alone when it arrives while a refused refresh waits", async () => {

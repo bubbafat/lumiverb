@@ -135,13 +135,18 @@ export function followOtherTabs(reload: () => void = () => window.location.reloa
   const checkIfShown = () => {
     if (document.visibilityState === "visible") check();
   };
+  const checkOnReturn = (event: Event) => {
+    // Back to a page left for sign-in, from the back-forward cache: it isn't on its way out any more.
+    if ((event as PageTransitionEvent).persisted) signingOut = false;
+    check();
+  };
   window.addEventListener("storage", check);
-  window.addEventListener("pageshow", check);
+  window.addEventListener("pageshow", checkOnReturn);
   document.addEventListener("visibilitychange", checkIfShown);
   check();
   return () => {
     window.removeEventListener("storage", check);
-    window.removeEventListener("pageshow", check);
+    window.removeEventListener("pageshow", checkOnReturn);
     document.removeEventListener("visibilitychange", checkIfShown);
   };
 }
@@ -279,7 +284,8 @@ export async function authFetch(path: string, init: AuthFetchInit = {}): Promise
       noteFailed(init.method ?? "GET", path, err);
       throw err;
     }
-    sendFailed(getApiKey());
+    // With the token this request went as: one stored since may be someone else's, signed in in another tab.
+    sendFailed(token);
     return res;
   };
   const used = getApiKey();
@@ -298,6 +304,7 @@ export async function authFetch(path: string, init: AuthFetchInit = {}): Promise
     res = await send(stored);
     if (res.status !== 401) return res;
     refused = stored;
+    if (!theirs(getApiKey())) return res;
   }
   const refresh = await tryRefresh(refused);
   stored = getApiKey();
