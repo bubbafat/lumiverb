@@ -50,6 +50,28 @@ describe("SaveSearchAsProjectModal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("says when the server can't be reached", async () => {
+    create.mockRejectedValue(new TypeError("Load failed"));
+    const onClose = modal();
+    fireEvent.change(screen.getByPlaceholderText("Project name"), { target: { value: "Canon" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("makes one project when Enter is pressed again while the first is on its way", async () => {
+    create.mockImplementation(() => new Promise(() => {}));
+    modal();
+    const input = screen.getByPlaceholderText("Project name");
+    fireEvent.change(input, { target: { value: "Canon" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    fireEvent.keyDown(input, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("needs a name", () => {
     modal();
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
