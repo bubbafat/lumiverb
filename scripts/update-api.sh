@@ -179,9 +179,11 @@ python_patch
 # delete the venv and download it all again. So download first, into a side
 # venv, while the API and scheduler run; then stop them only for the swap,
 # which the warm cache makes quick. The venv's pyvenv.cfg is the service
-# user's, read as it: the whole version, letters too (3.14.0rc1), but only
-# what a version is made of, as it's printed.
-HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
+# user's, read as it, and only so much of it (a pipe there would never end):
+# the whole version, letters too (3.14.0rc1), but only what a version is
+# made of, as it's printed.
+HAVE_PY="$(as_svc timeout 10 head -c 65536 -- "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null \
+  | sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' || true)"
 WANT_PY="$PY_WANT"
 # From here a failure may leave Lumiverb stopped (now, or by an earlier run): say so.
 # The scheduler isn't started for you: the code may be half-deployed.

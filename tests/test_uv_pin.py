@@ -32,11 +32,15 @@ SUMS = f"{SHA[X86]}  {PIN}/{X86}\n{SHA[ARM]}  {PIN}/{ARM}\n"
 # 0.14.0 out six days, 0.13.17 seven.
 NOW = dt.datetime(2026, 12, 23, 12, tzinfo=dt.UTC)
 RELEASES = (("0.14.0", "2026-12-17"), (PIN, "2026-12-16"), ("0.13.16", "2026-12-16"), ("0.13.15", "2026-12-12"))
+COMMIT = "d5cdcc6f2ac75ce6eeb897bfa179389fd42a7dbe"  # what uv's tag 0.13.17 is, and what its files' attestation says
+TAG = "1" * 40  # an annotated tag's own object
 
 
-def _github(releases=RELEASES, extra=(), sums: dict[str, str] | None = None, listed_name: str | None = None):
-    """uv's releases on GitHub, as fetch() would get them: the API's list, each download and its .sha256 (every
-    version's files the same here). asked records each url."""
+def _github(releases=RELEASES, extra=(), sums: dict[str, str] | None = None, listed_name: str | None = None,
+            tag: object = None):
+    """uv's releases on GitHub, as fetch() would get them: the API's list, each tag (`tag`: what a tag's ref says,
+    by default the commit COMMIT), each download and its .sha256 (every version's files the same here). asked records
+    each url."""
     asked: list[str] = []
     listing = [{"tag_name": v, "published_at": f"{day}T12:00:00Z", "draft": False, "prerelease": False}
                for v, day in releases] + list(extra)
@@ -45,6 +49,10 @@ def _github(releases=RELEASES, extra=(), sums: dict[str, str] | None = None, lis
         asked.append(url)
         if url == uv_pin.RELEASES:
             return json.dumps(listing).encode()
+        if re.fullmatch(re.escape(uv_pin.GIT) + r"/ref/tags/[0-9.]+", url):
+            return json.dumps({"object": {"type": "commit", "sha": COMMIT}} if tag is None else tag).encode()
+        if url == f"{uv_pin.GIT}/tags/{TAG}":
+            return json.dumps({"object": {"type": "commit", "sha": COMMIT}}).encode()
         match = re.fullmatch(re.escape(uv_pin.DOWNLOAD) + r"/([0-9.]+)/(uv-[a-z0-9_-]+\.tar\.gz)(\.sha256)?", url)
         if not match or match[2] not in FILES:
             raise OSError(f"no such page: {url}")
@@ -73,7 +81,7 @@ def test_the_committed_pin_and_its_sums_go_together():
     assert [line.split("  ")[1] for line in lines] == [f"{pin}/{X86}", f"{pin}/{ARM}"]
     assert all(re.fullmatch(r"[0-9a-f]{64}", line.split("  ")[0]) for line in lines)
     sums = dict(zip(uv_pin.TARGETS, (line[:64] for line in lines), strict=True))
-    assert uv_pin.SUMS_FILE.read_text() == uv_pin.sums_text(pin, sums)
+    assert uv_pin.SUMS_FILE.read_bytes() == uv_pin.sums_text(pin, sums).encode()
 
 
 def test_the_installer_reads_the_pin_the_same_way():
@@ -160,6 +168,17 @@ def test_a_sum_that_isnt_the_releases_fails(tmp_path):
                    f"scripts/uv_pin.py bump {PIN} writes it"]
 
 
+def test_a_sums_file_with_windows_line_ends_fails(tmp_path):
+    # install-uv.sh's read leaves the \r on the file's name, so it finds no sha256 for it: the check mustn't pass it
+    # (Claude, Gemini).
+    fetch, _ = _github()
+    pin_file, sums_file = _repo(tmp_path)
+    sums_file.write_bytes(SUMS.replace("\n", "\r\n").encode())
+    _, bad = uv_pin.check(fetch, NOW, pin_file, sums_file)
+    assert bad == [f"scripts/uv-sha256.txt isn't what uv's release lists for {PIN}: "
+                   f"scripts/uv_pin.py bump {PIN} writes it"]
+
+
 def test_a_sha256_file_that_names_another_file_is_refused(tmp_path):
     fetch, _ = _github(listed_name="uv-x86_64-apple-darwin.tar.gz")
     pin_file, sums_file = _repo(tmp_path)
@@ -168,11 +187,12 @@ def test_a_sha256_file_that_names_another_file_is_refused(tmp_path):
 
 
 def _verify(tmp_path: Path, refuse: str = ""):
-    """A stand-in for attested(): who built each file it's given, or a refusal for the one named."""
-    seen: list[tuple[str, bytes]] = []
+    """A stand-in for attested(): who built each file it's given, or a refusal for the one named. seen records each
+    file and the commit it was asked to have been built from."""
+    seen: list[tuple[str, bytes, str]] = []
 
-    def verify(path: Path) -> str:
-        seen.append((path.name, path.read_bytes()))
+    def verify(path: Path, commit: str) -> str:
+        seen.append((path.name, path.read_bytes(), commit))
         if path.name == refuse:
             raise uv_pin.PinError(f"{path.name} isn't attested as built by {uv_pin.SIGNER}:\nno attestation")
         return f"https://github.com/{uv_pin.SIGNER}@refs/heads/main"
@@ -185,9 +205,42 @@ def test_a_bump_attested_and_listed_writes_the_pin_and_its_sums(tmp_path):
     verify, seen = _verify(tmp_path)
     old, built_by = uv_pin.bump(PIN, fetch, verify, pin_file, sums_file)
     assert old == "0.7.12" and pin_file.read_text() == PIN + "\n" and sums_file.read_text() == SUMS
-    assert seen == [(X86, FILES[X86]), (ARM, FILES[ARM])], "each file as downloaded, checked before it's written"
+    assert seen == [(X86, FILES[X86], COMMIT), (ARM, FILES[ARM], COMMIT)], \
+        "each file as downloaded, checked against its tag's commit before anything is written"
     assert built_by == [f"{name}: https://github.com/{uv_pin.SIGNER}@refs/heads/main" for name in (X86, ARM)]
-    assert asked == [f"{uv_pin.DOWNLOAD}/{PIN}/{name}{end}" for name in (X86, ARM) for end in ("", ".sha256")]
+    assert asked == [f"{uv_pin.GIT}/ref/tags/{PIN}"] + [
+        f"{uv_pin.DOWNLOAD}/{PIN}/{name}{end}" for name in (X86, ARM) for end in ("", ".sha256")]
+
+
+def test_a_bump_follows_an_annotated_tag_to_its_commit(tmp_path):
+    fetch, asked = _github(tag={"object": {"type": "tag", "sha": TAG}})
+    pin_file, sums_file = _repo(tmp_path, pin="0.7.12\n", sums="old\n")
+    verify, seen = _verify(tmp_path)
+    uv_pin.bump(PIN, fetch, verify, pin_file, sums_file)
+    assert asked[:2] == [f"{uv_pin.GIT}/ref/tags/{PIN}", f"{uv_pin.GIT}/tags/{TAG}"]
+    assert {commit for _, _, commit in seen} == {COMMIT}
+
+
+@pytest.mark.parametrize("tag", [
+    {"object": {"type": "tree", "sha": COMMIT}}, {"object": {"type": "commit", "sha": "abc"}},
+    {"object": {"type": "commit"}}, {"object": None}, [], "nothing",
+    {"object": {"type": "tag", "sha": "2" * 40}},  # a tag that names a tag GitHub doesn't have
+], ids=["tree", "short-sha", "no-sha", "no-object", "list", "string", "dangling"])
+def test_a_bump_whose_tag_names_no_commit_fetches_and_writes_nothing(tmp_path, tag):
+    fetch, asked = _github(tag=tag)
+    pin_file, sums_file = _repo(tmp_path)
+    verify, seen = _verify(tmp_path)
+    with pytest.raises((uv_pin.PinError, OSError)):
+        uv_pin.bump("0.14.0", fetch, verify, pin_file, sums_file)
+    assert (pin_file.read_text(), sums_file.read_text()) == (PIN + "\n", SUMS)
+    assert seen == [] and not [url for url in asked if url.startswith(uv_pin.DOWNLOAD)]
+
+
+def test_tag_commit_gives_up_on_tags_that_name_tags_without_end():
+    def fetch(url: str) -> bytes:
+        return json.dumps({"object": {"type": "tag", "sha": TAG}}).encode()
+    with pytest.raises(uv_pin.PinError, match="GitHub didn't say which commit uv's tag 0.14.0 is"):
+        uv_pin.tag_commit("0.14.0", fetch)
 
 
 def test_a_bump_whose_download_isnt_the_one_its_release_lists_writes_nothing(tmp_path):
@@ -226,16 +279,18 @@ def _gh(tmp_path: Path, answer: int, says: str) -> str:
     return str(gh)
 
 
-def _attestation(*signers: str) -> str:
-    return json.dumps([{"verificationResult": {"signature": {"certificate": {"buildSignerURI": s}}}}
-                       for s in signers])
+def _attestation(*signers: str, sources: tuple[str, ...] = ()) -> str:
+    """gh's answer: one attestation per signer, each built from COMMIT unless `sources` says otherwise."""
+    return json.dumps([{"verificationResult": {"signature": {"certificate": {
+        "buildSignerURI": s, "sourceRepositoryDigest": (sources or (COMMIT,) * len(signers))[i]}}}}
+        for i, s in enumerate(signers)])
 
 
 def test_attested_asks_gh_for_uvs_release_workflow_on_githubs_machines(tmp_path):
     # Its releases are built from main, given the tag (each of 0.13.17's files: release.yml@refs/heads/main).
     signer = "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/main"
     gh = _gh(tmp_path, 0, _attestation(signer, signer))
-    assert uv_pin.attested(tmp_path / X86, gh) == signer
+    assert uv_pin.attested(tmp_path / X86, COMMIT, gh) == signer
     assert (tmp_path / "gh-args").read_text().splitlines() == [
         "attestation", "verify", str(tmp_path / X86), "--repo", "astral-sh/uv", "--signer-workflow",
         "astral-sh/uv/.github/workflows/release.yml", "--source-ref", "refs/heads/main", "--deny-self-hosted-runners",
@@ -243,6 +298,7 @@ def test_attested_asks_gh_for_uvs_release_workflow_on_githubs_machines(tmp_path)
 
 
 NOT_SAID = f"gh didn't say {uv_pin.BUILT_BY} built"
+BUILT_FROM = f"gh didn't say {X86} was built from {COMMIT}, the commit its version's tag is"
 
 
 @pytest.mark.parametrize(("answer", "says", "error"), [
@@ -254,15 +310,20 @@ NOT_SAID = f"gh didn't say {uv_pin.BUILT_BY} built"
     (0, _attestation("https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/try"), NOT_SAID),
     (0, _attestation(uv_pin.BUILT_BY, "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/tags/x"),
      NOT_SAID),
-    (0, json.dumps([{"verificationResult": {}}]), NOT_SAID)])
+    (0, json.dumps([{"verificationResult": {}}]), NOT_SAID),
+    # uv's workflow on main, but built from another commit: another version's file under this one's name (Gemini).
+    (0, _attestation(uv_pin.BUILT_BY, sources=("2" * 40,)), BUILT_FROM),
+    (0, _attestation(uv_pin.BUILT_BY, uv_pin.BUILT_BY, sources=(COMMIT, "2" * 40)), BUILT_FROM),
+    (0, json.dumps([{"verificationResult": {"signature": {"certificate": {"buildSignerURI": uv_pin.BUILT_BY}}}}]),
+     NOT_SAID)])
 def test_attested_refuses_what_gh_doesnt_vouch_for(tmp_path, answer, says, error):
     with pytest.raises(uv_pin.PinError, match=re.escape(error)):
-        uv_pin.attested(tmp_path / X86, _gh(tmp_path, answer, says))
+        uv_pin.attested(tmp_path / X86, COMMIT, _gh(tmp_path, answer, says))
 
 
 def test_attested_needs_gh(tmp_path):
     with pytest.raises(uv_pin.PinError, match="isn't installed"):
-        uv_pin.attested(tmp_path / X86, str(tmp_path / "no-gh"))
+        uv_pin.attested(tmp_path / X86, COMMIT, str(tmp_path / "no-gh"))
 
 
 def test_the_command_says_what_failed_and_how_its_used(capsys):

@@ -2148,7 +2148,8 @@ def test_root_reads_and_writes_nothing_in_the_service_users_home():
     assert '\nchmod 600 "$CLI_CONFIG"' not in tenant and 'sudo -u "${SVC_USER}" chmod 600 "$CLI_CONFIG"' in tenant
     assert '(umask 077 && sudo -u "${SVC_USER}" tee "$CLI_CONFIG"' in tenant
     # Its .python-version and venv's pyvenv.cfg, read as it too.
-    assert 'HAVE_PY="$(as_svc sed ' in update and 'WANT_PY="$PY_WANT"' in update
+    have_py = 'HAVE_PY="$(as_svc timeout 10 head -c 65536 -- "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null \\\n  | sed -n '
+    assert have_py in update and have_py in deploy and 'WANT_PY="$PY_WANT"' in update
     assert 'PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" ' in update
 
 
@@ -2868,7 +2869,10 @@ def _uv_checkout(tmp_path: Path, pin: str | None = UV_PIN + "\n", sums: str | No
     (app / "scripts" / "uv-sha256.txt").write_text(sums)
     _fake_bin(tmp_path, "id", '[ "$1" = "-u" ] && echo "${FAKE_UID}" || /usr/bin/id "$@"\n')
     _fake_bin(tmp_path, "uname", '[ "$1" = "-m" ] && echo "${FAKE_ARCH}" || /usr/bin/uname "$@"\n')
-    _fake_bin(tmp_path, "sudo", f'echo "$PWD | $*" >> "{tmp_path}/sudo-calls"\n[ "$1" = "-u" ] && shift 2\nexec "$@"\n')
+    # The service user can't run the file FAKE_SVC_CANT_RUN names (one only root may run).
+    _fake_bin(tmp_path, "sudo", f'echo "$PWD | $*" >> "{tmp_path}/sudo-calls"\n'
+                                '[ -n "${FAKE_SVC_CANT_RUN:-}" ] && [ "${@: -2:1}" = "$FAKE_SVC_CANT_RUN" ] && exit 126\n'
+                                '[ "$1" = "-u" ] && shift 2\nexec "$@"\n')
     # GitHub: the file the URL's last two parts (version/file) name, from tmp_path/dist; a 404 for any other.
     _fake_bin(tmp_path, "curl", f'echo "curl $*" >> "{tmp_path}/calls"\n'
                                 'while [ $# -gt 1 ]; do [ "$1" = -o ] && out="$2"; shift; done\n'
@@ -2879,14 +2883,15 @@ def _uv_checkout(tmp_path: Path, pin: str | None = UV_PIN + "\n", sums: str | No
 
 
 def _install_uv(tmp_path: Path, *args: str, arch: str = "x86_64", uid: str = "0",
-                umask: str | None = None) -> subprocess.CompletedProcess:
+                umask: str | None = None, svc_cant_run: str = "") -> subprocess.CompletedProcess:
     script = str(tmp_path / "app" / "scripts" / "install-uv.sh")
     command = ["bash", script, *args] if umask is None else \
         ["bash", "-c", f'umask {umask}; exec bash "$0" "$@"', script, *args]
     return subprocess.run(command, capture_output=True, text=True, timeout=60,
                           env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_ARCH": arch,
                                "FAKE_UID": uid, "LUMIVERB_UV_DIR": str(tmp_path / "local-bin"),
-                               "LUMIVERB_UV_LOCK": str(tmp_path / "lib" / "uv.lock")})
+                               "LUMIVERB_UV_LOCK": str(tmp_path / "lib" / "uv.lock"),
+                               "FAKE_SVC_CANT_RUN": svc_cant_run})
 
 
 def _says(path: Path) -> str:
@@ -2914,8 +2919,20 @@ def test_what_installing_uv_reads_it_reads_as_the_service_user(tmp_path):
     calls = (tmp_path / "sudo-calls").read_text().splitlines()
     app = tmp_path / "app"
     svc = " | -u lumiverb env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null UV_NO_CONFIG=1 "
-    assert [call.split(svc)[1] for call in calls] == [f"timeout 10 head -c 64 -- {app}/scripts/uv-version",
-                                                      f"timeout 10 head -c 4096 -- {app}/scripts/uv-sha256.txt"]
+    assert [call.split(svc)[1] for call in calls if " head -c " in call] == [
+        f"timeout 10 head -c 64 -- {app}/scripts/uv-version", f"timeout 10 head -c 4096 -- {app}/scripts/uv-sha256.txt"]
+    # And each uv it asks the version of runs as the service user too (who runs it), from /.
+    runs = [call for call in calls if " head -c " not in call]
+    assert runs and all(call.startswith("/" + svc) and call.endswith(" --version") for call in runs), runs
+
+
+def test_a_pinned_uv_the_service_user_cant_run_is_installed_again(tmp_path):
+    # One only root may run (a 0700 one) passes as root's, then python_patch stops the update on it (Gemini).
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    out = _install_uv(tmp_path, svc_cant_run=str(bin_ / "uv"))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"uv {UV_PIN} installed ({bin_}/uv), Lumiverb's own\n" in out.stdout and len(_downloads(tmp_path)) == 2
 
 
 def test_a_uv_thats_there_isnt_downloaded_again(tmp_path):

@@ -51,10 +51,11 @@ done < <(read_svc "$APP_DIR/scripts/uv-sha256.txt" 4096)
 [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] \
   || fail "scripts/uv-sha256.txt has no sha256 for ${PIN}/${FILE}: the pin is moved with scripts/uv_pin.py bump"
 
-# What the uv at $1 says it is, run from / (no project of anyone's around it), or nothing: a uv that fails says nothing.
+# What the uv at $1 says it is, run by the service user (who runs it: one only root can run is no use to it) from /
+# (no project of anyone's around it), or nothing: a uv that fails says nothing.
 says() {
   local said
-  [[ -f "$1" && ! -L "$1" && -x "$1" ]] && said="$(cd / && UV_NO_CONFIG=1 "$1" --version 2>/dev/null)" \
+  [[ -f "$1" && ! -L "$1" && -x "$1" ]] && said="$(cd / && as_svc "$1" --version 2>/dev/null)" \
     && echo "${said%%$'\n'*}"
   return 0
 }
@@ -91,7 +92,7 @@ done
 install -m 0755 "${TMP}/uv-${TARGET}/uv" "${UV_DIR}/.uv.new"
 install -m 0755 "${TMP}/uv-${TARGET}/uvx" "${UV_DIR}/.uvx.new"
 pinned "${UV_DIR}/.uv.new" \
-  || fail "uv ${PIN} doesn't run here: $(cd / && "${UV_DIR}/.uv.new" --version 2>&1 | head -1 || true)"
+  || fail "uv ${PIN} doesn't run here: $(cd / && as_svc "${UV_DIR}/.uv.new" --version 2>&1 | head -1 || true)"
 mv -f "${UV_DIR}/.uvx.new" "${UV_DIR}/uvx"
 mv -f "${UV_DIR}/.uv.new" "${UV_DIR}/uv"
 ok "uv ${PIN} installed (${UV_DIR}/uv), Lumiverb's own$([[ -z "$WAS" ]] || echo ", in place of ${WAS}")"

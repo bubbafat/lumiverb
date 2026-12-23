@@ -9,8 +9,8 @@ one rebuilds the venv. So moving the pin is how a Linux install gets Python's fi
 
 `check` fails when a release newer than the pin has been out for more than two weeks, so the pin moves about once a
 month, or when a sha256 isn't the one uv's release lists. `bump` downloads that version's two files, checks with
-`gh attestation verify` that uv's own release workflow built them on GitHub's machines, and writes the version and
-their sha256.
+`gh attestation verify` that uv's own release workflow built them on GitHub's machines, from the commit uv's tag for
+that version names, and writes the version and their sha256.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ PIN_FILE = REPO / "scripts" / "uv-version"
 SUMS_FILE = REPO / "scripts" / "uv-sha256.txt"
 DOWNLOAD = "https://github.com/astral-sh/uv/releases/download"
 RELEASES = "https://api.github.com/repos/astral-sh/uv/releases?per_page=100"
+GIT = "https://api.github.com/repos/astral-sh/uv/git"  # its tags: which commit each version is
+COMMIT = re.compile(r"[0-9a-f]{40}")
 SIGNER = "astral-sh/uv/.github/workflows/release.yml"
 # uv's releases are built from main (the workflow is started there, given the tag): not from the tag, nor a branch.
 SOURCE_REF = "refs/heads/main"
@@ -46,7 +48,7 @@ DUE_AFTER = dt.timedelta(days=14)  # a newer release out this long is due: with 
 SETTLED = dt.timedelta(days=7)  # what a bump is pointed at: the newest release out a week, past its first fixes
 
 Fetch = Callable[[str], bytes]
-Verify = Callable[[Path], str]
+Verify = Callable[[Path, str], str]  # a download, and the commit it must be built from
 
 
 class PinError(ValueError):
@@ -156,7 +158,7 @@ def check(fetch: Fetch, now: dt.datetime, pin_file: Path = PIN_FILE,
     good, bad = [], []
 
     listed = sums_text(pin, {target: listed_sha256(pin, target, fetch) for target in TARGETS})
-    if sums_file.read_text() == listed:
+    if sums_file.read_bytes() == listed.encode():  # as install-uv.sh reads it: read_text would make \r\n one
         good.append(f"scripts/uv-sha256.txt is what uv's release lists for {pin}")
     else:
         bad.append(f"scripts/uv-sha256.txt isn't what uv's release lists for {pin}: scripts/uv_pin.py bump {pin} "
@@ -180,9 +182,29 @@ def check(fetch: Fetch, now: dt.datetime, pin_file: Path = PIN_FILE,
     return good, bad
 
 
-def attested(path: Path, gh: str = "gh") -> str:
+def tag_commit(version: str, fetch: Fetch) -> str:
+    """The commit uv's tag `version` names, through an annotated tag if it's one."""
+    url = f"{GIT}/ref/tags/{version}"
+    for _ in range(3):
+        try:
+            found = json.loads(fetch(url))["object"]
+            kind, sha = found["type"], found["sha"]
+        except (ValueError, KeyError, TypeError):
+            break
+        if not isinstance(sha, str) or not COMMIT.fullmatch(sha):
+            break
+        if kind == "commit":
+            return sha
+        if kind != "tag":
+            break
+        url = f"{GIT}/tags/{sha}"
+    raise PinError(f"GitHub didn't say which commit uv's tag {version} is: nothing was changed")
+
+
+def attested(path: Path, commit: str, gh: str = "gh") -> str:
     """Who built `path`, once `gh attestation verify` has checked that uv's release workflow did, from uv's main
-    branch, on GitHub's own machines (a self-hosted one could be anyone's)."""
+    branch, on GitHub's own machines (a self-hosted one could be anyone's), and the attestation says it was built from
+    `commit`: the one the version's tag names, so no other version's file passes as this one."""
     try:
         verified = subprocess.run(
             [gh, "attestation", "verify", str(path), "--repo", "astral-sh/uv", "--signer-workflow", SIGNER,
@@ -193,12 +215,16 @@ def attested(path: Path, gh: str = "gh") -> str:
     if verified.returncode != 0:
         raise PinError(f"{path.name} isn't attested as built by {SIGNER}:\n" + verified.stderr.strip())
     try:
-        signers = {r["verificationResult"]["signature"]["certificate"]["buildSignerURI"]
-                   for r in json.loads(verified.stdout)}
+        certificates = [r["verificationResult"]["signature"]["certificate"] for r in json.loads(verified.stdout)]
+        signers = {c["buildSignerURI"] for c in certificates}
+        sources = {c["sourceRepositoryDigest"] for c in certificates}
     except (ValueError, KeyError, TypeError):
-        signers = set()
+        signers, sources = set(), set()
     if signers != {BUILT_BY}:
         raise PinError(f"gh didn't say {BUILT_BY} built {path.name}: nothing was changed")
+    if sources != {commit}:
+        raise PinError(f"gh didn't say {path.name} was built from {commit}, the commit its version's tag is: "
+                       "nothing was changed")
     return BUILT_BY
 
 
@@ -208,6 +234,7 @@ def bump(version: str, fetch: Fetch, verify: Verify = attested, pin_file: Path =
     uv's release workflow; returns the old pin and who built each."""
     parse_version(version)
     old = read_pin(pin_file)
+    commit = tag_commit(version, fetch)
     sums, built_by = {}, []
     with tempfile.TemporaryDirectory() as tmp:
         for target in TARGETS:
@@ -216,7 +243,7 @@ def bump(version: str, fetch: Fetch, verify: Verify = attested, pin_file: Path =
             sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
             if sha256 != listed_sha256(version, target, fetch):
                 raise PinError(f"uv {version}'s {path.name} isn't the one its release lists: nothing was changed")
-            built_by.append(f"{path.name}: {verify(path)}")
+            built_by.append(f"{path.name}: {verify(path, commit)}")
             sums[target] = sha256
     sums_file.write_text(sums_text(version, sums))
     pin_file.write_text(version + "\n")

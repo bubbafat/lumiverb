@@ -652,8 +652,9 @@ EXTRAS=(--extra cli --extra embeddings --extra face_recognition)
 [[ "$WITH_WORKER" != "true" ]] || EXTRAS+=(--extra workers)
 # A rerun over a venv on another Python (another patch release, or an install whose uv took the machine's own): uv sync
 # replaces it, so what runs from it stops first. pyvenv.cfg's whole version, but only what a version is made of: it's
-# printed. "Starting services" and "Starting the scheduler" start them again.
-HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
+# printed. Read as the service user, its, and only so much of it (a pipe there would never end). "Starting services" and "Starting the scheduler" start them again.
+HAVE_PY="$(as_svc timeout 10 head -c 65536 -- "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null \
+  | sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' || true)"
 if [[ -n "$HAVE_PY" && "$HAVE_PY" != "$PY_WANT" ]]; then
   warn "Python changes from ${HAVE_PY} to ${PY_WANT}: Lumiverb stops while its environment is rebuilt (a few GB)"
   # From here a failure leaves Lumiverb stopped: say so. Running this again starts it.
