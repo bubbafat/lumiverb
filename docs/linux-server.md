@@ -235,6 +235,84 @@ Caches used to live in the `lumiverb` user's home, on the root disk. They are no
 sudo rm -rf /var/lib/lumiverb/.cache/lumiverb
 ```
 
+## Going back a version
+
+If an update leaves Lumiverb broken, an earlier version can be put back. What was saved since stays, except what only the newer version could hold: stepping a database down removes what the newer version added to it, with anything saved there. The order matters: the databases are stepped down while the newer version is still installed, because only it knows how to undo its own changes. Do steps 1 to 4 in one terminal, as they share `OLD`. (Rehearsed on the test machine on 2026-12-23: v0.1.175 back to v0.1.174, which has the same database revisions, and on to v0.1.169, which doesn't.)
+
+1. Say which version, and find its database revisions. Nothing changes yet. `OLD` is a release (`v0.1.174`), or the commit the bad update started from: its log's `Before:` line names it (`/var/log/lumiverb/update-latest.log`, or the `update-…` log of that update). An update that stopped before its summary has no `Before:` line: take the `After:` line of the update before it.
+
+```bash
+OLD=v0.1.174
+```
+
+```bash
+sudo -u lumiverb git -C /opt/lumiverb fetch -q --tags origin
+```
+
+```bash
+sudo -u lumiverb bash -c 'set -eo pipefail; d=$(mktemp -d); trap "rm -rf $d" EXIT; git -C /opt/lumiverb archive "$1" migrations alembic-tenant.ini alembic-control.ini | tar -x -C "$d"; cd "$d"; for db in tenant control; do rev=$(/opt/lumiverb/.venv/bin/python -I -m alembic -c alembic-$db.ini heads); echo "$db: $rev"; done' _ "$OLD"
+```
+
+It prints one revision for each, such as `tenant: b7d3f9a1c5e2 (head)` and `control: a1f5d9c3e7b2 (head)` for v0.1.169. If it stops with an error, or either database shows more than one revision, stop here: that version can't be gone back to this way.
+
+2. Stop Lumiverb, and back it up as it is now:
+
+```bash
+sudo systemctl stop lumiverb-scheduler lumiverb-plugins lumiverb-api
+```
+
+```bash
+sudo /opt/lumiverb/.venv/bin/lumiverb-server backup --env /etc/lumiverb/env
+```
+
+If step 3 can't be finished, restore this backup with this version still installed (Backups, below) and start Lumiverb again: that's where you began.
+
+3. Step the databases down to those two revisions, with the newer version still installed, putting the `tenant` one in place of `TENANT` and the `control` one in place of `CONTROL`:
+
+```bash
+sudo /opt/lumiverb/.venv/bin/lumiverb-server migrate --env /etc/lumiverb/env --to TENANT --control-to CONTROL
+```
+
+It does the control plane first, then each account: `downgraded`, or `there already` when the two versions share that revision. It refuses, changing nothing, while anything of Lumiverb's is still connected to the databases, and says what is. A control plane that fails stops it there; an account that fails is named with why, and the rest are still tried. Fix what it says and run the same command again (what's already moved says `there already`). Don't go on to step 4 until it ends with `✓`.
+
+4. Put the older version's code in place and run its own update scripts:
+
+```bash
+sudo -u lumiverb git -C /opt/lumiverb checkout --detach "$OLD"
+```
+
+```bash
+sudo bash /opt/lumiverb/scripts/update-api.sh
+```
+
+```bash
+sudo bash /opt/lumiverb/scripts/update-web.sh
+```
+
+Each says `Detached HEAD detected — skipping git pull`, which keeps it on that version. They install its packages (and its Node, if it has its own), find nothing to migrate, and start Lumiverb. If one fails, fix what it says and run that same script again. Its message may say to run the update again, but `update.sh` won't run from here (below).
+
+5. Check that the web app loads and you can sign in, and that this says `active` three times:
+
+```bash
+systemctl is-active lumiverb-api lumiverb-scheduler lumiverb-plugins
+```
+
+**While it's on an older version**, a plain `update.sh` stops at once ("The checkout isn't on a branch") and changes nothing. Once a fix is out, this moves it back onto `main` and updates it, backing up first if it migrates, as any update does:
+
+```bash
+sudo bash /opt/lumiverb/scripts/update.sh --branch main
+```
+
+**If the update damaged what's in the databases**, going back isn't enough: after step 5, restore a backup made at the older version's revisions, normally the one the bad update made before migrating (its log's `Backed up` line names it; Settings › Backups lists them all). Every backup of the last 7 days is kept; after that only some are (one a week for 4 weeks, and the newest 3 made before an update), so the one needed may be gone. If no backup matches, a restore can't bring the older version's data back. An update with nothing to migrate makes none, and nor does one whose backup failed (a warning in its log): then take the newest backup whose revisions match. Check a backup's revisions before restoring it; each must match what step 1 printed (`control_plane` against `control`, each account against `tenant`):
+
+```bash
+sudo bash -c 'set -eo pipefail; shopt -s failglob; for f in "$1"/*.dump; do rev=$(pg_restore --data-only --table=alembic_version -f - "$f" | { grep -xE "[0-9a-z_]+" || true; } | paste -sd " "); echo "$(basename "$f" .dump): ${rev:-none}"; [ -n "$rev" ]; done' _ BACKUP_FOLDER
+```
+
+(`BACKUP_FOLDER` is the backup's full path, such as `/mnt/ssd2/lumiverb/backups/lumiverb-2026-12-23-074530-before-upgrade`. It stops with an error if a file can't be read, has no revision (`none`), or the folder has none.)
+
+A backup at newer revisions mustn't be restored with the older version installed: the restore swaps its databases in, then fails to migrate them, leaving revisions the older version doesn't know. If that happens, restore the backup it made first, the one its `What was here:` line names: that undoes it. Restore after going back, never before: a restore migrates up to the version installed. A restore drops everything saved after its backup was made, such as ratings, people, notes and projects. Lumiverb runs on the damaged data from step 4 until the restore stops it; what it writes meanwhile goes with the restore.
+
 ## Backups
 
 The API backs up every database each night (the 5-minute upkeep timer starts it once it's past 03:00 and none was made since), into `DATA_DIR/backups` (here `/mnt/ssd2/lumiverb/backups`): pg_dump archives, one folder a backup (`src/server/backups.py`). Settings › Backups lists them and makes one now; the Admin page's Backups row turns red with none for 2 days. The API's unit may write only under `DATA_DIR` (`ProtectSystem=strict`), so a folder elsewhere is refused until the unit allows it. It uses the `pg_dump` on the PATH (PostgreSQL 18's, installed with the server), or `PG_BIN`'s.
