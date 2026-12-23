@@ -78,7 +78,7 @@ if ! $TAGGED; then
 fi
 if $DRY_RUN; then
   $TAGGED || ok "Would tag it and make the GitHub release"
-  ok "Would open a tap PR with ${ARCHIVE} and its sha256"
+  ok "Would open a tap PR with ${ARCHIVE}, its sha256 and the Node line its src/ui/web/.node-version pins"
   exit 0
 fi
 
@@ -96,11 +96,15 @@ curl -fsSL "$ARCHIVE" -o "${WORK}/release.tar.gz"
 if command -v sha256sum >/dev/null; then HASH=(sha256sum); else HASH=(shasum -a 256); fi
 SHA256="$("${HASH[@]}" "${WORK}/release.tar.gz" | cut -d' ' -f1)"
 [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "Couldn't hash the release archive"
+# The Mac builds with the Node line Linux installs do: the one the release pins (GitHub's folder drops the v).
+NODE_PIN="$(tar -xzOf "${WORK}/release.tar.gz" "lumiverb-${VERSION#v}/src/ui/web/.node-version" 2>/dev/null \
+  | head -c 64 || true)"
+[[ -n "$NODE_PIN" ]] || fail "The release has no src/ui/web/.node-version: give the tap's formula its Node by hand"
 gh repo clone "$TAP" "${WORK}/tap" -- -q
-python3 "${HERE}/bump_formula.py" "${WORK}/tap/Formula/lumiverb.rb" "$ARCHIVE" "$SHA256"
+python3 "${HERE}/bump_formula.py" "${WORK}/tap/Formula/lumiverb.rb" "$ARCHIVE" "$SHA256" "$NODE_PIN"
 git -C "${WORK}/tap" switch -q -c "lumiverb-${VERSION}"
 git -C "${WORK}/tap" commit -q -am "lumiverb ${VERSION}"
 git -C "${WORK}/tap" push -q origin "lumiverb-${VERSION}"
 URL="$(gh pr create --repo "$TAP" --base main --head "lumiverb-${VERSION}" --title "lumiverb ${VERSION}" \
-  --body "The formula moves to Lumiverb ${VERSION} (${ARCHIVE}, sha256 ${SHA256}). Merge it to ship: \`brew upgrade lumiverb\` then finds it, and the service restarts into it by itself.")"
+  --body "The formula moves to Lumiverb ${VERSION} (${ARCHIVE}, sha256 ${SHA256}), built with node@${NODE_PIN%%.*}. Merge it to ship: \`brew upgrade lumiverb\` then finds it, and the service restarts into it by itself.")"
 ok "Tap PR: ${URL}"

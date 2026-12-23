@@ -73,8 +73,34 @@ def test_a_formula_it_doesn_t_recognise_is_left_to_a_human():
 def test_the_command_edits_the_file(tmp_path):
     formula = tmp_path / "lumiverb.rb"
     formula.write_text(HEAD_ONLY)
-    assert bump.main([str(formula), URL_1, SHA_1]) == 0
-    assert f'url "{URL_1}"' in formula.read_text()
+    assert bump.main([str(formula), URL_1, SHA_1, "26.15.1"]) == 0
+    assert f'url "{URL_1}"' in formula.read_text() and 'depends_on "node@26" => :build' in formula.read_text()
+    assert bump.main([str(formula), URL_1, SHA_1]) == 2
+
+
+@pytest.mark.parametrize("before", ['depends_on "node" => :build', 'depends_on "node@24" => :build'])
+def test_the_mac_builds_with_the_node_line_linux_installs_pin(before):
+    formula = bump.with_node(HEAD_ONLY.replace('depends_on "node" => :build', before), "26.15.1")
+    assert formula == HEAD_ONLY.replace('depends_on "node" => :build', 'depends_on "node@26" => :build')
+
+
+@pytest.mark.parametrize(("formula", "pin", "says"), [
+    (HEAD_ONLY, "26.15", "Not a Node version"),
+    (HEAD_ONLY, "26.15.1\n", "Not a Node version"),
+    (HEAD_ONLY.replace('  depends_on "node" => :build\n', ""), "26.15.1", "hasn't one node build dependency"),
+    (HEAD_ONLY.replace('  depends_on "node" => :build\n', '  depends_on "node" => :build\n' * 2), "26.15.1",
+     "hasn't one node build dependency"),
+])
+def test_a_node_line_it_cant_set_is_left_to_a_human(formula, pin, says):
+    with pytest.raises(bump.FormulaError, match=says):
+        bump.with_node(formula, pin)
+
+
+def test_the_release_reads_its_node_from_what_it_releases():
+    # The archive Homebrew builds, not this checkout or main: a rerun for a tag made earlier gets that tag's.
+    text = (SCRIPTS / "release.sh").read_text()
+    assert 'tar -xzOf "${WORK}/release.tar.gz" "lumiverb-${VERSION#v}/src/ui/web/.node-version"' in text
+    assert '"$ARCHIVE" "$SHA256" "$NODE_PIN"' in text
 
 
 @pytest.mark.parametrize("args", [[], ["0.1.1"], ["v0.1"], ["latest"]])

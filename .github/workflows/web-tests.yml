@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "20" # what a Linux install builds with (scripts/deploy-web.sh)
+          node-version-file: src/ui/web/.node-version # what a Linux install builds with (scripts/install-node.sh)
           cache: npm
           cache-dependency-path: src/ui/web/package-lock.json
       - name: Install

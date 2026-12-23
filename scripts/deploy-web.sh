@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Bootstrap the Lumiverb web UI on a fresh Ubuntu 22.04+ machine.
 #
-# Installs nginx + Node.js, clones the repo, builds the SPA, configures
+# Installs nginx, clones the repo, builds the SPA with Lumiverb's own Node
+# (scripts/install-node.sh, never the machine's), configures
 # nginx to proxy /v1/* to the API server. Does NOT install Python,
 # PostgreSQL, or any API server components.
 #
@@ -115,6 +116,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo "API_UPSTREAM=${API_UPSTREAM}"
   echo "BRANCH=${BRANCH}"
   echo "NO_FIREWALL=${NO_FIREWALL}"
+  echo "NODE=the version ${BRANCH}'s src/ui/web/.node-version names, Lumiverb's own (scripts/install-node.sh)"
   exit 0
 fi
 
@@ -124,7 +126,6 @@ fi
 # Constants
 # ---------------------------------------------------------------------------
 APP_DIR="/opt/lumiverb"
-NODE_MAJOR=20
 
 # Use lumiverb user if it exists (same-machine with deploy-api), else create it
 SVC_USER="lumiverb"
@@ -178,25 +179,20 @@ if [[ "$SKIP_CERTBOT" == "false" && -z "$CERTIFICATE_ARCHIVE" ]] && ! domain_poi
 fi
 
 # ---------------------------------------------------------------------------
-# 1. System packages (web-only: nginx, Node.js, git)
+# 1. System packages (web-only: nginx, git; Lumiverb's Node comes with the checkout, in 4)
 # ---------------------------------------------------------------------------
 step "Installing system packages"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 
-apt-get install -y -qq curl ca-certificates gnupg lsb-release
+apt-get install -y -qq curl ca-certificates
 
-# Node.js repo
-if ! command -v node >/dev/null 2>&1; then
-  curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -
-fi
-
-apt-get install -y -qq nginx git nodejs
+apt-get install -y -qq nginx git
 [[ "$SKIP_CERTBOT" == "true" && -z "$CERTIFICATE_ARCHIVE" ]] || apt-get install -y -qq certbot python3-certbot-nginx
 [[ "$NO_FIREWALL" == "true" ]] || apt-get install -y -qq ufw
 
-ok "System packages installed (nginx, Node.js ${NODE_MAJOR}, certbot)"
+ok "System packages installed (nginx, git, certbot)"
 
 # ---------------------------------------------------------------------------
 # 2. Service user (for file ownership)
@@ -239,10 +235,13 @@ cd "$APP_DIR"
 # ---------------------------------------------------------------------------
 step "Building web UI"
 
+# With Lumiverb's own Node, the version src/ui/web/.node-version names (install-node.sh), not the machine's.
+bash "$APP_DIR/scripts/install-node.sh"
 # A build root ran (an older script, or a build with sudo) left folders the service user can't move: its first.
 chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"
 # As update-web.sh builds it: beside the live build, then switched to, so a rerun here never empties the site.
 as_svc bash "$APP_DIR/scripts/build-web.sh"
+bash "$APP_DIR/scripts/install-node.sh" --prune  # the versions before it, now that it builds
 ok "Web UI built"
 
 # ---------------------------------------------------------------------------

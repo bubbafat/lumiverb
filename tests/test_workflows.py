@@ -1,8 +1,9 @@
 """GitHub's workflows (.github/workflows/): every action is pinned to a
 commit, never a tag or branch that could be moved to other code, the
 dependency audit runs the release's own audit (scripts/audit_release.py)
-on what changes what's installed and every week, and the web app's checks
-run on what changes it, with the Node a Linux install builds it with."""
+on what changes what's installed and every week, the web app's checks run
+on what changes it, with the Node a Linux install builds it with, and that
+Node's pin is checked every week and on what changes it."""
 
 from __future__ import annotations
 
@@ -38,8 +39,10 @@ def test_the_check_would_find_one():
 def test_the_dependency_audit_is_the_releases_own():
     text = (WORKFLOWS / "dependency-audit.yml").read_text()
     assert "python3 scripts/audit_release.py HEAD" in text
-    for locked in ("uv.lock", "pyproject.toml", "src/ui/web/package-lock.json", "src/ui/web/package.json"):
+    for locked in ("uv.lock", "pyproject.toml", "src/ui/web/package-lock.json", "src/ui/web/package.json",
+                   "src/ui/web/.node-version"):
         assert text.count(f"- {locked}") == 2, locked  # pull requests and main
+    assert "node-version-file: src/ui/web/.node-version" in text  # npm's audit, from the npm installs build with
     assert "schedule:" in text and "cron:" in text
     assert "permissions:\n  contents: read" in text
 
@@ -52,6 +55,15 @@ def test_the_web_apps_checks_run_on_what_changes_it():
         assert f"run: {check}\n" in text, check
     assert "npm ci --ignore-scripts" in text
     assert "permissions:\n  contents: read" in text
-    deploy = (WORKFLOWS.parents[1] / "scripts" / "deploy-web.sh").read_text()
-    node = re.search(r"^NODE_MAJOR=(\d+)$", deploy, re.MULTILINE)
-    assert node and f'node-version: "{node[1]}"' in text
+    # The version scripts/install-node.sh installs: changing it changes src/ui/web, so the checks run on it.
+    assert "node-version-file: src/ui/web/.node-version" in text and "node-version:" not in text
+
+
+def test_the_node_pin_is_checked_every_week_and_on_what_changes_it():
+    text = (WORKFLOWS / "node-pin.yml").read_text()
+    assert "run: python3 -I scripts/node_pin.py check\n" in text
+    for changed in ("src/ui/web/.node-version", "scripts/node-sha256.txt", "scripts/node_pin.py",
+                    "scripts/install-node.sh", ".github/workflows/node-pin.yml"):
+        assert text.count(f"- {changed}") == 2, changed  # pull requests and main
+    assert "schedule:" in text and "cron:" in text and "workflow_dispatch:" in text
+    assert "permissions:\n  contents: read" in text and "persist-credentials: false" in text

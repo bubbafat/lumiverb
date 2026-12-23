@@ -1,8 +1,8 @@
 """scripts/update.sh: one command that updates the whole install, logged.
 
 Runs against a throwaway git remote and checkout, with sudo, systemctl,
-curl, chown and `id -u` stubbed, and update-api.sh / update-web.sh replaced
-by stand-ins that say they ran. LUMIVERB_APP_DIR, LUMIVERB_CONF_DIR,
+curl, chown and `id -u` stubbed, and update-api.sh / update-web.sh / install-node.sh
+replaced by stand-ins that say they ran. LUMIVERB_APP_DIR, LUMIVERB_CONF_DIR,
 LUMIVERB_LOG_DIR and LUMIVERB_NGINX_SITE stand in for /opt/lumiverb,
 /etc/lumiverb, /var/log/lumiverb and the nginx site.
 """
@@ -56,6 +56,7 @@ def install(tmp_path: Path):
     (seed / "scripts" / "update.sh").write_text(UPDATE.read_text())
     (seed / "scripts" / "update-api.sh").write_text('echo "update-api ran"; exit "${FAKE_API_RC:-0}"\n')
     (seed / "scripts" / "update-web.sh").write_text('echo "update-web ran"\n')
+    (seed / "scripts" / "install-node.sh").write_text('echo "install-node ran"; exit "${FAKE_NODE_RC:-0}"\n')
     _git(seed, "add", "-A")
     _git(seed, "commit", "-qm", "first")
     _git(seed, "branch", "feat/other")
@@ -121,7 +122,8 @@ def test_one_command_updates_the_api_then_the_web_and_logs_it(install):
     out = _run(install)
     assert out.returncode == 0, out.stdout + out.stderr
     log = _log(install)
-    assert log.index("update-api ran") < log.index("update-web ran")
+    # The web UI's Node first: a download that fails stops the update before the API changes.
+    assert log.index("install-node ran") < log.index("update-api ran") < log.index("update-web ran")
     assert "Result: OK" in log
     assert f"{after} change README" in log  # what came in
     assert _git(install["app"], "rev-parse", "--short", "HEAD") == after
@@ -203,6 +205,15 @@ def test_a_failed_api_update_stops_before_the_web_and_says_so(install):
     assert "Result: FAILED" in log and "Result: OK" not in log
 
 
+def test_a_failed_node_install_stops_before_the_api_and_says_so(install):
+    out = _run(install, FAKE_NODE_RC="1")
+    assert out.returncode != 0
+    log = _log(install)
+    assert "install-node ran" in log
+    assert "update-api ran" not in log and "update-web ran" not in log
+    assert "Result: FAILED" in log and "Result: OK" not in log
+
+
 def test_a_service_not_running_afterwards_fails_the_update(install):
     out = _run(install, INACTIVE="lumiverb-scheduler")
     assert out.returncode != 0
@@ -235,7 +246,7 @@ def test_no_nginx_site_skips_the_web_ui(install):
     out = _run(install)
     assert out.returncode == 0, out.stdout + out.stderr
     log = _log(install)
-    assert "update-web ran" not in log
+    assert "update-web ran" not in log and "install-node ran" not in log
     assert "skipped" in log
     assert "Result: OK" in log
 

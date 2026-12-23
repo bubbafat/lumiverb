@@ -1,0 +1,44 @@
+# Lumiverb's own Node, which Linux installs build the web UI with
+# (scripts/install-node.sh): every week, and on what changes it, the pinned
+# version (src/ui/web/.node-version) is checked by scripts/node_pin.py. It
+# fails when a newer release of that line fixes a security issue, when the
+# line's support ends within six months, or when scripts/node-sha256.txt isn't
+# what nodejs.org lists. Then: scripts/node_pin.py bump VERSION.
+#
+# Actions are pinned to a commit (tests/test_workflows.py), never a tag that
+# could move.
+name: Node pin
+
+on:
+  pull_request:
+    paths:
+      - src/ui/web/.node-version
+      - scripts/node-sha256.txt
+      - scripts/node_pin.py
+      - scripts/install-node.sh
+      - .github/workflows/node-pin.yml
+  push:
+    branches: [main]
+    paths:
+      - src/ui/web/.node-version
+      - scripts/node-sha256.txt
+      - scripts/node_pin.py
+      - scripts/install-node.sh
+      - .github/workflows/node-pin.yml
+  schedule:
+    - cron: "41 6 * * 1" # Mondays, 06:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check
+        run: python3 -I scripts/node_pin.py check
