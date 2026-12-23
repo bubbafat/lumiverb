@@ -1,6 +1,6 @@
 """scripts/system-patches.sh: the warnings an install and an update end with when the machine misses what keeps the
-software under Lumiverb patched (docs/linux-server.md, "The software under Lumiverb"). pro, dpkg-query and timeout
-are stubbed, so these run anywhere."""
+software under Lumiverb patched (docs/linux-server.md, "The software under Lumiverb"). pro, dpkg-query, apt-cache and
+timeout are stubbed, so these run anywhere."""
 
 from __future__ import annotations
 

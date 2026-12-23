@@ -21,7 +21,8 @@ warn() { echo -e "${YELLOW}  ⚠${NC} $1"; }
 REBOOT_REQUIRED="${LUMIVERB_REBOOT_REQUIRED:-/var/run/reboot-required}"
 OS_RELEASE="${LUMIVERB_OS_RELEASE:-/etc/os-release}"
 
-# pro's answer to one of its local questions (no network: checked with strace on 24.04 and 26.04), or a failure.
+# pro's answer to one of its local questions (no network: checked with strace on 24.04 and 26.04, not attached),
+# or a failure.
 pro_api() { timeout -k 1 10 pro api "$1" 2>/dev/null; }
 
 # What one of those answers says (PRO_ANSWER), or this machine's release: attached (with a contract that holds),

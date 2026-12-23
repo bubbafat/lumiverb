@@ -257,13 +257,13 @@ On Ubuntu:
   ```text
   Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org,codename=${distro_codename}-pgdg"; };
   ```
-- **ffmpeg and libvips** are in `universe`, and so is **libde265** from 26.04 on (24.04 has it in `main`, with
-ordinary fixes). Outside ESM Apps, ffmpeg and libvips on both releases, and 26.04's libde265, have only their release
-builds: in 2026 every security fix Ubuntu published for them went to Ubuntu Pro's ESM Apps alone. Ubuntu Pro is free
-for personal use, up to 5 machines; attaching it (`sudo pro attach TOKEN`) turns on ESM Apps, and the next automatic
-update installs the fixed builds (their versions end in `esm…`). It means a Canonical account, a token on the server,
-and a machine that checks in with Canonical from then on; it may also turn on ESM Infra and Livepatch. Whether that
-suits a given install, and whether its use is personal, is its admin's call.
+- **ffmpeg and libvips** are in `universe`, and so is **libde265** on 26.04 (24.04 has it in `main`, with ordinary
+  fixes). Outside ESM Apps, ffmpeg and libvips on both releases, and 26.04's libde265, have only their release builds:
+  in 2026 every security fix Ubuntu published for them went to Ubuntu Pro's ESM Apps alone. Ubuntu Pro is free for
+  personal use, up to 5 machines; attaching it (`sudo pro attach TOKEN`) turns on ESM Apps, and the next automatic
+  update installs the fixed builds (their versions end in `esm…`). It means a Canonical account, a token on the
+  server, and a machine that checks in with Canonical from then on; it may also turn on ESM Infra and Livepatch.
+  Whether that suits a given install, and whether its use is personal, is its admin's call.
 - pgvector is in `universe` on 26.04, but has had ordinary updates there. Whether exiftool's fixes are ESM-only isn't
   checked yet.
 - **Kernel and C library** fixes take effect only after a restart of the machine, which automatic updates don't do.
@@ -280,10 +280,10 @@ The install and every update end with up to two warnings, and say nothing when n
 The first shows only on an Ubuntu LTS (the releases ESM Apps covers) where `pro` is installed, ESM Apps is off
 (attached without it or with a contract that ended, or not attached), and one of those packages is installed from
 `universe`, as apt's record of that version says (a server that doesn't process has none, and on 24.04 libde265 isn't
-named; an ESM build left after Ubuntu Pro was detached goes by the package's other records). It asks `pro` only what
-it knows itself (`pro api u.pro.status.is_attached.v1`, and `u.pro.status.enabled_services.v1`), never Canonical: `pro
-status` would. When it can't tell (apt's lists cleaned away, an installed build they no longer have, a `pro` that
-fails or takes over 10 seconds), it says nothing, so silence isn't proof: the commands below are.
+named; an ESM build left after Ubuntu Pro was detached or its contract ended goes by the package's other records). It
+asks `pro` only what it knows itself (`pro api u.pro.status.is_attached.v1`, and `u.pro.status.enabled_services.v1`),
+never Canonical: `pro status` would. When it can't tell (apt's lists cleaned away, an installed build they no longer
+have, a `pro` that fails or takes over 10 seconds), it says nothing, so silence isn't proof: the commands below are.
 `scripts/system-patches.sh` prints them; it changes nothing (`pro` adds to its own log), and it never stops an install
 or an update.
 
