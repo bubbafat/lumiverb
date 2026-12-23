@@ -58,11 +58,11 @@ as_svc() { sudo -u "$SVC_USER" "${SVC_ENV[@]}" "$@"; }
 # The Python the repo pins (.python-version), for every uv from here on, once the code is in place. uv skips that file
 # under UV_NO_CONFIG and would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. Only
 # uv's own build (only-managed), so every machine gets the same one. The file is the service user's: read as it, at
-# most 64 bytes, and only 3.N is taken. A path or a name would have uv run that interpreter, and a patch (3.12.11)
+# most 64 bytes, and only 3.N is taken (no leading zero: 3.012 would never equal the venv's 3.12). A path or a name would have uv run that interpreter, and a patch (3.12.11)
 # would never equal the venv's 3.N, so every update would rebuild it.
 pin_python() {
   PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" 2>/dev/null || true)"
-  [[ "$PY_PIN" =~ ^3\.[0-9]{1,3}$ ]] || fail "${APP_DIR}/.python-version should hold a Python version alone, like 3.12"
+  [[ "$PY_PIN" =~ ^3\.[1-9][0-9]{0,2}$ ]] || fail "${APP_DIR}/.python-version should hold a Python version alone, like 3.12"
   SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)
 }
 

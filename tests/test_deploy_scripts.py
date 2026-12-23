@@ -2335,7 +2335,7 @@ def test_the_pin_reaches_uv_only_once_the_code_is_in_place():
 
 BAD_PINS = {"path": "/usr/bin/python3.12\n", "name": "pypy3.12\n", "major only": "3\n", "patch": "3.12.11\n",
             "two lines": "3.12\nrm -rf /\n", "trailing junk": "3.12 x\n", "too long": "3." + "1" * 70 + "\n",
-            "empty": "", "missing": None}
+            "leading zero": "3.012\n", "empty": "", "missing": None}
 
 
 @pytest.mark.parametrize("pin", BAD_PINS.values(), ids=BAD_PINS.keys())
@@ -2355,8 +2355,9 @@ def test_a_pin_of_3_n_is_taken(tmp_path, pin):
 
 
 def _deploy_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", ok: bool = True,
-                   units: tuple[str, ...] = ()) -> tuple[list[str], str, str]:
-    """Run deploy-api.sh's Python step with systemctl and sudo stubbed, `units` installed: calls, stdout, stderr."""
+                   units: tuple[str, ...] = (), fail_on: str = "") -> tuple[list[str], str, str]:
+    """Run deploy-api.sh's Python step with systemctl and sudo stubbed, `units` installed: calls, stdout, stderr.
+    A sudo call holding `fail_on` fails, and no unit is active."""
     unit_dir = tmp_path / "units"
     unit_dir.mkdir()
     for unit in units:
@@ -2372,9 +2373,10 @@ def _deploy_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", ok
     helpers = text[text.index("SVC_ENV=("):text.index("pin_python() {")] + _pin_python(text)
     block = text.split('step "Installing Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
-        'ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
-        f'systemctl() {{ echo "systemctl $*" >> "{calls}"; }}\n'
-        f'sudo() {{ echo "sudo $*" >> "{calls}"; shift 2; if [[ "$1" == env ]]; then shift; '
+        'RED=""; NC=""; ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
+        f'systemctl() {{ echo "systemctl $*" >> "{calls}"; [[ "$1" != is-active ]]; }}\n'
+        f'sudo() {{ echo "sudo $*" >> "{calls}"; [[ -z {shlex.quote(fail_on)} || "$*" != *{shlex.quote(fail_on)}* ]] || return 1; '
+        'shift 2; if [[ "$1" == env ]]; then shift; '
         'while [[ "$1" == *=* ]]; do shift; done; fi; case "$1" in sed|timeout) "$@" ;; esac; }\n'
         f'APP_DIR="{app}"; SVC_USER=lumiverb; UV_BIN=/usr/local/bin/uv; WITH_WORKER=true\n' + helpers
         + block.replace("/etc/systemd/system/", f"{unit_dir}/")  # never this machine's own units
@@ -2415,3 +2417,30 @@ def test_an_install_with_a_bad_pin_stops_before_uv(tmp_path, pin):
     calls, _, err = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), pin=pin, ok=False, units=ALL_UNITS)
     assert ".python-version should hold a Python version alone, like 3.12" in err
     assert not [c for c in calls if c.startswith("systemctl") or "/usr/local/bin/uv" in c], calls
+
+
+def test_an_install_rerun_that_fails_after_the_stop_says_lumiverb_isnt_running(tmp_path):
+    # update-api.sh says so after a failed swap; the rerun has to as well (Claude, patch review).
+    calls, _, err = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), units=ALL_UNITS, fail_on="uv sync", ok=False)
+    assert "systemctl stop lumiverb-api" in calls
+    assert "Lumiverb isn't running: it was stopped to rebuild its environment" in err and "run this again" in err
+
+
+@pytest.mark.parametrize("cfg", [VENV_CFG.format("3.12.11"), None], ids=["same-python", "new-install"])
+def test_an_install_that_fails_without_stopping_anything_doesnt_say_so(tmp_path, cfg):
+    calls, _, err = _deploy_python(tmp_path, cfg, units=ALL_UNITS if cfg else (), fail_on="uv sync", ok=False)
+    assert not [c for c in calls if c.startswith("systemctl")] and "isn't running" not in err
+
+
+def test_an_install_rerun_stops_the_old_worker_so_its_ffmpeg_finishes(tmp_path):
+    # Killed with its ffmpeg, the worker would save an empty transcript: update-api.sh adds KillMode=mixed first.
+    calls, _, _ = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), units=(*ALL_UNITS, "lumiverb-worker"))
+    drop_in = tmp_path / "units" / "lumiverb-worker.service.d" / "stop.conf"
+    assert drop_in.read_text() == "[Service]\nKillMode=mixed\n"
+    assert calls.index("systemctl daemon-reload") < calls.index("systemctl stop lumiverb-worker")
+
+
+def test_svc_env_is_made_once_so_the_pin_stays_on_it():
+    # migrate.sh's uv run gets "${SVC_ENV[@]}" after pin_python: nothing may make SVC_ENV again in between.
+    for script in (DEPLOY_API, UPDATE_API):
+        assert script.read_text().count("SVC_ENV=(") == 1, script.name
