@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
+import { ApiError } from "../api/client";
 import ProjectDetailPage from "./ProjectDetailPage";
 
 const api = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const api = vi.hoisted(() => ({
   listProjectAssets: vi.fn(),
   trashProject: vi.fn(),
   restoreProjectClips: vi.fn(),
+  removeAssetsFromProject: vi.fn(),
   updateProject: vi.fn(),
   getCurrentUser: vi.fn(),
   getProjectVisits: vi.fn(),
@@ -281,5 +283,73 @@ describe("ProjectDetailPage's visits (ADR-025)", () => {
     renderPage();
     await screen.findByRole("button", { name: "Export options" });
     expect(screen.queryByRole("button", { name: "Visits" })).toBeNull();
+  });
+});
+
+describe("ProjectDetailPage's changes that fail", () => {
+  async function openSettings() {
+    renderPage();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  }
+
+  it("says the server's reason when saving the settings is refused, and keeps them open", async () => {
+    api.updateProject.mockRejectedValue(new ApiError(403, "Only an admin can make a project public"));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't save the settings: Only an admin can make a project public");
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  });
+
+  it("says Lumiverb wasn't reached, not the browser's words, and what the server answered when it gave no reason", async () => {
+    api.updateProject.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new ApiError(502, ""));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(
+      "Couldn't save the settings: the server answered 502. Try again."));
+  });
+
+  it("says why moving it to the trash failed, and stays on the project", async () => {
+    api.trashProject.mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't move it to the trash: The database didn't answer");
+    expect(screen.queryByText(/Projects list/)).toBeNull();
+  });
+
+  it("says why restoring its clips from the trash failed", async () => {
+    withProject({ trashed_asset_count: 2 });
+    api.restoreProjectClips.mockRejectedValue(new TypeError("Load failed"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore them" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again.");
+  });
+
+  it("fetches the project again when it can't tell whether a change happened", async () => {
+    withProject({ trashed_asset_count: 2 });
+    api.restoreProjectClips.mockRejectedValue(new SyntaxError("Unexpected token '<'"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore them" }));
+    const asked = api.getProject.mock.calls.length;
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't tell whether that worked. Check before trying again.");
+    await waitFor(() => expect(api.getProject.mock.calls.length).toBeGreaterThan(asked));
+  });
+
+  it("says why removing clips failed while they're the ones selected", async () => {
+    api.removeAssetsFromProject.mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    renderPage();
+    await screen.findByText("camA.mov");
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select" })[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from project" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't remove it: The database didn't answer");
+    expect(api.removeAssetsFromProject).toHaveBeenCalledWith("prj_1", ["ast_0"]);
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select" })[1]); // a different selection now
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -29,6 +29,22 @@ import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
 
 const PAGE_SIZE = 200;
+
+/** What a failed change to the project says, as a failed save does (lib/saveFailure in PR 478): the server's
+ * reason, what it answered when it gave none (a proxy's page over HTTP/2), or that Lumiverb wasn't reached. */
+function actionFailure(what: string, err: unknown): string {
+  if (err instanceof ApiError) {
+    const reason = err.message.trim();
+    return reason ? `Couldn't ${what}: ${reason}` : `Couldn't ${what}: the server answered ${err.status}. Try again.`;
+  }
+  // fetch rejects with a TypeError when no answer came back.
+  if (err instanceof TypeError) return "Couldn't reach Lumiverb. Try again.";
+  // Anything else went wrong after an answer, so it may have been done: the page is fetched again to show it.
+  return "Couldn't tell whether that worked. Check before trying again.";
+}
+
+/** A failure after an answer, so the change may have happened. */
+const unclear = (err: unknown) => !(err instanceof ApiError) && !(err instanceof TypeError);
 const ROW_GAP = 4;
 const FIXED_GRID_BREAKPOINT = 700;
 
@@ -200,6 +216,13 @@ export default function ProjectDetailPage() {
     [orderedAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
 
+  // The project, its clips and the list, as they are now: after a change, or one that may have happened.
+  const refreshProject = () => {
+    queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+    queryClient.invalidateQueries({ queryKey: ["project-assets", projectId] });
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
+  };
+
   // Settings mutations
   const updateMutation = useMutation({
     mutationFn: (body: Parameters<typeof updateProject>[1]) =>
@@ -210,37 +233,47 @@ export default function ProjectDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["project", projectId] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
-    onError: (err: ApiError) => setSettingsError(err.message),
+    onError: (err: unknown) => {
+      setSettingsError(actionFailure("save the settings", err));
+      if (unclear(err)) refreshProject();
+    },
   });
 
-  // To the trash, then to the list, which offers an undo.
+  // To the trash, then to the list, which offers an undo. A failure is said in the settings, where it was asked.
   const trashMutation = useMutation({
     mutationFn: () => trashProject(projectId!),
+    onMutate: () => setSettingsError(""),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       navigate("/projects", { state: { justTrashed: project } });
+    },
+    onError: (err: unknown) => {
+      setSettingsError(actionFailure("move it to the trash", err));
+      if (unclear(err)) refreshProject();
     },
   });
 
   const restoreClipsMutation = useMutation({
     mutationFn: () => restoreProjectClips(projectId!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["project-assets", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    onSuccess: () => refreshProject(),
+    onError: (err: unknown) => {
+      if (unclear(err)) refreshProject();
     },
   });
 
+  // The clips it was asked to remove go with it, so its failure is said only while they're still the ones selected.
   const removeMutation = useMutation({
-    mutationFn: () =>
-      removeAssetsFromProject(projectId!, selection.toArray()),
+    mutationFn: (assetIds: string[]) => removeAssetsFromProject(projectId!, assetIds),
     onSuccess: () => {
       selection.clear();
-      queryClient.invalidateQueries({ queryKey: ["project-assets", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      refreshProject();
+    },
+    onError: (err: unknown) => {
+      if (unclear(err)) refreshProject();
     },
   });
+  const removeFailed = removeMutation.isError && removeMutation.variables !== undefined
+    && removeMutation.variables.length === selection.count && removeMutation.variables.every((id) => selection.has(id));
 
   const openSettings = () => {
     if (project) {
@@ -386,6 +419,11 @@ export default function ProjectDetailPage() {
               {trashedClips === 1 ? "Restore it" : "Restore them"}
             </button>
           )}
+          {trashedClips > 0 && restoreClipsMutation.isError && (
+            <span role="alert" className="text-xs text-red-300">
+              {actionFailure(trashedClips === 1 ? "restore it" : "restore them", restoreClipsMutation.error)}
+            </span>
+          )}
         </div>
       )}
 
@@ -519,12 +557,17 @@ export default function ProjectDetailPage() {
         </button>
         <button
           type="button"
-          onClick={() => removeMutation.mutate()}
+          onClick={() => removeMutation.mutate(selection.toArray())}
           disabled={removeMutation.isPending}
           className="rounded-lg border border-red-700/50 px-3 py-1.5 text-sm font-medium text-red-400 transition-colors hover:bg-red-900/30 disabled:opacity-50"
         >
           {removeMutation.isPending ? "Removing..." : "Remove from project"}
         </button>
+        {removeFailed && (
+          <span role="alert" className="whitespace-normal text-xs text-red-400">
+            {actionFailure(selection.count === 1 ? "remove it" : "remove them", removeMutation.error)}
+          </span>
+        )}
       </SelectionToolbar>
 
       {/* Project picker */}
@@ -551,7 +594,7 @@ export default function ProjectDetailPage() {
             </h2>
             <form onSubmit={handleSettingsSave} className="space-y-4">
               {settingsError && (
-                <div className="rounded-lg border border-red-800/50 bg-red-900/20 px-3 py-2 text-sm text-red-400">
+                <div role="alert" className="rounded-lg border border-red-800/50 bg-red-900/20 px-3 py-2 text-sm text-red-400">
                   {settingsError}
                 </div>
               )}
