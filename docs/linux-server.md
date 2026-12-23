@@ -303,13 +303,13 @@ systemctl is-active lumiverb-api lumiverb-scheduler lumiverb-plugins
 sudo bash /opt/lumiverb/scripts/update.sh --branch main
 ```
 
-**If the update damaged what's in the databases**, going back isn't enough: after step 5, restore a backup made at the older version's revisions, normally the one the bad update made before migrating (its log's `Backed up` line names it; Settings › Backups lists them all). Every backup of the last 7 days is kept; after that only some are (one a week, and the newest 3 made before an update), so the one needed may be gone. If no backup matches, a restore can't bring the older version's data back. An update with nothing to migrate makes none, and nor does one whose backup failed (a warning in its log): then take the newest backup whose revisions match. Check a backup's revisions before restoring it; each must match what step 1 printed (`control_plane` against `control`, each account against `tenant`):
+**If the update damaged what's in the databases**, going back isn't enough: after step 5, restore a backup made at the older version's revisions, normally the one the bad update made before migrating (its log's `Backed up` line names it; Settings › Backups lists them all). Every backup of the last 7 days is kept; after that only some are (one a week for 4 weeks, and the newest 3 made before an update), so the one needed may be gone. If no backup matches, a restore can't bring the older version's data back. An update with nothing to migrate makes none, and nor does one whose backup failed (a warning in its log): then take the newest backup whose revisions match. Check a backup's revisions before restoring it; each must match what step 1 printed (`control_plane` against `control`, each account against `tenant`):
 
 ```bash
-sudo bash -c 'set -eo pipefail; shopt -s failglob; for f in "$1"/*.dump; do rev=$(pg_restore --data-only --table=alembic_version -f - "$f" | grep -xE "[0-9a-z_]+" | paste -sd " "); echo "$(basename "$f" .dump): $rev"; done' _ BACKUP_FOLDER
+sudo bash -c 'set -eo pipefail; shopt -s failglob; for f in "$1"/*.dump; do rev=$(pg_restore --data-only --table=alembic_version -f - "$f" | { grep -xE "[0-9a-z_]+" || true; } | paste -sd " "); echo "$(basename "$f" .dump): ${rev:-none}"; [ -n "$rev" ]; done' _ BACKUP_FOLDER
 ```
 
-(`BACKUP_FOLDER` is the backup's full path, such as `/mnt/ssd2/lumiverb/backups/lumiverb-2026-12-23-074530-before-upgrade`. It stops with an error if a file can't be read or the folder has none.)
+(`BACKUP_FOLDER` is the backup's full path, such as `/mnt/ssd2/lumiverb/backups/lumiverb-2026-12-23-074530-before-upgrade`. It stops with an error if a file can't be read, has no revision (`none`), or the folder has none.)
 
 A backup at newer revisions mustn't be restored with the older version installed: the restore swaps its databases in, then fails to migrate them, leaving revisions the older version doesn't know. If that happens, restore the backup it made first, the one its `What was here:` line names: that undoes it. Restore after going back, never before: a restore migrates up to the version installed. A restore drops everything saved after its backup was made, such as ratings, people, notes and projects. Lumiverb runs on the damaged data from step 4 until the restore stops it; what it writes meanwhile goes with the restore.
 
