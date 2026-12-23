@@ -4,7 +4,6 @@ import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  createSavedView,
   getFilteredFacets,
   getTenantSettings,
   listLibraries,
@@ -23,6 +22,7 @@ import { Lightbox } from "../components/Lightbox";
 import { FilterBar } from "../components/FilterBar";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { SaveSearchAsProjectModal } from "../components/SaveSearchAsProjectModal";
+import { SaveSearchModal } from "../components/SaveSearchModal";
 import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem, BrowseItem } from "../api/types";
 import { HeartButton, StarPicker, ColorPicker } from "../components/RatingControls";
@@ -99,8 +99,6 @@ export default function UnifiedBrowsePage() {
   const [lightboxFromBest, setLightboxFromBest] = useState(false);
   const [zoomLevel, setZoomLevel] = useLocalStorage("lv_grid_zoom", 2);
   const [showSaveModal, setShowSaveModal] = useState(false);
-  const [saveViewName, setSaveViewName] = useState("");
-  const [savingView, setSavingView] = useState(false);
 
   // --- Migrate legacy URL params to f= format on mount ---
   useEffect(() => {
@@ -501,19 +499,6 @@ export default function UnifiedBrowsePage() {
 
   const hasActiveFilters = filters.length > 0;
 
-  const handleSaveView = useCallback(async () => {
-    if (!saveViewName.trim()) return;
-    setSavingView(true);
-    try {
-      await createSavedView(saveViewName.trim(), searchParams.toString());
-      queryClient.invalidateQueries({ queryKey: ["saved-views"] });
-      setShowSaveModal(false);
-      setSaveViewName("");
-    } finally {
-      setSavingView(false);
-    }
-  }, [saveViewName, searchParams, queryClient]);
-
   return (
     <div className="flex flex-col gap-4 px-6 py-6">
       {/* Breadcrumb + zoom control */}
@@ -525,10 +510,7 @@ export default function UnifiedBrowsePage() {
           {hasActiveFilters && !demo && (
             <button
               type="button"
-              onClick={() => {
-                setSaveViewName("");
-                setShowSaveModal(true);
-              }}
+              onClick={() => setShowSaveModal(true)}
               className="rounded-md bg-gray-700 px-2.5 py-1 text-xs font-medium text-gray-200 hover:bg-gray-600"
             >
               Save search
@@ -538,39 +520,9 @@ export default function UnifiedBrowsePage() {
         </div>
       </div>
 
-      {/* Save search modal (a saved search: GET /v1/views) */}
+      {/* Save search modal (saved searches: POST /v1/views) */}
       {showSaveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowSaveModal(false)}>
-          <div className="w-80 rounded-lg border border-gray-700 bg-gray-900 p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-3 text-sm font-semibold text-gray-200">Save this search</h3>
-            <input
-              type="text"
-              value={saveViewName}
-              onChange={(e) => setSaveViewName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleSaveView(); }}
-              placeholder="Search name"
-              autoFocus
-              className="mb-3 w-full rounded-md border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSaveModal(false)}
-                className="rounded-md px-3 py-1.5 text-xs text-gray-400 hover:text-gray-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveView}
-                disabled={!saveViewName.trim() || savingView}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                {savingView ? "Saving..." : "Save"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <SaveSearchModal queryParams={searchParams.toString()} onClose={() => setShowSaveModal(false)} />
       )}
 
       {/* Filter bar */}
