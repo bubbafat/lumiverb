@@ -278,6 +278,38 @@ const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Nod
 /** The grid's top row (the one placed at 0): pictures, or a header. */
 const topRow = (root: HTMLElement) => root.querySelector('[style*="translateY(0px)"]');
 
+/** The page on prj_1, with a button that moves it to prj_2 ("Second") while it stays on screen, as Back or Forward
+ * does. */
+function renderTwoProjects() {
+  api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
+  function Other() {
+    const navigate = useNavigate();
+    return <button onClick={() => navigate("/projects/prj_2")}>Other project</button>;
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ScrollContainerContext.Provider value={document.createElement("div")}>
+        <MemoryRouter initialEntries={["/projects/prj_1"]}>
+          <Routes>
+            <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
+            <Route path="/projects" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </ScrollContainerContext.Provider>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+/** On the second project, the settings it opens can be used: nothing from the first project's holds them. */
+function secondsSettingsAreFree() {
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second");
+  for (const name of ["Save", "Cancel", "Move to trash"]) {
+    expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
+  }
+}
+
 describe("ProjectDetailPage's grid follows its sort", () => {
   it("shows a manual project as one grid in the order it came, with no day headers", async () => {
     clipsOnTwoDays();
@@ -325,64 +357,33 @@ describe("ProjectDetailPage's grid follows its sort", () => {
   });
 
   it("keeps a save's result to its own project when the page has moved to another meanwhile", async () => {
+    const start = api.listProjectAssets.mock.calls.length; // calls from tests before this one stay
     let finish: (saved: unknown) => void = () => {};
     api.updateProject.mockImplementation(() => new Promise((r) => { finish = r; }));
-    api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
-    function Other() {
-      const navigate = useNavigate();
-      return <button onClick={() => navigate("/projects/prj_2")}>Other project</button>;
-    }
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <ScrollContainerContext.Provider value={document.createElement("div")}>
-          <MemoryRouter initialEntries={["/projects/prj_1"]}>
-            <Routes>
-              <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
-            </Routes>
-          </MemoryRouter>
-        </ScrollContainerContext.Provider>
-      </QueryClientProvider>,
-    );
+    const client = renderTwoProjects();
     await screen.findByText("camA.mov");
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(screen.getByRole("button", { name: "Other project" }));
     await screen.findByText("Second");
-    await waitFor(() => expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1));
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Settings" })); // the second project's own
+    secondsSettingsAreFree();
     finish({ ...baseProject, sort_order: "taken_at" });
     await waitFor(() => expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at"));
     expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true); // read again when shown
     await new Promise((r) => setTimeout(r, 20)); // a refetch would have started by now
-    expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1);
+    expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1);
     expect(client.getQueryData<{ name: string }>(["project", "prj_2"])?.name).toBe("Second");
-    // The settings open here stay open, and are this one's.
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second");
+    secondsSettingsAreFree(); // still open, and this one's
   });
 
   it("keeps a failed save's words to its own project when the page has moved to another meanwhile", async () => {
     const start = api.listProjectAssets.mock.calls.length; // calls from tests before this one stay
     let fail: (err: unknown) => void = () => {};
     api.updateProject.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
-    api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
-    function Other() {
-      const navigate = useNavigate();
-      return <button onClick={() => navigate("/projects/prj_2")}>Other project</button>;
-    }
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <ScrollContainerContext.Provider value={document.createElement("div")}>
-          <MemoryRouter initialEntries={["/projects/prj_1"]}>
-            <Routes>
-              <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
-            </Routes>
-          </MemoryRouter>
-        </ScrollContainerContext.Provider>
-      </QueryClientProvider>,
-    );
+    const client = renderTwoProjects();
     await screen.findByText("camA.mov");
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
@@ -391,6 +392,7 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     await screen.findByText("Second");
     await waitFor(() => expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Settings" })); // the second project's own: where words would show
+    secondsSettingsAreFree();
     fail(new TypeError("Failed to fetch"));
     // Its own project is read again when shown, for the save may have landed; the one shown now is left alone.
     await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
@@ -398,33 +400,61 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText(/Couldn't/)).toBeNull(); // "Couldn't reach Lumiverb", had it shown
     expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1);
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second");
+    secondsSettingsAreFree();
   });
 
   it("closes the settings opened for one project when the page moves to another", async () => {
-    api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
-    function Other() {
-      const navigate = useNavigate();
-      return <button onClick={() => navigate("/projects/prj_2")}>Other project</button>;
-    }
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <ScrollContainerContext.Provider value={document.createElement("div")}>
-          <MemoryRouter initialEntries={["/projects/prj_1"]}>
-            <Routes>
-              <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
-            </Routes>
-          </MemoryRouter>
-        </ScrollContainerContext.Provider>
-      </QueryClientProvider>,
-    );
+    renderTwoProjects();
     await screen.findByText("camA.mov");
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Other project" }));
     await screen.findByText("Second");
     expect(screen.queryByLabelText("Name")).toBeNull(); // a Save there would have put "Test" on this one
     expect(api.updateProject).not.toHaveBeenCalled();
+  });
+
+  describe("a trash started on one project that comes back after the page has moved to another", () => {
+    async function trashFirstThenMove() {
+      const client = renderTwoProjects();
+      await screen.findByText("camA.mov");
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+      await waitFor(() => expect(api.trashProject).toHaveBeenCalledWith("prj_1"));
+      fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+      await screen.findByText("Second");
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      secondsSettingsAreFree();
+      return client;
+    }
+
+    for (const [how, answer] of [
+      ["is done", () => Promise.resolve()],
+      ["finds it already gone", () => Promise.reject(new ApiError(404, "Project not found", "not_found"))],
+    ] as const) {
+      it(`stays on the project it moved to when it ${how}`, async () => {
+        let settle: () => void = () => {};
+        api.trashProject.mockImplementation(() => new Promise<void>((resolve, reject) => {
+          settle = () => answer().then(resolve, reject);
+        }));
+        await trashFirstThenMove();
+        settle();
+        await new Promise((r) => setTimeout(r, 20));
+        expect(screen.queryByText(/Projects list/)).toBeNull();
+        secondsSettingsAreFree();
+      });
+    }
+
+    it("keeps its words to its own project when it fails", async () => {
+      let fail: (err: unknown) => void = () => {};
+      api.trashProject.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
+      const client = await trashFirstThenMove();
+      fail(new ApiError(500, "The database didn't answer"));
+      await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByText(/Couldn't/)).toBeNull();
+      expect(client.getQueryState(["project", "prj_2"])?.isInvalidated).toBe(false);
+      secondsSettingsAreFree();
+    });
   });
 
   it("keeps the saved project when a read of it that started before the save comes back after", async () => {

@@ -19,7 +19,7 @@ import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
-import type { AssetPageItem, ProjectAssetsResponse } from "../api/types";
+import type { AssetPageItem, ProjectAssetsResponse, ProjectItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
@@ -86,6 +86,12 @@ export default function ProjectDetailPage() {
     setSettingsOpen(false);
     setSettingsError("");
   }
+  // The project on screen, for a save or trash that comes back after the page has moved to another: set as soon as
+  // React has put a new one on screen, before any answer can be read.
+  const shownProjectId = useRef(projectId);
+  useLayoutEffect(() => {
+    shownProjectId.current = projectId;
+  }, [projectId]);
 
 
   // Grid state
@@ -241,13 +247,9 @@ export default function ProjectDetailPage() {
 
   // Settings mutations
   const updateMutation = useMutation({
-    mutationFn: (body: Parameters<typeof updateProject>[1]) =>
-      updateProject(projectId!, body),
-    // The project it saves, to tell later whether the page still shows it.
-    onMutate: () => {
-      setSettingsError("");
-      return { savedFor: projectId };
-    },
+    // To the project it was started for, which the page may have left by the time it comes back.
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof updateProject>[1] }) => updateProject(id, body),
+    onMutate: () => setSettingsError(""),
     onSuccess: async (saved) => {
       // The saved project is the project now: kept at once, so settings opened again straight after show it, and
       // not fetched again, which could bring back the one before. A read still on its way may have started before
@@ -257,7 +259,7 @@ export default function ProjectDetailPage() {
       queryClient.setQueryData(["project", saved.project_id], saved);
       // Its settings close once that's kept, unless the page has moved to another project since: those open now
       // are that one's.
-      if (saved.project_id === projectId) {
+      if (saved.project_id === shownProjectId.current) {
         setSettingsOpen(false);
         setSettingsError("");
       }
@@ -270,35 +272,32 @@ export default function ProjectDetailPage() {
         queryClient.invalidateQueries({ queryKey: clips });
       }
     },
-    // A failed save's words go to its own project's settings. It may have been saved all the same (the answer lost
-    // on the way), so its project is read again: if the page has moved on, when it's shown again.
-    onError: (err: unknown, _body, context) => {
-      if (context && context.savedFor !== projectId) {
-        refreshProject(context.savedFor);
-        return;
-      }
-      setSettingsError(actionFailure("save the settings", err));
-      refreshProject();
+    // It may have been saved all the same (the answer lost on the way), so its project is read again: if the page
+    // has moved on, when it's shown again. Its words go only to its own project's settings.
+    onError: (err: unknown, { id }) => {
+      refreshProject(id);
+      if (id === shownProjectId.current) setSettingsError(actionFailure("save the settings", err));
     },
   });
 
   // To the trash, then to the list, which offers an undo. A failure is said in the settings, where it was asked.
   const trashMutation = useMutation({
-    mutationFn: () => trashProject(projectId!),
+    // The project it was started for, as the save: the page goes to the list after it only if it still shows it.
+    mutationFn: (trashed: ProjectItem) => trashProject(trashed.project_id),
     onMutate: () => setSettingsError(""),
-    onSuccess: () => {
+    onSuccess: (_answer, trashed) => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });
-      navigate("/projects", { state: { justTrashed: project } });
+      if (trashed.project_id === shownProjectId.current) navigate("/projects", { state: { justTrashed: trashed } });
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, trashed) => {
       // Not there any more: an earlier try went through after all (or another tab did it), so it's in the trash.
       if (err instanceof ApiError && err.status === 404 && err.code === "not_found") {
         queryClient.invalidateQueries({ queryKey: ["projects"] });
-        navigate("/projects", { state: { justTrashed: project } });
+        if (trashed.project_id === shownProjectId.current) navigate("/projects", { state: { justTrashed: trashed } });
         return;
       }
-      setSettingsError(actionFailure("move it to the trash", err));
-      refreshProject();
+      refreshProject(trashed.project_id);
+      if (trashed.project_id === shownProjectId.current) setSettingsError(actionFailure("move it to the trash", err));
     },
   });
 
@@ -325,8 +324,11 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     if (removeMutation.isError && !removeFailed) resetRemove();
   }, [removeMutation.isError, removeFailed, resetRemove]);
-  // A change to the settings or the trash is on its way: the dialog stays, to say how it went.
-  const settingsBusy = updateMutation.isPending || trashMutation.isPending;
+  // A change to this project's settings or its trash is on its way: the dialog stays, to say how it went. Another
+  // project's, from before the page moved, doesn't hold this one's.
+  const savingHere = updateMutation.isPending && updateMutation.variables?.id === projectId;
+  const trashingHere = trashMutation.isPending && trashMutation.variables?.project_id === projectId;
+  const settingsBusy = savingHere || trashingHere;
 
   const openSettings = () => {
     if (project) {
@@ -342,11 +344,14 @@ export default function ProjectDetailPage() {
   const handleSettingsSave = (e: React.FormEvent) => {
     e.preventDefault();
     updateMutation.mutate({
-      name: editName.trim(),
-      description: editDesc.trim() || null,
-      sort_order: editSort,
-      // Only when changed: "public" is an admin's to send, even unchanged.
-      ...(editVisibility !== project?.visibility ? { visibility: editVisibility } : {}),
+      id: projectId!,
+      body: {
+        name: editName.trim(),
+        description: editDesc.trim() || null,
+        sort_order: editSort,
+        // Only when changed: "public" is an admin's to send, even unchanged.
+        ...(editVisibility !== project?.visibility ? { visibility: editVisibility } : {}),
+      },
     });
   };
 
@@ -725,7 +730,7 @@ export default function ProjectDetailPage() {
                 {isOwner ? (
                   <button
                     type="button"
-                    onClick={() => trashMutation.mutate()}
+                    onClick={() => project && trashMutation.mutate(project)}
                     disabled={settingsBusy}
                     className="text-sm text-red-400 hover:text-red-300 disabled:opacity-50"
                   >
@@ -748,7 +753,7 @@ export default function ProjectDetailPage() {
                     disabled={settingsBusy || !editName.trim()}
                     className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
                   >
-                    {updateMutation.isPending ? "Saving..." : "Save"}
+                    {savingHere ? "Saving..." : "Save"}
                   </button>
                 </div>
               </div>
