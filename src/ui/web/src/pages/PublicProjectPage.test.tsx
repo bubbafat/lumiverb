@@ -37,9 +37,6 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
-  // A scroller with more below than a scroll's reach, as a full grid's: the next page waits for a scroll.
-  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(5000);
-  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   fetchMock.mockImplementation(async (url: string) => {
     const body = url.includes("/assets")
       ? url.includes("after=c1")
@@ -97,19 +94,6 @@ describe("PublicProjectPage", () => {
     scroller.scrollTop = 100;
     fireEvent.scroll(scroller);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("after=c1")));
-  });
-
-  it("loads the next page without a scroll when the grid is too short to scroll", async () => {
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(800); // all of it in view
-    const { container } = renderPage();
-    await waitFor(() => expect(thumbs(container).length).toBe(3));
-  });
-
-  it("waits for a scroll while there's more below than its reach", async () => {
-    const { container } = renderPage();
-    await waitFor(() => expect(thumbs(container).length).toBe(2));
-    await new Promise((r) => setTimeout(r, 20)); // a load would have started by now
-    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("after=c1"))).toBe(false);
   });
 });
 

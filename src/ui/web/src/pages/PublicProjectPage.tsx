@@ -133,10 +133,10 @@ export default function PublicProjectPage() {
   // have changed before they came again.
   const clipsSort = data?.pages[0]?.sort_order;
   const groups = useMemo(
-    () => groupProjectAssets(orderedAssets, clipsSort, !hasNextPage),
-    [orderedAssets, clipsSort, hasNextPage],
+    () => groupProjectAssets(orderedAssets, clipsSort),
+    [orderedAssets, clipsSort],
   );
-  // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
+  // The clips in the order the grid shows them, for the lightbox's next and back.
   const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
 
   useLayoutEffect(() => {
@@ -189,14 +189,6 @@ export default function PublicProjectPage() {
     el.addEventListener("scroll", handleScroll, { passive: true });
     return () => el.removeEventListener("scroll", handleScroll);
   }, [scrollEl, fetchNextPage]);
-
-  // A grid that ends within reach without a scroll loads on by itself: one too short to scroll gets no scroll to
-  // load on (undated clips held back till the last page can leave it so).
-  useEffect(() => {
-    if (!scrollEl || !hasNextPage || isFetchingNextPage) return;
-    const { scrollHeight, scrollTop, clientHeight } = scrollEl;
-    if (scrollHeight - scrollTop - clientHeight < 400) fetchNextPage();
-  }, [scrollEl, virtualRows, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const handleAssetClick = useCallback((asset: AssetPageItem) => {
     setLightboxAsset(asset);

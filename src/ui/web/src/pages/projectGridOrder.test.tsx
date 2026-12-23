@@ -6,12 +6,12 @@ import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import ProjectDetailPage from "./ProjectDetailPage";
 import PublicProjectPage from "./PublicProjectPage";
 
-// A project sorted by date taken, as the server sends it: oldest first, an undated clip where its file's time puts it.
-// The grid shows the undated one last, under Unknown date, and the lightbox goes through them in that order too.
+// A project sorted by date taken, as the server sends it: oldest first, an undated clip last. The grid shows it last,
+// under Unknown date, and the lightbox goes through them in the grid's order.
 const sent = [
   { name: "a.jpg", taken_at: "2026-04-09T12:00:00Z" },
-  { name: "undated.jpg", taken_at: null },
   { name: "b.jpg", taken_at: "2026-05-01T12:00:00Z" },
+  { name: "undated.jpg", taken_at: null },
 ];
 
 const api = vi.hoisted(() => ({
@@ -126,18 +126,15 @@ describe("a project sorted by date taken", () => {
     expect(screen.getByTestId("showing").textContent).toBe("b.jpg");
   });
 
-  it("only adds at the end as pages come: the undated clips wait for the last", async () => {
-    // Page 1 has an undated clip the server placed by its file's time; page 2 a later day.
+  it("only adds at the end as pages come", async () => {
     api.listProjectAssets.mockImplementation(async (_id: string, after?: string) => (after
       ? { items: [item(sent[2])], next_cursor: null, sort_order: "taken_at" }
       : { items: [item(sent[0]), item(sent[1])], next_cursor: "p2", sort_order: "taken_at" }));
     const scroller = tallScroller();
     inGrid(<ProjectDetailPage />, "/projects/prj_1", "/projects/:projectId", scroller);
-    await screen.findByAltText("a.jpg");
-    expect(screen.getAllByRole("img").map((p) => p.getAttribute("alt"))).toEqual(["a.jpg"]);
-    expect(screen.queryByText("Unknown date")).toBeNull();
+    await screen.findByAltText("b.jpg");
     fireEvent.click(screen.getByAltText("a.jpg"));
-    expect(screen.getByTestId("lightbox").textContent).toBe("a.jpg");
+    expect(screen.getByTestId("lightbox").textContent).toBe("a.jpg,b.jpg");
     scroller.scrollTop = 4000; // near the bottom
     fireEvent.scroll(scroller);
     await waitFor(() => expect(screen.getByTestId("lightbox").textContent).toBe("a.jpg,b.jpg,undated.jpg"));
@@ -146,34 +143,5 @@ describe("a project sorted by date taken", () => {
     await waitFor(() =>
       expect(screen.getAllByRole("img").map((p) => p.getAttribute("alt"))).toEqual(["a.jpg", "b.jpg", "undated.jpg"]));
     expect(screen.getByText("Unknown date")).toBeTruthy();
-  });
-
-  it("loads on by itself when what it can show is too short to scroll", async () => {
-    api.listProjectAssets.mockImplementation(async (_id: string, after?: string) => (after
-      ? { items: [item(sent[2])], next_cursor: null, sort_order: "taken_at" }
-      : { items: [item(sent[1])], next_cursor: "p2", sort_order: "taken_at" }));  // only an undated one
-    const short = document.createElement("div"); // jsdom: no height, nothing to scroll
-    inGrid(<ProjectDetailPage />, "/projects/prj_1", "/projects/:projectId", short);
-    await screen.findByText("Unknown date");
-    expect(screen.getAllByRole("img").map((p) => p.getAttribute("alt"))).toEqual(["b.jpg", "undated.jpg"]);
-  });
-
-  it("waits for the last page with the undated clips on its public page too", async () => {
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(5000); // a page's scroller with more below
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
-    const pub = ({ name, taken_at }: { name: string; taken_at: string | null }) =>
-      ({ asset_id: name, media_type: "image", width: 400, height: 300, taken_at, duration_sec: null });
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      const body = !url.includes("/assets")
-        ? { project_id: "prj_1", name: "Trip", description: null, cover_asset_id: null, asset_count: 3 }
-        : url.includes("after=p2")
-          ? { items: [pub(sent[2])], next_cursor: null, sort_order: "taken_at" }
-          : { items: [pub(sent[0]), pub(sent[1])], next_cursor: "p2", sort_order: "taken_at" };
-      return new Response(JSON.stringify(body), { status: 200 });
-    }));
-    const { container } = inGrid(<PublicProjectPage />, "/public/projects/prj_1", "/public/projects/:projectId");
-    await screen.findByText("Thursday, April 9, 2026");
-    expect(container.querySelectorAll('img[src="blob:thumb"]')).toHaveLength(1);
-    expect(screen.queryByText("Unknown date")).toBeNull();
   });
 });

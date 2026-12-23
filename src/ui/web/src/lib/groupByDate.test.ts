@@ -136,39 +136,32 @@ describe("each day's words, worked out once", () => {
 });
 
 describe("groupProjectAssets", () => {
-  // As the server sends a project's clips: oldest first by date taken, undated ones by their file's time.
+  // As the server sends a project's clips: oldest first by date taken, the undated ones last.
   const sent = [
     clip("a", { taken_at: "2024-06-12T09:00:00Z" }),
-    clip("u1", {}),
     clip("b", { taken_at: "2024-06-12T18:00:00Z" }),
     clip("c", { taken_at: "2024-07-01T10:00:00Z" }),
+    clip("u1", {}),
     clip("u2", {}),
   ];
 
   it("keeps a manual or date-added project as one group in the order it came, with no header's words", () => {
     for (const sort of ["manual", "added_at", undefined]) {
-      const groups = groupProjectAssets(sent, sort, true);
+      const groups = groupProjectAssets(sent, sort);
       expect(groups.map((g) => [g.label, g.dateIso])).toEqual([["", null]]);
-      expect(ids(groups)).toEqual([["a", "u1", "b", "c", "u2"]]);
+      expect(ids(groups)).toEqual([["a", "b", "c", "u1", "u2"]]);
     }
   });
 
   it("groups a project sorted by date taken by day, oldest first as it came, and an unknown date last", () => {
-    const groups = groupProjectAssets(sent, "taken_at", true);
+    const groups = groupProjectAssets(sent, "taken_at");
     expect(ids(groups)).toEqual([["a", "b"], ["c"], ["u1", "u2"]]);
     expect(groups.map((g) => g.dateIso)).toEqual(["2024-06-12", "2024-07-01", null]);
     expect(groups[2].label).toBe("Unknown date");
   });
 
-  it("holds back the clips with no date taken till every page is here, so pages only add at the end", () => {
-    expect(ids(groupProjectAssets(sent, "taken_at", false))).toEqual([["a", "b"], ["c"]]);
-    expect(ids(groupProjectAssets(sent.filter((a) => a.taken_at), "taken_at", false))).toEqual([["a", "b"], ["c"]]);
-    // A flat grid has nothing to hold back.
-    expect(ids(groupProjectAssets(sent, "manual", false))).toEqual([["a", "u1", "b", "c", "u2"]]);
-  });
-
   it("has no group for no clips", () => {
-    expect(groupProjectAssets([], "manual", true)).toEqual([]);
-    expect(groupProjectAssets([], "taken_at", true)).toEqual([]);
+    expect(groupProjectAssets([], "manual")).toEqual([]);
+    expect(groupProjectAssets([], "taken_at")).toEqual([]);
   });
 });

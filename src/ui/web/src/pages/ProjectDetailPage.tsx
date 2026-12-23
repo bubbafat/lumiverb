@@ -1,6 +1,6 @@
 import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   getProject,
@@ -19,7 +19,7 @@ import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
-import type { AssetPageItem } from "../api/types";
+import type { AssetPageItem, ProjectAssetsResponse } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
@@ -131,8 +131,8 @@ export default function ProjectDetailPage() {
   // have changed before they came again.
   const clipsSort = data?.pages[0]?.sort_order;
   const groups = useMemo(
-    () => groupProjectAssets(orderedAssets, clipsSort, !hasNextPage),
-    [orderedAssets, clipsSort, hasNextPage],
+    () => groupProjectAssets(orderedAssets, clipsSort),
+    [orderedAssets, clipsSort],
   );
   // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
   const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
@@ -203,14 +203,6 @@ export default function ProjectDetailPage() {
     return () => parentEl.removeEventListener("scroll", handleScroll);
   }, [parentEl, fetchNextPage]);
 
-  // A grid that ends within reach without a scroll loads on by itself: one too short to scroll gets no scroll to
-  // load on (undated clips held back till the last page can leave it so).
-  useEffect(() => {
-    if (!parentEl || !hasNextPage || isFetchingNextPage) return;
-    const { scrollHeight, scrollTop, clientHeight } = parentEl;
-    if (scrollHeight - scrollTop - clientHeight < 400) fetchNextPage();
-  }, [parentEl, virtualRows, hasNextPage, isFetchingNextPage, fetchNextPage]);
-
   // Lightbox handlers
   const handleAssetClick = useCallback((asset: AssetPageItem) => {
     setLightboxAsset(asset);
@@ -242,27 +234,22 @@ export default function ProjectDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (body: Parameters<typeof updateProject>[1]) =>
       updateProject(projectId!, body),
-    // The sort the grid was loaded in, to tell whether the save changed it.
-    onMutate: () => {
-      setSettingsError("");
-      return { sortBefore: project?.sort_order };
-    },
-    onSuccess: async (saved, _body, context) => {
-      // Its settings close, unless the page has moved to another project since.
+    onMutate: () => setSettingsError(""),
+    onSuccess: (saved) => {
+      // Its settings close, unless the page has moved to another project since. What's fetched again is the saved
+      // one's, by its id, for the same reason.
       if (saved.project_id === projectId) {
         setSettingsOpen(false);
         setSettingsError("");
       }
-      // The saved project is the project now: kept at once, so a second save straight after compares with it, and
-      // not fetched again, which could bring back the one before. A read still on its way may have started before
-      // the save: called off first, or it would put the old one back. By the saved one's id: the page may show
-      // another.
-      await queryClient.cancelQueries({ queryKey: ["project", saved.project_id] });
-      queryClient.setQueryData(["project", saved.project_id], saved);
+      queryClient.invalidateQueries({ queryKey: ["project", saved.project_id] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
-      // The clips come in the project's sort, so a new sort fetches them again.
-      if (saved.sort_order !== context?.sortBefore) {
-        queryClient.invalidateQueries({ queryKey: ["project-assets", saved.project_id] });
+      // The clips come in the project's sort: fetched again unless those here came in the saved one and none are on
+      // their way (they may come in another).
+      const clips = ["project-assets", saved.project_id];
+      const cameIn = queryClient.getQueryData<InfiniteData<ProjectAssetsResponse>>(clips)?.pages[0]?.sort_order;
+      if (cameIn !== saved.sort_order || queryClient.isFetching({ queryKey: clips }) > 0) {
+        queryClient.invalidateQueries({ queryKey: clips });
       }
     },
     onError: (err: unknown) => {
