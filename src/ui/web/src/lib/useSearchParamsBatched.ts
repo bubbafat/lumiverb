@@ -23,6 +23,10 @@ type Batch = { next: URLSearchParams; options: NavigateOptions; replace: boolean
  * A change after that write but before the page draws again starts from what
  * was written, not from the address the last render had. A click that also
  * leaves for another page writes nothing here: the new page's address stays.
+ *
+ * Both rely on the address changing as soon as the router is told to navigate,
+ * as BrowserRouter does (src/main.tsx). A data router (createBrowserRouter)
+ * navigates later, and would need another look here.
  */
 // A write is settled once a render has its address, or the address has moved
 // on (Back, a link) before then.

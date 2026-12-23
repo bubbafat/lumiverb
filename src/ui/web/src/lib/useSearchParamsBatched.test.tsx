@@ -9,6 +9,7 @@ import { BrowserRouter, useLocation, useNavigate, useSearchParams, type SetURLSe
 import { useSearchParamsBatched } from "./useSearchParamsBatched";
 import browsePage from "../pages/BrowsePage.tsx?raw";
 import unifiedBrowsePage from "../pages/UnifiedBrowsePage.tsx?raw";
+import main from "../main.tsx?raw";
 
 // As the browse pages' handleSetFilter does it: drop the type's "f", then add the new value.
 function setFilter(set: SetURLSearchParams, type: string, value: string | null, replace = false) {
@@ -73,9 +74,9 @@ describe("useSearchParamsBatched", () => {
   });
 
   it("keeps every change of one click: Camera back to Any clears both", async () => {
-    open("/?f=camera_make:Sony&f=camera_model:A7&f=media:photo");
+    open("/?f=camera_make:Sony&f=camera_model:A7&f=media:image");
     await click("any camera");
-    expect(shown()).toBe("?f=media:photo");
+    expect(shown()).toBe("?f=media:image");
   });
 
   it("keeps every change of one click: Filter by this camera sets all three", async () => {
@@ -85,7 +86,7 @@ describe("useSearchParamsBatched", () => {
   });
 
   it("writes a click's changes as one history entry, so Back undoes the click", async () => {
-    open("/?f=media:photo");
+    open("/?f=media:image");
     const before = window.history.length;
     await click("this camera");
     expect(window.history.length).toBe(before + 1);
@@ -94,15 +95,15 @@ describe("useSearchParamsBatched", () => {
       window.history.back();
       await popped;
     });
-    expect(shown()).toBe("?f=media:photo");
+    expect(shown()).toBe("?f=media:image");
   });
 
   it("replaces the entry when every change asks to", async () => {
-    open("/?f=media:photo");
+    open("/?f=media:image");
     const before = window.history.length;
     await click("replace both");
     expect(window.history.length).toBe(before);
-    expect(shown()).toBe("?f=media:photo&f=iso:100&f=aperture:2.8");
+    expect(shown()).toBe("?f=media:image&f=iso:100&f=aperture:2.8");
   });
 
   it("applies a whole new address and later changes in order", async () => {
@@ -114,7 +115,7 @@ describe("useSearchParamsBatched", () => {
   });
 
   it("pushes one entry when only some changes ask to replace", async () => {
-    open("/?f=media:photo");
+    open("/?f=media:image");
     const before = window.history.length;
     await click("replace then push");
     expect(window.history.length).toBe(before + 1);
@@ -133,30 +134,30 @@ describe("useSearchParamsBatched", () => {
   });
 
   it("forgets what it wrote once the address moves on before the page draws it", async () => {
-    open("/?f=media:photo");
+    open("/?f=media:image");
     await act(async () => {
       setFilter(grabbed, "media", "video");
       await Promise.resolve();  // written, not drawn yet...
       await Promise.resolve();
-      window.history.pushState(null, "", "/elsewhere?f=media:photo");  // ...and the address moves on
+      window.history.pushState(null, "", "/elsewhere?f=media:image");  // ...and the address moves on
       setFilter(grabbed, "iso", "100");
     });
-    expect(shown()).not.toContain("media:video");
+    expect(shown()).toBe("?f=media:image&f=iso:100");
   });
 
   it("writes nothing when the same click leaves for another page", async () => {
-    open("/?f=media:photo");
+    open("/?f=media:image");
     await click("video then leave");
     expect(screen.getByTestId("where").textContent).toBe("/elsewhere");
     expect(shown()).toBe("");
   });
 
   it("writes nothing for a change that throws", async () => {
-    open("/?f=media:photo");
+    open("/?f=media:image");
     const key = screen.getByTestId("key").textContent;
     await click("broken");
     expect(screen.getByTestId("key").textContent).toBe(key);
-    expect(shown()).toBe("?f=media:photo");
+    expect(shown()).toBe("?f=media:image");
   });
 
   it("starts the next click from the address the last one left", async () => {
@@ -171,5 +172,8 @@ describe("useSearchParamsBatched", () => {
       expect(source, page).toContain("= useSearchParamsBatched();");
       expect(source, page).not.toMatch(/\buseSearchParams\b/);
     }
+    // It relies on the address changing as soon as the router navigates, as BrowserRouter's does.
+    expect(main).toContain("<BrowserRouter>");
+    expect(main).not.toMatch(/createBrowserRouter|RouterProvider/);
   });
 });
