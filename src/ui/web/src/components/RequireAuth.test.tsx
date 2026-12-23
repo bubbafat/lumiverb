@@ -9,7 +9,7 @@ vi.mock("../api/client", async (original) => ({
 }));
 
 import { followOtherTabs, setApiKey } from "../api/client";
-import RequireAuth from "./RequireAuth";
+import RequireAuth, { FollowOtherTabs } from "./RequireAuth";
 
 function Where() {
   const location = useLocation();
@@ -41,6 +41,28 @@ describe("RequireAuth", () => {
     expect(screen.getByText("Private page")).toBeTruthy();
     expect(followOtherTabs).toHaveBeenCalled();
     expect(stopFollowing).not.toHaveBeenCalled();
+    unmount();
+    expect(stopFollowing).toHaveBeenCalled();
+  });
+
+  it("shows a page that needs no sign-in to anyone, following other tabs only for someone signed in", () => {
+    const shown = () =>
+      render(
+        <MemoryRouter>
+          <FollowOtherTabs>
+            <p>Public library</p>
+          </FollowOtherTabs>
+        </MemoryRouter>,
+      );
+    shown();
+    expect(screen.getByText("Public library")).toBeTruthy();
+    expect(followOtherTabs).not.toHaveBeenCalled();
+    cleanup();
+
+    setApiKey("tok");
+    const { unmount } = shown();
+    expect(screen.getByText("Public library")).toBeTruthy();
+    expect(followOtherTabs).toHaveBeenCalled();
     unmount();
     expect(stopFollowing).toHaveBeenCalled();
   });

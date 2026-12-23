@@ -78,17 +78,28 @@ export function setApiKey(token: string): void {
   }
 }
 
-/** Changed on each sign-in, so a tab can tell a new sign-in (perhaps someone else's) from a refresh of the same one. */
-export const SIGNED_IN_KEY = "lumiverb_signed_in";
-
-/** The last sign-in's mark ("" before any). */
-export function signInMark(): string {
-  try {
-    return localStorage.getItem(SIGNED_IN_KEY) ?? "";
-  } catch {
-    return "";
+/** Who a token signs in as: its account and person (a JWT's tenant_id and sub), or the token itself when it isn't a
+ * JWT. "" for none. Read, not checked: it only tells this browser's own tokens apart, as a refresh keeps the person
+ * and a sign-in may not. */
+export function personOf(token: string): string {
+  if (!token) return "";
+  const claims = token.split(".")[1];
+  if (claims) {
+    try {
+      const { sub, tenant_id } = JSON.parse(atob(claims.replace(/-/g, "+").replace(/_/g, "/"))) as {
+        sub?: unknown;
+        tenant_id?: unknown;
+      };
+      if (typeof sub === "string") return `${String(tenant_id ?? "")}/${sub}`;
+    } catch {
+      // not a JWT
+    }
   }
+  return token;
 }
+
+/** Who this tab's page was loaded for, or signed in as since. */
+let shownFor = personOf(getStoredApiKey());
 
 const signInListeners = new Set<() => void>();
 
@@ -98,28 +109,24 @@ export function onSignIn(listener: () => void): () => void {
   return () => signInListeners.delete(listener);
 }
 
-/** A sign-in's token: stored with a new mark, and what this tab kept from before (another person's, or a public
- * page's) let go. A sign-in goes on with navigate(), not a reload, so nothing else would. A refresh's or a password
- * change's token isn't a sign-in: setApiKey. */
+/** A sign-in's token: stored, and what this tab kept from before (another person's, or a public page's) let go.
+ * A sign-in goes on with navigate(), not a reload, so nothing else would. A refresh's or a password change's token
+ * isn't a sign-in: setApiKey. */
 export function signedIn(token: string): void {
   setApiKey(token);
-  try {
-    localStorage.setItem(SIGNED_IN_KEY, `${Date.now()}.${Math.random().toString(36).slice(2)}`);
-  } catch {
-    // ignore
-  }
+  shownFor = personOf(token);
   for (const listener of signInListeners) listener();
 }
 
-/** While a page that needs signing in is shown (RequireAuth): when the token is gone or a new sign-in was made
- * (another tab signed out, or in), the tab reloads, so it shows nothing more of the person who was signed in and
- * sends nothing more as them. Checked on another tab's change to storage, and on coming back to this tab (a phone's
- * suspended tab, or the browser's back-forward cache, may have missed it). A refresh replacing the token changes
- * nothing. */
+/** While a page is shown signed in (RequireAuth, FollowOtherTabs): when the token is gone, or is someone else's than
+ * the page was loaded for (another tab signed out, or in), the tab reloads, so it shows nothing more of that person
+ * and sends nothing more as them. Checked at once, on another tab's change to storage, and on coming back to this
+ * tab (a phone's suspended tab, or the back-forward cache, may have missed the change). A refresh keeps the person,
+ * so changes nothing. */
 export function followOtherTabs(reload: () => void = () => window.location.reload()): () => void {
-  const mark = signInMark();
   const check = () => {
-    if (!getStoredApiKey() || signInMark() !== mark) reload();
+    const token = getStoredApiKey();
+    if (!token || personOf(token) !== shownFor) reload();
   };
   const checkIfShown = () => {
     if (document.visibilityState === "visible") check();
@@ -127,6 +134,7 @@ export function followOtherTabs(reload: () => void = () => window.location.reloa
   window.addEventListener("storage", check);
   window.addEventListener("pageshow", check);
   document.addEventListener("visibilitychange", checkIfShown);
+  check();
   return () => {
     window.removeEventListener("storage", check);
     window.removeEventListener("pageshow", check);
@@ -156,15 +164,15 @@ type Refresh =
   | { kind: "refreshed" | "refused" | "superseded" }
   | { kind: "failed"; answer?: Response; error?: unknown };
 
-let _refreshing: Promise<Refresh> | null = null;
+let _refreshing: { sent: string; outcome: Promise<Refresh> } | null = null;
 
 /**
- * Attempt to refresh the JWT. Coalesces concurrent refresh attempts into a single request.
+ * Attempt to refresh the JWT. Concurrent attempts for the same token share one request.
  */
 async function tryRefresh(): Promise<Refresh> {
-  if (_refreshing) return _refreshing;
-  _refreshing = (async (): Promise<Refresh> => {
-    const sent = getStoredApiKey();
+  const sent = getStoredApiKey();
+  if (_refreshing?.sent === sent) return _refreshing.outcome;
+  const outcome = (async (): Promise<Refresh> => {
     let res: Response;
     try {
       res = await fetch("/v1/auth/refresh", {
@@ -191,20 +199,26 @@ async function tryRefresh(): Promise<Refresh> {
     setApiKey(token);
     return { kind: "refreshed" };
   })();
+  const mine = { sent, outcome };
+  _refreshing = mine;
   try {
-    return await _refreshing;
+    return await outcome;
   } finally {
-    _refreshing = null;
+    if (_refreshing === mine) _refreshing = null;
   }
 }
 
-function handleUnauthorized(): void {
-  const stored = getStoredApiKey();
-  if (!stored) return;
-
+/** The server refused this token: forget it and go to sign-in. A token stored since (a refresh in another tab, a
+ * sign-in) is left alone. */
+function handleUnauthorized(token: string): void {
+  if (!token || getStoredApiKey() !== token) return;
   clearApiKey();
   window.location.href = "/login";
 }
+
+/** How long a refused refresh waits for another tab's refresh of the same token to reach this tab (the server takes
+ * each token's refresh once) before signing out. */
+export const REFUSED_RECHECK_MS = 500;
 
 /** How long signing out waits for the server to end the session before going to sign-in anyway. */
 export const LOGOUT_WAIT_MS = 3000;
@@ -262,24 +276,30 @@ export async function authFetch(path: string, init: AuthFetchInit = {}): Promise
     return res;
   };
   const used = getApiKey();
-  const mark = signInMark();
+  const who = personOf(used);
   let res = await send(used);
   if (res.status !== 401) return res;
-  // No stored token: nothing to refresh, and nobody to sign out. A sign-in since it was sent: the new person's
-  // token isn't for this request, and their session is fine.
-  if (!getApiKey() || signInMark() !== mark) return res;
+  // Signed out since it was sent: nothing to refresh, and nobody to sign out. Someone else signed in: their token
+  // isn't for this request, and their session is fine.
+  if (!getApiKey() || personOf(getApiKey()) !== who) return res;
   const refresh = await tryRefresh();
-  if (signInMark() !== mark) return res;
-  const stored = getApiKey();
-  if (refresh.kind === "refreshed" || (stored && stored !== used)) {
+  let stored = getApiKey();
+  if (refresh.kind === "refused" && stored === used) {
+    await new Promise((done) => setTimeout(done, REFUSED_RECHECK_MS));
+    stored = getApiKey();
+  }
+  if (refresh.kind === "refreshed" || (stored && stored !== used && personOf(stored) === who)) {
     res = await send(stored);
-    if (res.status !== 401) return res;
-  } else if (refresh.kind === "failed") {
-    // Couldn't refresh just now: nobody is signed out, and the next request tries again.
-    if (refresh.answer) return refresh.answer;
+    if (res.status === 401) handleUnauthorized(stored);
+    return res;
+  }
+  if (refresh.kind === "failed") {
+    // Couldn't refresh just now: nobody is signed out, and the next request tries again. Each caller sharing the
+    // refresh gets its own copy of the answer to read.
+    if (refresh.answer) return refresh.answer.clone();
     throw refresh.error;
   }
-  handleUnauthorized();
+  handleUnauthorized(used);
   return res;
 }
 
@@ -2031,12 +2051,13 @@ export async function changePassword(
   next: string,
   endApiKeys = false,
 ): Promise<{ api_keys_revoked: number }> {
-  const mark = signInMark();
+  const who = personOf(getStoredApiKey());
   const changed = await apiFetch<{ access_token: string; api_keys_revoked: number }>("/me/password", {
     method: "POST",
     body: { current_password: current, new_password: next, ...(endApiKeys ? { end_api_keys: true } : {}) },
   });
-  if (getStoredApiKey() && signInMark() === mark) setApiKey(changed.access_token);
+  const stored = getStoredApiKey();
+  if (stored && personOf(stored) === who) setApiKey(changed.access_token);
   // Signed out (or someone else signed in) while it was out: don't sign back in, and end the session it made.
   else endSession(changed.access_token);
   return { api_keys_revoked: changed.api_keys_revoked };

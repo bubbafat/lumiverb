@@ -41,7 +41,7 @@ import ApiKeysSection from "./pages/settings/ApiKeysSection";
 import DevicesSection from "./pages/settings/DevicesSection";
 import PluginsSection from "./pages/settings/PluginsSection";
 import { onSignIn } from "./api/client";
-import RequireAuth from "./components/RequireAuth";
+import RequireAuth, { FollowOtherTabs } from "./components/RequireAuth";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -81,7 +81,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/join" element={<JoinPage />} />
             <Route path="/" element={<AppShell />}>
-              <Route path="libraries/:libraryId/browse" element={<BrowsePage />} />
+              <Route path="libraries/:libraryId/browse" element={<FollowOtherTabs><BrowsePage /></FollowOtherTabs>} />
               <Route
                 index
                 element={<RequireAuth>{<LibrariesPage />}</RequireAuth>}

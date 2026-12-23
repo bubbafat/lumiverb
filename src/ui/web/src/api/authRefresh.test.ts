@@ -96,6 +96,9 @@ describe("apiFetch after a 401", () => {
   });
 
   it("retries with another tab's token when its own refresh fails", async () => {
+    // Tokens as the server makes them: both the same person's, as another tab's refresh keeps the person.
+    const token = (n: number) => `h.${btoa(JSON.stringify({ sub: "u_1", tenant_id: "acct_1", jti: `j${n}` }))}.s`;
+    setApiKey(token(1));
     const calls: { url: string; auth?: string }[] = [];
     const queue = [json(401), json(200, { person_id: "p_1" })];
     vi.stubGlobal(
@@ -103,7 +106,7 @@ describe("apiFetch after a 401", () => {
       vi.fn(async (url: string, init?: RequestInit) => {
         calls.push({ url, auth: ((init?.headers ?? {}) as Record<string, string>).Authorization });
         if (url === "/v1/auth/refresh") {
-          setApiKey("other-tab-token"); // the other tab refreshed first
+          setApiKey(token(2)); // the other tab refreshed first
           return json(401);
         }
         return queue.shift()!;
@@ -112,8 +115,8 @@ describe("apiFetch after a 401", () => {
 
     await expect(dismissCluster("fc_3")).resolves.toEqual({ person_id: "p_1" });
 
-    expect(getApiKey()).toBe("other-tab-token");
-    expect(calls.map((c) => c.auth)).toEqual(["Bearer old-token", "Bearer old-token", "Bearer other-tab-token"]);
+    expect(getApiKey()).toBe(token(2));
+    expect(calls.map((c) => c.auth)).toEqual([`Bearer ${token(1)}`, `Bearer ${token(1)}`, `Bearer ${token(2)}`]);
   });
 });
 
