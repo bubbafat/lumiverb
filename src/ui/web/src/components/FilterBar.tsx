@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import type { FacetsResponse } from "../api/types";
 import { RATING_COLORS, COLOR_HEX } from "../api/types";
 // formatExposure available if exposure filter UI is restored
@@ -86,13 +87,21 @@ const SORT_OPTIONS = [
 // New filter algebra interface
 // ---------------------------------------------------------------------------
 
+/** How a typed search writes the address: as a new Back entry, or replacing its own. */
+export interface SearchWrite {
+  replace?: boolean;
+  state?: { searchRun: string };
+}
+
+let runsStarted = 0;
+
 interface FilterBarProps {
   /** Active filters from the URL. */
   filters: LeafFilter[];
   sort: string;
   dir: "asc" | "desc";
-  /** Set or remove a single filter. value=null removes it. */
-  onSetFilter: (type: string, value: string | null) => void;
+  /** Set or remove a single filter. value=null removes it. `how` is passed on to the address's write (typed search). */
+  onSetFilter: (type: string, value: string | null, how?: SearchWrite) => void;
   /** Set sort + direction. */
   onSetSort: (sort: string, dir: "asc" | "desc") => void;
   /** Clear all filters. */
@@ -304,21 +313,49 @@ export function FilterBar({
   // should remove the query filter.
   const userTypingRef = useRef(false);
 
+  // Typed search writes the address at each pause. The first write of a run of typing adds a Back entry and the rest
+  // of the run replace it, so Back goes to before the search, not through "cas" on the way to "castle". The run's entry
+  // carries the run's id in its history state. Any other write (a filter, Back, a link) leaves an entry without it,
+  // which ends the run; so do Enter and leaving the box.
+  const location = useLocation();
+  const entryRun = (location.state as { searchRun?: unknown } | null)?.searchRun ?? null;
+  const seen = useRef({ entryRun, q });
+  useEffect(() => {
+    seen.current = { entryRun, q };
+  }, [entryRun, q]);
+  const run = useRef<string | null>(null);
+  const endRunAfterWrite = useRef(false);
+
   const applySearch = useCallback(
     (value: string) => {
       const trimmed = value.trim();
-      if (trimmed.length > 0) {
-        onSetFilter("query", trimmed);
-        if (canAssist && !assisted && assistRemembered()) onSetFilter("assist", "yes");
-      } else if (userTypingRef.current) {
-        // User explicitly cleared the input — remove the filter
-        onSetFilter("query", null);
+      // What the address already says writes nothing: no second entry for one search.
+      const wanted = trimmed.length > 0 ? trimmed : userTypingRef.current ? null : seen.current.q;
+      if (wanted !== seen.current.q) {
+        let how: SearchWrite;
+        if (run.current !== null && seen.current.entryRun === run.current) {
+          how = { replace: true, state: { searchRun: run.current } };
+        } else {
+          run.current = `${Date.now().toString(36)}-${++runsStarted}`;
+          how = { state: { searchRun: run.current } };
+        }
+        onSetFilter("query", wanted, how);
+        if (wanted !== null && canAssist && !assisted && assistRemembered()) onSetFilter("assist", "yes", how);
       }
-      // If userTypingRef is false, the input was cleared by the sync
-      // effect (chiclet was created) — don't remove the filter.
+      // An empty box the user didn't clear was emptied by the sync effect (a chiclet was made): nothing to write.
+      if (endRunAfterWrite.current) {
+        endRunAfterWrite.current = false;
+        run.current = null;
+      }
     },
     [onSetFilter, canAssist, assisted],
   );
+
+  /** Enter, or leaving the box: the run is over once what's typed is written. */
+  const endRun = useCallback(() => {
+    if (userTypingRef.current) endRunAfterWrite.current = true;
+    else run.current = null;
+  }, []);
 
   const toggleAssist = () => {
     const next = !assisted;
@@ -328,18 +365,24 @@ export function FilterBar({
     } catch { /* ignore */ }
   };
 
+  // A pause in typing searches. Enter searches at once, and cancels the pause waiting.
+  const pause = useRef<number | undefined>(undefined);
   useEffect(() => {
     const handle = window.setTimeout(() => {
       applySearch(inputValue);
       userTypingRef.current = false;
     }, 500);
+    pause.current = handle;
     return () => window.clearTimeout(handle);
   }, [inputValue, applySearch]);
 
   const handleKeyDown: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
+      window.clearTimeout(pause.current);
+      endRunAfterWrite.current = true;
       applySearch(inputValue);
+      userTypingRef.current = false;
     }
     // Prevent ESC from clearing the search input when a query chiclet
     // already exists. The chiclet is the source of truth — use its X
@@ -437,6 +480,7 @@ export function FilterBar({
             onChange={(e) => { userTypingRef.current = true; setInputValue(e.target.value); }}
             onKeyDown={handleKeyDown}
             onFocus={() => setSearchFocused(true)}
+            onBlur={endRun}
           />
           {/* Its own clear: the browser's (a search box's) is hidden above, so there's one */}
           {inputValue && (

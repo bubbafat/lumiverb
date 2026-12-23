@@ -17,6 +17,7 @@ import { SkeletonRow } from "../components/SkeletonRow";
 import type { ProjectItem } from "../api/types";
 import { THUMBNAIL } from "../lib/names";
 import { useRole } from "../lib/useCanEdit";
+import { usePageTitle } from "../lib/pageTitle";
 
 type Tab = Exclude<ProjectView, "all">;
 const TABS: { id: Tab; label: string }[] = [
@@ -151,6 +152,7 @@ function ConfirmAction({
 }
 
 export default function ProjectsPage() {
+  usePageTitle("Projects");
   const queryClient = useQueryClient();
   const isAdmin = useRole() === "admin";
   const [createOpen, setCreateOpen] = useState(false);

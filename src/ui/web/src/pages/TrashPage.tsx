@@ -15,10 +15,12 @@ import { Modal } from "../components/Modal";
 import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { useCanEditClips, useRole } from "../lib/useCanEdit";
 import { deletedForGoodOn, shortDate } from "../lib/format";
+import { usePageTitle } from "../lib/pageTitle";
 
 /** Clips a person moved to the trash: restorable until they're deleted for good
  * after the trash days. Libraries and projects have their own trash. */
 export default function TrashPage() {
+  usePageTitle("Trash");
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const libraryId = params.get("library") ?? undefined;

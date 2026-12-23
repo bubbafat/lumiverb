@@ -4,8 +4,10 @@ import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
 import { signInNext } from "../lib/signInNext";
 import { fetchSetupStatus } from "./SetupPage";
+import { usePageTitle } from "../lib/pageTitle";
 
 export default function LoginPage() {
+  usePageTitle("Sign in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);

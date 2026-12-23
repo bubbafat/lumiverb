@@ -16,6 +16,7 @@ import { decodeJwtClaims } from "../api/jwt";
 import type { UserItem } from "../api/types";
 import { timeAgo } from "../lib/format";
 import { copyText } from "../lib/copyText";
+import { usePageTitle } from "../lib/pageTitle";
 
 const ROLES = ["admin", "editor", "viewer"] as const;
 type Role = (typeof ROLES)[number];
@@ -123,6 +124,7 @@ function loadFailure(what: string, err: unknown): string {
 }
 
 export default function AdminUsersPage() {
+  usePageTitle("Users", "Admin");
   const qc = useQueryClient();
   const currentUserId = decodeJwtClaims()?.sub ?? null;
 

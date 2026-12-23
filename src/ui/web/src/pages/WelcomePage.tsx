@@ -21,6 +21,7 @@ import { FolderChoice, BACKUPS_QUERY_KEY } from "./settings/BackupsSection";
 import NetworkSection from "./settings/NetworkSection";
 import StorageSection from "./settings/StorageSection";
 import { InviteForm, InviteLinkPanel, type MadeLink } from "./AdminUsersPage";
+import { usePageTitle } from "../lib/pageTitle";
 
 export const SETUP_QUERY_KEY = ["tenant", "setup"];
 
@@ -101,6 +102,7 @@ const STEPS: Step[] = [
  * the order that matters (what's hard to change later first), each saying
  * what skipping it costs. It can be left and picked up again (the Admin page). */
 export default function WelcomePage() {
+  usePageTitle("Set up");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();

@@ -23,6 +23,7 @@ import { SkeletonRow } from "../components/SkeletonRow";
 import { copyText } from "../lib/copyText";
 import { deletedForGoodOn, shortDate } from "../lib/format";
 import { useCanEdit, useRole } from "../lib/useCanEdit";
+import { usePageTitle } from "../lib/pageTitle";
 
 function formatLastIngest(lastScanAt: string | null): string {
   if (!lastScanAt) return "Never ingested";
@@ -38,6 +39,7 @@ function formatLastIngest(lastScanAt: string | null): string {
 }
 
 export default function LibrariesPage() {
+  usePageTitle("Libraries");
   const queryClient = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState("");

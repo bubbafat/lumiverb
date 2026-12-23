@@ -4,6 +4,7 @@ import { getAiSettings, getBackups, getCurrentUser, getStorageInfo } from "../ap
 import { AI_QUERY_KEY, aiHasProblem } from "./settings/AiSection";
 import { BACKUPS_QUERY_KEY, backupsHaveProblem } from "./settings/BackupsSection";
 import { STORAGE_QUERY_KEY, storageHasProblem } from "./settings/StorageSection";
+import { usePageTitle } from "../lib/pageTitle";
 
 interface NavItem {
   to: string;
@@ -34,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function SettingsPage() {
+  usePageTitle("Settings");
   const { data: user, isPending } = useQuery({
     queryKey: ["settings", "me"],
     queryFn: getCurrentUser,

@@ -21,6 +21,7 @@ import { HeartButton, StarPicker, ColorPicker } from "./RatingControls";
 import { basename, formatFileSize, formatDate, formatExposure, formatTakenAt } from "../lib/format";
 import { PREVIEW, THUMBNAIL } from "../lib/names";
 import { useSideways } from "../lib/sideways";
+import { photoTitle, usePhotoTitle } from "../lib/pageTitle";
 
 /** How long a running slideshow says how to stop it, from its start or the mouse's last move. */
 export const SLIDESHOW_HINT_MS = 5000;
@@ -485,6 +486,8 @@ export function Lightbox({
     enabled: !isPublic || !!publicLibraryId || !!publicProjectId,
     refetchInterval: 10_000,
   });
+  // The tab says which day's photo is open (lib/pageTitle), never its file name or place.
+  usePhotoTitle(photoTitle(detail?.taken_at ?? asset.taken_at, detail?.media_type ?? asset.media_type));
 
   // Editors write a description, the text in an image or tags: the one copy,
   // which the machine never replaces (Robert, Oct 9).

@@ -17,6 +17,7 @@ import {
 import { decodeJwtClaims } from "../api/jwt";
 import type { AccountItem } from "../api/types";
 import { InviteLinkPanel, type MadeLink } from "./AdminUsersPage";
+import { usePageTitle } from "../lib/pageTitle";
 
 const ACCOUNTS = ["admin", "accounts"];
 const SERVER_ADMINS = ["admin", "server-admins"];
@@ -39,6 +40,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
  * its first admin invited, renamed, given the folders on this server its libraries may be in, or deleted once what
  * it holds is said and its name typed: nobody signs in to a deleted account again. */
 export default function AdminAccountsPage() {
+  usePageTitle("Accounts", "Admin");
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
   if (user && !user.server_admin) {
     return (

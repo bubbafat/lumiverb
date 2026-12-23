@@ -11,6 +11,7 @@ import { cameFromQuery } from "../lib/cameFrom";
 import { groupAssetsByDate } from "../lib/groupByDate";
 import { buildVirtualRows, buildFixedGridRows } from "../lib/virtualRows";
 import type { VirtualRowKind } from "../lib/virtualRows";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PAGE_SIZE = 200;
 const ROW_GAP = 4;
@@ -193,6 +194,8 @@ export default function PublicProjectPage() {
     },
     [orderedAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
+
+  usePageTitle(project?.name);
 
   if (isProjectLoading) {
     return (
