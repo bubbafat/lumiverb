@@ -115,13 +115,17 @@ struct MenuBarView: View {
     @ViewBuilder
     private var processingSection: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // These lines wrap: with two kinds of work paused, the line names both ends and is wider
+            // than the menu, and a cut-off line hid the second end ("AI and vid…", seen on screen).
             if let status = appState.processing {
                 Text(status.line(readAt: appState.processingReadAt))
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Processing: \(status.line(readAt: appState.processingReadAt))")
                 if let stays = status.staysPausedLine {
                     Text(stays)
                         .font(.caption)
                         .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else if appState.processingError == nil {
                 Text("Processing: reading…")
@@ -131,6 +135,7 @@ struct MenuBarView: View {
                 Text(error)
                     .font(.caption)
                     .foregroundColor(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
 
