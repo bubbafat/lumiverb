@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import SetupPage from "./SetupPage";
 import LoginPage from "./LoginPage";
-import { getApiKey } from "../api/client";
+import { getApiKey, onSignIn } from "../api/client";
 
 const fetchMock = vi.fn();
 
@@ -55,12 +55,19 @@ function fill(email: string, password: string, again: string) {
 
 describe("SetupPage", () => {
   it("makes the first admin, logs them in, and goes on to setting up", async () => {
-    at("/setup");
-    await screen.findByText(/Create your account/);
-    fill(" robert@example.com ", "correct horse battery", "correct horse battery");
-    expect(await screen.findByText("Set up Lumiverb")).toBeTruthy();
-    expect(posted).toEqual({ email: "robert@example.com", password: "correct horse battery" });
-    expect(getApiKey()).toBe("tok-first-admin");
+    const signIns = vi.fn();
+    const stop = onSignIn(signIns);
+    try {
+      at("/setup");
+      await screen.findByText(/Create your account/);
+      fill(" robert@example.com ", "correct horse battery", "correct horse battery");
+      expect(await screen.findByText("Set up Lumiverb")).toBeTruthy();
+      expect(posted).toEqual({ email: "robert@example.com", password: "correct horse battery" });
+      expect(getApiKey()).toBe("tok-first-admin");
+      expect(signIns).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 
   it("on another device says where to finish, with no form", async () => {

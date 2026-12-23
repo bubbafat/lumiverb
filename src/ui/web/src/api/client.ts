@@ -78,6 +78,79 @@ export function setApiKey(token: string): void {
   }
 }
 
+/** Who a token signs in as: its account and person (a JWT's tenant_id and sub), or the token itself when it isn't a
+ * JWT. "" for none. Read, not checked: it only tells this browser's own tokens apart, as a refresh keeps the person
+ * and a sign-in may not. */
+export function personOf(token: string): string {
+  if (!token) return "";
+  const parts = token.split(".");
+  const claims = parts.length === 3 ? parts[1] : "";
+  if (claims) {
+    try {
+      const { sub, tenant_id } = JSON.parse(atob(claims.replace(/-/g, "+").replace(/_/g, "/"))) as {
+        sub?: unknown;
+        tenant_id?: unknown;
+      };
+      if (typeof sub === "string") return `${String(tenant_id ?? "")}/${sub}`;
+    } catch {
+      // not a JWT
+    }
+  }
+  return token;
+}
+
+/** Who this tab's page was loaded for, or signed in as since. */
+let shownFor = personOf(getStoredApiKey());
+
+/** Set while this tab signs out: it's on its way to sign-in, so nothing else reloads it. */
+let signingOut = false;
+
+const signInListeners = new Set<() => void>();
+
+/** Called on each sign-in (the sign-in, join and setup pages): main.tsx lets go of what the tab kept from before. */
+export function onSignIn(listener: () => void): () => void {
+  signInListeners.add(listener);
+  return () => signInListeners.delete(listener);
+}
+
+/** A sign-in's token: stored, and what this tab kept from before (another person's, or a public page's) let go.
+ * A sign-in goes on with navigate(), not a reload, so nothing else would. A refresh's or a password change's token
+ * isn't a sign-in: setApiKey. */
+export function signedIn(token: string): void {
+  setApiKey(token);
+  shownFor = personOf(getStoredApiKey());
+  signingOut = false;
+  for (const listener of signInListeners) listener();
+}
+
+/** While a page is shown (RequireAuth, FollowOtherTabs): when the stored token is someone else's than the page was
+ * loaded for, or none (another tab signed out, or in), the tab reloads, so it shows nothing more of the person it was
+ * for and sends nothing as anyone else. Checked at once, on another tab's change to storage, and on coming back to
+ * this tab (a phone's suspended tab, or the back-forward cache, may have missed the change). A refresh keeps the
+ * person, so changes nothing. */
+export function followOtherTabs(reload: () => void = () => window.location.reload()): () => void {
+  const check = () => {
+    if (!signingOut && personOf(getStoredApiKey()) !== shownFor) reload();
+  };
+  const checkIfShown = () => {
+    if (document.visibilityState === "visible") check();
+  };
+  const checkOnReturn = (event: Event) => {
+    // Back to a page left for sign-in, from the back-forward cache: it isn't on its way out any more.
+    if ((event as PageTransitionEvent).persisted) signingOut = false;
+    check();
+  };
+  window.addEventListener("storage", check);
+  window.addEventListener("pageshow", checkOnReturn);
+  document.addEventListener("visibilitychange", checkIfShown);
+  check();
+  return () => {
+    window.removeEventListener("storage", check);
+    window.removeEventListener("pageshow", checkOnReturn);
+    document.removeEventListener("visibilitychange", checkIfShown);
+  };
+}
+
 export function clearApiKey(): void {
   try {
     localStorage.removeItem(API_KEY_STORAGE_KEY);
@@ -93,57 +166,98 @@ export function getApiKey(): string {
   return getStoredApiKey();
 }
 
-const authHeaders = (): Record<string, string> => {
-  const key = getApiKey();
-  return key ? { Authorization: `Bearer ${key}` } : {};
-};
+/** What a refresh came to. refreshed: its token is stored. refused: the server said no (401), so sign out.
+ * superseded: another token was stored meanwhile, or none (a sign-out): that's left as it is. failed: the server
+ * couldn't be reached (error) or answered with an error of its own (answer); nobody is signed out for that. */
+type Refresh =
+  | { kind: "refreshed"; token: string }
+  | { kind: "refused" | "superseded" }
+  | { kind: "failed"; answer?: Response; error?: unknown };
 
-let _refreshing: Promise<boolean> | null = null;
+let _refreshing: { sent: string; outcome: Promise<Refresh> } | null = null;
 
 /**
- * Attempt to refresh the JWT. Returns true if a new token was obtained.
- * Coalesces concurrent refresh attempts into a single request.
+ * Refresh the token the server refused. Concurrent attempts for the same token share one request.
  */
-async function tryRefresh(): Promise<boolean> {
-  if (_refreshing) return _refreshing;
-  _refreshing = (async () => {
+async function tryRefresh(sent: string): Promise<Refresh> {
+  if (_refreshing?.sent === sent) return _refreshing.outcome;
+  const outcome = (async (): Promise<Refresh> => {
+    let res: Response;
     try {
-      const res = await fetch("/v1/auth/refresh", {
+      res = await fetch("/v1/auth/refresh", {
         method: "POST",
-        headers: authHeaders(),
+        headers: sent ? { Authorization: `Bearer ${sent}` } : {},
       });
-      if (res.ok) {
-        const data = (await res.json()) as { access_token: string };
-        setApiKey(data.access_token);
-        return true;
-      }
-    } catch {
-      // Refresh failed — will fall through to logout
+    } catch (error) {
+      return { kind: "failed", error };
     }
-    return false;
+    if (res.status === 401) return { kind: "refused" };
+    if (!res.ok) return { kind: "failed", answer: res };
+    let token: unknown;
+    try {
+      token = ((await res.json()) as { access_token?: unknown }).access_token;
+    } catch (error) {
+      return { kind: "failed", error };
+    }
+    // Not Lumiverb's answer (a phone network's sign-in page, say): nothing to store, as if it weren't reached.
+    if (typeof token !== "string" || !token) return { kind: "failed", error: new TypeError("Not Lumiverb's answer") };
+    if (getStoredApiKey() !== sent) {
+      // Signed out (or in again) while it was out: keep what's stored, and end the session this one made, which
+      // nothing holds.
+      endSession(token);
+      return { kind: "superseded" };
+    }
+    setApiKey(token);
+    return { kind: "refreshed", token };
   })();
+  const mine = { sent, outcome };
+  _refreshing = mine;
   try {
-    return await _refreshing;
+    return await outcome;
   } finally {
-    _refreshing = null;
+    if (_refreshing === mine) _refreshing = null;
   }
 }
 
-function handleUnauthorized(): void {
-  const stored = getStoredApiKey();
-  if (!stored) return;
-
+/** The server refused this token: forget it and go to sign-in. A token stored since (a refresh in another tab, a
+ * sign-in) is left alone. */
+function handleUnauthorized(token: string): void {
+  if (!token || getStoredApiKey() !== token) return;
   clearApiKey();
   window.location.href = "/login";
 }
 
+/** How long a refused refresh waits for another tab's refresh of the same token to reach this tab (the server takes
+ * each token's refresh once) before signing out. */
+export const REFUSED_RECHECK_MS = 500;
+
+/** How long signing out waits for the server to end the session before going to sign-in anyway. */
+export const LOGOUT_WAIT_MS = 3000;
+
+/** Ask the server to end a token's session (refused from then on). keepalive: the request goes on if the page is
+ * left or reloaded meanwhile. Best-effort: never rejects. */
+function endSession(token: string): Promise<void> {
+  return fetch("/v1/auth/logout", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    keepalive: true,
+  }).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 export async function logout(): Promise<void> {
-  try {
-    await fetch("/v1/auth/logout", { method: "POST", headers: authHeaders() });
-  } catch {
-    // Best-effort — server may be unreachable.
-  }
+  // Forgotten first, so a server that's slow or gone can't keep this browser signed in, and other tabs follow at
+  // once (followOtherTabs). Then the server is asked to end the session, waited for a few seconds at most.
+  const token = getStoredApiKey();
+  signingOut = true;
   clearApiKey();
+  if (token) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([endSession(token), new Promise<void>((done) => (timer = setTimeout(done, LOGOUT_WAIT_MS)))]);
+    clearTimeout(timer);
+  }
   window.location.href = "/login";
 }
 
@@ -170,21 +284,54 @@ export async function authFetch(path: string, init: AuthFetchInit = {}): Promise
       noteFailed(init.method ?? "GET", path, err);
       throw err;
     }
-    sendFailed(getApiKey());
+    // With the token this request went as: one stored since may be someone else's, signed in in another tab.
+    sendFailed(token);
     return res;
   };
   const used = getApiKey();
+  const who = personOf(used);
+  // Another of this person's tokens: one another tab's refresh stored, say. Not someone else's, nor none.
+  const theirs = (token: string) => token !== "" && personOf(token) === who;
   let res = await send(used);
   if (res.status !== 401) return res;
-  // No stored token: nothing to refresh, and nobody to sign out.
-  if (!getApiKey()) return res;
-  const refreshed = await tryRefresh();
-  const stored = getApiKey();
-  if (refreshed || (stored && stored !== used)) {
+  let refused = used;
+  let stored = getApiKey();
+  // Signed out since it was sent: nothing to refresh, and nobody to sign out. Someone else signed in: their token
+  // isn't for this request, and their session is fine.
+  if (!theirs(stored)) return res;
+  if (stored !== refused) {
+    // Refreshed elsewhere meanwhile: try that token before refreshing anything, as a refresh would use it up.
     res = await send(stored);
     if (res.status !== 401) return res;
+    refused = stored;
+    if (!theirs(getApiKey())) return res;
   }
-  handleUnauthorized();
+  const refresh = await tryRefresh(refused);
+  stored = getApiKey();
+  if (refresh.kind === "refused" && stored === refused) {
+    await new Promise((done) => setTimeout(done, REFUSED_RECHECK_MS));
+    stored = getApiKey();
+  }
+  const retryWith =
+    refresh.kind === "refreshed"
+      ? stored === refresh.token
+        ? stored
+        : ""
+      : stored !== refused && theirs(stored)
+        ? stored
+        : "";
+  if (retryWith) {
+    res = await send(retryWith);
+    if (res.status === 401) handleUnauthorized(retryWith);
+    return res;
+  }
+  if (refresh.kind === "failed") {
+    // Couldn't refresh just now: nobody is signed out, and the next request tries again. Each caller sharing the
+    // refresh gets its own copy of the answer to read.
+    if (refresh.answer) return refresh.answer.clone();
+    throw refresh.error;
+  }
+  handleUnauthorized(refused);
   return res;
 }
 
@@ -1936,11 +2083,15 @@ export async function changePassword(
   next: string,
   endApiKeys = false,
 ): Promise<{ api_keys_revoked: number }> {
+  const who = personOf(getStoredApiKey());
   const changed = await apiFetch<{ access_token: string; api_keys_revoked: number }>("/me/password", {
     method: "POST",
     body: { current_password: current, new_password: next, ...(endApiKeys ? { end_api_keys: true } : {}) },
   });
-  setApiKey(changed.access_token);
+  const stored = getStoredApiKey();
+  if (stored && personOf(stored) === who) setApiKey(changed.access_token);
+  // Signed out (or someone else signed in) while it was out: don't sign back in, and end the session it made.
+  else endSession(changed.access_token);
   return { api_keys_revoked: changed.api_keys_revoked };
 }
 

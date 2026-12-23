@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { FormEvent } from "react";
-import { setApiKey } from "../api/client";
+import { signedIn } from "../api/client";
 
 /** As for any user (the server checks it too). */
 const MIN_PASSWORD_LENGTH = 12;
@@ -46,7 +46,7 @@ export default function JoinPage() {
       });
       if (res.ok) {
         const data = (await res.json()) as { access_token: string };
-        setApiKey(data.access_token);
+        signedIn(data.access_token);
         navigate("/", { replace: true });
         return;
       }

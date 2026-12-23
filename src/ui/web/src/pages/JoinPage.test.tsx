@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import JoinPage from "./JoinPage";
-import { getApiKey } from "../api/client";
+import { getApiKey, onSignIn } from "../api/client";
 
 const fetchMock = vi.fn();
 
@@ -48,11 +48,18 @@ function fill(password: string, again: string) {
 
 describe("JoinPage", () => {
   it("sets their password from the link and signs them in", async () => {
-    at("/join?token=tok-from-the-link");
-    fill("correct horse battery", "correct horse battery");
-    expect(await screen.findByText("Libraries")).toBeTruthy();
-    expect(posted).toEqual({ token: "tok-from-the-link", password: "correct horse battery" });
-    expect(getApiKey()).toBe("tok-new-person");
+    const signIns = vi.fn();
+    const stop = onSignIn(signIns);
+    try {
+      at("/join?token=tok-from-the-link");
+      fill("correct horse battery", "correct horse battery");
+      expect(await screen.findByText("Libraries")).toBeTruthy();
+      expect(posted).toEqual({ token: "tok-from-the-link", password: "correct horse battery" });
+      expect(getApiKey()).toBe("tok-new-person");
+      expect(signIns).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 
   it("checks the password before sending it", async () => {

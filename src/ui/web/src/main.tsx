@@ -1,5 +1,4 @@
 import { StrictMode } from "react";
-import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
@@ -41,7 +40,8 @@ import SecuritySection from "./pages/settings/SecuritySection";
 import ApiKeysSection from "./pages/settings/ApiKeysSection";
 import DevicesSection from "./pages/settings/DevicesSection";
 import PluginsSection from "./pages/settings/PluginsSection";
-import { getApiKey } from "./api/client";
+import { onSignIn } from "./api/client";
+import RequireAuth, { FollowOtherTabs } from "./components/RequireAuth";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -53,21 +53,9 @@ const queryClient = new QueryClient({
   },
 });
 
-function RequireAuth({ children }: { children: ReactElement }) {
-  const location = useLocation();
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    return (
-      <Navigate
-        to={`/login?next=${encodeURIComponent(
-          `${location.pathname}${location.search}`,
-        )}`}
-        replace
-      />
-    );
-  }
-  return children;
-}
+// A sign-in starts afresh: nothing kept from a public page or another person's session. (A page that needs signing
+// in also follows other tabs: RequireAuth.)
+onSignIn(() => queryClient.clear());
 
 /** Pre-rename URLs (/collections, /public/collections) — keep old links working. */
 function LegacyProjectRedirect({ base }: { base: string }) {
@@ -82,7 +70,7 @@ createRoot(document.getElementById("root")!).render(
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
-            <Route path="/public/projects/:projectId" element={<PublicProjectPage />} />
+            <Route path="/public/projects/:projectId" element={<FollowOtherTabs><PublicProjectPage /></FollowOtherTabs>} />
             <Route
               path="/public/collections/:projectId"
               element={<LegacyProjectRedirect base="/public/projects" />}
@@ -93,7 +81,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/join" element={<JoinPage />} />
             <Route path="/" element={<AppShell />}>
-              <Route path="libraries/:libraryId/browse" element={<BrowsePage />} />
+              <Route path="libraries/:libraryId/browse" element={<FollowOtherTabs><BrowsePage /></FollowOtherTabs>} />
               <Route
                 index
                 element={<RequireAuth>{<LibrariesPage />}</RequireAuth>}
