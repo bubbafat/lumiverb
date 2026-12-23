@@ -76,3 +76,28 @@ def test_both_ways_of_searching_by_picture_share_one_count_per_address(searched)
     assert refused.value.status_code == 429
     assert search_by_vector(_body(picture=True), _request("198.51.100.4"), session=None) == "found", \
         "another address has its own count"
+
+
+def test_a_picture_that_isnt_one_is_counted_too(searched) -> None:
+    """As on search-by-image, whose dependency counts before the body is read: decoding it is work too."""
+    from src.server.api import rate_limit
+    from src.server.api.errors import ApiError
+    from src.server.api.routers.similarity import VectorSimilarityRequest, search_by_vector
+
+    body = VectorSimilarityRequest(library_id="lib_1", vector=[0.1], model_id="apple_vision",
+                                   model_version="feature_print_v1", image_b64="not base64!")
+    with pytest.raises(ApiError):
+        search_by_vector(body, _request(), session=None)
+    assert sum(len(hits) for hits in rate_limit.image_search_limiter._hits.values()) == 1
+    assert searched == []
+
+
+def test_fastapi_hands_the_route_its_request() -> None:
+    """What the tests above pass by hand, FastAPI passes: the route's request parameter is the request."""
+    from fastapi.routing import APIRoute
+
+    from src.server.api.routers import similarity
+
+    route = next(r for r in similarity.router.routes
+                 if isinstance(r, APIRoute) and r.path == "/v1/similar/search-by-vector")
+    assert route.dependant.request_param_name == "request"
