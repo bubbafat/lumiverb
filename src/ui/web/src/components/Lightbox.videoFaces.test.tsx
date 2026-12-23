@@ -8,6 +8,7 @@ import type { AssetPageItem } from "../api/types";
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
   getCurrentUser: vi.fn(async () => ({ role: "editor" })),
+  listLibraries: vi.fn(async () => [{ library_id: "lib_1", name: "Trips", role: "editor" }]),
   getAsset: vi.fn(async (id: string) => ({
     asset_id: id, library_id: "", rel_path: "party.mov", media_type: "video", status: "active",
     proxy_key: null, thumbnail_key: null, width: 1920, height: 1080, file_size: null, content_hash: null,

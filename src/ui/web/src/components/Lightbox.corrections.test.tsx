@@ -10,6 +10,7 @@ let finishSave: () => void = () => {};
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
   getCurrentUser: vi.fn(async () => ({ role: "editor" })),
+  listLibraries: vi.fn(async () => [{ library_id: "lib_1", name: "Trips", role: "editor" }]),
   getAsset: vi.fn(async (id: string) => ({
     asset_id: id, library_id: "", rel_path: `${id}.jpg`, media_type: "image", status: "active",
     proxy_key: null, thumbnail_key: null, width: 100, height: 100, file_size: null, content_hash: null,

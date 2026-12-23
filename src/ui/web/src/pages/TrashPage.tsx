@@ -13,7 +13,7 @@ import {
 import { HiddenClipGrid } from "../components/HiddenClipGrid";
 import { Modal } from "../components/Modal";
 import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
-import { useCanEdit, useRole } from "../lib/useCanEdit";
+import { useCanEditClips, useRole } from "../lib/useCanEdit";
 import { deletedForGoodOn, shortDate } from "../lib/format";
 
 /** Clips a person moved to the trash: restorable until they're deleted for good
@@ -22,7 +22,7 @@ export default function TrashPage() {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const libraryId = params.get("library") ?? undefined;
-  const canEdit = useCanEdit();
+  const canEdit = useCanEditClips(libraryId);
   const isAdmin = useRole() === "admin";
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);

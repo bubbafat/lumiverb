@@ -6,7 +6,7 @@ import { LocationRow } from "./LocationRow";
 import { PluginFactsSection } from "./PluginFactsSection";
 import { CorrectableTags, CorrectableText } from "./CorrectableFields";
 import { NoTranscript, TranscriptActions } from "./TranscriptActions";
-import { useCanEdit } from "../lib/useCanEdit";
+import { useCanEditClips } from "../lib/useCanEdit";
 import TranscriptViewer from "./TranscriptViewer";
 import VideoPlayer from "./VideoPlayer";
 import { useLocalStorage } from "../lib/useLocalStorage";
@@ -421,7 +421,8 @@ export function Lightbox({
 
   // Editors write a description, the text in an image or tags: the one copy,
   // which the machine never replaces (Robert, Oct 9).
-  const canCorrect = useCanEdit(!isPublic) && !isPublic;
+  // The clip's own library decides, even on a page across libraries: a role there can differ from the account's.
+  const canCorrect = useCanEditClips(detail?.library_id || libraryId, !isPublic) && !isPublic;
   const correctionClient = useQueryClient();
   // The clip rides with each save: a save that returns after moving on
   // refreshes the clip it changed, not the one shown by then.
@@ -1802,7 +1803,7 @@ export function Lightbox({
                 </>
               )}
 
-              {(onArchive || onTrash) && (
+              {canCorrect && (onArchive || onTrash) && (
                 <>
                   <hr className="border-gray-700" />
                   <div className="flex gap-2">
