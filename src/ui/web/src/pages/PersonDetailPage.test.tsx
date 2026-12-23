@@ -54,8 +54,7 @@ afterEach(() => {
   role = "viewer";
 });
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/people/per_1"]}>
@@ -119,9 +118,13 @@ describe("PersonDetailPage's lightbox, with more photos than one page", () => {
   const dog = { face_id: "f_dog", asset_id: "ast_dog", bounding_box: null, detection_confidence: 0.9, rel_path: "dog.jpg",
     media_type: "image", frame_ms: null, seen_ms: null };
   let asked: (string | null)[];
+  // While set, a request for the first page of faces waits for it to be called.
+  let hold: Promise<void> | null;
 
   beforeEach(() => {
     asked = [];
+    hold = null;
+    delete shown.props;
     // The grid's own loader never sees the end of the page, so only the lightbox asks for more.
     vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
     const rest = fetchMock.getMockImplementation()!;
@@ -130,6 +133,7 @@ describe("PersonDetailPage's lightbox, with more photos than one page", () => {
       if (u.pathname.endsWith("/people/per_1/faces")) {
         const after = u.searchParams.get("after");
         asked.push(after);
+        if (!after && hold) await hold;
         return new Response(JSON.stringify(after === "p2" ? { items: [dog], next_cursor: null } : { items: faces, next_cursor: "p2" }));
       }
       return rest(url, init);
@@ -150,11 +154,43 @@ describe("PersonDetailPage's lightbox, with more photos than one page", () => {
     expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_dog", media_type: "image", startAt: undefined });
   });
 
-  it("asks for the next page before the end is reached", async () => {
+  it("asks for the next page 20 clips before the end, not sooner", async () => {
+    const photos = Array.from({ length: 25 }, (_, n) => ({ ...dog, face_id: `f_${n}`, asset_id: `ast_${n}`, rel_path: `${n}.jpg` }));
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.endsWith("/people/per_1/faces") && !u.searchParams.get("after")) {
+        asked.push(null);
+        return new Response(JSON.stringify({ items: photos, next_cursor: "p2" }));
+      }
+      return rest(url, init);
+    });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Open beach.jpg" }));
-    act(() => shown.props!.onNavigate(1));
-    expect(opened[opened.length - 1].asset_id).toBe("ast_video");
+    fireEvent.click(await screen.findByRole("button", { name: "Open 0.jpg" }));
+    act(() => shown.props!.onNavigate(4)); // 21 from the end
+    expect(opened[opened.length - 1].asset_id).toBe("ast_4");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual([null]);
+    act(() => shown.props!.onNavigate(5)); // 20 from the end
+    expect(opened[opened.length - 1].asset_id).toBe("ast_5");
     await waitFor(() => expect(asked).toEqual([null, "p2"]));
+  });
+
+  it("waits for the faces fetched again (after a tag) before asking for the next page", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderPage(client);
+    fireEvent.click(await screen.findByRole("button", { name: "Play party.mov" }));
+    let release!: () => void;
+    hold = new Promise((r) => { release = r; });
+    act(() => { void client.invalidateQueries({ queryKey: ["person-faces"] }); });
+    await waitFor(() => expect(asked).toEqual([null, null]));
+    act(() => shown.props!.onNavigate(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual([null, null]);
+    hold = null;
+    release();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    act(() => shown.props!.onNavigate(2));
+    await waitFor(() => expect(asked).toEqual([null, null, "p2"]));
   });
 });

@@ -195,6 +195,9 @@ export default function PersonDetailPage() {
   // One tile a clip: a video they're seen in many times is one video.
   const clips = useMemo(() => personClips(faces), [faces]);
   const lightboxAssets: AssetPageItem[] = useMemo(() => clips.map((c) => clipOfFace(c.face)), [clips]);
+  // Read while drawing, not only in the lightbox's onNavigate: the page then draws again when it changes, so
+  // onNavigate sees it as it is.
+  const facesFetching = facesQuery.isFetching;
 
   if (personQuery.isLoading) {
     return (
@@ -404,8 +407,9 @@ export default function PersonDetailPage() {
           onClose={() => setLightboxIndex(null)}
           onNavigate={(i) => {
             // Near the end of what's loaded, the next page. A clip that isn't loaded yet isn't stepped to: Next
-            // waits for it, as on a project's page, instead of closing the lightbox.
-            if (facesQuery.hasNextPage && !facesQuery.isFetchingNextPage && i >= lightboxAssets.length - 20) {
+            // waits for it, as on a project's page, instead of closing the lightbox. Not while the faces are being
+            // fetched again (after a tag): asking for a page then would cancel that and keep the old list.
+            if (facesQuery.hasNextPage && !facesFetching && i >= lightboxAssets.length - 20) {
               void facesQuery.fetchNextPage();
             }
             if (!lightboxAssets[i]) return;
