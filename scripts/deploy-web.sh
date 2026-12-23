@@ -239,6 +239,8 @@ cd "$APP_DIR"
 # ---------------------------------------------------------------------------
 step "Building web UI"
 
+# A build root ran (an older script, or a build with sudo) left folders the service user can't move: its first.
+chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"
 # As update-web.sh builds it: beside the live build, then switched to, so a rerun here never empties the site.
 as_svc bash "$APP_DIR/scripts/build-web.sh"
 ok "Web UI built"

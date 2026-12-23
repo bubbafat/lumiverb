@@ -115,6 +115,8 @@ fi
 
 # ---------------------------------------------------------------------------
 step "Rebuilding web UI"
+# A build root ran (an older script, or a build with sudo) left folders the service user can't move: its first.
+chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"
 # Beside the live build, then switched to in one step: a visitor never meets an empty folder (build-web.sh).
 as_svc bash "$APP_DIR/scripts/build-web.sh"
 ok "Web UI built"

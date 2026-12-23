@@ -19,6 +19,11 @@ fail() { echo "build-web.sh: $1" >&2; exit 1; }
 
 cd "$(dirname "$0")/../src/ui/web"
 
+# One build at a time: two would both pick the slot not served, and the second would empty it once it was.
+mkdir -p builds
+exec 9>builds/.lock
+flock -n 9 || fail "another web build is running (it holds src/ui/web/builds/.lock)"
+
 live=""
 if [[ -L dist ]]; then
   live="$(basename "$(readlink dist)")"

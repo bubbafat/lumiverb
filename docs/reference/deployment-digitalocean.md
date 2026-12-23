@@ -238,7 +238,13 @@ sudo -u lumiverb bash scripts/build-web.sh
 ```
 
 nginx serves `src/ui/web/dist`, a link to the live build in `src/ui/web/builds/`. The script builds beside it and then
-moves the link, so visitors never meet an empty folder.
+moves the link, so visitors never meet an empty folder. The build before stays in the other slot until the next build;
+to serve it again (here `b`; `readlink src/ui/web/dist` names the live one):
+
+```bash
+cd /opt/lumiverb/src/ui/web
+sudo -u lumiverb ln -sfn builds/b dist.next && sudo -u lumiverb mv -T dist.next dist
+```
 
 Preferred production flow: build in CI, deploy artifact. Building on the Droplet is acceptable for manual deployments.
 

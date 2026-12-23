@@ -2232,6 +2232,29 @@ def test_a_web_build_gets_past_what_a_stopped_one_left(tmp_path):
     assert (web / "dist" / "index.html").read_text() == "three\n"
 
 
+def test_one_web_build_at_a_time(tmp_path):
+    import fcntl
+    web = _web_checkout(tmp_path)
+    assert _build_web(tmp_path, "one").returncode == 0
+    with open(web / "builds" / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # another build is running
+        out = _build_web(tmp_path, "two")
+    assert out.returncode != 0 and "another web build is running" in out.stderr
+    assert os.readlink(web / "dist") == "builds/a" and not (web / "builds" / "b").exists()
+
+
+def test_a_web_build_never_goes_into_the_folder_being_served(tmp_path):
+    # dist reached builds/a through another link: its name says nothing, where it leads does.
+    web = _web_checkout(tmp_path)
+    (web / "builds" / "a").mkdir(parents=True)
+    (web / "builds" / "a" / "index.html").write_text("live\n")
+    (web / "elsewhere").symlink_to("builds/a")
+    (web / "dist").symlink_to("elsewhere")
+    out = _build_web(tmp_path, "x")
+    assert out.returncode != 0 and "not building into the folder being served" in out.stderr
+    assert (web / "dist" / "index.html").read_text() == "live\n"
+
+
 def test_root_doesnt_build_the_web_ui(tmp_path):
     # Root's builds would leave folders the service user can't replace; update-web.sh runs it as the service user.
     web = _web_checkout(tmp_path)
@@ -2244,6 +2267,9 @@ def test_deploy_and_update_build_the_web_ui_the_same_way_as_the_service_user():
     for name in ("deploy-web.sh", "update-web.sh"):
         text = SCRIPTS[name].read_text()
         assert text.count('as_svc bash "$APP_DIR/scripts/build-web.sh"') == 1, name
+        # What a build root ran left there is the service user's first, or it can't move the old dist folder.
+        chown = 'chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"\n'
+        assert text.index(chown) < text.index('as_svc bash "$APP_DIR/scripts/build-web.sh"'), name
         assert "npm run build" not in text.replace("#   2. npm ci + npm run build", ""), name
     # build-web.sh's words for the build reach `vite build` only while it's the last command of the build script.
     import json
