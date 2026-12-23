@@ -223,10 +223,11 @@ export default function ProjectDetailPage() {
     [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
 
-  // The project, its clips and the list, as they are now: after a change, or one that may have happened.
-  const refreshProject = () => {
-    queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-    queryClient.invalidateQueries({ queryKey: ["project-assets", projectId] });
+  // The project (this page's, unless another is named), its clips and the list, as they are now: after a change, or
+  // one that may have happened.
+  const refreshProject = (id = projectId) => {
+    queryClient.invalidateQueries({ queryKey: ["project", id] });
+    queryClient.invalidateQueries({ queryKey: ["project-assets", id] });
     queryClient.invalidateQueries({ queryKey: ["projects"] });
   };
 
@@ -234,15 +235,23 @@ export default function ProjectDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (body: Parameters<typeof updateProject>[1]) =>
       updateProject(projectId!, body),
-    onMutate: () => setSettingsError(""),
-    onSuccess: (saved) => {
-      // Its settings close, unless the page has moved to another project since. What's fetched again is the saved
-      // one's, by its id, for the same reason.
+    // The project it saves, to tell later whether the page still shows it.
+    onMutate: () => {
+      setSettingsError("");
+      return { savedFor: projectId };
+    },
+    onSuccess: async (saved) => {
+      // Its settings close, unless the page has moved to another project since.
       if (saved.project_id === projectId) {
         setSettingsOpen(false);
         setSettingsError("");
       }
-      queryClient.invalidateQueries({ queryKey: ["project", saved.project_id] });
+      // The saved project is the project now: kept at once, so settings opened again straight after show it, and
+      // not fetched again, which could bring back the one before. A read still on its way may have started before
+      // the save: called off first, or it would put the old one back. By the saved one's id: the page may show
+      // another.
+      await queryClient.cancelQueries({ queryKey: ["project", saved.project_id] });
+      queryClient.setQueryData(["project", saved.project_id], saved);
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       // The clips come in the project's sort: fetched again unless those here came in the saved one and none are on
       // their way (they may come in another).
@@ -252,7 +261,13 @@ export default function ProjectDetailPage() {
         queryClient.invalidateQueries({ queryKey: clips });
       }
     },
-    onError: (err: unknown) => {
+    // A failed save's words go to its own project's settings. It may have been saved all the same (the answer lost
+    // on the way), so its project is read again: if the page has moved on, when it's shown again.
+    onError: (err: unknown, _body, context) => {
+      if (context && context.savedFor !== projectId) {
+        refreshProject(context.savedFor);
+        return;
+      }
       setSettingsError(actionFailure("save the settings", err));
       refreshProject();
     },

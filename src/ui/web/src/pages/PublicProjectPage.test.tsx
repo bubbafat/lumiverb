@@ -14,11 +14,14 @@ vi.mock("../api/useAuthenticatedImage", () => ({
 
 // jsdom has no layout: give every element a size and a ResizeObserver that
 // reports it, so the grid can measure itself the way a browser would.
+/** The grid's width the observer reports: wider than 700 lays rows out by their pictures' shapes, narrower in fixed
+ * columns. */
+let gridWidth = 800;
 class FakeResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
   observe(target: Element) {
     this.cb(
-      [{ target, contentRect: { width: 800, height: 800 } } as unknown as ResizeObserverEntry],
+      [{ target, contentRect: { width: gridWidth, height: 800 } } as unknown as ResizeObserverEntry],
       this as unknown as ResizeObserver,
     );
   }
@@ -33,6 +36,7 @@ function asset(id: string) {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  gridWidth = 800;
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
@@ -255,6 +259,14 @@ describe("PublicProjectPage's grid follows its clips' sort", () => {
     expect(container.querySelector('[style*="translateY(0px)"]')?.querySelector("img")).toBeTruthy();  // no blank header
     expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
     expect(screen.queryByText("Friday, May 1, 2026")).toBeNull();
+  });
+
+  it("shows a manual project with no blank header on a narrow screen too", async () => {
+    gridWidth = 390; // a phone's: fixed columns
+    sortedBy("manual");
+    const { container } = renderPage();
+    await waitFor(() => expect(thumbs(container)).toHaveLength(2));
+    expect(container.querySelector('[style*="translateY(0px)"]')?.querySelector("img")).toBeTruthy();
   });
 
   it("shows a project sorted by date taken by day, oldest day first", async () => {

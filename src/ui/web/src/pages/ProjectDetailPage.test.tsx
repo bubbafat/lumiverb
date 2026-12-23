@@ -41,11 +41,14 @@ const baseProject = {
   status: "active",
   };
 
+/** The grid's width the observer reports: wider than 700 lays rows out by their pictures' shapes, narrower in fixed
+ * columns. */
+let gridWidth = 800;
 class FakeResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
   observe(target: Element) {
     this.cb(
-      [{ target, contentRect: { width: 800, height: 800 } } as unknown as ResizeObserverEntry],
+      [{ target, contentRect: { width: gridWidth, height: 800 } } as unknown as ResizeObserverEntry],
       this as unknown as ResizeObserver,
     );
   }
@@ -54,6 +57,7 @@ class FakeResizeObserver {
 }
 
 beforeEach(() => {
+  gridWidth = 800;
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
@@ -285,6 +289,14 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     expect(screen.queryByText("Friday, May 1, 2026")).toBeNull();
   });
 
+  it("shows a manual project with no blank header on a narrow screen too", async () => {
+    gridWidth = 390; // a phone's: fixed columns
+    clipsOnTwoDays();
+    const { container } = renderPage();
+    await screen.findByAltText("camB.mov");
+    expect(topRow(container)?.querySelector("img")).toBeTruthy();
+  });
+
   it("shows a project added to over time as one grid too", async () => {
     clipsOnTwoDays("added_at");
     withProject({ sort_order: "added_at" });
@@ -340,26 +352,58 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     await screen.findByText("Second");
     await waitFor(() => expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1));
     finish({ ...baseProject, sort_order: "taken_at" });
-    // Its own project and clips are read again when it's shown again; the one shown now is left alone.
-    await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
-    expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true);
+    await waitFor(() => expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at"));
+    expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true); // read again when shown
     await new Promise((r) => setTimeout(r, 20)); // a refetch would have started by now
     expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1);
     expect(client.getQueryData<{ name: string }>(["project", "prj_2"])?.name).toBe("Second");
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy(); // the settings open here stay open
   });
 
+  it("keeps a failed save's words to its own project when the page has moved to another meanwhile", async () => {
+    const start = api.listProjectAssets.mock.calls.length; // calls from tests before this one stay
+    let fail: (err: unknown) => void = () => {};
+    api.updateProject.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
+    api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
+    function Other() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate("/projects/prj_2")}>Other project</button>;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ScrollContainerContext.Provider value={document.createElement("div")}>
+          <MemoryRouter initialEntries={["/projects/prj_1"]}>
+            <Routes>
+              <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
+            </Routes>
+          </MemoryRouter>
+        </ScrollContainerContext.Provider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1));
+    fail(new TypeError("Failed to fetch"));
+    // Its own project is read again when shown, for the save may have landed; the one shown now is left alone.
+    await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
+    expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/save the settings/)).toBeNull();
+    expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  });
+
   it("keeps the saved project when a read of it that started before the save comes back after", async () => {
     let late: (project: unknown) => void = () => {};
     let reads = 0;
-    let held = "manual";
-    api.updateProject.mockImplementation(async (_id: string, body: Record<string, unknown>) => {
-      held = String(body.sort_order ?? held);
-      return { ...baseProject, ...body };
-    });
-    api.getProject.mockImplementation(() => (++reads === 2
-      ? new Promise((r) => { late = r; })
-      : Promise.resolve({ ...baseProject, sort_order: held })));
+    api.getProject.mockImplementation(() => (++reads === 1
+      ? Promise.resolve(baseProject)
+      : new Promise((r) => { late = r; })));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
@@ -420,10 +464,20 @@ describe("ProjectDetailPage's sort", () => {
     await waitFor(() => expect(api.listProjectAssets.mock.calls.length).toBeGreaterThan(asked));
   });
 
-  it("shows the new sort once its clips come in it", async () => {
+  it("shows the new sort once its clips come in it, without fetching the saved project again", async () => {
+    const projectAsked = api.getProject.mock.calls.length;
     await saveSettings(() =>
       fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
     expect(await screen.findByText("Thursday, April 9, 2026")).toBeTruthy();
+    expect(api.getProject.mock.calls.length).toBe(projectAsked + 1); // the page's first load only
+  });
+
+  it("shows the saved settings when they're opened again straight after", async () => {
+    await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
+    api.getProject.mockImplementation(() => new Promise(() => {})); // a read now would never come back
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect((screen.getByLabelText("Sort order") as HTMLSelectElement).value).toBe("taken_at");
   });
 
   it("fetches the clips again on a rename when they came in an older sort than the project's", async () => {
