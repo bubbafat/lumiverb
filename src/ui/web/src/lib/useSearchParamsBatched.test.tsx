@@ -132,6 +132,18 @@ describe("useSearchParamsBatched", () => {
     expect(shown()).toBe("?f=media:video&f=iso:100");
   });
 
+  it("forgets what it wrote once the address moves on before the page draws it", async () => {
+    open("/?f=media:photo");
+    await act(async () => {
+      setFilter(grabbed, "media", "video");
+      await Promise.resolve();  // written, not drawn yet...
+      await Promise.resolve();
+      window.history.pushState(null, "", "/elsewhere?f=media:photo");  // ...and the address moves on
+      setFilter(grabbed, "iso", "100");
+    });
+    expect(shown()).not.toContain("media:video");
+  });
+
   it("writes nothing when the same click leaves for another page", async () => {
     open("/?f=media:photo");
     await click("video then leave");

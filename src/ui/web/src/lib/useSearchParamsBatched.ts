@@ -24,16 +24,23 @@ type Batch = { next: URLSearchParams; options: NavigateOptions; replace: boolean
  * was written, not from the address the last render had. A click that also
  * leaves for another page writes nothing here: the new page's address stays.
  */
+// A write is settled once a render has its address, or the address has moved
+// on (Back, a link) before then.
+function settled(written: { params: URLSearchParams; href: string }, rendered: URLSearchParams): boolean {
+  return rendered.toString() === written.params.toString() || window.location.href !== written.href;
+}
+
 export function useSearchParamsBatched(): [URLSearchParams, SetURLSearchParams] {
   const [searchParams, setSearchParams] = useSearchParams();
   const latest = useRef({ searchParams, setSearchParams });
-  // What the last batch wrote, until a render has the address it left.
-  const written = useRef<{ params: URLSearchParams; over: URLSearchParams } | null>(null);
-  if (written.current && written.current.over !== searchParams) written.current = null;
+  // What the last batch wrote, until a render has it or the address moves on.
+  const written = useRef<{ params: URLSearchParams; href: string } | null>(null);
+  if (written.current && settled(written.current, searchParams)) written.current = null;
   latest.current = { searchParams, setSearchParams };
   const pending = useRef<Batch | null>(null);
 
   const set = useCallback<SetURLSearchParams>((nextInit, navigateOptions) => {
+    if (written.current && settled(written.current, latest.current.searchParams)) written.current = null;
     const base = pending.current?.next ?? written.current?.params ?? latest.current.searchParams;
     // Worked out before anything is queued: a change that throws leaves nothing to write.
     const next = createSearchParams(typeof nextInit === "function" ? nextInit(new URLSearchParams(base)) : nextInit);
@@ -45,8 +52,8 @@ export function useSearchParamsBatched(): [URLSearchParams, SetURLSearchParams] 
         const done = pending.current;
         pending.current = null;
         if (!done || window.location.href !== done.from) return;
-        written.current = { params: done.next, over: latest.current.searchParams };
         latest.current.setSearchParams(done.next, { ...done.options, replace: done.replace });
+        written.current = { params: done.next, href: window.location.href };
       });
     } else {
       batch.next = next;
