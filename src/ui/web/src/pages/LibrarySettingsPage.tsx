@@ -317,15 +317,9 @@ export default function LibrarySettingsPage() {
     enabled: !!libraryId && edits,
   });
 
-  const invalidateAll = () => {
-    void queryClient.invalidateQueries({ queryKey: ["library-filters", libraryId] });
-    // Every grid and its facets, not just this library's: a grid across libraries holds its clips too. Only those on
-    // screen refetch now; the rest when next shown.
-    void queryClient.invalidateQueries({ queryKey: ["unified-query"] });
-    void queryClient.invalidateQueries({ queryKey: ["filtered-facets"] });
-    void queryClient.invalidateQueries({ queryKey: ["directories"] });
-    void queryClient.invalidateQueries({ queryKey: ["library-revision", libraryId] });
-  };
+  // A filter acts on what the library's next scan reads, so adding or removing one changes no listing: only the
+  // filters are fetched again.
+  const refreshFilters = () => void queryClient.invalidateQueries({ queryKey: ["library-filters", libraryId] });
 
   const clearExcludeParam = () => {
     if (excludeParam) {
@@ -343,7 +337,7 @@ export default function LibrarySettingsPage() {
       addLibraryFilter(libraryId!, "include", pattern),
     onSuccess: () => {
       setIncludeAddError(null);
-      invalidateAll();
+      refreshFilters();
     },
     onError: (err: ApiError) => setIncludeAddError(err.message),
   });
@@ -352,18 +346,17 @@ export default function LibrarySettingsPage() {
   const addExcludeMutation = useMutation({
     mutationFn: ({ pattern, trashMatching, removeFromProjects }: ExcludeVars) =>
       addLibraryFilter(libraryId!, "exclude", pattern, trashMatching, removeFromProjects ?? false),
-    onSuccess: (added, { trashMatching, removeFromProjects }) => {
+    onSuccess: (added, { trashMatching }) => {
       setExcludeAddError(null);
       setProjectsAsk(null);
       clearExcludeParam();
-      invalidateAll();
       if (trashMatching && added.trashed_count) {
-        // The clips it matched went to the trash, and out of their projects when that was asked.
-        void queryClient.invalidateQueries({ queryKey: ["trash"] });
-        if (removeFromProjects) {
-          void queryClient.invalidateQueries({ queryKey: ["projects"] });
-          void queryClient.invalidateQueries({ queryKey: ["project-assets"] });
-        }
+        // The clips it matched went to the trash: everything that may show them is fetched again (grids, best
+        // matches, Similar, a library's cover, the trash, projects), as when clips are trashed from the grid. Only
+        // what's on screen refetches now; the rest when next shown.
+        void queryClient.invalidateQueries();
+      } else {
+        refreshFilters();
       }
     },
     onError: (err: ApiError, vars) => {
@@ -378,7 +371,7 @@ export default function LibrarySettingsPage() {
   const deleteMutation = useMutation({
     mutationFn: (filterId: string) =>
       deleteLibraryFilter(libraryId!, filterId),
-    onSuccess: () => invalidateAll(),
+    onSuccess: () => refreshFilters(),
   });
 
   return (
