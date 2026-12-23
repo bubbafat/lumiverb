@@ -1,6 +1,6 @@
 import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useMutationState, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   getProject,
@@ -87,10 +87,13 @@ export default function ProjectDetailPage() {
     setSettingsError("");
   }
   // The project on screen, for a save or trash that comes back after the page has moved to another: set as soon as
-  // React has put a new one on screen, before any answer can be read.
+  // React has put a new one on screen, before any answer can be read, and none once the page has gone.
   const shownProjectId = useRef(projectId);
   useLayoutEffect(() => {
     shownProjectId.current = projectId;
+    return () => {
+      shownProjectId.current = undefined;
+    };
   }, [projectId]);
 
 
@@ -247,6 +250,7 @@ export default function ProjectDetailPage() {
 
   // Settings mutations
   const updateMutation = useMutation({
+    mutationKey: ["project-save"],
     // To the project it was started for, which the page may have left by the time it comes back.
     mutationFn: ({ id, body }: { id: string; body: Parameters<typeof updateProject>[1] }) => updateProject(id, body),
     onMutate: () => setSettingsError(""),
@@ -282,18 +286,28 @@ export default function ProjectDetailPage() {
 
   // To the trash, then to the list, which offers an undo. A failure is said in the settings, where it was asked.
   const trashMutation = useMutation({
-    // The project it was started for, as the save: the page goes to the list after it only if it still shows it.
+    mutationKey: ["project-trash"],
+    // The project it was started for, as the save: the page goes to the list after it only if it still shows it;
+    // if not, that project is read again when it's shown (it'll be gone).
     mutationFn: (trashed: ProjectItem) => trashProject(trashed.project_id),
     onMutate: () => setSettingsError(""),
     onSuccess: (_answer, trashed) => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      if (trashed.project_id === shownProjectId.current) navigate("/projects", { state: { justTrashed: trashed } });
+      if (trashed.project_id === shownProjectId.current) {
+        queryClient.invalidateQueries({ queryKey: ["projects"] });
+        navigate("/projects", { state: { justTrashed: trashed } });
+      } else {
+        refreshProject(trashed.project_id);
+      }
     },
     onError: (err: unknown, trashed) => {
       // Not there any more: an earlier try went through after all (or another tab did it), so it's in the trash.
       if (err instanceof ApiError && err.status === 404 && err.code === "not_found") {
-        queryClient.invalidateQueries({ queryKey: ["projects"] });
-        if (trashed.project_id === shownProjectId.current) navigate("/projects", { state: { justTrashed: trashed } });
+        if (trashed.project_id === shownProjectId.current) {
+          queryClient.invalidateQueries({ queryKey: ["projects"] });
+          navigate("/projects", { state: { justTrashed: trashed } });
+        } else {
+          refreshProject(trashed.project_id);
+        }
         return;
       }
       refreshProject(trashed.project_id);
@@ -325,9 +339,18 @@ export default function ProjectDetailPage() {
     if (removeMutation.isError && !removeFailed) resetRemove();
   }, [removeMutation.isError, removeFailed, resetRemove]);
   // A change to this project's settings or its trash is on its way: the dialog stays, to say how it went. Another
-  // project's, from before the page moved, doesn't hold this one's.
-  const savingHere = updateMutation.isPending && updateMutation.variables?.id === projectId;
-  const trashingHere = trashMutation.isPending && trashMutation.variables?.project_id === projectId;
+  // project's, from before the page moved, doesn't hold this one's. Every one on its way counts, not only the last
+  // started: one from here may still be out after one started on another project.
+  const savingIds = useMutationState({
+    filters: { mutationKey: ["project-save"], status: "pending" },
+    select: (mutation) => (mutation.state.variables as { id: string } | undefined)?.id,
+  });
+  const trashingIds = useMutationState({
+    filters: { mutationKey: ["project-trash"], status: "pending" },
+    select: (mutation) => (mutation.state.variables as ProjectItem | undefined)?.project_id,
+  });
+  const savingHere = savingIds.includes(projectId);
+  const trashingHere = trashingIds.includes(projectId);
   const settingsBusy = savingHere || trashingHere;
 
   const openSettings = () => {
