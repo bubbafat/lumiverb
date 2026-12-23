@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ScrollContainerContext } from "../context/ScrollContainerContext";
+import ProjectDetailPage from "./ProjectDetailPage";
+import PublicProjectPage from "./PublicProjectPage";
+
+// A project sorted by date taken, as the server sends it: oldest first, an undated clip where its file's time puts it.
+// The grid shows the undated one last, under Unknown date, and the lightbox goes through them in that order too.
+const sent = [
+  { name: "a.jpg", taken_at: "2026-04-09T12:00:00Z" },
+  { name: "undated.jpg", taken_at: null },
+  { name: "b.jpg", taken_at: "2026-05-01T12:00:00Z" },
+];
+
+const api = vi.hoisted(() => ({
+  getProject: vi.fn(),
+  listProjectAssets: vi.fn(),
+  getCurrentUser: vi.fn(),
+  getProjectVisits: vi.fn(),
+}));
+vi.mock("../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client")>()),
+  ...api,
+}));
+vi.mock("../api/useAuthenticatedImage", () => ({
+  useAuthenticatedImage: () => ({ url: "blob:thumb", isLoading: false, error: null }),
+}));
+vi.mock("../components/Lightbox", () => ({
+  Lightbox: (props: { asset: { asset_id: string }; assets: Array<{ asset_id: string }>; onNavigate: (index: number) => void }) => (
+    <div>
+      <div data-testid="lightbox">{props.assets.map((a) => a.asset_id).join(",")}</div>
+      <div data-testid="showing">{props.asset.asset_id}</div>
+      <button onClick={() => props.onNavigate(1)}>Second clip</button>
+    </div>
+  ),
+}));
+
+class FakeResizeObserver {
+  constructor(private cb: ResizeObserverCallback) {}
+  observe(target: Element) {
+    this.cb(
+      [{ target, contentRect: { width: 800, height: 800 } } as unknown as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function inGrid(page: JSX.Element, path: string, route: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ScrollContainerContext.Provider value={document.createElement("div")}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path={route} element={page} />
+          </Routes>
+        </MemoryRouter>
+      </ScrollContainerContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("a project sorted by date taken", () => {
+  it("goes through its clips in the lightbox in the grid's order", async () => {
+    api.getCurrentUser.mockResolvedValue({ email: "a@b.c", role: "editor" });
+    api.getProject.mockResolvedValue({
+      project_id: "prj_1", name: "Trip", description: null, cover_asset_id: null, owner_user_id: "usr_1",
+      visibility: "private", ownership: "own", sort_order: "taken_at", asset_count: 3,
+      created_at: "2026-10-07T00:00:00Z", updated_at: "2026-10-07T00:00:00Z", status: "active",
+    });
+    api.listProjectAssets.mockResolvedValue({
+      items: sent.map(({ name, taken_at }) => ({
+        asset_id: name, rel_path: `photos/${name}`, file_size: 1, media_type: "image", width: 400, height: 300,
+        taken_at, status: "described", duration_sec: null, camera_make: null, camera_model: null,
+      })),
+      next_cursor: null,
+    });
+    inGrid(<ProjectDetailPage />, "/projects/prj_1", "/projects/:projectId");
+    const pictures = await screen.findAllByRole("img");
+    expect(pictures.map((p) => p.getAttribute("alt"))).toEqual(["a.jpg", "b.jpg", "undated.jpg"]);
+    fireEvent.click(pictures[0]);
+    expect((await screen.findByTestId("lightbox")).textContent).toBe("a.jpg,b.jpg,undated.jpg");
+    fireEvent.click(screen.getByRole("button", { name: "Second clip" }));
+    expect(screen.getByTestId("showing").textContent).toBe("b.jpg");
+  });
+
+  it("does the same on its public page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const body = url.includes("/assets")
+        ? { items: sent.map(({ name, taken_at }) => ({ asset_id: name, media_type: "image", width: 400, height: 300, taken_at, duration_sec: null })), next_cursor: null }
+        : { project_id: "prj_1", name: "Trip", description: null, cover_asset_id: null, asset_count: 3, sort_order: "taken_at" };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    const { container } = inGrid(<PublicProjectPage />, "/public/projects/prj_1", "/public/projects/:projectId");
+    await screen.findByText("Unknown date");
+    await waitFor(() => expect(container.querySelectorAll('img[src="blob:thumb"]')).toHaveLength(3));
+    fireEvent.click(container.querySelectorAll('img[src="blob:thumb"]')[0]);
+    expect((await screen.findByTestId("lightbox")).textContent).toBe("a.jpg,b.jpg,undated.jpg");
+    fireEvent.click(screen.getByRole("button", { name: "Second clip" }));
+    expect(screen.getByTestId("showing").textContent).toBe("b.jpg");
+  });
+});

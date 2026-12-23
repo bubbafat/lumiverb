@@ -8,8 +8,8 @@ import { ApiError } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 import { apiPath } from "../api/paths";
 import { cameFromQuery } from "../lib/cameFrom";
-import { groupAssetsByDate } from "../lib/groupByDate";
-import { buildVirtualRows, buildFixedGridRows } from "../lib/virtualRows";
+import { groupProjectAssets } from "../lib/groupByDate";
+import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import type { VirtualRowKind } from "../lib/virtualRows";
 
 const PAGE_SIZE = 200;
@@ -25,6 +25,8 @@ interface PublicProjectDetail {
   description: string | null;
   cover_asset_id: string | null;
   asset_count: number;
+  /** The order its owner chose: manual, added_at or taken_at. */
+  sort_order?: string;
 }
 
 interface PublicAssetItem {
@@ -127,10 +129,14 @@ export default function PublicProjectPage() {
     );
   }, [data]);
 
+  // As the project's sort shows them: by day taken, or one flat grid.
+  const sortOrder = project?.sort_order;
   const groups = useMemo(
-    () => groupAssetsByDate(orderedAssets),
-    [orderedAssets],
+    () => groupProjectAssets(orderedAssets, sortOrder),
+    [orderedAssets, sortOrder],
   );
+  // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
+  const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
 
   useLayoutEffect(() => {
     if (!gridEl) return;
@@ -147,9 +153,9 @@ export default function PublicProjectPage() {
       const columns = Math.max(2, Math.floor(containerWidth / FIXED_CELL_WIDTH));
       const cellWidth = Math.floor((containerWidth - ROW_GAP * (columns - 1)) / columns);
       const rowHeight = Math.round(cellWidth * CELL_ASPECT_RATIO);
-      return buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP);
+      return withoutEmptyHeaders(buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP));
     }
-    return buildVirtualRows(groups, containerWidth, TARGET_ROW_HEIGHT, ROW_GAP);
+    return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, TARGET_ROW_HEIGHT, ROW_GAP));
   }, [groups, containerWidth]);
 
   const rowVirtualizer = useVirtualizer({
@@ -185,13 +191,13 @@ export default function PublicProjectPage() {
 
   const handleLightboxNavigate = useCallback(
     (index: number) => {
-      const asset = orderedAssets[index];
+      const asset = shownAssets[index];
       if (asset) setLightboxAsset(asset);
-      if (hasNextPage && !isFetchingNextPage && index >= orderedAssets.length - 20) {
+      if (hasNextPage && !isFetchingNextPage && index >= shownAssets.length - 20) {
         fetchNextPage();
       }
     },
-    [orderedAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
+    [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
 
   if (isProjectLoading) {
@@ -350,7 +356,7 @@ export default function PublicProjectPage() {
       {lightboxAsset && (
         <Lightbox
           asset={lightboxAsset}
-          assets={orderedAssets}
+          assets={shownAssets}
           hasMore={hasNextPage}
           onClose={() => setLightboxAsset(null)}
           onNavigate={handleLightboxNavigate}

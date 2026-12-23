@@ -24,6 +24,7 @@ class PublicProjectDetail(BaseModel):
     description: str | None
     cover_asset_id: str | None
     asset_count: int
+    sort_order: str  # the order its owner chose, which its clips come in: how the page groups them
 
 
 class PublicProjectAssetItem(BaseModel):
@@ -65,6 +66,7 @@ def get_public_project(
         description=col.description,
         cover_asset_id=repo.resolve_cover(col),
         asset_count=repo.asset_count(col.project_id),
+        sort_order=col.sort_order,
     )
     if visits.is_public(request):
         visits.count(session, request, visits.PROJECT, project_id, visits.VIEW)

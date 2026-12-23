@@ -237,3 +237,31 @@ describe("PublicProjectPage when something doesn't load", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("PublicProjectPage's grid follows the project's sort", () => {
+  function sortedBy(sort: string | undefined) {
+    fetchMock.mockImplementation(async (url: string) => {
+      const body = url.includes("/assets")
+        ? { items: [{ ...asset("ast_1"), taken_at: "2026-04-09T12:00:00Z" }, { ...asset("ast_2"), taken_at: "2026-05-01T12:00:00Z" }], next_cursor: null }
+        : { project_id: "prj_1", name: "Shared", description: null, asset_count: 2, sort_order: sort };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+  }
+
+  it("shows a manual project as one grid, with no day headers", async () => {
+    sortedBy("manual");
+    const { container } = renderPage();
+    await waitFor(() => expect(thumbs(container)).toHaveLength(2));
+    expect(container.querySelector('[style*="translateY(0px)"]')?.querySelector("img")).toBeTruthy();  // no blank header
+    expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
+    expect(screen.queryByText("Friday, May 1, 2026")).toBeNull();
+  });
+
+  it("shows a project sorted by date taken by day, oldest day first", async () => {
+    sortedBy("taken_at");
+    renderPage();
+    const april = await screen.findByText("Thursday, April 9, 2026");
+    const may = screen.getByText("Friday, May 1, 2026");
+    expect(april.compareDocumentPosition(may) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

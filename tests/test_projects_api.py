@@ -662,6 +662,19 @@ def test_public_project_readable_without_auth(projects_env, prefix):
     assert [a["asset_id"] for a in assets.json()["items"]] == [asset_id]
 
 
+def test_a_public_project_says_its_sort_so_the_page_groups_its_clips_by_it(projects_env):
+    client, api_key, library_id = projects_env
+    asset_id = _ingest_asset(client, api_key, library_id, "public/sorted.jpg")
+    r = client.post("/v1/projects", json={"name": "Sorted", "asset_ids": [asset_id]}, headers=_headers(api_key))
+    project_id = r.json()["project_id"]
+    r = client.patch(f"/v1/projects/{project_id}", json={"visibility": "public"}, headers=_headers(api_key))
+    assert r.status_code == 200, r.text
+    assert client.get(f"/v1/public/projects/{project_id}").json()["sort_order"] == "manual"
+    r = client.patch(f"/v1/projects/{project_id}", json={"sort_order": "taken_at"}, headers=_headers(api_key))
+    assert r.status_code == 200, r.text
+    assert client.get(f"/v1/public/projects/{project_id}").json()["sort_order"] == "taken_at"
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle: active -> archived -> active
 # ---------------------------------------------------------------------------

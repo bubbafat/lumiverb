@@ -104,3 +104,8 @@ export function buildFixedGridRows(
   return virtualRows;
 }
 
+/** The rows without the header of a group that has no words: a project's flat grid starts with its first row. (A
+ * browse page keeps that header: its select-all.) */
+export function withoutEmptyHeaders(rows: VirtualRowKind[]): VirtualRowKind[] {
+  return rows.filter((row) => row.type !== "header" || row.label !== "");
+}

@@ -21,9 +21,9 @@ import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
-import { groupAssetsByDate } from "../lib/groupByDate";
+import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
-import { buildVirtualRows, buildFixedGridRows } from "../lib/virtualRows";
+import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
@@ -127,15 +127,18 @@ export default function ProjectDetailPage() {
     );
   }, [data]);
 
-  // Group by date
+  // As the project's sort shows them: by day taken, or one flat grid.
+  const sortOrder = project?.sort_order;
   const groups = useMemo(
-    () => groupAssetsByDate(orderedAssets),
-    [orderedAssets],
+    () => groupProjectAssets(orderedAssets, sortOrder),
+    [orderedAssets, sortOrder],
   );
+  // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
+  const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
 
   const orderedAssetIds = useMemo(
-    () => orderedAssets.map((a) => a.asset_id),
-    [orderedAssets],
+    () => shownAssets.map((a) => a.asset_id),
+    [shownAssets],
   );
   const selection = useSelection(orderedAssetIds);
   const [pickerAssetIds, setPickerAssetIds] = useState<string[] | null>(null);
@@ -160,9 +163,9 @@ export default function ProjectDetailPage() {
         (containerWidth - ROW_GAP * (columns - 1)) / columns,
       );
       const rowHeight = Math.round(cellWidth * CELL_ASPECT_RATIO);
-      return buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP);
+      return withoutEmptyHeaders(buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP));
     }
-    return buildVirtualRows(groups, containerWidth, zoom.justifiedHeight, ROW_GAP);
+    return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, zoom.justifiedHeight, ROW_GAP));
   }, [groups, containerWidth, zoom]);
 
   const rowVirtualizer = useVirtualizer({
@@ -206,13 +209,13 @@ export default function ProjectDetailPage() {
 
   const handleLightboxNavigate = useCallback(
     (index: number) => {
-      const asset = orderedAssets[index];
+      const asset = shownAssets[index];
       if (asset) setLightboxAsset(asset);
-      if (hasNextPage && !isFetchingNextPage && index >= orderedAssets.length - 20) {
+      if (hasNextPage && !isFetchingNextPage && index >= shownAssets.length - 20) {
         fetchNextPage();
       }
     },
-    [orderedAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
+    [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
 
   // The project, its clips and the list, as they are now: after a change, or one that may have happened.
@@ -226,12 +229,22 @@ export default function ProjectDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (body: Parameters<typeof updateProject>[1]) =>
       updateProject(projectId!, body),
-    onMutate: () => setSettingsError(""),
-    onSuccess: () => {
+    // The sort the grid was loaded in, to tell whether the save changed it.
+    onMutate: () => {
+      setSettingsError("");
+      return { sortBefore: project?.sort_order };
+    },
+    onSuccess: (saved, _body, context) => {
       setSettingsOpen(false);
       setSettingsError("");
-      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+      // The saved project is the project now: kept at once, so a second save straight after compares with it, and
+      // not fetched again, which could bring back the one before. By the saved one's id: the page may show another.
+      queryClient.setQueryData(["project", saved.project_id], saved);
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      // The clips come in the project's sort, so a new sort fetches them again.
+      if (saved.sort_order !== context?.sortBefore) {
+        queryClient.invalidateQueries({ queryKey: ["project-assets", saved.project_id] });
+      }
     },
     onError: (err: unknown) => {
       setSettingsError(actionFailure("save the settings", err));
@@ -544,7 +557,7 @@ export default function ProjectDetailPage() {
       {lightboxAsset && (
         <Lightbox
           asset={lightboxAsset}
-          assets={orderedAssets}
+          assets={shownAssets}
           hasMore={hasNextPage}
           onClose={handleLightboxClose}
           onNavigate={handleLightboxNavigate}
