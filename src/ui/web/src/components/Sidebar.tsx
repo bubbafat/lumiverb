@@ -10,14 +10,23 @@ import { AdminAlertDot } from "./HealthDot";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
 
-/** Why renaming or deleting a saved search failed, said under it: the server's reason, or that it wasn't reached.
- * A proxy's own error page has no reason to give (over HTTP/2 not even a status text), so it gets the status. */
+/** Why renaming or deleting a saved search failed, said under it, as a failed save says it (lib/saveFailure in
+ * PR 478): the server's reason, or that it wasn't reached. */
 function viewFailure(doing: "rename" | "delete", err: unknown): string {
+  const done = doing === "rename" ? "renamed" : "deleted";
   if (err instanceof ApiError) {
-    return err.message ? `Couldn't ${doing} it: ${err.message}` : `Couldn't ${doing} it (error ${err.status}). Try again.`;
+    // A proxy's error page over HTTP/2 has no JSON and no status text: no reason at all.
+    const reason = err.message.trim();
+    return reason ? `Couldn't ${doing} it: ${reason}` : `Couldn't ${doing} it: the server answered ${err.status}. Try again.`;
   }
-  return `Couldn't reach Lumiverb, so it wasn't ${doing === "rename" ? "renamed" : "deleted"}. Try again.`;
+  // fetch rejects with a TypeError when no answer came back.
+  if (err instanceof TypeError) return `Couldn't reach Lumiverb, so it wasn't ${done}. Try again.`;
+  // Anything else went wrong after an answer (a page that isn't Lumiverb's), so it may have been done.
+  return `Couldn't tell whether it was ${done}.`;
 }
+
+/** A failure after an answer, which may have renamed or deleted it: the list is fetched again to show which. */
+const mayHaveHappened = (err: unknown) => !(err instanceof ApiError) && !(err instanceof TypeError);
 
 /** A saved search another tab or device already deleted: what was asked is done, or can't be. Lumiverb's own
  * answer, not a proxy's 404 page. */
@@ -249,6 +258,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
     } catch (err) {
       if (!isGone(err)) {
         setViewError({ viewId, text: viewFailure("delete", err) });
+        if (mayHaveHappened(err)) queryClient.invalidateQueries({ queryKey: ["saved-views"] });
         return;
       }
     }
@@ -272,6 +282,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
       // The box stays open with the name typed, to try again or leave with Escape.
       if (!isGone(err)) {
         if (leftRename.current !== viewId) setViewError({ viewId, text: viewFailure("rename", err) });
+        if (mayHaveHappened(err)) queryClient.invalidateQueries({ queryKey: ["saved-views"] });
         return;
       }
     } finally {

@@ -133,14 +133,14 @@ describe("Sidebar's saved searches", () => {
     vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(502, ""));
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it (error 502). Try again.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it: the server answered 502. Try again.");
   });
 
   it("counts a 404 that isn't Lumiverb's own as a failure, not as already deleted", async () => {
     vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(404, "")); // a proxy's page: no code
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it (error 404). Try again.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it: the server answered 404. Try again.");
     expect(listSavedViews).toHaveBeenCalledTimes(1);
   });
 
@@ -200,5 +200,13 @@ describe("Sidebar's saved searches", () => {
     answer({ ...beach, name: "Beach 2026" });
     await waitFor(() => expect(listSavedViews).toHaveBeenCalledTimes(2)); // the list asked for again
     expect(screen.getByRole("textbox", { name: "New name for Dogs" })).toBeTruthy();
+  });
+
+  it("says it can't tell when something not Lumiverb's answered, and shows the list as it is", async () => {
+    vi.mocked(deleteSavedView).mockRejectedValue(new SyntaxError("Unexpected token '<'")); // a sign-in page, say
+    await openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't tell whether it was deleted.");
+    await waitFor(() => expect(listSavedViews).toHaveBeenCalledTimes(2));
   });
 });
