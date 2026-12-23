@@ -1467,21 +1467,24 @@ def test_an_api_that_doesnt_answer_in_90_s_fails_before_the_scheduler_starts(tmp
     assert sum(1 for c in calls if c.startswith("curl")) == 90
 
 
-def test_a_failure_with_the_scheduler_stopped_says_how_to_start_it(tmp_path):
+def test_a_failure_with_the_scheduler_stopped_says_only_a_finished_update_starts_it(tmp_path):
+    """Review (2026-12-23): it said how to start the scheduler "as it is", which could run new code on a
+    database the update hadn't migrated yet."""
     _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
-    assert "The scheduler is stopped" in err and "sudo systemctl start lumiverb-scheduler" in err
+    assert "The scheduler isn't running. Run the update again" in err
+    assert "systemctl start" not in err
 
 
 def test_under_update_sh_the_scheduler_line_is_update_sh_s(tmp_path, monkeypatch):
     """update.sh says it once, before its Result line."""
     monkeypatch.setenv("LUMIVERB_UPDATE_LOG", str(tmp_path / "log"))
     _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
-    assert "isn't running" in err and "The scheduler is stopped" not in err
+    assert "Lumiverb isn't running" in err and "The scheduler isn't running. Run the update again" not in err
 
 
 def test_a_running_scheduler_isnt_said_to_be_stopped(tmp_path):
     _, _, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on="python install", ok=False)
-    assert "The scheduler is stopped" not in err
+    assert "The scheduler isn't running. Run the update again" not in err
 
 
 def test_deploy_stops_the_scheduler_before_the_migrations():

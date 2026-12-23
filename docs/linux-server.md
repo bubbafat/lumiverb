@@ -210,7 +210,7 @@ sudo /opt/lumiverb/.venv/bin/lumiverb-server site-visits --env /etc/lumiverb/env
 
 - **Another branch:** `--branch NAME` moves the install there and remembers it (in `/etc/lumiverb/env`, for the next update and for `deploy-api.sh`).
 - **The log:** everything also goes to `/var/log/lumiverb/update-<date>-<time>-<pid>.log`, which belongs to whoever ran sudo, so it reads without sudo; `update-latest.log` is the newest. It ends with a line `Result: OK` or `Result: FAILED`. The last 20 are kept.
-- **A failure** stops the update where it happened and says where; so does Ctrl-C or a dropped SSH session. Fix that and run it again.
+- **A failure** stops the update where it happened and says where; so does Ctrl-C or a dropped SSH session. Fix that and run it again. Processing (the scheduler) is started again only by an update that finishes, once the code and the database match: started by hand after a failure, it could run code that doesn't match the database (new code before its migrations, or older code on a newer database after `--branch`).
 - **One at a time:** a second update while one runs stops at once.
 - **What root left behind:** a Lumiverb command run with `sudo` leaves Python's cache folders in `/opt/lumiverb`, owned by root. An update gives everything there back to the `lumiverb` user before it changes any packages.
 - **Never merges on the server:** a checkout with commits of its own stops at the pull. A `--branch` older than `update.sh` is refused before anything changes.

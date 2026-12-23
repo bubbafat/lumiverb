@@ -174,7 +174,7 @@ scheduler_stopped() {
   systemctl is-enabled --quiet lumiverb-scheduler 2>/dev/null && ! systemctl is-active --quiet lumiverb-scheduler
 }
 scheduler_stopped_line() {
-  echo "The scheduler is stopped. Run the update again; to start it as it is: sudo systemctl start lumiverb-scheduler"
+  echo "The scheduler isn't running. Run the update again: it starts the scheduler once the code and the database match. Started by hand after a failed update, it could run code that doesn't match the database."
 }
 trap stopped_after_failure EXIT
 if [[ -n "$HAVE_PY" && -n "$WANT_PY" && "$HAVE_PY" != "$WANT_PY" ]]; then

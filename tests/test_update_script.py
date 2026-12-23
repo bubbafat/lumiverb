@@ -409,6 +409,18 @@ def test_ctrl_c_in_the_terminal_still_logs_that_it_failed(install):
     assert "Result: FAILED" in lines and "Result: OK" not in lines
 
 
+def test_update_sh_and_update_api_sh_say_the_same_about_a_stopped_scheduler():
+    """One line, printed by both, and it never says to start the scheduler by hand after a failure."""
+    printed = []
+    for path in (UPDATE, UPDATE.with_name("update-api.sh")):
+        lines = [line.strip() for line in path.read_text().splitlines()
+                 if line.strip().startswith("echo") and "The scheduler isn't running" in line]
+        assert len(lines) == 1, f"{path.name}: {lines}"
+        printed += lines
+    assert printed[0] == printed[1]
+    assert "systemctl start" not in printed[0]
+
+
 def test_the_scheduler_stops_before_the_pull(install):
     """Review: the old scheduler ran on between the pull and update-api.sh's
     stop, on files the pull had moved. update-api.sh starts it again."""
@@ -418,18 +430,21 @@ def test_the_scheduler_stops_before_the_pull(install):
     out = _run(install)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "systemctl stop lumiverb-scheduler" in install["calls"].read_text()
-    assert "The scheduler is stopped" not in _log(install)
+    assert "The scheduler isn't running. Run the update again" not in _log(install)
 
 
-def test_a_failure_with_the_scheduler_stopped_says_how_to_start_it(install):
+def test_a_failure_with_the_scheduler_stopped_says_only_a_finished_update_starts_it(install):
     app = install["app"]
     _git(app, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "local")
     _push(install, "README", "upstream\n", branch="feat/other")
     out = _run(install, INACTIVE="lumiverb-scheduler")  # stopped, then the pull fails
     assert out.returncode != 0
     lines = _lines(install)
-    said = next(i for i, line in enumerate(lines) if "The scheduler is stopped" in line)
-    assert "sudo systemctl start lumiverb-scheduler" in lines[said]
+    said = next((i for i, line in enumerate(lines) if "The scheduler isn't running. Run the update again" in line), None)
+    assert said is not None, lines
+    assert "once the code and the database match" in lines[said]
+    # Never "start it as it is": the code may not match the database yet.
+    assert not any("systemctl start" in line for line in lines)
     assert lines.index("Result: FAILED") > said
     # Not started for you: the code may be half-deployed.
     assert "systemctl start lumiverb-scheduler" not in install["calls"].read_text()
