@@ -1,7 +1,7 @@
 import { useEffect, useCallback, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getAsset, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations } from "../api/client";
+import { ApiError, getAsset, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations } from "../api/client";
 import { LocationRow } from "./LocationRow";
 import { PluginFactsSection } from "./PluginFactsSection";
 import { CorrectableTags, CorrectableText } from "./CorrectableFields";
@@ -92,6 +92,30 @@ function SimilarThumbnail({
   );
 }
 
+/** Whether a text field has the focus: keys are typing then, and a slideshow waits (moving on would drop what's
+ * typed: a note, a description, a name). */
+function isTyping(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  return el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || !!el?.isContentEditable;
+}
+
+/** Why saving or deleting a note failed, said as a failed save says it (lib/saveFailure in PR 478). */
+function noteFailure(doing: "save" | "delete", err: unknown): string {
+  const done = doing === "save" ? "saved" : "deleted";
+  if (err instanceof ApiError) {
+    // A proxy's error page over HTTP/2 has no JSON and no status text: no reason at all.
+    const reason = err.message.trim();
+    return reason ? `Couldn't ${doing} the note: ${reason}`
+      : `Couldn't ${doing} the note: the server answered ${err.status}. Try again.`;
+  }
+  // fetch rejects with a TypeError when no answer came back.
+  if (err instanceof TypeError) return `Couldn't reach Lumiverb, so the note wasn't ${done}. Try again.`;
+  // Anything else went wrong after an answer, so it may have been done.
+  return `Couldn't tell whether the note was ${done}.`;
+}
+
+/** The note on one clip: the Lightbox keys it by the clip, so moving on drops a draft rather than saving it to the
+ * next clip. */
 function NoteSection({
   asset,
   note,
@@ -112,20 +136,50 @@ function NoteSection({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  // What's on its way, one at a time (a second click before the page draws again does nothing), and what failed.
+  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
+  const busyRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
 
   const startEdit = () => {
+    // Not while a delete is on its way: the note it shows is going.
+    if (busyRef.current) return;
     setDraft(note || "");
+    setError(null);
     setEditing(true);
   };
 
+  /** Runs a save or delete; a failure is said and leaves things as they were (the draft kept). */
+  const run = async (doing: "save" | "delete", call: () => Promise<unknown>): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(doing);
+    setError(null);
+    try {
+      await call();
+      // The editor closes onto the note as it now is, not the one before.
+      await queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
+    } catch (err) {
+      setError(noteFailure(doing, err));
+      // It may have been done: show the note as it is.
+      if (!(err instanceof ApiError) && !(err instanceof TypeError)) {
+        queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
+      }
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusy(null);
+    }
+    return true;
+  };
+
   const save = async () => {
-    await updateNote(asset.asset_id, draft);
-    queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
-    setEditing(false);
+    if (await run("save", () => updateNote(asset.asset_id, draft))) setEditing(false);
   };
 
   const cancel = () => {
     setEditing(false);
+    setError(null);
   };
 
   return (
@@ -145,20 +199,19 @@ function NoteSection({
             <div className="flex gap-2">
               <button
                 type="button"
-                className="text-xs text-indigo-400 hover:text-indigo-300"
+                className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                disabled={busy !== null}
                 onClick={startEdit}
               >
                 Edit
               </button>
               <button
                 type="button"
-                className="text-xs text-red-400 hover:text-red-300"
-                onClick={async () => {
-                  await deleteNote(asset.asset_id);
-                  queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
-                }}
+                className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
+                disabled={busy !== null}
+                onClick={() => run("delete", () => deleteNote(asset.asset_id))}
               >
-                Delete
+                {busy === "delete" ? "Deleting…" : "Delete"}
               </button>
             </div>
           )}
@@ -171,21 +224,31 @@ function NoteSection({
               className="w-full rounded-sm border border-gray-600 bg-gray-900 p-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus:outline-hidden resize-y"
               rows={3}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError(null);
+              }}
               placeholder="Add a note..."
+              aria-label="Note"
+              // What's typed while it saves wouldn't be in what's saved.
+              readOnly={busy === "save"}
               autoFocus
             />
+            {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
             <div className="flex gap-2">
               <button
                 type="button"
-                className="rounded-sm bg-indigo-600 px-3 py-1 text-xs text-white hover:bg-indigo-500"
+                className="rounded-sm bg-indigo-600 px-3 py-1 text-xs text-white hover:bg-indigo-500 disabled:opacity-50"
+                disabled={busy !== null}
                 onClick={save}
               >
-                Save
+                {busy === "save" ? "Saving…" : "Save"}
               </button>
               <button
                 type="button"
-                className="rounded-sm bg-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-600"
+                className="rounded-sm bg-gray-700 px-3 py-1 text-xs text-gray-300 hover:bg-gray-600 disabled:opacity-50"
+                // A save on its way can't be called back: its outcome is said here.
+                disabled={busy !== null}
                 onClick={cancel}
               >
                 Cancel
@@ -193,12 +256,15 @@ function NoteSection({
             </div>
           </div>
         ) : note ? (
-          <p
-            className={`text-sm text-gray-300 whitespace-pre-wrap ${readOnly ? "" : "cursor-pointer hover:text-gray-200"}`}
-            onClick={readOnly ? undefined : startEdit}
-          >
-            {note}
-          </p>
+          <>
+            <p
+              className={`text-sm text-gray-300 whitespace-pre-wrap ${readOnly ? "" : "cursor-pointer hover:text-gray-200"}`}
+              onClick={readOnly ? undefined : startEdit}
+            >
+              {note}
+            </p>
+            {error && <p role="alert" className="mt-1 text-xs text-red-400">{error}</p>}
+          </>
         ) : readOnly ? null : (
           <button
             type="button"
@@ -332,6 +398,7 @@ export function Lightbox({
     clearInterval(slideshowRef.current);
     if (!slideshowActive) return;
     slideshowRef.current = window.setInterval(() => {
+      if (isTyping()) return;
       onNavigate(Math.min(currentIndex + 1, assets.length - 1));
     }, 3000);
     return () => clearInterval(slideshowRef.current);
@@ -830,13 +897,7 @@ export function Lightbox({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      const el = document.activeElement as HTMLElement | null;
-      if (
-        el?.tagName === "INPUT" ||
-        el?.tagName === "TEXTAREA" ||
-        el?.isContentEditable
-      )
-        return;
+      if (isTyping()) return;
 
       switch (e.key) {
         case "Escape":
@@ -1532,6 +1593,7 @@ export function Lightbox({
               {/* Section: Notes (a visitor sees one only if there's one to show) */}
               {(!isPublic || !!detail?.note) && (
               <NoteSection
+                key={asset.asset_id}
                 readOnly={!canCorrect}
                 asset={asset}
                 note={detail?.note ?? null}
