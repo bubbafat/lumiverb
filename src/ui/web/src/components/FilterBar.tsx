@@ -404,7 +404,7 @@ export function FilterBar({
     userTypingRef.current = true;
     setInputValue("");
     // Its own Back entry, so Back brings the search back; none when there's no search to clear.
-    if (q !== null) {
+    if (seenQ.current !== null) {
       onSetFilter("query", null);
       seenQ.current = null;
     }
