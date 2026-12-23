@@ -239,37 +239,48 @@ sudo rm -rf /var/lib/lumiverb/.cache/lumiverb
 
 Lumiverb reads every photo and video with libvips (and libde265, for an iPhone's HEIC photos), ffmpeg and exiftool,
 serves through nginx and keeps its data in PostgreSQL with pgvector. None of these is Lumiverb's own: the machine's
-package manager installs and patches them, and Lumiverb's weekly dependency check (which reads only the Python and
-npm packages Lumiverb ships) doesn't see them. A bug in ffmpeg or libvips is set off by a crafted file, so this
+package manager installs and patches them, and Lumiverb's own checks (the audit of the Python and npm packages it
+ships, and of its pinned Node) don't see them. A bug in ffmpeg or libvips is set off by a crafted file, so this
 matters most where others can add files to a library.
 
 On Ubuntu:
 
-- **nginx and PostgreSQL** are in Ubuntu's `main`: Ubuntu fixes them, and automatic updates (`unattended-upgrades`,
-  on by default) install the fixes within a day or two. After one, Ubuntu's `needrestart` restarts the services
-  still holding the old library.
+- **nginx** is in Ubuntu's `main`: Ubuntu fixes it, and automatic updates (`unattended-upgrades`, on by default)
+  install the fixes within a day or two. So is **PostgreSQL** on 26.04. Services still holding an old library keep
+  it until they restart; `sudo needrestart` lists them (it's Ubuntu's, where installed).
+- **PostgreSQL on 24.04** comes from PostgreSQL's own repository, apt.postgresql.org: Lumiverb installs PostgreSQL 18
+  and its pgvector, which 24.04 doesn't have. Automatic updates leave that repository alone unless told to, so its
+  fixes wait for an `apt upgrade` by hand, or for a line that lets them in, in
+  `/etc/apt/apt.conf.d/51lumiverb-pgdg` (its admin's call: each fix restarts the database, as Ubuntu's own does):
+
+  ```text
+  Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org,codename=${distro_codename}-pgdg"; };
+  ```
 - **ffmpeg and libvips** are in `universe`, and so is **libde265** from 26.04 on (24.04 has it in `main`, with
   ordinary fixes). On 26.04 every security fix Ubuntu has published for them this year went only to Ubuntu Pro's ESM
-  Apps, so a machine without it keeps the release builds. Ubuntu Pro is free for
-  personal use, up to 5 machines; attaching it (`sudo pro attach TOKEN`) turns on ESM Apps, and the next automatic
-  update installs the fixed builds (their versions end in `esm…`). It means a Canonical account, a token on the
-  server, and a machine that checks in with Canonical from then on; it may also turn on ESM Infra and Livepatch.
-  Whether that suits a given install, and whether its use is personal, is its admin's call.
-- pgvector is in `universe` too, but has had ordinary updates on 26.04. Whether exiftool's fixes are ESM-only isn't
+  Apps, so a machine without it keeps the release builds. Ubuntu Pro is free for personal use, up to 5 machines;
+  attaching it (`sudo pro attach TOKEN`) turns on ESM Apps, and the next automatic update installs the fixed builds
+  (their versions end in `esm…`). It means a Canonical account, a token on the server, and a machine that checks in
+  with Canonical from then on; it may also turn on ESM Infra and Livepatch. Whether that suits a given install, and
+  whether its use is personal, is its admin's call.
+- pgvector is in `universe` on 26.04, but has had ordinary updates there. Whether exiftool's fixes are ESM-only isn't
   checked yet.
 - **Kernel and C library** fixes take effect only after a restart of the machine, which automatic updates don't do.
 
 The install and every update end with a warning for each of these that applies, and say nothing otherwise:
 
 ```text
-  ⚠ From Ubuntu's universe: ffmpeg (videos), libvips (photos) and libde265 (iPhone photos). Most security fixes there come only with Ubuntu Pro's ESM Apps, which isn't on here (Ubuntu Pro is free for personal use, up to 5 machines): docs/linux-server.md, "The software under Lumiverb"
+  ⚠ ffmpeg (videos), libvips (photos) and libde265 (iPhone photos) are from Ubuntu's universe: Ubuntu's security fixes for them come through Ubuntu Pro's ESM Apps, which isn't on here (Ubuntu Pro is free for personal use, up to 5 machines): docs/linux-server.md, "The software under Lumiverb"
   ⚠ This machine is waiting to restart: fixes to its kernel or system libraries take effect only after one (sudo reboot, when Lumiverb can be away a few minutes)
 ```
 
-The first shows only where `pro` is installed, ESM Apps could be on and isn't, and one of those packages is
-installed from `universe`, as apt's record of that version says (a server that doesn't process has none, and on 24.04
-libde265 isn't named). `scripts/system-patches.sh` prints them; it reads and changes
-nothing, and it never stops an install or an update.
+The first shows only where `pro` is installed, ESM Apps could be on and isn't (attached without it, or not attached
+on an LTS release), and one of those packages is installed from `universe`, as apt's record of that version says (a
+server that doesn't process has none, and on 24.04 libde265 isn't named). It asks `pro` only what it knows itself
+(`pro api u.pro.status.is_attached.v1`, and `u.pro.status.enabled_services.v1`), never Canonical: `pro status` would.
+When it can't tell (apt's lists cleaned away, a `pro` that fails or takes over 10 seconds), it says nothing, so
+silence isn't proof: the commands below are. `scripts/system-patches.sh` prints them; it reads and changes nothing,
+and it never stops an install or an update.
 
 To check by hand:
 
@@ -280,6 +291,8 @@ systemctl is-enabled unattended-upgrades
 ```bash
 pro status
 ```
+
+(Not attached, `pro status` asks Canonical's server which services there are.)
 
 ```bash
 apt-cache policy ffmpeg libvips42t64 libde265-0

@@ -24,65 +24,98 @@ UPDATE = REPO / "scripts" / "update.sh"
 BASH = shutil.which("bash") or "/bin/bash"
 
 ALL = ("ffmpeg", "libvips42t64", "libde265-0")
-PRO_LINE = ("From Ubuntu's universe: {}. Most security fixes there come only with Ubuntu Pro's ESM Apps, which isn't on "
-            "here (Ubuntu Pro is free for personal use, up to 5 machines): docs/linux-server.md, \"The software under "
-            "Lumiverb\"")
+FFMPEG, LIBVIPS, LIBDE265 = "ffmpeg (videos)", "libvips (photos)", "libde265 (iPhone photos)"
+TAIL = ("come through Ubuntu Pro's ESM Apps, which isn't on here (Ubuntu Pro is free for personal use, up to 5 "
+        "machines): docs/linux-server.md, \"The software under Lumiverb\"")
 REBOOT_LINE = ("This machine is waiting to restart: fixes to its kernel or system libraries take effect only after one "
                "(sudo reboot, when Lumiverb can be away a few minutes)")
-
-# pro status --format json's esm-apps entry, as ubuntu-pro-client 38 gives it (checked in an ubuntu:24.04 container):
-# unattached, it has no status, only whether it's available.
-UNATTACHED = {"name": "esm-apps", "available": "yes", "description": "Expanded Security Maintenance for Applications",
-              "description_override": None}
+IS_ATTACHED, ENABLED = "u.pro.status.is_attached.v1", "u.pro.status.enabled_services.v1"
+LTS = 'NAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04.5 LTS (Noble Numbat)"\nID=ubuntu\n'
 
 
-def _attached(status: str) -> dict:
-    return {"name": "esm-apps", "entitled": "yes", "status": status, "available": "yes"}
+def _pro_line(*named: str) -> str:
+    if len(named) == 1:
+        return f"{named[0]} is from Ubuntu's universe: Ubuntu's security fixes for it {TAIL}"
+    listed = f"{', '.join(named[:-1])} and {named[-1]}"
+    return f"{listed} are from Ubuntu's universe: Ubuntu's security fixes for them {TAIL}"
 
 
-def _pro_status(esm: dict | None) -> str:
-    services = [{"name": "esm-infra", "available": "yes"}] + ([esm] if esm else [])
-    return json.dumps({"attached": "status" in (esm or {}), "services": services})
+def _answer(kind: str, attributes: dict) -> str:
+    """pro api's answer, as ubuntu-pro-client 38 gives it (checked in ubuntu:24.04 and 26.04 containers)."""
+    return json.dumps({"_schema_version": "v1", "data": {"attributes": attributes, "meta": {"environment_vars": []},
+                                                         "type": kind},
+                       "errors": [], "result": "success", "version": "38ubuntu0~24.04", "warnings": []})
 
 
-def _run(tmp_path: Path, *, pro: str | None = None, pro_rc: int = 0, installed: tuple[str, ...] = (),
+def _is_attached(attached: bool) -> str:
+    return _answer("IsAttached", {"contract_remaining_days": 0, "contract_status": "active" if attached else None,
+                                  "is_attached": attached, "is_attached_and_contract_valid": attached})
+
+
+def _enabled(*names: str) -> str:
+    return _answer("EnabledServices", {"enabled_services": [
+        {"name": n, "variant_enabled": False, "variant_name": None} for n in names]})
+
+
+UNATTACHED = {IS_ATTACHED: (_is_attached(False), 0), ENABLED: (_enabled(), 0)}
+
+
+def _attached(*enabled: str) -> dict[str, tuple[str, int]]:
+    return {IS_ATTACHED: (_is_attached(True), 0), ENABLED: (_enabled(*enabled), 0)}
+
+
+def _run(tmp_path: Path, *, pro: dict[str, tuple[str, int]] | None = None, installed: tuple[str, ...] = (),
          states: dict[str, str] | None = None, sections: dict[str, str | None] | None = None, apt: bool = True,
+         records: dict[str, str] | None = None, os_release: str | None = LTS,
          reboot: bool = False) -> subprocess.CompletedProcess:
-    """Run the script with `pro` answering `pro` (None: no pro on the machine), dpkg-query knowing `installed`
-    (status "ii ", or `states`' own, each at version 1.0-1), apt-cache giving each its archive's section (universe's,
-    or `sections`' own; apt False: no apt-cache), and a reboot waiting or not."""
+    """Run the script with `pro api QUESTION` giving `pro`'s (answer, rc) (None: no pro on the machine), dpkg-query
+    knowing `installed` ("ii 1.0-1"), or `states`' own lines (one per architecture), apt-cache giving each version
+    1.0-1 its archive's section (universe's, or `sections`' own; None: no record; apt False: no apt-cache), and
+    `records`' (PKG=VERSION: its section) too, an /etc/os-release (None: none) and a reboot waiting or not. Like
+    dpkg-query, the stand-in writes one line per architecture only when its format ends a line."""
     bin_ = tmp_path / "bin"
     bin_.mkdir(exist_ok=True)
     calls = tmp_path / "calls"
     calls.write_text("")
+    dpkg = {**{p: "ii 1.0-1\n" for p in installed}, **(states or {})}
+    for name, lines in dpkg.items():
+        (tmp_path / f"dpkg-{name}").write_text(lines)
     stubs = {
-        "timeout": f'echo "timeout $*" >> "{calls}"; shift; exec "$@"',
+        "timeout": f'echo "timeout $*" >> "{calls}"; while [[ "$1" == -* ]]; do shift 2; done; shift; exec "$@"',
         "dpkg-query": (f'echo "dpkg-query $*" >> "{calls}"; pkg="${{@: -1}}"; case "$pkg" in '
-                       + "".join(f'{name}) printf "%s" "{state}1.0-1" ;; ' for name, state in
-                                 {**{p: "ii " for p in installed}, **(states or {})}.items())
-                       + '*) echo "dpkg-query: no packages found matching $pkg" >&2; exit 1 ;; esac'),
+                       + "".join(f'{name}) out="$(< "{tmp_path / f"dpkg-{name}"}")" ;; ' for name in dpkg)
+                       + '*) echo "dpkg-query: no packages found matching $pkg" >&2; exit 1 ;; esac; '
+                       + 'if [[ "$2" == *"\\n" ]]; then printf "%s\\n" "$out"; else printf "%s" "${out//$\'\\n\'/}"; fi'),
     }
-    if apt:  # apt-cache show PKG=1.0-1: its record, as the archive's lists hold it
+    if apt:  # apt-cache show PKG=VERSION: its record, as the archive's lists hold it
+        known = {f"{name}=1.0-1": (sections or {}).get(name, "universe/libs") for name in dpkg}
+        known = {**{k: v for k, v in known.items() if v is not None}, **(records or {})}
         stubs["apt-cache"] = (f'echo "apt-cache $*" >> "{calls}"; case "$2" in '
-                              + "".join(f'{name}=1.0-1) printf "Package: {name}\\nVersion: 1.0-1\\nSection: '
-                                        f'{(sections or {}).get(name, "universe/libs")}\\nPriority: optional\\n" ;; '
-                                        for name in {*installed, *(states or {})}
-                                        if (sections or {}).get(name, "") is not None)
+                              + "".join(f'{asked}) printf "Package: {asked.split("=")[0]}\\nVersion: '
+                                        f'{asked.split("=")[1]}\\nSection: {section}\\nPriority: optional\\n" ;; '
+                                        for asked, section in known.items())
                               + '*) echo "E: No packages found" >&2; exit 100 ;; esac')
     if pro is not None:
-        (tmp_path / "pro.json").write_text(pro)
-        stubs["pro"] = f'echo "pro $*" >> "{calls}"; printf "%s" "$(< "{tmp_path / "pro.json"}")"; exit {pro_rc}'
+        cases = ""
+        for question, (answer, rc) in pro.items():
+            (tmp_path / f"pro-{question}").write_text(answer)
+            cases += f'{question}) printf "%s" "$(< "{tmp_path / f"pro-{question}"}")"; exit {rc} ;; '
+        stubs["pro"] = f'echo "pro $*" >> "{calls}"; [ "$1" = api ] || exit 2; case "$2" in {cases}*) exit 1 ;; esac'
     for name, body in stubs.items():
         (bin_ / name).write_text(f"#!{BASH}\n{body}\n")  # env would look for bash on PATH, which has only these
         (bin_ / name).chmod(0o755)
     flag = tmp_path / "reboot-required"
     if reboot:
         flag.write_text("*** System restart required ***\n")
+    release = tmp_path / "os-release"
+    if os_release is not None:
+        release.write_text(os_release)
     # The stubs and python3 alone: the script needs nothing else, and no real pro or dpkg-query is ever asked (a
     # GitHub runner has both in /usr/bin).
     (bin_ / "python3").unlink(missing_ok=True)
     (bin_ / "python3").symlink_to(os.path.realpath(sys.executable))
-    env = {"PATH": str(bin_), "LUMIVERB_REBOOT_REQUIRED": str(flag), "HOME": str(tmp_path)}
+    env = {"PATH": str(bin_), "LUMIVERB_REBOOT_REQUIRED": str(flag), "LUMIVERB_OS_RELEASE": str(release),
+           "HOME": str(tmp_path)}
     return subprocess.run([BASH, str(SCRIPT)], capture_output=True, text=True, timeout=30, env=env)
 
 
@@ -93,69 +126,117 @@ def _warnings(out: subprocess.CompletedProcess) -> list[str]:
     return [line[4:] for line in plain.splitlines()]
 
 
-@pytest.mark.parametrize("esm", [UNATTACHED, _attached("disabled")], ids=["unattached", "attached-off"])
-def test_esm_apps_off_with_the_media_packages_names_them(tmp_path, esm):
-    assert _warnings(_run(tmp_path, pro=_pro_status(esm), installed=ALL)) == [
-        PRO_LINE.format("ffmpeg (videos), libvips (photos) and libde265 (iPhone photos)")]
+@pytest.mark.parametrize("pro", [UNATTACHED, _attached("esm-infra", "livepatch"), _attached()],
+                         ids=["unattached", "attached-without-it", "attached-nothing-on"])
+def test_esm_apps_off_with_the_media_packages_names_them(tmp_path, pro):
+    assert _warnings(_run(tmp_path, pro=pro, installed=ALL)) == [_pro_line(FFMPEG, LIBVIPS, LIBDE265)]
     calls = (tmp_path / "calls").read_text()
-    assert "timeout 30 pro status --format json" in calls  # read-only, and never held up for long
+    # pro's local answers, each with a time limit; never `pro status`, which asks Canonical (Claude, round 1).
+    assert f"timeout -k 5 10 pro api {IS_ATTACHED}" in calls and f"timeout -k 5 10 pro api {ENABLED}" in calls
+    assert "status " not in calls
     assert "apt-cache show ffmpeg=1.0-1" in calls  # the installed version's own record
 
 
 @pytest.mark.parametrize(("installed", "named"), [
-    (("ffmpeg",), "ffmpeg (videos)"),
-    (("libvips42",), "libvips (photos)"),  # its name before Ubuntu 24.04
-    (("libvips42t64", "libde265-0"), "libvips (photos) and libde265 (iPhone photos)"),
+    (("ffmpeg",), [FFMPEG]),
+    (("libvips42",), [LIBVIPS]),  # its name before Ubuntu 24.04
+    (("libvips42t64", "libde265-0"), [LIBVIPS, LIBDE265]),
 ])
 def test_it_names_only_what_is_installed(tmp_path, installed, named):
-    assert _warnings(_run(tmp_path, pro=_pro_status(UNATTACHED), installed=installed)) == [PRO_LINE.format(named)]
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=installed)) == [_pro_line(*named)]
+
+
+@pytest.mark.parametrize("lines", [
+    "ii 1.0-1\nii 1.0-1\n",  # two architectures (Gemini, round 1)
+    "rc 1.0-1\nii 1.0-1\n", "ii 1.0-1\nrc 1.0-1\n",  # one of them removed
+    "hi 1.0-1\n",  # held (apt-mark hold): still installed, and no fixes either way (Gemini)
+], ids=["both", "removed-first", "removed-second", "held"])
+def test_an_installed_copy_is_named_whatever_else_dpkg_lists(tmp_path, lines):
+    out = _run(tmp_path, pro=UNATTACHED, states={"libde265-0": lines})
+    assert _warnings(out) == [_pro_line(LIBDE265)]
+
+
+@pytest.mark.parametrize("first", [None, "main/libs"], ids=["no-record", "from-main"])
+def test_every_architectures_copy_is_looked_at(tmp_path, first):
+    # dpkg lets two architectures of a library differ only mid-upgrade; each line is looked at all the same.
+    records = {} if first is None else {"libde265-0=0.9-1": first}
+    out = _run(tmp_path, pro=UNATTACHED, states={"libde265-0": "ii 0.9-1\nii 1.0-1\n"}, records=records)
+    assert _warnings(out) == [_pro_line(LIBDE265)]
 
 
 @pytest.mark.parametrize("section", ["libs", "main/libs", "multiverse/libs", "universe-libs", ""])
 def test_a_package_from_main_isnt_named(tmp_path, section):
     # libde265 is in main on Ubuntu 24.04 (noble/main, with its ordinary fixes) and in universe on 26.04.
-    out = _run(tmp_path, pro=_pro_status(UNATTACHED), installed=ALL, sections={"libde265-0": section})
-    assert _warnings(out) == [PRO_LINE.format("ffmpeg (videos) and libvips (photos)")]
+    out = _run(tmp_path, pro=UNATTACHED, installed=ALL, sections={"libde265-0": section})
+    assert _warnings(out) == [_pro_line(FFMPEG, LIBVIPS)]
 
 
 def test_without_apts_record_nothing_is_named(tmp_path):
     # Its lists cleaned away, or no apt-cache: where a package is from can't be told, so it isn't said.
-    assert _warnings(_run(tmp_path, pro=_pro_status(UNATTACHED), installed=ALL, apt=False)) == []
-    out = _run(tmp_path, pro=_pro_status(UNATTACHED), installed=ALL, sections={p: "" for p in ALL})
-    assert _warnings(out) == []
-    out = _run(tmp_path, pro=_pro_status(UNATTACHED), installed=ALL, sections={p: None for p in ALL})  # no record
-    assert _warnings(out) == [] and out.returncode == 0
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=ALL, apt=False)) == []
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=ALL, sections={p: "" for p in ALL})) == []
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=ALL, sections={p: None for p in ALL})) == []
 
 
-@pytest.mark.parametrize("esm", [
-    _attached("enabled"),
-    _attached("n/a"), _attached("warning"),  # attached, but ESM Apps can't be on or isn't sure: nothing to tell
-    {**UNATTACHED, "available": "no"},  # a release Ubuntu Pro doesn't cover
-    None,  # a pro without ESM Apps
-], ids=["enabled", "n/a", "warning", "not-available", "absent"])
-def test_esm_apps_on_or_out_of_reach_says_nothing(tmp_path, esm):
-    assert _warnings(_run(tmp_path, pro=_pro_status(esm), installed=ALL)) == []
+@pytest.mark.parametrize("pro", [_attached("esm-apps"), _attached("esm-infra", "esm-apps")], ids=["alone", "with"])
+def test_esm_apps_on_says_nothing(tmp_path, pro):
+    assert _warnings(_run(tmp_path, pro=pro, installed=ALL)) == []
+
+
+@pytest.mark.parametrize("os_release", [
+    'VERSION="25.10 (Questing Quokka)"\n',  # Ubuntu Pro covers LTS releases only
+    'VERSION="12 (bookworm)"\n', "", None,
+], ids=["interim", "debian", "empty", "none"])
+def test_unattached_off_an_lts_release_says_nothing(tmp_path, os_release):
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=ALL, os_release=os_release)) == []
+
+
+@pytest.mark.parametrize("os_release", ['VERSION="26.04.1 LTS (Resolute Raccoon)"\n', "VERSION='24.04 LTS'\n",
+                                        'NAME="Ubuntu"\nVERSION="24.04.5 LTS (Noble Numbat)"'],
+                         ids=["26.04", "single-quoted", "no-newline"])
+def test_unattached_on_an_lts_release_is_off(tmp_path, os_release):
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=("ffmpeg",), os_release=os_release)) == [
+        _pro_line(FFMPEG)]
+
+
+ODD = [
+    ("", 1), ("not json", 0), ("[]", 0), (_is_attached(False), 1),  # its answer, then a failure: not trusted
+    (_is_attached(False), 124),  # timeout's own: pro took over 10 s
+    (_is_attached(False).replace('"success"', '"failure"'), 0),
+    (_is_attached(False).replace("false", '"no"', 1), 0),  # not a yes or no
+    (json.dumps({"result": "success", "data": {}}), 0),
+]
+
+
+@pytest.mark.parametrize(("answer", "rc"), ODD, ids=["fails", "not-json", "list", "then-fails", "timed-out",
+                                                     "failure", "not-a-bool", "no-attributes"])
+def test_a_pro_that_fails_or_says_nothing_readable_says_nothing(tmp_path, answer, rc):
+    # The services enabled answer as an attached machine's without ESM Apps: only a sure yes or no is read.
+    assert _warnings(_run(tmp_path, pro={IS_ATTACHED: (answer, rc), ENABLED: (_enabled(), 0)}, installed=ALL)) == []
 
 
 @pytest.mark.parametrize(("answer", "rc"), [
-    ("", 1), ("not json", 0), ("[]", 0), (json.dumps({"services": None}), 0), (json.dumps({"services": ["x"]}), 0),
-    (_pro_status(UNATTACHED), 1),  # its JSON, then a failure: not trusted
-    (_pro_status(UNATTACHED), 124),  # timeout's own: pro took over 30 s
-], ids=["fails", "not-json", "list", "no-services", "odd-services", "then-fails", "timed-out"])
-def test_a_pro_that_fails_or_says_nothing_readable_says_nothing(tmp_path, answer, rc):
-    assert _warnings(_run(tmp_path, pro=answer, pro_rc=rc, installed=ALL)) == []
+    ("", 1), ("not json", 0), (_enabled(), 1), (_enabled(), 124),
+    (_enabled().replace('"success"', '"failure"'), 0),
+    (_enabled().replace("[]", "null"), 0),
+], ids=["fails", "not-json", "then-fails", "timed-out", "failure", "no-list"])
+def test_an_attached_pro_whose_services_cant_be_read_says_nothing(tmp_path, answer, rc):
+    pro = {IS_ATTACHED: (_is_attached(True), 0), ENABLED: (answer, rc)}
+    assert _warnings(_run(tmp_path, pro=pro, installed=ALL)) == []
 
 
 def test_no_media_packages_no_pro_warning(tmp_path):
     # A server that doesn't process: pgvector is in universe too, but has ordinary updates, so it isn't named.
-    out = _run(tmp_path, pro=_pro_status(UNATTACHED), installed=("postgresql-18-pgvector", "nginx"))
+    out = _run(tmp_path, pro=UNATTACHED, installed=("postgresql-18-pgvector", "nginx"))
     assert _warnings(out) == []
     assert "pro " not in (tmp_path / "calls").read_text(), "pro isn't asked when nothing it covers is installed"
 
 
-def test_a_package_removed_with_its_settings_left_isnt_installed(tmp_path):
-    states = {"ffmpeg": "rc ", "libvips42t64": "un ", "libde265-0": "iU "}
-    assert _warnings(_run(tmp_path, pro=_pro_status(UNATTACHED), states=states)) == []
+def test_a_package_dpkg_doesnt_hold_installed_isnt_named(tmp_path):
+    # Removed with its settings left, never installed, half unpacked or configured, an error dpkg holds (R: it must
+    # be installed again), no version.
+    states = {"ffmpeg": "rc 1.0-1\n", "libvips42t64": "un \n", "libde265-0": "iU 1.0-1\niF 1.0-1\niiR1.0-1\nii \n"}
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, states=states)) == []
 
 
 def test_without_pro_nothing_is_said_of_it(tmp_path):
@@ -165,9 +246,9 @@ def test_without_pro_nothing_is_said_of_it(tmp_path):
 
 
 def test_a_waiting_restart_is_said_and_both_can_show(tmp_path):
-    assert _warnings(_run(tmp_path, pro=_pro_status(_attached("enabled")), installed=ALL, reboot=True)) == [REBOOT_LINE]
-    assert _warnings(_run(tmp_path, pro=_pro_status(UNATTACHED), installed=("ffmpeg",), reboot=True)) == [
-        PRO_LINE.format("ffmpeg (videos)"), REBOOT_LINE]
+    assert _warnings(_run(tmp_path, pro=_attached("esm-apps"), installed=ALL, reboot=True)) == [REBOOT_LINE]
+    assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=("ffmpeg",), reboot=True)) == [
+        _pro_line(FFMPEG), REBOOT_LINE]
 
 
 def test_the_restart_file_is_ubuntus_own():
@@ -196,8 +277,14 @@ def test_an_update_says_them_once():
 
 
 def test_it_changes_nothing_and_never_fails():
-    # Read-only: it runs as root at the end of an install. Its code (not its comments) names no command that writes.
+    # Read-only: it runs as root at the end of an install. Its code (not its comments) names no command that writes,
+    # and sends nothing anywhere but the terminal and /dev/null (Gemini, round 1).
     code = "\n".join(line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith("#"))
     assert "set -uo pipefail" in code and "set -e" not in code and code.rstrip().endswith("exit 0")
-    for writer in ("apt ", "apt-get", "dpkg ", "attach", "enable ", "rm ", "mv ", "tee", "systemctl", "> ", ">>"):
-        assert writer not in code.replace("sudo reboot, when", "").replace("2>/dev/null", ""), writer
+    words = code.replace("sudo reboot, when", "")
+    for writer in ("apt ", "apt-get", "dpkg ", "rm ", "mv ", "cp ", "ln ", "tee", "sed", "install ", "touch",
+                   "mkdir", "chmod", "chown", "systemctl", "curl", "wget"):
+        assert writer not in words, writer
+    assert set(re.findall(r"\bpro (\w+)", code)) == {"api"}  # pro is only asked its local questions: no attach
+    assert ">" not in re.sub(r"2?>/dev/null|2>&1", "", code), "a redirect to a file"
+    assert re.findall(r"open\(([^)]*)\)", code) == ['os.environ["OS_RELEASE"], encoding="utf-8"']  # read only
