@@ -73,10 +73,13 @@ export function pictureEra(): number {
   return era;
 }
 
-/** Keeps a picture that loaded: only an image, whole, no larger than LARGEST, asked for since the last emptying.
+/** Keeps a picture that loaded: only an image, whole and not empty, no larger than LARGEST, asked for since the last
+ * emptying.
  * Then the least recently shown go until the kind is within its budget. */
 export function keepPicture(key: string | null, blob: Blob, askedIn: number): void {
-  if (key === null || askedIn !== era || !blob.type.startsWith("image/") || blob.size > LARGEST) return;
+  if (key === null || askedIn !== era || !blob.type.startsWith("image/") || blob.size === 0 || blob.size > LARGEST) {
+    return;
+  }
   const name = nameOf(key);
   const shelf = kept[name];
   const before = shelf.get(key);

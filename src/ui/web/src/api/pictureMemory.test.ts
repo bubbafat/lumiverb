@@ -36,7 +36,9 @@ describe("pictureMemory", () => {
     expect(keptBytes()).toEqual({ [THUMBNAIL]: 0, [PREVIEW]: 0 });
   });
 
-  it("keeps nothing that isn't an image, nor anything over its largest", () => {
+  it("keeps nothing that isn't an image, nor an empty one, nor anything over its largest", () => {
+    keepPicture(thumb("ast_0"), image(0), pictureEra());
+    expect(isPictureKept(thumb("ast_0"))).toBe(false);
     keepPicture(thumb("ast_1"), new Blob(["<html>"], { type: "text/html" }), pictureEra());
     keepPicture(thumb("ast_2"), new Blob([new Uint8Array(LARGEST + 1)], { type: "image/webp" }), pictureEra());
     keepPicture(thumb("ast_3"), image(LARGEST), pictureEra());
