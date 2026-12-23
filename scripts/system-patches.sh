@@ -50,25 +50,27 @@ except Exception:
 print(said)'
 pro_read() { OS_RELEASE="$OS_RELEASE" python3 -I -c "$PRO_READ" "$1" 2>/dev/null; }
 
-# ESM Apps here: on (attached, and among the services enabled), off (attached without it or with a contract that
-# ended, or not attached on an Ubuntu LTS), or anything else: only "off" is said. Services are asked only of a
-# machine attached.
+# ESM Apps here, on an Ubuntu LTS (the only releases it covers): on (attached, and among the services enabled), off
+# (attached without it or with a contract that ended, or not attached), or anything else: only "off" is said.
+# Services are asked only of a machine attached, and pro nothing on another release.
 esm_apps() {
   local answer
+  [[ "$(pro_read release)" == lts ]] || { echo unknown; return 0; }
   answer="$(pro_api u.pro.status.is_attached.v1)" || { echo unknown; return 0; }
   case "$(PRO_ANSWER="$answer" pro_read attached)" in
     attached)
       answer="$(pro_api u.pro.status.enabled_services.v1)" || { echo unknown; return 0; }
       PRO_ANSWER="$answer" pro_read enabled ;;
-    lapsed) echo off ;;
-    unattached) if [[ "$(pro_read release)" == lts ]]; then echo off; else echo unknown; fi ;;
+    lapsed | unattached) echo off ;;
     *) echo unknown ;;
   esac
 }
 
 # Installed here (held or not), and that copy is from Ubuntu's universe, as the archive's record of its version says
-# (dpkg's own record drops the "universe/"). Read from apt's lists, without the network; without them, nothing is
-# said. One line for each architecture dpkg knows the package in.
+# (dpkg's own record drops the "universe/"). An ESM build (its version has "+esm" or "~esm") that apt's lists no
+# longer have, after Ubuntu Pro was detached or its contract ended, goes by the package's other records. Read from
+# apt's lists, without the network; without them, nothing is said. One line for each architecture dpkg knows the
+# package in.
 from_universe() {
   local line record
   while IFS= read -r line; do
@@ -76,6 +78,10 @@ from_universe() {
     [[ "${line:1:2}" == "i " ]] || continue
     record="$(apt-cache show "$1=${line:3}" 2>/dev/null)" || continue
     [[ $'\n'"$record" == *$'\nSection: universe/'* ]] && return 0
+    if [[ "${line:3}" =~ [+~]esm[0-9] ]]; then
+      record="$(apt-cache show "$1" 2>/dev/null)" || continue
+      [[ $'\n'"$record" == *$'\nSection: universe/'* ]] && return 0
+    fi
   done < <(dpkg-query -W -f='${db:Status-Abbrev}${Version}\n' "$1" 2>/dev/null)
   return 1
 }

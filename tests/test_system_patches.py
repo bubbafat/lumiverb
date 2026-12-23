@@ -89,13 +89,18 @@ def _run(tmp_path: Path, *, pro: dict[str, tuple[str, int]] | None = None, insta
                        + '*) echo "dpkg-query: no packages found matching $pkg" >&2; exit 1 ;; esac; '
                        + 'if [[ "$2" == *"\\n" ]]; then printf "%s\\n" "$out"; else printf "%s" "${out//$\'\\n\'/}"; fi'),
     }
-    if apt:  # apt-cache show PKG=VERSION: its record, as the archive's lists hold it
+    if apt:  # apt-cache show PKG=VERSION: its record, as the archive's lists hold it; PKG alone: all of them
         known = {f"{name}=1.0-1": (sections or {}).get(name, "universe/libs") for name in dpkg}
         known = {**{k: v for k, v in known.items() if v is not None}, **(records or {})}
+        record = {asked: (f'Package: {asked.split("=")[0]}\\nVersion: {asked.split("=")[1]}\\nSection: {section}'
+                          '\\nPriority: optional\\n') for asked, section in known.items()}
+        every: dict[str, str] = {}
+        for asked, text in record.items():
+            name = asked.split("=")[0]
+            every[name] = f"{every[name]}\\n{text}" if name in every else text
         stubs["apt-cache"] = (f'echo "apt-cache $*" >> "{calls}"; case "$2" in '
-                              + "".join(f'{asked}) printf "Package: {asked.split("=")[0]}\\nVersion: '
-                                        f'{asked.split("=")[1]}\\nSection: {section}\\nPriority: optional\\n" ;; '
-                                        for asked, section in known.items())
+                              + "".join(f'{asked}) printf "{text}" ;; ' for asked, text in record.items())
+                              + "".join(f'{name}) printf "{texts}" ;; ' for name, texts in every.items())
                               + '*) echo "E: No packages found" >&2; exit 100 ;; esac')
     if pro is not None:
         cases = ""
@@ -198,6 +203,40 @@ def test_esm_apps_on_says_nothing(tmp_path, pro):
 ], ids=["interim", "debian", "empty", "none", "derivative", "no-id"])
 def test_unattached_off_an_lts_release_says_nothing(tmp_path, os_release):
     assert _warnings(_run(tmp_path, pro=UNATTACHED, installed=ALL, os_release=os_release)) == []
+
+
+@pytest.mark.parametrize("pro", [_attached(), LAPSED], ids=["attached-without-it", "contract-ended"])
+def test_esm_apps_isnt_asked_about_off_an_lts_release(tmp_path, pro):
+    # ESM Apps covers Ubuntu's LTS releases only, so pro is asked nothing on another (Gemini, round 3).
+    interim = 'ID=ubuntu\nVERSION="25.10 (Questing Quokka)"\n'
+    assert _warnings(_run(tmp_path, pro=pro, installed=ALL, os_release=interim)) == []
+    assert "pro " not in (tmp_path / "calls").read_text()
+
+
+@pytest.mark.parametrize("version", ["1.0-1+esm1", "1.0-1ubuntu0.1~esm2"], ids=["plus", "tilde"])
+@pytest.mark.parametrize("pro", [UNATTACHED, LAPSED], ids=["detached", "contract-ended"])
+def test_an_esm_build_left_after_ubuntu_pro_goes_by_the_packages_other_records(tmp_path, version, pro):
+    # Detached, or its contract ended: apt's lists no longer have the ESM build, and apt-cache gives dpkg's own
+    # record of it, without "universe/" (Gemini, round 3). Its other records say where it's from.
+    out = _run(tmp_path, pro=pro, states={"ffmpeg": f"ii {version}\n"}, records={f"ffmpeg={version}": "video"})
+    assert _warnings(out) == [_pro_line(FFMPEG)]
+    assert "apt-cache show ffmpeg\n" in (tmp_path / "calls").read_text()
+
+
+def test_an_esm_build_of_a_package_from_main_isnt_named(tmp_path):
+    # libde265 on 24.04 is in main: an ESM Infra build of it isn't what ESM Apps would fix.
+    version = "1.0-1ubuntu0.1~esm1"
+    out = _run(tmp_path, pro=UNATTACHED, states={"libde265-0": f"ii {version}\n"}, sections={"libde265-0": "libs"},
+               records={f"libde265-0={version}": "libs"})
+    assert _warnings(out) == []
+
+
+@pytest.mark.parametrize("version", ["0.9-1", "1.0-1esm1", "1.0-1+esmx"], ids=["older", "no-mark", "no-number"])
+def test_another_build_apt_no_longer_has_isnt_named(tmp_path, version):
+    # Only an ESM build is looked up by the package's other records; any other is said nothing of, as the docs say.
+    out = _run(tmp_path, pro=UNATTACHED, states={"ffmpeg": f"ii {version}\n"}, records={f"ffmpeg={version}": "video"})
+    assert _warnings(out) == []
+    assert "apt-cache show ffmpeg\n" not in (tmp_path / "calls").read_text()
 
 
 @pytest.mark.parametrize("os_release", ['ID=ubuntu\nVERSION="26.04.1 LTS (Resolute Raccoon)"\n',
