@@ -106,3 +106,37 @@ describe("useAuthenticatedImage", () => {
     expect(calls).toEqual(["/v1/assets/ast_1/artifacts/lumiverb.video.preview", "/v1/assets/ast_1/artifacts/lumiverb.video.preview"]);
   });
 });
+
+describe("useFaceCrop calls off a crop no longer wanted", () => {
+  /** Each request held until answered; one called off first rejects with an AbortError, as a real fetch does. */
+  function holdRequests() {
+    const held: { url: string; signal?: AbortSignal; answer: (res: Response) => void }[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+      const signal = init?.signal ?? undefined;
+      signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+      held.push({ url, signal, answer: resolve });
+    })));
+    return held;
+  }
+
+  it("when its card goes away", async () => {
+    const held = holdRequests();
+    const { unmount } = renderHook(() => useFaceCrop("face_1"));
+    await waitFor(() => expect(held).toHaveLength(1)); // asked for once the hook's promise runs
+    expect(held[0].signal?.aborted).toBe(false);
+    unmount();
+    expect(held[0].signal?.aborted).toBe(true);
+  });
+
+  it("when it shows another face, showing only the new one's", async () => {
+    const held = holdRequests();
+    const { result, rerender } = renderHook(({ id }) => useFaceCrop(id), { initialProps: { id: "face_1" } });
+    await waitFor(() => expect(held).toHaveLength(1));
+    rerender({ id: "face_2" });
+    await waitFor(() => expect(held).toHaveLength(2));
+    expect(held.map((h) => [h.url, h.signal?.aborted])).toEqual([["/v1/faces/face_1/crop", true], ["/v1/faces/face_2/crop", false]]);
+    held[1].answer(new Response("img", { status: 200 }));
+    await waitFor(() => expect(result.current.url).toBe("blob:crop"));
+    expect(result.current.isLoading).toBe(false);
+  });
+});
