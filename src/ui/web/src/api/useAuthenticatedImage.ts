@@ -27,6 +27,8 @@ const PREPARING_TRIES = 15;
  * generating=true while the server makes a capped preview (503 with
  * Retry-After); it's asked for again after the time it says.
  * Pass enabled=false to defer fetching until ready (e.g. on hover).
+ * A download no longer wanted (its cell scrolled away, the lightbox moved on, the hover ended) is called off, so
+ * it doesn't hold up the ones still on screen.
  */
 export function useAuthenticatedImage(
   assetId: string,
@@ -54,13 +56,17 @@ export function useAuthenticatedImage(
     let objectUrl: string | null = null;
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const stop = new AbortController();
 
     // Public pages send no token, so there is nothing to refresh; signed-in
     // requests go through authFetch, which refreshes on a 401 and signs out
     // only when that fails. An id that can't be a path segment is this one's error.
     const ask = (): Promise<Response> => {
       const path = mediaPath(assetId, type);
-      return isPublic ? fetch(`/v1${path}${publicQuery(publicLibraryId, publicProjectId)}`) : authFetch(path);
+      const { signal } = stop;
+      return isPublic
+        ? fetch(`/v1${path}${publicQuery(publicLibraryId, publicProjectId)}`, { signal })
+        : authFetch(path, { signal });
     };
     const askUntilReady = async (tries: number): Promise<Response> => {
       const res = await ask();
@@ -90,6 +96,7 @@ export function useAuthenticatedImage(
 
     return () => {
       cancelled = true;
+      stop.abort();
       if (retry) clearTimeout(retry);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       setUrl(null);
