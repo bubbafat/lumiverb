@@ -78,6 +78,7 @@ beforeEach(() => {
       camera_model: null,
     })),
     next_cursor: null,
+    sort_order: "manual",
   });
 });
 
@@ -257,14 +258,15 @@ describe("ProjectDetailPage visibility", () => {
   });
 });
 
-/** Two clips taken on different days, as the server sends them: oldest first. */
-function clipsOnTwoDays() {
+/** Two clips taken on different days, as the server sends them in the sort it says: oldest first. */
+function clipsOnTwoDays(sort = "manual") {
   api.listProjectAssets.mockResolvedValue({
     items: [["camA.mov", "2026-04-09T12:00:00Z"], ["camB.mov", "2026-05-01T12:00:00Z"]].map(([name, taken], i) => ({
       asset_id: `ast_${i}`, rel_path: `videos/${name}`, file_size: 1000, media_type: "video", width: 1920, height: 1080,
       taken_at: taken, status: "described", duration_sec: 8, camera_make: null, camera_model: null,
     })),
     next_cursor: null,
+    sort_order: sort,
   });
 }
 
@@ -284,7 +286,7 @@ describe("ProjectDetailPage's grid follows its sort", () => {
   });
 
   it("shows a project added to over time as one grid too", async () => {
-    clipsOnTwoDays();
+    clipsOnTwoDays("added_at");
     withProject({ sort_order: "added_at" });
     renderPage();
     await screen.findByAltText("camB.mov");
@@ -292,13 +294,22 @@ describe("ProjectDetailPage's grid follows its sort", () => {
   });
 
   it("shows a project sorted by date taken by day, oldest day first", async () => {
-    clipsOnTwoDays();
+    clipsOnTwoDays("taken_at");
     withProject({ sort_order: "taken_at" });
     const { container } = renderPage();
     const april = await screen.findByText("Thursday, April 9, 2026");
     const may = screen.getByText("Friday, May 1, 2026");
     expect(before(april, may)).toBe(true);
     expect(topRow(container)?.textContent).toBe("Thursday, April 9, 2026");
+  });
+
+  it("groups the clips by the sort they came in, not a newer one of the project's they haven't come in yet", async () => {
+    clipsOnTwoDays("manual");
+    withProject({ sort_order: "taken_at" });
+    const { container } = renderPage();
+    await screen.findByAltText("camB.mov");
+    expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
+    expect(topRow(container)?.querySelector("img")).toBeTruthy();
   });
 
   it("keeps a save's result to its own project when the page has moved to another meanwhile", async () => {
@@ -333,10 +344,56 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     await new Promise((r) => setTimeout(r, 20)); // a refetch would have started by now
     expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1);
     expect(client.getQueryData<{ name: string }>(["project", "prj_2"])?.name).toBe("Second");
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy(); // the settings open here stay open
+  });
+
+  it("keeps the saved project when a read of it that started before the save comes back after", async () => {
+    let late: (project: unknown) => void = () => {};
+    let reads = 0;
+    api.getProject.mockImplementation(() => (++reads === 1
+      ? Promise.resolve(baseProject)
+      : new Promise((r) => { late = r; })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ScrollContainerContext.Provider value={document.createElement("div")}>
+          <MemoryRouter initialEntries={["/projects/prj_1"]}>
+            <Routes>
+              <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ScrollContainerContext.Provider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("camA.mov");
+    void client.refetchQueries({ queryKey: ["project", "prj_1"] }); // a read on its way, from before the save
+    await waitFor(() => expect(reads).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at"));
+    late(baseProject); // it read the project before the save: the old sort
+    await new Promise((r) => setTimeout(r, 20));
+    expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at");
   });
 });
 
 describe("ProjectDetailPage's sort", () => {
+  // The project's sort as the server holds it: a save changes it, and its clips come in it.
+  let held = "manual";
+  beforeEach(() => {
+    held = "manual";
+    api.getProject.mockImplementation(async () => ({ ...baseProject, sort_order: held }));
+    api.updateProject.mockImplementation(async (_id: string, body: Record<string, unknown>) => {
+      if (typeof body.sort_order === "string") held = body.sort_order;
+      return { ...baseProject, ...body, sort_order: held };
+    });
+    const clips = api.listProjectAssets.getMockImplementation();
+    api.listProjectAssets.mockImplementation(async (...args: unknown[]) => ({
+      ...(await (clips as (...a: unknown[]) => Promise<object>)(...args)), sort_order: held,
+    }));
+  });
+
   async function saveSettings(change: () => void) {
     renderPage();
     await screen.findByText("camA.mov");
@@ -349,19 +406,13 @@ describe("ProjectDetailPage's sort", () => {
   }
 
   it("fetches the clips again in the new sort", async () => {
-    let sort = "manual";
-    api.getProject.mockImplementation(async () => ({ ...baseProject, sort_order: sort }));
-    api.updateProject.mockImplementation(async (_id: string, body: Record<string, unknown>) => {
-      sort = String(body.sort_order);
-      return { ...baseProject, ...body };
-    });
     const asked = await saveSettings(() =>
       fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
     expect(api.updateProject.mock.calls[0][1]).toMatchObject({ sort_order: "taken_at" });
     await waitFor(() => expect(api.listProjectAssets.mock.calls.length).toBeGreaterThan(asked));
   });
 
-  it("shows the new sort at once, without fetching the saved project again", async () => {
+  it("shows the new sort once its clips come in it, without fetching the saved project again", async () => {
     const projectAsked = api.getProject.mock.calls.length;
     const asked = await saveSettings(() =>
       fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));

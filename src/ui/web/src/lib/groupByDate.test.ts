@@ -147,21 +147,28 @@ describe("groupProjectAssets", () => {
 
   it("keeps a manual or date-added project as one group in the order it came, with no header's words", () => {
     for (const sort of ["manual", "added_at", undefined]) {
-      const groups = groupProjectAssets(sent, sort);
+      const groups = groupProjectAssets(sent, sort, true);
       expect(groups.map((g) => [g.label, g.dateIso])).toEqual([["", null]]);
       expect(ids(groups)).toEqual([["a", "u1", "b", "c", "u2"]]);
     }
   });
 
   it("groups a project sorted by date taken by day, oldest first as it came, and an unknown date last", () => {
-    const groups = groupProjectAssets(sent, "taken_at");
+    const groups = groupProjectAssets(sent, "taken_at", true);
     expect(ids(groups)).toEqual([["a", "b"], ["c"], ["u1", "u2"]]);
     expect(groups.map((g) => g.dateIso)).toEqual(["2024-06-12", "2024-07-01", null]);
     expect(groups[2].label).toBe("Unknown date");
   });
 
+  it("holds back the clips with no date taken till every page is here, so pages only add at the end", () => {
+    expect(ids(groupProjectAssets(sent, "taken_at", false))).toEqual([["a", "b"], ["c"]]);
+    expect(ids(groupProjectAssets(sent.filter((a) => a.taken_at), "taken_at", false))).toEqual([["a", "b"], ["c"]]);
+    // A flat grid has nothing to hold back.
+    expect(ids(groupProjectAssets(sent, "manual", false))).toEqual([["a", "u1", "b", "c", "u2"]]);
+  });
+
   it("has no group for no clips", () => {
-    expect(groupProjectAssets([], "manual")).toEqual([]);
-    expect(groupProjectAssets([], "taken_at")).toEqual([]);
+    expect(groupProjectAssets([], "manual", true)).toEqual([]);
+    expect(groupProjectAssets([], "taken_at", true)).toEqual([]);
   });
 });

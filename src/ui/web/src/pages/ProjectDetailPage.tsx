@@ -127,11 +127,12 @@ export default function ProjectDetailPage() {
     );
   }, [data]);
 
-  // As the project's sort shows them: by day taken, or one flat grid.
-  const sortOrder = project?.sort_order;
+  // As their sort shows them: by day taken, or one flat grid. The sort they came in, not the project's, which may
+  // have changed before they came again.
+  const clipsSort = data?.pages[0]?.sort_order;
   const groups = useMemo(
-    () => groupProjectAssets(orderedAssets, sortOrder),
-    [orderedAssets, sortOrder],
+    () => groupProjectAssets(orderedAssets, clipsSort, !hasNextPage),
+    [orderedAssets, clipsSort, hasNextPage],
   );
   // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
   const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
@@ -168,10 +169,14 @@ export default function ProjectDetailPage() {
     return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, zoom.justifiedHeight, ROW_GAP));
   }, [groups, containerWidth, zoom]);
 
+  // A new key function for every new set of rows: the virtualizer only re-reads row heights when its count or key
+  // function changes, so a new sort that keeps the row count would otherwise keep the old heights.
+  const rowKey = useCallback((index: number) => index, [virtualRows]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowVirtualizer = useVirtualizer({
     count: virtualRows.length,
     getScrollElement: () => parentEl,
     estimateSize: (i) => virtualRows[i]?.height ?? zoom.justifiedHeight,
+    getItemKey: rowKey,
     overscan: 3,
     gap: ROW_GAP,
   });
@@ -197,6 +202,14 @@ export default function ProjectDetailPage() {
     parentEl.addEventListener("scroll", handleScroll, { passive: true });
     return () => parentEl.removeEventListener("scroll", handleScroll);
   }, [parentEl, fetchNextPage]);
+
+  // A grid that ends within reach without a scroll loads on by itself: one too short to scroll gets no scroll to
+  // load on (undated clips held back till the last page can leave it so).
+  useEffect(() => {
+    if (!parentEl || !hasNextPage || isFetchingNextPage) return;
+    const { scrollHeight, scrollTop, clientHeight } = parentEl;
+    if (scrollHeight - scrollTop - clientHeight < 400) fetchNextPage();
+  }, [parentEl, virtualRows, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // Lightbox handlers
   const handleAssetClick = useCallback((asset: AssetPageItem) => {
@@ -234,11 +247,17 @@ export default function ProjectDetailPage() {
       setSettingsError("");
       return { sortBefore: project?.sort_order };
     },
-    onSuccess: (saved, _body, context) => {
-      setSettingsOpen(false);
-      setSettingsError("");
+    onSuccess: async (saved, _body, context) => {
+      // Its settings close, unless the page has moved to another project since.
+      if (saved.project_id === projectId) {
+        setSettingsOpen(false);
+        setSettingsError("");
+      }
       // The saved project is the project now: kept at once, so a second save straight after compares with it, and
-      // not fetched again, which could bring back the one before. By the saved one's id: the page may show another.
+      // not fetched again, which could bring back the one before. A read still on its way may have started before
+      // the save: called off first, or it would put the old one back. By the saved one's id: the page may show
+      // another.
+      await queryClient.cancelQueries({ queryKey: ["project", saved.project_id] });
       queryClient.setQueryData(["project", saved.project_id], saved);
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       // The clips come in the project's sort, so a new sort fetches them again.

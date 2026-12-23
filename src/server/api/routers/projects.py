@@ -156,6 +156,7 @@ class ProjectAssetItem(BaseModel):
 class ProjectAssetsResponse(BaseModel):
     items: list[ProjectAssetItem]
     next_cursor: str | None = None
+    sort_order: str  # the sort these clips come in, which the page groups them by
 
 
 class ReorderRequest(BaseModel):
@@ -721,7 +722,7 @@ def list_project_assets(
         for a in assets
     ]
 
-    return ProjectAssetsResponse(items=items, next_cursor=next_cursor)
+    return ProjectAssetsResponse(items=items, next_cursor=next_cursor, sort_order=col.sort_order)
 
 
 # ---------------------------------------------------------------------------

@@ -37,11 +37,14 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
+  // A scroller with more below than a scroll's reach, as a full grid's: the next page waits for a scroll.
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(5000);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   fetchMock.mockImplementation(async (url: string) => {
     const body = url.includes("/assets")
       ? url.includes("after=c1")
-        ? { items: [asset("ast_3")], next_cursor: null }
-        : { items: [asset("ast_1"), asset("ast_2")], next_cursor: "c1" }
+        ? { items: [asset("ast_3")], next_cursor: null, sort_order: "manual" }
+        : { items: [asset("ast_1"), asset("ast_2")], next_cursor: "c1", sort_order: "manual" }
       : { project_id: "prj_1", name: "Shared", description: null, asset_count: 3 };
     return new Response(JSON.stringify(body), { status: 200 });
   });
@@ -94,6 +97,19 @@ describe("PublicProjectPage", () => {
     scroller.scrollTop = 100;
     fireEvent.scroll(scroller);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("after=c1")));
+  });
+
+  it("loads the next page without a scroll when the grid is too short to scroll", async () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(800); // all of it in view
+    const { container } = renderPage();
+    await waitFor(() => expect(thumbs(container).length).toBe(3));
+  });
+
+  it("waits for a scroll while there's more below than its reach", async () => {
+    const { container } = renderPage();
+    await waitFor(() => expect(thumbs(container).length).toBe(2));
+    await new Promise((r) => setTimeout(r, 20)); // a load would have started by now
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("after=c1"))).toBe(false);
   });
 });
 
@@ -238,12 +254,12 @@ describe("PublicProjectPage when something doesn't load", () => {
   });
 });
 
-describe("PublicProjectPage's grid follows the project's sort", () => {
-  function sortedBy(sort: string | undefined) {
+describe("PublicProjectPage's grid follows its clips' sort", () => {
+  function sortedBy(sort: string) {
     fetchMock.mockImplementation(async (url: string) => {
       const body = url.includes("/assets")
-        ? { items: [{ ...asset("ast_1"), taken_at: "2026-04-09T12:00:00Z" }, { ...asset("ast_2"), taken_at: "2026-05-01T12:00:00Z" }], next_cursor: null }
-        : { project_id: "prj_1", name: "Shared", description: null, asset_count: 2, sort_order: sort };
+        ? { items: [{ ...asset("ast_1"), taken_at: "2026-04-09T12:00:00Z" }, { ...asset("ast_2"), taken_at: "2026-05-01T12:00:00Z" }], next_cursor: null, sort_order: sort }
+        : { project_id: "prj_1", name: "Shared", description: null, asset_count: 2 };
       return new Response(JSON.stringify(body), { status: 200 });
     });
   }

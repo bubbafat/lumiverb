@@ -39,7 +39,7 @@ A project's page shows its clips in its sort order, with **Export** and **Settin
 
 - **Manual** (the default): the order they were added in (or arranged in through the API), as one grid.
 - **Date added**: oldest added first, as one grid.
-- **Date taken**: under a heading for each day, oldest first. On the page, clips with no date taken come last, under **Unknown date**; an export puts them by their file's date.
+- **Date taken**: under a heading for each day, oldest first. On the page, clips with no date taken come last, under **Unknown date**, once the page has loaded to the end; an export puts them by their file's date.
 
 The **Projects** page has three tabs. **Active** shows your projects and those shared with you, each with its first clip as a cover; one someone else owns says **Shared**, and a public one **Public**. Hover over one of yours for **Archive**, which moves it to **Archived** (still readable and exportable; **Restore** brings it back), or **Delete**, which moves it to **Trash** with **Undo**. In **Trash**, click **Restore**, **Delete forever** or **Empty trash**. A project from before projects had owners belongs to nobody: everyone who can see its clips reads it, and only an account admin changes, archives or deletes it, and finds it in their trash. A project in the trash is deleted for good after the account's trash days (30 unless an admin changes them in **Settings › Files**).
 

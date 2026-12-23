@@ -25,8 +25,6 @@ interface PublicProjectDetail {
   description: string | null;
   cover_asset_id: string | null;
   asset_count: number;
-  /** The order its owner chose: manual, added_at or taken_at. */
-  sort_order?: string;
 }
 
 interface PublicAssetItem {
@@ -41,6 +39,8 @@ interface PublicAssetItem {
 interface PublicAssetsResponse {
   items: PublicAssetItem[];
   next_cursor: string | null;
+  /** The sort these clips come in, its owner's choice: manual, added_at or taken_at. */
+  sort_order: string;
 }
 
 async function fetchPublicProject(projectId: string): Promise<PublicProjectDetail> {
@@ -129,11 +129,12 @@ export default function PublicProjectPage() {
     );
   }, [data]);
 
-  // As the project's sort shows them: by day taken, or one flat grid.
-  const sortOrder = project?.sort_order;
+  // As their sort shows them: by day taken, or one flat grid. The sort they came in, not the project's, which may
+  // have changed before they came again.
+  const clipsSort = data?.pages[0]?.sort_order;
   const groups = useMemo(
-    () => groupProjectAssets(orderedAssets, sortOrder),
-    [orderedAssets, sortOrder],
+    () => groupProjectAssets(orderedAssets, clipsSort, !hasNextPage),
+    [orderedAssets, clipsSort, hasNextPage],
   );
   // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
   const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
@@ -158,10 +159,14 @@ export default function PublicProjectPage() {
     return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, TARGET_ROW_HEIGHT, ROW_GAP));
   }, [groups, containerWidth]);
 
+  // A new key function for every new set of rows: the virtualizer only re-reads row heights when its count or key
+  // function changes, so a new sort that keeps the row count would otherwise keep the old heights.
+  const rowKey = useCallback((index: number) => index, [virtualRows]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowVirtualizer = useVirtualizer({
     count: virtualRows.length,
     getScrollElement: () => scrollEl,
     estimateSize: (i) => virtualRows[i]?.height ?? TARGET_ROW_HEIGHT,
+    getItemKey: rowKey,
     overscan: 3,
     gap: ROW_GAP,
   });
@@ -184,6 +189,14 @@ export default function PublicProjectPage() {
     el.addEventListener("scroll", handleScroll, { passive: true });
     return () => el.removeEventListener("scroll", handleScroll);
   }, [scrollEl, fetchNextPage]);
+
+  // A grid that ends within reach without a scroll loads on by itself: one too short to scroll gets no scroll to
+  // load on (undated clips held back till the last page can leave it so).
+  useEffect(() => {
+    if (!scrollEl || !hasNextPage || isFetchingNextPage) return;
+    const { scrollHeight, scrollTop, clientHeight } = scrollEl;
+    if (scrollHeight - scrollTop - clientHeight < 400) fetchNextPage();
+  }, [scrollEl, virtualRows, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const handleAssetClick = useCallback((asset: AssetPageItem) => {
     setLightboxAsset(asset);

@@ -662,17 +662,24 @@ def test_public_project_readable_without_auth(projects_env, prefix):
     assert [a["asset_id"] for a in assets.json()["items"]] == [asset_id]
 
 
-def test_a_public_project_says_its_sort_so_the_page_groups_its_clips_by_it(projects_env):
+def test_a_projects_clips_say_the_sort_they_come_in_so_its_page_groups_them_by_it(projects_env):
     client, api_key, library_id = projects_env
     asset_id = _ingest_asset(client, api_key, library_id, "public/sorted.jpg")
     r = client.post("/v1/projects", json={"name": "Sorted", "asset_ids": [asset_id]}, headers=_headers(api_key))
     project_id = r.json()["project_id"]
     r = client.patch(f"/v1/projects/{project_id}", json={"visibility": "public"}, headers=_headers(api_key))
     assert r.status_code == 200, r.text
-    assert client.get(f"/v1/public/projects/{project_id}").json()["sort_order"] == "manual"
+
+    def sorts():
+        signed_in = client.get(f"/v1/projects/{project_id}/assets", headers=_headers(api_key))
+        public = client.get(f"/v1/public/projects/{project_id}/assets")
+        assert signed_in.status_code == 200 and public.status_code == 200, (signed_in.text, public.text)
+        return signed_in.json()["sort_order"], public.json()["sort_order"]
+
+    assert sorts() == ("manual", "manual")
     r = client.patch(f"/v1/projects/{project_id}", json={"sort_order": "taken_at"}, headers=_headers(api_key))
     assert r.status_code == 200, r.text
-    assert client.get(f"/v1/public/projects/{project_id}").json()["sort_order"] == "taken_at"
+    assert sorts() == ("taken_at", "taken_at")
 
 
 # ---------------------------------------------------------------------------

@@ -605,6 +605,8 @@ export interface ProjectAssetItem {
 export interface ProjectAssetsResponse {
   items: ProjectAssetItem[];
   next_cursor: string | null;
+  /** The sort these clips come in: manual, added_at or taken_at. */
+  sort_order: string;
 }
 
 export interface BatchAddResponse {
