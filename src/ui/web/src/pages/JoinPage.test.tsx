@@ -168,6 +168,16 @@ describe("JoinPage", () => {
     expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
   });
 
+  it("still says what the server says about the link pasted in", async () => {
+    const message = "This link has been used or has expired. Ask whoever invited you for a new one.";
+    answer = new Response(JSON.stringify({ error: { code: "invite_not_valid", message, details: {} } }), { status: 400 });
+    at("/join");
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    fill("correct horse battery", "correct horse battery");
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(posted?.token).toBe("tok-pasted");
+  });
+
   it("leaves an address without a token alone", async () => {
     at("/join?from=elsewhere#top");
     expect(await screen.findByText(/missing its last part/)).toBeTruthy();

@@ -164,4 +164,15 @@ describe("ResetPasswordPage", () => {
     expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
     expect(posted).toEqual({ token: "tok-pasted", password: "correct horse battery" });
   });
+
+  it("says so when the old link's reset goes through after another is pasted in", async () => {
+    // That set the password and ended the person's other unused links: what's true is that it went through.
+    let answerOld!: (r: Response) => void;
+    answer = new Promise<Response>((resolve) => (answerOld = resolve));
+    resetWith("correct horse battery");
+    await waitFor(() => expect(posted?.token).toBe("tok-from-the-link"));
+    fireEvent.click(screen.getByRole("button", { name: "Paste the link" }));
+    answerOld(new Response(JSON.stringify({ api_keys_revoked: 0 }), { status: 200 }));
+    expect(await screen.findByText("Password updated. You can now sign in.")).toBeTruthy();
+  });
 });

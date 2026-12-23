@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
@@ -17,9 +17,10 @@ const inputClass =
 export default function JoinPage() {
   // Out of the address bar once read; a link pasted in later replaces it (lib/linkToken).
   const token = useLinkToken();
-  // The link on the page now: an answer for one it no longer shows says nothing about this one.
+  // The link on the page now: an answer for one it no longer shows says nothing about this one. Set as the page
+  // changes, before anything else can run.
   const tokenNow = useRef(token);
-  useEffect(() => {
+  useLayoutEffect(() => {
     tokenNow.current = token;
   }, [token]);
   const [password, setPassword] = useState("");
@@ -47,7 +48,8 @@ export default function JoinPage() {
     setLoading(true);
     setError(null);
     const sent = token;
-    // An old link's failure isn't the new one's. Its success still stands: that person did join.
+    // An old link's failure isn't the new one's. Its success still stands: that person did join, which ended their
+    // other unused links.
     const fail = (message: string) => {
       if (tokenNow.current === sent) setError(message);
     };
