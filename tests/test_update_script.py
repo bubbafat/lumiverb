@@ -57,6 +57,7 @@ def install(tmp_path: Path):
     (seed / "scripts" / "update-api.sh").write_text('echo "update-api ran"; exit "${FAKE_API_RC:-0}"\n')
     (seed / "scripts" / "update-web.sh").write_text('echo "update-web ran"\n')
     (seed / "scripts" / "install-node.sh").write_text('echo "install-node ran"; exit "${FAKE_NODE_RC:-0}"\n')
+    (seed / "scripts" / "system-patches.sh").write_text('echo "system-patches ran"; exit "${FAKE_PATCHES_RC:-0}"\n')
     _git(seed, "add", "-A")
     _git(seed, "commit", "-qm", "first")
     _git(seed, "branch", "feat/other")
@@ -231,6 +232,16 @@ def test_the_summary_checks_what_runs_and_no_quickwit(install):
     assert {"  lumiverb-api: active", "  lumiverb-scheduler: active", "  nginx: active"} <= set(lines)
     assert "quickwit" not in _log(install).lower()
     assert "quickwit" not in install["calls"].read_text()
+
+
+def test_the_summary_ends_with_what_the_machine_misses_and_it_never_fails_the_update(install):
+    # scripts/system-patches.sh: Ubuntu Pro for ffmpeg and libvips, a restart waiting. update-api.sh, run by this,
+    # leaves them to the summary, where they're read.
+    out = _run(install, FAKE_PATCHES_RC="1")
+    assert out.returncode == 0, out.stdout + out.stderr
+    log = _log(install)
+    assert log.count("system-patches ran") == 1
+    assert log.index("API answers on port 8100") < log.index("system-patches ran") < log.index("Result: OK")
 
 
 def test_an_api_that_doesn_t_answer_fails_the_update(install):

@@ -235,6 +235,72 @@ Caches used to live in the `lumiverb` user's home, on the root disk. They are no
 sudo rm -rf /var/lib/lumiverb/.cache/lumiverb
 ```
 
+## The software under Lumiverb
+
+Lumiverb reads every photo and video with libvips (and libde265, for an iPhone's HEIC photos), ffmpeg and exiftool,
+serves through nginx and keeps its data in PostgreSQL with pgvector. None of these is Lumiverb's own: the machine's
+package manager installs and patches them, and Lumiverb's weekly dependency check (which reads only the Python and
+npm packages Lumiverb ships) doesn't see them. A bug in ffmpeg or libvips is set off by a crafted file, so this
+matters most where others can add files to a library.
+
+On Ubuntu:
+
+- **nginx and PostgreSQL** are in Ubuntu's `main`: Ubuntu fixes them, and automatic updates (`unattended-upgrades`,
+  on by default) install the fixes within a day or two. After one, Ubuntu's `needrestart` restarts the services
+  still holding the old library.
+- **ffmpeg and libvips** are in `universe`, and so is **libde265** from 26.04 on (24.04 has it in `main`, with
+  ordinary fixes). On 26.04 every security fix Ubuntu has published for them this year went only to Ubuntu Pro's ESM
+  Apps, so a machine without it keeps the release builds. Ubuntu Pro is free for
+  personal use, up to 5 machines; attaching it (`sudo pro attach TOKEN`) turns on ESM Apps, and the next automatic
+  update installs the fixed builds (their versions end in `esm…`). It means a Canonical account, a token on the
+  server, and a machine that checks in with Canonical from then on; it may also turn on ESM Infra and Livepatch.
+  Whether that suits a given install, and whether its use is personal, is its admin's call.
+- pgvector is in `universe` too, but has had ordinary updates on 26.04. Whether exiftool's fixes are ESM-only isn't
+  checked yet.
+- **Kernel and C library** fixes take effect only after a restart of the machine, which automatic updates don't do.
+
+The install and every update end with a warning for each of these that applies, and say nothing otherwise:
+
+```text
+  ⚠ From Ubuntu's universe: ffmpeg (videos), libvips (photos) and libde265 (iPhone photos). Most security fixes there come only with Ubuntu Pro's ESM Apps, which isn't on here (Ubuntu Pro is free for personal use, up to 5 machines): docs/linux-server.md, "The software under Lumiverb"
+  ⚠ This machine is waiting to restart: fixes to its kernel or system libraries take effect only after one (sudo reboot, when Lumiverb can be away a few minutes)
+```
+
+The first shows only where `pro` is installed, ESM Apps could be on and isn't, and one of those packages is
+installed from `universe`, as apt's record of that version says (a server that doesn't process has none, and on 24.04
+libde265 isn't named). `scripts/system-patches.sh` prints them; it reads and changes
+nothing, and it never stops an install or an update.
+
+To check by hand:
+
+```bash
+systemctl is-enabled unattended-upgrades
+```
+
+```bash
+pro status
+```
+
+```bash
+apt-cache policy ffmpeg libvips42t64 libde265-0
+```
+
+```bash
+ls /var/run/reboot-required
+```
+
+On a Mac, Homebrew installs all of these and never updates them by itself: they're as current as the last
+`brew upgrade`. After one, restart Lumiverb so it starts its own nginx and PostgreSQL from the new versions (it
+restarts by itself only when Lumiverb itself was upgraded):
+
+```bash
+brew upgrade
+```
+
+```bash
+brew services restart lumiverb
+```
+
 ## Going back a version
 
 If an update leaves Lumiverb broken, an earlier version can be put back. What was saved since stays, except what only the newer version could hold: stepping a database down removes what the newer version added to it, with anything saved there. The order matters: the databases are stepped down while the newer version is still installed, because only it knows how to undo its own changes. Do steps 1 to 4 in one terminal, as they share `OLD`. (Rehearsed on the test machine on 2026-12-23: v0.1.175 back to v0.1.174, which has the same database revisions, and on to v0.1.169, which doesn't.)

@@ -213,5 +213,7 @@ if curl -sf --max-time 10 "http://127.0.0.1:${API_PORT}/health" >/dev/null; then
 else
   fail "API doesn't answer on port ${API_PORT}: journalctl -u lumiverb-api -n 50"
 fi
+# What this machine misses to keep ffmpeg, libvips and the kernel patched, if anything: never a failure.
+bash "$APP_DIR/scripts/system-patches.sh" || true
 [[ ${#DOWN[@]} -eq 0 ]] || fail "Not running: ${DOWN[*]} (journalctl -u <name> -n 50)"
 DONE=1

@@ -659,3 +659,6 @@ fi
 
 echo ""
 echo -e "${GREEN}${BOLD}API update complete.${NC}"
+# What this machine misses to keep ffmpeg, libvips and the kernel patched, if anything: never a failure. update.sh
+# says it in its summary instead, where it's read.
+[[ -n "${LUMIVERB_UPDATE_LOG:-}" ]] || bash "$APP_DIR/scripts/system-patches.sh" || true

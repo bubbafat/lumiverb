@@ -25,6 +25,11 @@ Everything it does is shown and also written to `/var/log/lumiverb/update-latest
 `Result: OK` or `Result: FAILED`. It keeps the settings in `/etc/lumiverb/env` and any changes you made to nginx's
 site.
 
+The software Lumiverb runs on (nginx, PostgreSQL, ffmpeg, libvips) comes from the machine's package manager, and its
+fixes arrive that way, not with Lumiverb's updates. An update ends with a warning when this machine is missing some of
+them, or waiting to restart for them: the server guide's "The software under Lumiverb" says what to do. On a Mac,
+`brew upgrade` brings them, then `brew services restart lumiverb`.
+
 ## What an update never does on its own
 
 Sometimes a new version makes something better: a newer face model, a better way to write descriptions. What was
