@@ -1108,7 +1108,8 @@ def main(argv: list[str] | None = None) -> int:
     _env_option(migrate_command, argparse.SUPPRESS)
     migrate_command.add_argument(
         "--to", metavar="REVISION", help="every account's database to this revision instead, down or up: a rollback,"
-        " with the service stopped, by the newer release (the release notes name the revision)")
+        " with the service stopped, by the newer release (docs/linux-server.md, Going back a version, finds the"
+        " revision)")
     migrate_command.add_argument("--control-to", metavar="REVISION",
                                  help="the control plane's database to this revision too")
     _env_option(commands.add_parser(

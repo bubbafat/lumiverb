@@ -44,3 +44,5 @@ old ones as they are. More in [Processing](processing.md).
   `/var/log/lumiverb/update-latest.log`. See [Troubleshooting](troubleshooting.md).
 - The backup made before the update is kept, among the last three made before an upgrade, and can be restored:
   [Backups and restore](backups.md).
+- On a Linux server, the release before can be put back, keeping what was saved since:
+  [Going back a version](../linux-server.md#going-back-a-version).

@@ -235,6 +235,70 @@ Caches used to live in the `lumiverb` user's home, on the root disk. They are no
 sudo rm -rf /var/lib/lumiverb/.cache/lumiverb
 ```
 
+## Going back a version
+
+If an update leaves Lumiverb broken, the release before it can be put back, keeping everything saved since. The order matters: the databases are stepped down while the newer release is still installed, because only the newer release knows how to undo its own changes to them. Do steps 1 to 4 in one terminal, as they share `OLD`. (Rehearsed on the test machine on 2026-12-23: v0.1.175 back to v0.1.174, which has the same database revisions, and on to v0.1.169, which doesn't.)
+
+1. Say which release, and find its database revisions. Nothing changes yet:
+
+```bash
+OLD=v0.1.174
+```
+
+```bash
+sudo -u lumiverb git -C /opt/lumiverb fetch -q --tags origin
+```
+
+```bash
+sudo -u lumiverb bash -c 'd=$(mktemp -d) && git -C /opt/lumiverb archive "$1" migrations alembic-tenant.ini alembic-control.ini | tar -x -C "$d" && cd "$d" && for db in tenant control; do echo "$db: $(/opt/lumiverb/.venv/bin/python -I -m alembic -c alembic-$db.ini heads)"; done; rm -rf "$d"' _ "$OLD"
+```
+
+It prints two revisions, such as `tenant: b7d3f9a1c5e2 (head)` and `control: a1f5d9c3e7b2 (head)` for v0.1.169.
+
+2. Stop Lumiverb:
+
+```bash
+sudo systemctl stop lumiverb-scheduler lumiverb-plugins lumiverb-api
+```
+
+3. Step the databases down to those two revisions, with the newer release still installed, putting the `tenant` one in place of `TENANT` and the `control` one in place of `CONTROL`:
+
+```bash
+sudo /opt/lumiverb/.venv/bin/lumiverb-server migrate --env /etc/lumiverb/env --to TENANT --control-to CONTROL
+```
+
+Each account says `downgraded`, or `there already` when the two releases share that revision. It refuses, changing nothing, while anything of Lumiverb's is still connected to the databases, and says what is. If an account fails, it still tries the rest and says which failed and why: fix that and run the same command again (those already moved say `there already`). Don't go on to step 4 until it ends with `✓`.
+
+4. Put the older release's code in place and run its own update scripts:
+
+```bash
+sudo -u lumiverb git -C /opt/lumiverb checkout --detach "$OLD"
+```
+
+```bash
+sudo bash /opt/lumiverb/scripts/update-api.sh
+```
+
+```bash
+sudo bash /opt/lumiverb/scripts/update-web.sh
+```
+
+Each says `Detached HEAD detected — skipping git pull`, which keeps it on that release. They install the release's packages (and its Node, if it has its own), find nothing to migrate, and start Lumiverb again. If one fails, fix what it says and run that same script again: `update.sh` won't run from here (below).
+
+5. Check that the web app loads and you can sign in, and that this says `active` three times:
+
+```bash
+systemctl is-active lumiverb-api lumiverb-scheduler lumiverb-plugins
+```
+
+**While it's on an older release**, a plain `update.sh` stops at once ("The checkout isn't on a branch") and changes nothing. Once a fix is out, this moves it back onto `main` and updates it, backing up first if it migrates, as any update does:
+
+```bash
+sudo bash /opt/lumiverb/scripts/update.sh --branch main
+```
+
+**If the update damaged what's in the databases**, going back isn't enough: after step 5, restore the backup the update made just before migrating, the newest folder ending in `-before-upgrade` (Settings › Backups lists them; the steps are in Backups, below). Restore after going back, never before: a restore migrates to the version installed, so done first it would only bring the newer revisions back. A restore drops everything saved after that backup was made, such as ratings, people, notes and projects. An update with nothing to migrate makes no backup, but then the two releases' databases are the same and the newest nightly backup will do.
+
 ## Backups
 
 The API backs up every database each night (the 5-minute upkeep timer starts it once it's past 03:00 and none was made since), into `DATA_DIR/backups` (here `/mnt/ssd2/lumiverb/backups`): pg_dump archives, one folder a backup (`src/server/backups.py`). Settings › Backups lists them and makes one now; the Admin page's Backups row turns red with none for 2 days. The API's unit may write only under `DATA_DIR` (`ProtectSystem=strict`), so a folder elsewhere is refused until the unit allows it. It uses the `pg_dump` on the PATH (PostgreSQL 18's, installed with the server), or `PG_BIN`'s.
