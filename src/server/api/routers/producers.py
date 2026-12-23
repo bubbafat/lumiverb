@@ -49,7 +49,9 @@ from src.server.reader_work import FROM_ORIGINALS
 from src.server.repository import lineage
 from src.server.repository.ai_machines import unaddressed
 from src.shared.producers import (
+    PAUSE_AI_VIDEO,
     PAUSE_ALL,
+    PAUSE_GROUPS,
     PAUSE_SCANS,
     PAUSE_UPKEEP,
     PRODUCERS,
@@ -537,6 +539,8 @@ def _project_clips(request: Request, session: Session, user_id: str, project_id:
 
 
 SWITCH_TITLES = {PAUSE_UPKEEP: "Upkeep"}
+# The group pauses, as Robert's menu names them (Dec 22: "Pause… ▸ All / Scanning / AI and video").
+GROUP_TITLES = {PAUSE_SCANS: "Scanning", PAUSE_AI_VIDEO: "AI and video"}
 
 
 class PauseIn(BaseModel):
@@ -561,17 +565,20 @@ class PauseIn(BaseModel):
 
 def _targets(target: str, scope: str) -> list[str]:
     """What a pause names: one switch (Upkeep or a producer the scheduler
-    makes) or every one ("all", named, never a missing target). 404 for no
-    such producer; 409 per_library for "scans" (paused per library since
-    ADR-018 phase 1); 409 not_scheduled for the work of what scans make (a
-    library's Scans pause stops it), though their remakes are a redo. A redo
-    is a producer's: 422 bad_scope for Upkeep, 409 cant_redo for a producer
-    that isn't made again yet; "all" names every producer that is."""
+    makes), every one ("all", named, never a missing target) or a group pause
+    ("scans": every library's scans; "ai_video": lineage.Pauses.held_by),
+    stored as itself. 404 for no such producer; 409 not_scheduled for the
+    work of what scans make (a library's Scans pause stops it), though their
+    remakes are a redo. A redo is a producer's: 422 bad_scope for Upkeep and
+    the groups, 409 cant_redo for a producer that isn't made again yet; "all"
+    names every producer that is."""
     from src.server.api.errors import InvalidChoiceError
 
-    if target == PAUSE_SCANS:
-        raise ConflictError("per_library", "Scans are paused for each library: "
-                            "POST /v1/libraries/scans/pause with the libraries, or all.", {"target": target})
+    if target in PAUSE_GROUPS:
+        if scope == lineage.REDO:
+            raise InvalidChoiceError("bad_scope", f"The {GROUP_TITLES[target]} pause pauses work: a producer's "
+                                     "remakes are stopped one producer at a time.", {"target": target})
+        return [target]
     if target == PAUSE_ALL:
         if scope == lineage.WORK:
             return list(pause_targets())
@@ -602,7 +609,10 @@ def pause_switch(
     sync goes on) or a producer (nothing more of it starts, missing or
     stale); all is every switch and every library's scans (state paused;
     each can be resumed alone after; "all" is stored, so a producer a later
-    version adds is paused too). A library's scans alone: POST
+    version adds is paused too). "scans" (every library's scans) and
+    "ai_video" (AI jobs' work and video work holding the GPU) are group
+    pauses, stored the same way: what one holds can't be resumed alone while
+    it does. A library's scans alone: POST
     /v1/libraries/scans/pause. Scope redo: a producer's
     stale clips stay as they are until it's resumed (Remake), or a change of
     its settings or model says to remake them (what's missing is still made). What's running finishes. Again is
@@ -625,7 +635,9 @@ def pause_switch(
 @router.post("/{target}/resume", status_code=204, dependencies=[Depends(require_tenant_admin)])
 def resume_switch(target: str, body: PauseIn, session: Annotated[Session, Depends(get_tenant_session)]) -> None:
     """Resume one switch (admins), or "all", in that scope, whatever the others are.
-    It resumes now: minutes is a 422, never ignored."""
+    It resumes now: minutes is a 422, never ignored. A switch a group pause
+    holds, or a group while Pause all is on, is a 409 held_by: a group isn't
+    split as Pause all is (Robert's menu resumes all, or the group)."""
     if body.minutes is not None:
         raise ApiError(422, "invalid_request", "minutes: resuming takes none, it resumes now")
     if target == PAUSE_ALL and body.scope == lineage.WORK:
@@ -633,8 +645,29 @@ def resume_switch(target: str, body: PauseIn, session: Annotated[Session, Depend
     elif body.scope == lineage.REDO and target != PAUSE_ALL and target in PRODUCERS:
         lineage.resume(session, [target], body.scope)  # always: a leftover stop is never stuck
     else:
-        lineage.resume(session, _targets(target, body.scope), body.scope)
+        names = _targets(target, body.scope)
+        if body.scope == lineage.WORK:
+            paused = lineage.pauses(session)
+            if target in PAUSE_GROUPS:
+                if paused.everything:
+                    raise held_by_error(paused, PAUSE_ALL, f"The {GROUP_TITLES[target]} pause")
+                lineage.resume_group(session, target)
+                session.commit()
+                return
+            if (group := paused.held_by(target)) is not None:
+                raise held_by_error(paused, group, SWITCH_TITLES.get(target) or PRODUCERS[target].title)
+        lineage.resume(session, names, body.scope)
     session.commit()
+
+
+def held_by_error(paused: lineage.Pauses, holder: str, what: str) -> ConflictError:
+    """409 held_by: what (a switch, a library's scans, a group) can't be resumed alone while holder (a
+    group pause, or Pause all) holds it; details name the holder and its one number (ends_in), so a
+    client can say until when and offer that pause's Resume."""
+    pause = {"paused_until": paused.until} if holder == PAUSE_ALL else paused.groups[holder]
+    title = "Pause all" if holder == PAUSE_ALL else f"the {GROUP_TITLES[holder]} pause"
+    return ConflictError("held_by", f"{what}: held by {title}. Resume that, or wait for it to end.",
+                         {"held_by": holder, "ends_in": lineage.ends_in(pause)})
 
 
 class Failure(BaseModel):
@@ -684,6 +717,8 @@ class PauseSwitch(BaseModel):
     paused_by: str | None = None  # admins only
     paused_at: datetime | None = None
     ends_in: int = 0  # 0 running, lineage.FOREVER until someone resumes it, else seconds left
+    # The group pause holding it ("ai_video"), if one does: it can't be resumed alone then (409 held_by).
+    held_by: str | None = None
     # Why its work waits, as a producer's row says it (src/shared/waits.py).
     waits: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -702,6 +737,8 @@ class LibraryScans(BaseModel):
     paused_by: str | None = None  # admins only
     paused_at: datetime | None = None
     ends_in: int = 0  # 0 running, lineage.FOREVER until someone resumes it, else seconds left
+    # The group pause holding its scans ("scans"), if one does: they can't be resumed alone then.
+    held_by: str | None = None
     # Why its scans wait (src/shared/waits.py): its scans keep failing
     # (producer_waits.scan_waits).
     waits: list[dict[str, Any]] = Field(default_factory=list)
@@ -767,6 +804,14 @@ class SchedulerStatus(BaseModel):
     # on its own keeps its own pause and end.
     paused_all: bool = False
     ends_in: int = 0
+    # The group pauses on (Robert, Dec 22: "Pause… ▸ Scanning / AI and video"), "scans" and "ai_video", each
+    # with its one number as ends_in has it. What one holds reads as paused in switches and libraries already.
+    groups: dict[str, int] = Field(default_factory=dict)
+    # This server's work uses a graphics card (the scheduler's: built-in models on one, or an AI machine
+    # marked as sharing it): only then does the AI and video pause say it frees one.
+    gpu_here: bool = False
+    # Jobs of what the AI and video pause holds that are running now: they finish ("Freeing the graphics card").
+    ai_video_running: int = 0
     # Every pause switch: Upkeep, then each producer the scheduler makes.
     switches: list[PauseSwitch] = Field(default_factory=list)
     # Each library (not in the trash): who reads it, and its Scans pause.
@@ -855,12 +900,18 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
     failing = scan_waits(session, status, visible)
     status.state = pause_state(set(held), libraries_paused=sum(1 for lib in libraries if paused.scans_paused(lib[0])),
                                libraries=len(libraries))
+    if paused.groups and status.state == "running":
+        # A group on that holds nothing yet (Scanning with no library): still partly paused, so it's said and
+        # resumed (table review, Dec 22). A library added now starts held.
+        status.state = "partly"
     status.paused_all = paused.everything
     status.ends_in = lineage.ends_in({"paused_until": paused.until} if paused.everything else None, now)
+    status.groups = {group: lineage.ends_in(pause, now) for group, pause in paused.groups.items()}
+    status.ai_video_running = _ai_video_running(status.running)
     status.switches = [
         PauseSwitch(target=t, title=SWITCH_TITLES.get(t) or PRODUCERS[t].title, paused=t in held,
                     paused_at=held[t]["paused_at"] if t in held else None,
-                    ends_in=lineage.ends_in(held.get(t), now),
+                    ends_in=lineage.ends_in(held.get(t), now), held_by=paused.held_by(t),
                     paused_by=held[t]["paused_by"] if t in held and admin else None)
         for t in pause_targets()]
     status.libraries = [
@@ -868,6 +919,7 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
                      checked_in=checked_in_of(checked.get(library_id)), paused=paused.scans_paused(library_id),
                      paused_at=paused.libraries.get(library_id, {}).get("paused_at"),
                      ends_in=lineage.ends_in(paused.libraries.get(library_id), now),
+                     held_by=paused.held_by(library_id=library_id),
                      paused_by=paused.libraries.get(library_id, {}).get("paused_by") if admin else None,
                      waits=[w for w in failing if w["library_id"] == library_id])
         for library_id, name, reader in libraries]
@@ -888,6 +940,15 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
         status.scans_failing = [f for f in status.scans_failing if f.library_id in visible]
         status.scans_unreadable = [f for f in status.scans_unreadable if f.library_id in visible]
     return status
+
+
+def _ai_video_running(running: dict[str, int]) -> int:
+    """Jobs running now (by kind, as the scheduler said) of what the AI and video pause holds."""
+    from src.server.scheduler.kinds import KINDS
+    from src.shared.producers import ai_video_targets
+
+    held = set(ai_video_targets())
+    return sum(n for kind, n in running.items() if (k := KINDS.get(kind)) is not None and k.artifact in held)
 
 
 def read_status(session: Session, now: datetime | None = None) -> SchedulerStatus:

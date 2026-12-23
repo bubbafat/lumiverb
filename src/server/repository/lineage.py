@@ -42,16 +42,16 @@ from typing import Any
 from sqlalchemy import text
 from sqlmodel import Session
 
-from src.producers.names import sql_spelling
 from src.producers.live import LiveMap, LiveSet, Made
+from src.producers.names import sql_spelling
 from src.server import cursors
 from src.shared.content_hash import FP1, FULL_UP_TO, SHA256
 from src.shared.producers import (
     FOREVER,
     MADE_AT_SCAN,
-    SCHEDULED,
     PERSON,
     PRODUCERS,
+    SCHEDULED,
     UNKNOWN,
     effective_settings,
     level_of,
@@ -60,7 +60,6 @@ from src.shared.producers import (
     use_settings,
 )
 from src.shared.utils import utcnow
-
 
 # Which clips each producer applies to, and whether a clip has its artifact
 # (SQL on active_assets a; one made in parts exists once every part does).
@@ -463,6 +462,18 @@ class Pauses:
     # Every library not in the trash, paused or not.
     library_ids: tuple[str, ...] = ()
     until: datetime | None = None
+    # The group pauses on (PAUSE_GROUPS: "scans", "ai_video"), each as stored: {paused_by, paused_at,
+    # paused_until}. What one holds reads as paused in work and libraries already.
+    groups: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def held_by(self, target: str | None = None, *, library_id: str | None = None) -> str | None:
+        """The group pause holding a switch (target) or a library's scans, if one does: resuming it
+        alone is refused while it does (Robert's menu has no splitting a group)."""
+        from src.shared.producers import PAUSE_AI_VIDEO, PAUSE_SCANS, ai_video_targets
+
+        if library_id is not None:
+            return PAUSE_SCANS if PAUSE_SCANS in self.groups else None
+        return PAUSE_AI_VIDEO if PAUSE_AI_VIDEO in self.groups and target in ai_video_targets() else None
 
     def scans_paused(self, library_id: str | None = None) -> bool:
         """Whether the library's scans are paused (its own, or Pause all);
@@ -491,10 +502,18 @@ def pauses(session: Session, now: datetime | None = None) -> Pauses:
     (those in the trash aren't scanned anyway). What's paused starts nothing
     more; what's running finishes. While Pause all is on, every switch there
     is now and every library show as paused, by whoever paused all (unless
-    paused alone before), and everything is True. A pause whose end has
-    passed is left out, as if resumed then (its row goes at the next pause
-    or resume: _drop_ended)."""
-    from src.shared.producers import pause_targets
+    paused alone before), and everything is True. The group pauses (groups)
+    hold their part the same way: "scans" every library's scans, "ai_video"
+    its switches (ai_video_targets). A pause whose end has passed is left
+    out, as if resumed then (its row goes at the next pause or resume:
+    _drop_ended)."""
+    from src.shared.producers import (
+        PAUSE_AI_VIDEO,
+        PAUSE_GROUPS,
+        PAUSE_SCANS,
+        ai_video_targets,
+        pause_targets,
+    )
 
     now = now or utcnow()
     work: dict[str, dict[str, Any]] = {}
@@ -504,29 +523,47 @@ def pauses(session: Session, now: datetime | None = None) -> Pauses:
             " WHERE paused_until IS NULL OR paused_until > :now"), {"now": now}):
         (work if scope == WORK else redo)[target] = {"paused_by": by, "paused_at": at, "paused_until": until}
     everything = work.pop(ALL, None)
+    groups = {g: work.pop(g) for g in PAUSE_GROUPS if g in work}
     libraries: dict[str, dict[str, Any]] = {}
     library_ids = []
     for library_id, by, at, until in session.execute(text(
             "SELECT library_id, scans_paused_by, scans_paused_at, scans_paused_until FROM libraries"
             " WHERE status = 'active'")):
         library_ids.append(library_id)
-        if at is not None and (until is None or until > now):
-            libraries[library_id] = {"paused_by": by, "paused_at": at, "paused_until": until}
-        elif everything is not None:
-            libraries[library_id] = everything
-    if everything is not None:
-        # One paused on its own as well keeps its own who and when, but lasts as long as the
-        # longer of the two (its own end is kept as stored, for when Pause all is split:
-        # _end_pause_all). Reading only its own would say it ends while Pause all still
-        # holds it, and a reader device, counting down by its clock, would start it then.
-        for held in (work, libraries):
-            for key, own in held.items():
-                if own is not everything:
-                    held[key] = {**own, "paused_until": _later(own["paused_until"], everything["paused_until"])}
-        for target in pause_targets():
-            work.setdefault(target, everything)
+        own = {"paused_by": by, "paused_at": at, "paused_until": until} \
+            if at is not None and (until is None or until > now) else None
+        if (held := _held(own, (everything, groups.get(PAUSE_SCANS)))) is not None:
+            libraries[library_id] = held
+    by_ai_video = set(ai_video_targets()) if PAUSE_AI_VIDEO in groups else set()
+    for target in (*pause_targets(), *(t for t in work if t not in pause_targets())):
+        holders = (everything, groups[PAUSE_AI_VIDEO] if target in by_ai_video else None)
+        if (held := _held(work.get(target), holders)) is not None:
+            work[target] = held
     return Pauses(work=work, redo=redo, everything=everything is not None, libraries=libraries,
-                  library_ids=tuple(library_ids), until=everything["paused_until"] if everything else None)
+                  library_ids=tuple(library_ids), until=everything["paused_until"] if everything else None,
+                  groups=groups)
+
+
+def _held(own: dict[str, Any] | None, holders: tuple[dict[str, Any] | None, ...]) -> dict[str, Any] | None:
+    """How a switch or a library's scans reads, paused on its own (own) and
+    held by these (Pause all, a group pause; None for one that isn't on):
+    one paused on its own as well keeps its own who and when, but lasts as
+    long as the longest (its own end is kept as stored, for when Pause all is
+    split: _end_pause_all). Reading only its own would say it ends while
+    another still holds it, and a reader device, counting down by its clock,
+    would start it then. Held only by others: the one that lasts longest
+    (the first of those that last as long), as it is. None: not paused."""
+    on = [h for h in holders if h is not None]
+    if own is None:
+        if not on:
+            return None
+        # max() keeps the first of equals: Pause all's who and when over a group's that ends with it.
+        return max(on, key=lambda h: (h["paused_until"] is None,
+                                      h["paused_until"].timestamp() if h["paused_until"] is not None else 0.0))
+    until = own["paused_until"]
+    for h in on:
+        until = _later(until, h["paused_until"])
+    return {**own, "paused_until": until} if on else own
 
 
 def _later(a: datetime | None, b: datetime | None) -> datetime | None:
@@ -622,6 +659,17 @@ def resume(session: Session, targets: list[str] | tuple[str, ...], scope: str) -
                     {"t": list(targets), "s": scope})
 
 
+def resume_group(session: Session, group: str) -> None:
+    """End a group pause (PAUSE_GROUPS): what it held runs again, unless held
+    otherwise. Never splits Pause all (the caller refuses while it's on).
+    Doesn't commit."""
+    from src.shared.producers import PAUSE_GROUPS
+
+    assert group in PAUSE_GROUPS, group
+    _drop_ended(session)
+    session.execute(text("DELETE FROM producer_pauses WHERE target = :t AND scope = :s"), {"t": group, "s": WORK})
+
+
 def _end_pause_all(session: Session) -> None:
     """Pause all (the "all" row) becomes what it paused, each paused on its
     own by whoever paused all: every switch there is now, and every library's
@@ -633,19 +681,23 @@ def _end_pause_all(session: Session) -> None:
     came first takes Pause all's and is Pause all's from then on, so a reader
     told that end isn't proved wrong by a split. Nothing when it isn't on.
     Doesn't commit."""
-    from src.shared.producers import pause_targets
+    from src.shared.producers import PAUSE_GROUPS, pause_targets
 
     everything = session.execute(text(
         "DELETE FROM producer_pauses WHERE target = :all AND scope = :s RETURNING paused_by, paused_at, paused_until"
     ), {"all": ALL, "s": WORK}).first()
     if everything is None:
         return
-    # Ended ones are gone already (_drop_ended): each of these still holds something.
+    # Ended ones are gone already (_drop_ended): each of these still holds something. Not a group pause
+    # (Scanning, AI and video): it's apart from Pause all, holds for itself and ends when it was set to, and a
+    # later Pause all mustn't take it for Pause all's (of_all) and end it (table review, Dec 22). What it
+    # holds is said with the later end, Pause all's own, by pauses() after the split as before it.
     until = everything[2]
     sooner = "IS NOT NULL" if until is None else "< :until"
     session.execute(text(
-        f"UPDATE producer_pauses SET paused_until = :until, of_all = true WHERE scope = :s AND paused_until {sooner}"),
-        {"s": WORK, "until": until})
+        "UPDATE producer_pauses SET paused_until = :until, of_all = true"
+        f" WHERE scope = :s AND paused_until {sooner} AND NOT (target = ANY(:groups))"),
+        {"s": WORK, "until": until, "groups": list(PAUSE_GROUPS)})
     session.execute(text(
         "UPDATE libraries SET scans_paused_until = :until, scans_paused_of_all = true"
         f" WHERE scans_paused_at IS NOT NULL AND scans_paused_until {sooner}"), {"until": until})

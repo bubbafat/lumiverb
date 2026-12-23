@@ -60,7 +60,7 @@ def test_a_librarys_scans_pause_on_their_own_and_the_rest_go_on(env, resumed):
     b = _library(env, "StillScanned")[2]
     assert _row(env, a) == {"library_id": a, "name": "PausedAlone", "reader": "server", "reader_name": None,
                             "checked_in": None, "paused": False, "paused_at": None, "paused_by": None,
-                            "ends_in": 0, "waits": []}
+                            "ends_in": 0, "held_by": None, "waits": []}
     assert _listed(env, a)["reader"] == "server" and _listed(env, a)["scans_paused"] is False
 
     assert client.post(PAUSE, json={"library_ids": [a], "minutes": FOREVER}, headers=headers).status_code == 204
@@ -136,16 +136,6 @@ def test_pause_all_pauses_every_librarys_scans_and_resuming_one_keeps_the_rest_p
     assert client.post("/v1/producers/all/resume", json=WORK, headers=headers).status_code == 204
     q = _queue(env)
     assert q["state"] == "running" and not any(lib["paused"] for lib in q["libraries"])
-
-
-@pytest.mark.slow
-def test_the_old_scans_switch_says_where_it_went(env):
-    client, headers, *_ = env
-    for action in ("pause", "resume"):
-        r = client.post(f"/v1/producers/scans/{action}", json=WORK, headers=headers)
-        assert r.status_code == 409 and r.json()["error"]["code"] == "per_library", r.text
-        assert "/v1/libraries/scans/pause" in r.json()["error"]["message"]
-    assert "scans" not in {s["target"] for s in _queue(env)["switches"]}
 
 
 @pytest.mark.slow

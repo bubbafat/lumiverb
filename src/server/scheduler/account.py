@@ -314,6 +314,11 @@ class Account:
         with self._lock:
             return self.reached.get(library_id)
 
+    def shares_gpu(self) -> bool:
+        """An AI machine of the account's is marked as sharing this machine's GPU (Settings → AI: a local
+        Ollama, say). The built-in machine is the scheduler's own (Scheduler.gpu_here asks torch)."""
+        return any(m.shares_gpu and not m.built_in for guard in self.guards.values() for m in guard.pool.machines)
+
     def set_gpu_hold(self, hold: int) -> None:
         """Requests AI machines sharing this machine's GPU give up while video is decoded on it."""
         for guard in self.guards.values():

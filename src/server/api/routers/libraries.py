@@ -340,7 +340,14 @@ def resume_scans(body: ScansPauseRequest, session: Annotated[Session, Depends(ge
     all is on, everything else stays paused, each on its own. It resumes now: minutes is a 422."""
     if body.minutes is not None:
         raise ApiError(422, "invalid_request", "minutes: resuming takes none, it resumes now")
-    lineage.resume_scans(session, _named_libraries(session, body))
+    named = _named_libraries(session, body)
+    paused = lineage.pauses(session)
+    # The first library stands for all of them: the Scanning group holds every library or none.
+    if named and (group := paused.held_by(library_id=named[0])) is not None:
+        from src.server.api.routers.producers import held_by_error
+
+        raise held_by_error(paused, group, "Scans")  # the Scanning pause holds every library's
+    lineage.resume_scans(session, named)
     session.commit()
 
 

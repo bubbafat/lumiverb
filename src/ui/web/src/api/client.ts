@@ -1287,6 +1287,14 @@ export interface SchedulerStatus {
    * was read (count down by this browser's clock: the server's needn't agree). */
   paused_all?: boolean;
   ends_in?: number;
+  /** The group pauses on (Robert, Dec 22: "Pause… ▸ Scanning / AI and video"), "scans" and "ai_video", each with
+   * its one number as ends_in has it. What one holds reads as paused in switches and libraries already. Older
+   * servers leave it out. */
+  groups?: Record<string, number>;
+  /** This server's work uses a graphics card: only then does the AI and video pause free one. */
+  gpu_here?: boolean;
+  /** Jobs of what the AI and video pause holds that are running now: they finish. */
+  ai_video_running?: number;
   /** Every pause switch: Upkeep, then each producer the scheduler makes. */
   switches: PauseSwitch[];
   /** Each library (not in the trash): who reads it and its own Scans pause. Older servers leave it out. */
@@ -1306,6 +1314,8 @@ export interface PauseSwitch {
   /** How long its pause (its own, or Pause all's) has left: 0 running, FOREVER until someone resumes it, else
    * seconds. */
   ends_in?: number;
+  /** The group pause holding it ("ai_video"), if one does: it can't be resumed alone then. */
+  held_by?: string | null;
   /** Why its work waits, as a producer's row says it. */
   waits?: ProducerWait[];
 }
@@ -1327,6 +1337,8 @@ export interface LibraryScans {
   /** How long its pause (its own, or Pause all's) has left: 0 running, FOREVER until someone resumes it, else
    * seconds. */
   ends_in?: number;
+  /** The group pause holding its scans ("scans"), if one does: they can't be resumed alone then. */
+  held_by?: string | null;
   /** Why its scans wait: they keep failing. */
   waits?: ProducerWait[];
 }
@@ -1715,7 +1727,7 @@ export async function pauseProcessing(target: string): Promise<void> {
     method: "POST", body: { scope: "work", minutes: FOREVER } });
 }
 
-/** Resume one switch's work, or "all" (admins). */
+/** Resume one switch's work, a group pause ("scans", "ai_video") or "all" (admins). */
 export async function resumeProcessing(target: string): Promise<void> {
   await apiFetch<void>(apiPath`/producers/${target}/resume`, { method: "POST", body: { scope: "work" } });
 }

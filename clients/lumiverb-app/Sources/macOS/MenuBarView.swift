@@ -140,16 +140,16 @@ struct MenuBarView: View {
                 Task { await appState.pauseProcessing(minutes: ProcessingPause.usualMinutes) }
             }
 
+            // Robert's menu (Dec 22): all of it, or a kind of work, each for the same choices.
             Menu("Pause…") {
-                ForEach(ProcessingPause.choices(), id: \.label) { choice in
-                    Button(choice.label) {
-                        // How long, from when it's clicked: the menu may have been open a while.
-                        if let minutes = choice.minutes(at: Date()) {
-                            Task { await appState.pauseProcessing(minutes: minutes) }
-                        } else {
-                            appState.processingError = "That time has passed. Choose again."
+                if let status = appState.processing, status.pauseGroups {
+                    ForEach(ProcessingPause.Target.allCases, id: \.self) { target in
+                        Menu(target.label(gpuHere: status.gpuHere)) {
+                            pauseChoices(target)
                         }
                     }
+                } else {
+                    pauseChoices(.all)  // a server from before the groups: everything, as before
                 }
             }
             .fixedSize()
@@ -165,8 +165,24 @@ struct MenuBarView: View {
         }
 
         if appState.processing?.anyPaused == true {
-            Button("Resume everything") {
+            // Everything, what was paused on its own and the groups too (Robert: "Resume All").
+            Button("Resume All") {
                 Task { await appState.resumeProcessing() }
+            }
+        }
+    }
+
+    /// How long to pause `target` for: an hour, two, until 8 in the morning, until I resume.
+    @ViewBuilder
+    private func pauseChoices(_ target: ProcessingPause.Target) -> some View {
+        ForEach(ProcessingPause.choices(), id: \.label) { choice in
+            Button(choice.label) {
+                // How long, from when it's clicked: the menu may have been open a while.
+                if let minutes = choice.minutes(at: Date()) {
+                    Task { await appState.pauseProcessing(minutes: minutes, target: target) }
+                } else {
+                    appState.processingError = "That time has passed. Choose again."
+                }
             }
         }
     }

@@ -333,6 +333,74 @@ describe("ProcessingSection", () => {
     expect(screen.getByLabelText(`${producers[0].title} resumes at`).textContent).toBe(`until ${pauseEnds(end)}`);
   });
 
+  it("shows a group pause taken from the Mac's menu with its end, and an admin resumes it here", async () => {
+    producers = [producer({})];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T18:00:00Z"));
+    const end = new Date(Date.now() + 2 * 3600_000).toISOString();
+    queue = { ...queue, groups: { ai_video: 2 * 3600, scans: FOREVER } };
+    renderSection();
+    expect((await screen.findByLabelText("AI and video resumes at")).textContent).toBe(`until ${pauseEnds(end)}`);
+    expect(state("AI and video")).toBe("paused");
+    expect(state("Scanning")).toBe("paused");
+    expect(screen.queryByLabelText("Scanning resumes at")).toBeNull();  // until someone resumes it
+    fireEvent.click(screen.getByRole("switch", { name: "AI and video" }));
+    await waitFor(() => expect(sent.some((c) => c.method === "POST" && c.url.endsWith("/producers/ai_video/resume")
+      && (c.body as { scope?: string }).scope === "work")).toBe(true));
+  });
+
+  it("says a row a group holds is held by it, until when, and doesn't offer to resume it alone", async () => {
+    producers = [producer({})];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T18:00:00Z"));
+    const end = new Date(Date.now() + 2 * 3600_000).toISOString();
+    const held = switches().switches.map((sw) => (sw.target === producers[0].artifact
+      ? { ...sw, paused: true, ends_in: 2 * 3600, held_by: "ai_video" } : sw));
+    queue = { ...queue, groups: { ai_video: 2 * 3600 }, switches: held };
+    renderSection();
+    const title = producers[0].title;
+    expect((await screen.findByLabelText(`${title} is held by`)).textContent)
+      .toBe(`Held by the AI and video pause until ${pauseEnds(end)}`);
+    expect(screen.queryByLabelText(`${title} resumes at`)).toBeNull();
+    const row = screen.getByRole("switch", { name: title });
+    expect(row.getAttribute("data-state")).toBe("paused");
+    expect((row as HTMLButtonElement).disabled).toBe(true);  // the group's switch at the top resumes it
+    expect((screen.getByRole("switch", { name: "AI and video" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says the group's own end when a longer pause holds the row too, and a group under Pause all is held by it",
+    async () => {
+      // Table review, Dec 22: AI and video for 10 minutes, then Pause all for an hour.
+      producers = [producer({}), producer({ artifact: "lumiverb.image.text", title: "Text in photos" })];
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-21T18:00:00Z"));
+      const group = new Date(Date.now() + 600_000).toISOString();
+      const all = new Date(Date.now() + 3600_000).toISOString();
+      const held = switches().switches.map((sw) => (
+        sw.target === producers[0].artifact ? { ...sw, paused: true, ends_in: 3600, held_by: "ai_video" }
+          // Paused on its own until resumed, and held by the group too.
+          : sw.target === producers[1].artifact ? { ...sw, paused: true, ends_in: FOREVER, held_by: "ai_video" }
+            : { ...sw, paused: true, ends_in: 3600 }));
+      queue = { ...queue, state: "paused", paused_all: true, ends_in: 3600, groups: { ai_video: 600 }, switches: held };
+      renderSection();
+      expect((await screen.findByLabelText(`${producers[0].title} is held by`)).textContent)
+        .toBe(`Held by the AI and video pause until ${pauseEnds(group)}, then paused until ${pauseEnds(all)}`);
+      expect(screen.getByLabelText("Text in photos is held by").textContent)
+        .toBe(`Held by the AI and video pause until ${pauseEnds(group)}, then paused until resumed`);
+      // The group's own switch: Pause all holds it (resuming it alone would be refused), and it ends first.
+      expect(screen.getByLabelText("AI and video is held by").textContent).toBe(`Held by Pause all until ${pauseEnds(all)}`);
+      expect((screen.getByRole("switch", { name: "AI and video" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("switch", { name: "All processing" }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+  it("shows no group pause when none is on, or from a server from before them", async () => {
+    producers = [producer({})];
+    renderSection();
+    await screen.findByRole("switch", { name: "All processing" });
+    expect(screen.queryByRole("switch", { name: "AI and video" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Scanning" })).toBeNull();
+  });
+
   it("says which device reads a library, and when it's not heard from", async () => {
     producers = [producer({})];
     deviceLibs = [{
