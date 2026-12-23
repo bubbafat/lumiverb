@@ -65,8 +65,9 @@ pinned() { local said; said="$(says "$1")"; [[ "$said" == "uv ${PIN}" || "$said"
 # One at a time (an update's, and one run by hand): the second waits, then finds the first one's uv.
 [[ -d "$(dirname "$LOCK")" ]] || install -d -m 0755 "$(dirname "$LOCK")"
 exec 9>"$LOCK"
-flock -w 600 9 || fail "Another install of Lumiverb's uv is still running (it holds ${LOCK})"
-if pinned "${UV_DIR}/uv"; then
+flock -w 1200 9 || fail "Another install of Lumiverb's uv is still running (it holds ${LOCK})"  # past its download
+# uvx too: nothing of Lumiverb's runs it, but a group's own (a /usr/local/bin it may write to) mustn't stay.
+if pinned "${UV_DIR}/uv" && [[ -f "${UV_DIR}/uvx" && ! -L "${UV_DIR}/uvx" && -O "${UV_DIR}/uvx" ]]; then
   ok "uv ${PIN} (${UV_DIR}/uv)"
   exit 0
 fi

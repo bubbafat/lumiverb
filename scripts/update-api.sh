@@ -66,12 +66,12 @@ pin_python() {
 }
 
 # Which patch release of the pinned 3.N: the newest that Lumiverb's own uv offers (scripts/install-uv.sh), from its own
-# list, read without the network (it lists the newest of each, installed or not). So every machine of one kind
-# (x86_64, aarch64) on one uv gets the same one, and moving uv's pin moves it (scripts/uv_pin.py). Every uv from here
+# list, read without the network (it lists the newest of each, installed or not). So every machine of one kind (x86_64
+# or aarch64, glibc) on one uv gets the same one, and moving uv's pin moves it (scripts/uv_pin.py). Every uv from here
 # on is given it whole: given 3.N alone, uv keeps the patch release a venv already has (uv 0.13.17 kept 0.7.12's
 # 3.12.11). Only uv's own build (only-managed), so every machine gets the same one, and nothing put on the service
-# user's PATH (~/.local/bin). Only CPython's own build (no debug or free-threaded one), and only a version as bash
-# takes it below, so neither can rank one above the other.
+# user's PATH (~/.local/bin). Only CPython's own build (no debug or free-threaded one), and only a version as bash takes
+# it below, so neither can rank one above the other.
 python_patch() {
   local offered
   offered="$(as_svc timeout 60 "$UV_BIN" python list "$PY_PIN" --only-downloads --output-format json)" \

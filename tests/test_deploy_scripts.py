@@ -2419,9 +2419,13 @@ def test_the_pin_reaches_uv_only_once_the_code_is_in_place():
         assert text.count('\nbash "$APP_DIR/scripts/install-uv.sh"\n') == 1 and text.count("\npython_patch\n") == 1
         assert text.index("\npin_python\n") < uv < text.index('"$UV_BIN" sync')
         assert text.index("\npython_patch() {") < uv
-        # No uv runs before it but the one python_patch asks, after it.
+        # No uv runs before it but the one python_patch asks, after it: uv by any name (Claude), past comments and
+        # the line that says where it is.
         rest = text.replace(_function(text, "python_patch"), "")
-        assert rest.index('"$UV_BIN"') > rest.index('\nbash "$APP_DIR/scripts/install-uv.sh"\npython_patch\n')
+        code = "\n".join("" if line.lstrip().startswith("#") or line.startswith("UV_BIN=") else line
+                          for line in rest.splitlines())
+        first = re.search(r"\$\{?UV_BIN\b|/usr/local/bin/uvx?\b|(^|[;&|(]\s*)uvx? ", code, re.M)
+        assert first and first.start() > code.index('\nbash "$APP_DIR/scripts/install-uv.sh"\npython_patch\n')
     assert update.index('chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"\n') < update.index("scripts/install-uv.sh\"")
 
 
@@ -2976,6 +2980,18 @@ def test_a_uv_download_whose_uv_isnt_a_file_of_its_own_installs_nothing(tmp_path
     out = _install_uv(tmp_path)
     assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86}/uv: nothing was installed" in out.stderr
     _kept(bin_)
+
+
+@pytest.mark.parametrize("uvx", ["missing", "link"])
+def test_a_pinned_uv_without_its_own_uvx_is_installed_again(tmp_path, uvx):
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    (bin_ / "uvx").unlink()
+    if uvx == "link":
+        (bin_ / "uvx").symlink_to(bin_ / "uv")
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0 and len(_downloads(tmp_path)) == 2, out.stdout + out.stderr
+    assert (bin_ / "uvx").is_file() and not (bin_ / "uvx").is_symlink()
 
 
 def test_a_pinned_uv_the_service_user_cant_run_is_installed_again(tmp_path):
