@@ -1,0 +1,117 @@
+/**
+ * Changes to the address made one after another in one click are all kept,
+ * and written once. With a real router: a mocked one is how the October bug
+ * (a click that changes two filters keeps only the second) slipped through.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { BrowserRouter, useLocation, useSearchParams, type SetURLSearchParams } from "react-router-dom";
+import { useSearchParamsBatched } from "./useSearchParamsBatched";
+import browsePage from "../pages/BrowsePage.tsx?raw";
+import unifiedBrowsePage from "../pages/UnifiedBrowsePage.tsx?raw";
+
+// As the browse pages' handleSetFilter does it: drop the type's "f", then add the new value.
+function setFilter(set: SetURLSearchParams, type: string, value: string | null, replace = false) {
+  set((prev) => {
+    const next = new URLSearchParams(prev);
+    const existing = next.getAll("f");
+    next.delete("f");
+    for (const raw of existing) if (raw.slice(0, raw.indexOf(":")) !== type) next.append("f", raw);
+    if (value) next.append("f", `${type}:${value}`);
+    return next;
+  }, { replace });
+}
+
+function Page({ hook }: { hook: () => [URLSearchParams, SetURLSearchParams] }) {
+  const [, set] = hook();
+  const { search } = useLocation();
+  return (
+    <>
+      <output data-testid="search">{decodeURIComponent(search)}</output>
+      {/* FilterBar's camera select set back to "Any" */}
+      <button onClick={() => { setFilter(set, "camera_make", null); setFilter(set, "camera_model", null); }}>any camera</button>
+      {/* The Lightbox's "Filter by this camera" */}
+      <button onClick={() => { setFilter(set, "camera_make", "Sony"); setFilter(set, "camera_model", "A7"); setFilter(set, "lens", "50mm"); }}>this camera</button>
+      <button onClick={() => { setFilter(set, "iso", "100", true); setFilter(set, "aperture", "2.8", true); }}>replace both</button>
+      <button onClick={() => set(new URLSearchParams())}>clear</button>
+      <button onClick={() => { set(new URLSearchParams()); setFilter(set, "media", "video"); }}>clear then video</button>
+    </>
+  );
+}
+
+function open(at: string, hook: () => [URLSearchParams, SetURLSearchParams] = useSearchParamsBatched) {
+  window.history.pushState(null, "", at);
+  render(<BrowserRouter><Page hook={hook} /></BrowserRouter>);
+}
+
+async function click(name: string) {
+  await act(async () => { fireEvent.click(screen.getByText(name)); });
+}
+
+const shown = () => screen.getByTestId("search").textContent;
+
+beforeEach(() => window.history.replaceState(null, "", "/"));
+afterEach(cleanup);
+
+describe("useSearchParamsBatched", () => {
+  it("react-router's own setSearchParams keeps only the last of a click's changes (why this exists)", async () => {
+    open("/?f=camera_make:Sony&f=camera_model:A7", useSearchParams);
+    await click("any camera");
+    expect(shown()).toBe("?f=camera_make:Sony");  // the camera stays on
+  });
+
+  it("keeps every change of one click: Camera back to Any clears both", async () => {
+    open("/?f=camera_make:Sony&f=camera_model:A7&f=media:photo");
+    await click("any camera");
+    expect(shown()).toBe("?f=media:photo");
+  });
+
+  it("keeps every change of one click: Filter by this camera sets all three", async () => {
+    open("/");
+    await click("this camera");
+    expect(shown()).toBe("?f=camera_make:Sony&f=camera_model:A7&f=lens:50mm");
+  });
+
+  it("writes a click's changes as one history entry, so Back undoes the click", async () => {
+    open("/?f=media:photo");
+    const before = window.history.length;
+    await click("this camera");
+    expect(window.history.length).toBe(before + 1);
+    await act(async () => {
+      const popped = new Promise((r) => window.addEventListener("popstate", r, { once: true }));
+      window.history.back();
+      await popped;
+    });
+    expect(shown()).toBe("?f=media:photo");
+  });
+
+  it("replaces the entry when every change asks to", async () => {
+    open("/?f=media:photo");
+    const before = window.history.length;
+    await click("replace both");
+    expect(window.history.length).toBe(before);
+    expect(shown()).toBe("?f=media:photo&f=iso:100&f=aperture:2.8");
+  });
+
+  it("applies a whole new address and later changes in order", async () => {
+    open("/?f=camera_make:Sony&q=boat");
+    await click("clear then video");
+    expect(shown()).toBe("?f=media:video");
+    await click("clear");
+    expect(shown()).toBe("");
+  });
+
+  it("starts the next click from the address the last one left", async () => {
+    open("/");
+    await click("this camera");
+    await click("any camera");
+    expect(shown()).toBe("?f=lens:50mm");
+  });
+
+  it("is what both browse pages use, never react-router's own", () => {
+    for (const [page, source] of [["BrowsePage", browsePage], ["UnifiedBrowsePage", unifiedBrowsePage]]) {
+      expect(source, page).toContain("= useSearchParamsBatched();");
+      expect(source, page).not.toMatch(/\buseSearchParams\b/);
+    }
+  });
+});
