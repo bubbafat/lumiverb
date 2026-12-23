@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthenticatedImage } from "./useAuthenticatedImage";
 import { setApiKey } from "./client";
-import { PREVIEW, THUMBNAIL } from "../lib/names";
+import { PREVIEW, THUMBNAIL, VIDEO_PREVIEW } from "../lib/names";
 
 /** Each request, held until answered: its address, its signal, and how to answer it. Like a real fetch, a request
  * called off before its answer rejects with an AbortError. */
@@ -31,6 +31,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   fetchMock.mockClear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -64,9 +65,19 @@ describe("useAuthenticatedImage", () => {
   });
 
   it("calls off a hover's video preview when the hover ends", async () => {
-    const { rerender } = renderHook(({ on }) => useAuthenticatedImage("ast_1", PREVIEW, { enabled: on }), { initialProps: { on: true } });
+    const { rerender } = renderHook(({ on }) => useAuthenticatedImage("ast_1", VIDEO_PREVIEW, { enabled: on }), { initialProps: { on: true } });
     rerender({ on: false });
     expect(held[0].signal?.aborted).toBe(true);
+  });
+
+  it("stops asking again for a video preview being made once the hover ends", async () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(({ on }) => useAuthenticatedImage("ast_1", VIDEO_PREVIEW, { enabled: on }), { initialProps: { on: true } });
+    await act(async () => held[0].answer(new Response(null, { status: 503, headers: { "Retry-After": "2" } })));
+    expect(result.current.generating).toBe(true); // waiting two seconds to ask again
+    rerender({ on: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetchMock.mock.calls.filter(([url]) => url === urlOf("ast_1", VIDEO_PREVIEW))).toHaveLength(1);
   });
 
   it("calls off a public page's download too", async () => {
