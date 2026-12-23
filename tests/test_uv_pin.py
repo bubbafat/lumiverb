@@ -85,6 +85,17 @@ def test_the_installer_reads_the_pin_the_same_way():
     assert '"${name:-}" == "${PIN}/${FILE}"' in text  # sums_text's lines
 
 
+def test_the_pin_is_read_as_install_uv_reads_it(tmp_path):
+    # $(...) drops every newline at the end: so does the check, so neither takes what the other refuses (Gemini).
+    for text in ("0.13.17", "0.13.17\n", "0.13.17\n\n"):
+        (tmp_path / "uv-version").write_text(text)
+        assert uv_pin.read_pin(tmp_path / "uv-version") == "0.13.17"
+    for text in ("0.13.17\n ", " 0.13.17", "0.13.17\r\n"):
+        (tmp_path / "uv-version").write_text(text)
+        with pytest.raises(uv_pin.PinError):
+            uv_pin.read_pin(tmp_path / "uv-version")
+
+
 @pytest.mark.parametrize("text", ["0.13", "00.13.17", "0.13.017", "v0.13.17", "0.13.17 ", "0.13.17\nx",
                                   "1.1." + "1" * 70, "", "latest"])
 def test_a_pin_that_isnt_a_version_alone_is_refused(text):
@@ -126,7 +137,8 @@ def test_what_isnt_a_release_doesnt_count(tmp_path):
     old = "2026-01-01T00:00:00Z"
     extra = [{"tag_name": "0.15.0", "published_at": old, "draft": True},
              {"tag_name": "0.16.0", "published_at": old, "prerelease": True},
-             {"tag_name": "v1.0", "published_at": old}, {"tag_name": "1.0.0", "published_at": "yesterday"}]
+             {"tag_name": "v1.0", "published_at": old}, {"tag_name": "1.0.0", "published_at": "yesterday"},
+             {"tag_name": "1.1.0", "published_at": "2026-01-01T00:00:00"}]  # no time zone: not compared, no crash
     good, bad = _check(tmp_path, extra=extra)
     assert bad == [] and "(the newest is 0.14.0)" in good[-1]
 
@@ -220,21 +232,29 @@ def _attestation(*signers: str) -> str:
 
 
 def test_attested_asks_gh_for_uvs_release_workflow_on_githubs_machines(tmp_path):
-    signer = f"https://github.com/{uv_pin.SIGNER}@refs/heads/main"
+    # Its releases are built from main, given the tag (each of 0.13.17's files: release.yml@refs/heads/main).
+    signer = "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/main"
     gh = _gh(tmp_path, 0, _attestation(signer, signer))
     assert uv_pin.attested(tmp_path / X86, gh) == signer
     assert (tmp_path / "gh-args").read_text().splitlines() == [
         "attestation", "verify", str(tmp_path / X86), "--repo", "astral-sh/uv", "--signer-workflow",
-        "astral-sh/uv/.github/workflows/release.yml", "--deny-self-hosted-runners", "--format", "json"]
+        "astral-sh/uv/.github/workflows/release.yml", "--source-ref", "refs/heads/main", "--deny-self-hosted-runners",
+        "--format", "json"]
+
+
+NOT_SAID = f"gh didn't say {uv_pin.BUILT_BY} built"
 
 
 @pytest.mark.parametrize(("answer", "says", "error"), [
     (1, "", "isn't attested as built by astral-sh/uv/.github/workflows/release.yml:\nno matching attestation"),
-    (0, "not json", "gh didn't say which workflow built"),
-    (0, "[]", "gh didn't say which workflow built"),
-    (0, _attestation("https://github.com/a/b/.github/workflows/x.yml@x", "https://github.com/c/d/y.yml@y"),
-     "gh didn't say which workflow built"),
-    (0, json.dumps([{"verificationResult": {}}]), "gh didn't say which workflow built")])
+    (0, "not json", NOT_SAID),
+    (0, "[]", NOT_SAID),
+    (0, _attestation("https://github.com/a/b/.github/workflows/x.yml@x", "https://github.com/c/d/y.yml@y"), NOT_SAID),
+    # uv's workflow, but not from main (a branch's run): gh would refuse it too, given --source-ref.
+    (0, _attestation("https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/try"), NOT_SAID),
+    (0, _attestation(uv_pin.BUILT_BY, "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/tags/x"),
+     NOT_SAID),
+    (0, json.dumps([{"verificationResult": {}}]), NOT_SAID)])
 def test_attested_refuses_what_gh_doesnt_vouch_for(tmp_path, answer, says, error):
     with pytest.raises(uv_pin.PinError, match=re.escape(error)):
         uv_pin.attested(tmp_path / X86, _gh(tmp_path, answer, says))

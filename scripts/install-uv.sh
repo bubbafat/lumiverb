@@ -21,6 +21,7 @@ trap 'echo -e "${RED}  ✗ Stopped at line ${LINENO}: ${BASH_COMMAND}${NC}" >&2'
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SVC_USER="lumiverb"
 UV_DIR="${LUMIVERB_UV_DIR:-/usr/local/bin}"
+LOCK="${LUMIVERB_UV_LOCK:-/usr/local/lib/lumiverb/uv.lock}"  # beside Lumiverb's Node, root's
 RELEASES="https://github.com/astral-sh/uv/releases/download"
 
 [[ $# -eq 0 ]] || fail "Not an option: $1 (install-uv.sh takes none)"
@@ -50,10 +51,19 @@ done < <(read_svc "$APP_DIR/scripts/uv-sha256.txt" 4096)
 [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] \
   || fail "scripts/uv-sha256.txt has no sha256 for ${PIN}/${FILE}: the pin is moved with scripts/uv_pin.py bump"
 
-# What the uv at $1 says it is, run from / (no project of anyone's around it), or nothing.
-says() { [[ -f "$1" && ! -L "$1" && -x "$1" ]] && (cd / && UV_NO_CONFIG=1 "$1" --version 2>/dev/null | head -1) || true; }
+# What the uv at $1 says it is, run from / (no project of anyone's around it), or nothing: a uv that fails says nothing.
+says() {
+  local said
+  [[ -f "$1" && ! -L "$1" && -x "$1" ]] && said="$(cd / && UV_NO_CONFIG=1 "$1" --version 2>/dev/null)" \
+    && echo "${said%%$'\n'*}"
+  return 0
+}
 pinned() { local said; said="$(says "$1")"; [[ "$said" == "uv ${PIN}" || "$said" == "uv ${PIN} "* ]]; }
 
+# One at a time (an update's, and one run by hand): the second waits, then finds the first one's uv.
+[[ -d "$(dirname "$LOCK")" ]] || install -d -m 0755 "$(dirname "$LOCK")"
+exec 9>"$LOCK"
+flock -w 600 9 || fail "Another install of Lumiverb's uv is still running (it holds ${LOCK})"
 if pinned "${UV_DIR}/uv"; then
   ok "uv ${PIN} (${UV_DIR}/uv)"
   exit 0

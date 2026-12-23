@@ -161,18 +161,20 @@ pin_python() {
 }
 
 # Which patch release of the pinned 3.N: the newest that Lumiverb's own uv offers (scripts/install-uv.sh), from its own
-# list, read without the network. So every machine on one uv gets the same one, and moving uv's pin moves it
-# (scripts/uv_pin.py). Every uv from here on is given it whole: given 3.N alone, uv keeps the patch release a venv
-# already has (uv 0.13.17 kept 0.7.12's 3.12.11). Only uv's own build (only-managed), so every machine gets the same
-# one, and nothing put on the service user's PATH (~/.local/bin).
+# list, read without the network (it lists the newest of each, installed or not). So every machine of one kind
+# (x86_64, aarch64) on one uv gets the same one, and moving uv's pin moves it (scripts/uv_pin.py). Every uv from here
+# on is given it whole: given 3.N alone, uv keeps the patch release a venv already has (uv 0.13.17 kept 0.7.12's
+# 3.12.11). Only uv's own build (only-managed), so every machine gets the same one, and nothing put on the service
+# user's PATH (~/.local/bin). Only CPython's own build (no debug or free-threaded one), and only a version as bash
+# takes it below, so neither can rank one above the other.
 python_patch() {
   local offered
-  offered="$(as_svc "$UV_BIN" python list "$PY_PIN" --only-downloads --output-format json)" \
+  offered="$(as_svc timeout 60 "$UV_BIN" python list "$PY_PIN" --only-downloads --output-format json)" \
     || fail "uv couldn't list the Python ${PY_PIN} downloads it offers"
   PY_WANT="$(python3 -I -c 'import json, re, sys
 found = [d.get("version") for d in json.load(sys.stdin) if d.get("implementation") == "cpython"
-         and d.get("variant", "default") == "default"
-         and re.fullmatch(re.escape(sys.argv[1]) + r"\.[0-9]{1,3}", str(d.get("version")))]
+         and d.get("variant") == "default"
+         and re.fullmatch(re.escape(sys.argv[1]) + r"\.(0|[1-9][0-9]{0,2})", str(d.get("version")))]
 print(max(found, key=lambda v: int(v.split(".")[2]), default=""))' "$PY_PIN" <<< "$offered" 2>/dev/null || true)"
   [[ "$PY_WANT" =~ ^3\.[1-9][0-9]{0,2}\.(0|[1-9][0-9]{0,2})$ && "${PY_WANT%.*}" == "$PY_PIN" ]] \
     || fail "Lumiverb's uv offers no CPython ${PY_PIN}: .python-version or scripts/uv-version needs moving"
@@ -642,6 +644,8 @@ chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
 step "Installing Python dependencies"
 
 pin_python
+[[ -f "$APP_DIR/scripts/install-uv.sh" ]] \
+  || fail "${BRANCH} is older than Lumiverb's own uv (scripts/install-uv.sh): install it with that branch's own deploy-api.sh"
 bash "$APP_DIR/scripts/install-uv.sh"
 python_patch
 EXTRAS=(--extra cli --extra embeddings --extra face_recognition)

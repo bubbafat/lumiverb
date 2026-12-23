@@ -36,6 +36,9 @@ SUMS_FILE = REPO / "scripts" / "uv-sha256.txt"
 DOWNLOAD = "https://github.com/astral-sh/uv/releases/download"
 RELEASES = "https://api.github.com/repos/astral-sh/uv/releases?per_page=100"
 SIGNER = "astral-sh/uv/.github/workflows/release.yml"
+# uv's releases are built from main (the workflow is started there, given the tag): not from the tag, nor a branch.
+SOURCE_REF = "refs/heads/main"
+BUILT_BY = f"https://github.com/{SIGNER}@{SOURCE_REF}"
 TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")  # install-uv.sh's, for x86_64 and aarch64
 # install-uv.sh's: no leading zeros, nothing else in the file.
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
@@ -59,8 +62,8 @@ def parse_version(text: str) -> tuple[int, int, int]:
 
 
 def read_pin(path: Path = PIN_FILE) -> str:
-    text = path.read_text()
-    pin = text[:-1] if text.endswith("\n") else text
+    # As install-uv.sh reads it: $(...) drops each newline at the end, nothing else (read_text would make \r\n one).
+    pin = path.read_bytes().decode().rstrip("\n")
     parse_version(pin)
     return pin
 
@@ -135,6 +138,8 @@ def releases(fetch: Fetch) -> list[tuple[tuple[int, int, int], dt.datetime]]:
             published = dt.datetime.fromisoformat(str(release.get("published_at", "")).replace("Z", "+00:00"))
         except ValueError:
             continue
+        if published.tzinfo is None:  # GitHub's always say UTC: one that doesn't can't be compared with now
+            continue
         found.append((version, published))
     return found
 
@@ -176,12 +181,12 @@ def check(fetch: Fetch, now: dt.datetime, pin_file: Path = PIN_FILE,
 
 
 def attested(path: Path, gh: str = "gh") -> str:
-    """Who built `path`, once `gh attestation verify` has checked that uv's release workflow did, on GitHub's own
-    machines (a self-hosted one could be anyone's)."""
+    """Who built `path`, once `gh attestation verify` has checked that uv's release workflow did, from uv's main
+    branch, on GitHub's own machines (a self-hosted one could be anyone's)."""
     try:
         verified = subprocess.run(
             [gh, "attestation", "verify", str(path), "--repo", "astral-sh/uv", "--signer-workflow", SIGNER,
-             "--deny-self-hosted-runners", "--format", "json"],
+             "--source-ref", SOURCE_REF, "--deny-self-hosted-runners", "--format", "json"],
             capture_output=True, text=True, timeout=120, check=False)
     except FileNotFoundError:
         raise PinError(f"{gh} isn't installed (brew install gh, then gh auth login)") from None
@@ -192,9 +197,9 @@ def attested(path: Path, gh: str = "gh") -> str:
                    for r in json.loads(verified.stdout)}
     except (ValueError, KeyError, TypeError):
         signers = set()
-    if len(signers) != 1:
-        raise PinError(f"gh didn't say which workflow built {path.name}: nothing was changed")
-    return signers.pop()
+    if signers != {BUILT_BY}:
+        raise PinError(f"gh didn't say {BUILT_BY} built {path.name}: nothing was changed")
+    return BUILT_BY
 
 
 def bump(version: str, fetch: Fetch, verify: Verify = attested, pin_file: Path = PIN_FILE,
