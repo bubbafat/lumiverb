@@ -46,8 +46,9 @@ export function groupAssetsByDate(assets: AssetPageItem[], sortedBy?: string): D
       const day = timeZone === "UTC"
         ? `${d!.getUTCFullYear()}-${d!.getUTCMonth()}-${d!.getUTCDate()}`
         : `${d!.getFullYear()}-${d!.getMonth()}-${d!.getDate()}`;
-      label = labelOfDay.get(day) ?? format.format(d!);
-      labelOfDay.set(day, label);
+      const known = labelOfDay.get(day);
+      if (known !== undefined) label = known;
+      else labelOfDay.set(day, (label = format.format(d!)));
     }
     let group = groupsByLabel.get(label);
     if (!group) {

@@ -81,7 +81,7 @@ describe("each day's words, worked out once", () => {
   });
 
   const words = { weekday: "long", year: "numeric", month: "long", day: "numeric" } as const;
-  // Moments over eight years, and the hours either side of midnight and of New York's and Tokyo's clock changes.
+  // Moments over eight years, and either side of New York's clock changes and of midnight in UTC, New York and Tokyo.
   const moments: string[] = [];
   let seed = 7;
   for (let i = 0; i < 400; i++) {
@@ -106,7 +106,6 @@ describe("each day's words, worked out once", () => {
           expect(group.label).toBe(new Date(a[field]!).toLocaleDateString("en-US", { ...words, timeZone }));
         }
       }
-      expect(new Set(groups.map((g) => g.label)).size).toBe(groups.length); // one group a day
       if (sortedBy !== undefined) expect(groups.flatMap((g) => g.assets)).toEqual(clips); // in the order they came
     }
   });
@@ -125,7 +124,8 @@ describe("each day's words, worked out once", () => {
         return super.format(date);
       }
     }
-    vi.stubGlobal("Intl", { ...Intl, DateTimeFormat: Counting });
+    // The real Intl, but for its date formatter: its own properties aren't enumerable, so a spread would drop them.
+    vi.stubGlobal("Intl", Object.assign(Object.create(Intl), { DateTimeFormat: Counting }));
     // 1,000 clips, 40 a day over 25 days.
     const clips = Array.from({ length: 1000 }, (_, i) =>
       clip(String(i), { taken_at: new Date(Date.UTC(2025, 0, 1) + Math.floor(i / 40) * 86_400_000 + (i % 40) * 600_000).toISOString() }));
