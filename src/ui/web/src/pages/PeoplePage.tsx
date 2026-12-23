@@ -451,7 +451,14 @@ function ClusterCard({
           asset={lightboxAssets[lightboxIndex]}
           assets={lightboxAssets}
           onClose={() => setLightboxIndex(null)}
-          onNavigate={(i) => setLightboxIndex(i)}
+          onNavigate={(i) => {
+            // Near the end of the faces loaded, the next page; Next past them waits for it (see PersonDetailPage).
+            if (expanded && allFacesQuery.hasNextPage && !allFacesQuery.isFetchingNextPage
+                && i >= lightboxAssets.length - 20) {
+              void allFacesQuery.fetchNextPage();
+            }
+            if (lightboxAssets[i]) setLightboxIndex(i);
+          }}
           hasMore={expanded && allFacesQuery.hasNextPage}
           highlightFaceId={shown?.face_id}
           startAt={shown && isVideoFace(shown) && shown.frame_ms != null ? shown.frame_ms / 1000 : undefined}

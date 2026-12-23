@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 // What the page opens the lightbox with: the clip, and where in a video.
 const opened: { asset_id: string; media_type: string; startAt?: number }[] = [];
+// And what it was last given: its Next and Previous call onNavigate.
+const shown: { props?: { onNavigate: (index: number) => void; hasMore?: boolean } } = {};
 vi.mock("../components/Lightbox", () => ({
-  Lightbox: (props: { asset: { asset_id: string; media_type: string }; startAt?: number }) => {
+  Lightbox: (props: { asset: { asset_id: string; media_type: string }; startAt?: number;
+                      onNavigate: (index: number) => void; hasMore?: boolean }) => {
     opened.push({ asset_id: props.asset.asset_id, media_type: props.asset.media_type, startAt: props.startAt });
+    shown.props = props;
     return <div data-testid="lightbox" />;
   },
 }));
@@ -108,5 +112,49 @@ describe("PersonDetailPage", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Open beach.jpg" }));
     expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_photo", media_type: "image", startAt: undefined });
+  });
+});
+
+describe("PersonDetailPage's lightbox, with more photos than one page", () => {
+  const dog = { face_id: "f_dog", asset_id: "ast_dog", bounding_box: null, detection_confidence: 0.9, rel_path: "dog.jpg",
+    media_type: "image", frame_ms: null, seen_ms: null };
+  let asked: (string | null)[];
+
+  beforeEach(() => {
+    asked = [];
+    // The grid's own loader never sees the end of the page, so only the lightbox asks for more.
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname.endsWith("/people/per_1/faces")) {
+        const after = u.searchParams.get("after");
+        asked.push(after);
+        return new Response(JSON.stringify(after === "p2" ? { items: [dog], next_cursor: null } : { items: faces, next_cursor: "p2" }));
+      }
+      return rest(url, init);
+    });
+  });
+
+  it("asks for the next page on Next past the last photo loaded, and stays open until it's in", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Play party.mov" }));
+    expect(shown.props?.hasMore).toBe(true);
+    act(() => shown.props!.onNavigate(2)); // Next on the last of the two loaded
+    expect(screen.getByTestId("lightbox")).toBeTruthy();
+    expect(opened[opened.length - 1].asset_id).toBe("ast_video");
+    await waitFor(() => expect(asked).toEqual([null, "p2"]));
+    await screen.findByRole("button", { name: "Open dog.jpg" }); // the page is in
+    expect(opened[opened.length - 1].asset_id).toBe("ast_video"); // still where it was
+    act(() => shown.props!.onNavigate(2));
+    expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_dog", media_type: "image", startAt: undefined });
+  });
+
+  it("asks for the next page before the end is reached", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Open beach.jpg" }));
+    act(() => shown.props!.onNavigate(1));
+    expect(opened[opened.length - 1].asset_id).toBe("ast_video");
+    await waitFor(() => expect(asked).toEqual([null, "p2"]));
   });
 });
