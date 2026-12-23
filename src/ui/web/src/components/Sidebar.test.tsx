@@ -53,12 +53,23 @@ async function startRename() {
 }
 
 describe("Sidebar's saved searches", () => {
+  it("names each search's link when the sidebar is narrow and shows no words", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <Sidebar collapsed onToggleCollapsed={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("link", { name: "Beach days" })).toBeTruthy();
+  });
+
   it("says why a delete was refused, and keeps the search", async () => {
     vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(500, "The database didn't answer"));
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it: The database didn't answer");
-    expect(screen.getByRole("link", { name: /Beach days/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Beach days" })).toBeTruthy();
     expect(listSavedViews).toHaveBeenCalledTimes(1); // not asked again: nothing changed
   });
 
@@ -71,7 +82,7 @@ describe("Sidebar's saved searches", () => {
   });
 
   it("takes a search already deleted elsewhere off the list, with nothing to say", async () => {
-    vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(404, "View not found"));
+    vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(404, "View not found", "not_found"));
     await openMenu();
     vi.mocked(listSavedViews).mockResolvedValue({ items: [] });
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -109,11 +120,85 @@ describe("Sidebar's saved searches", () => {
   it("drops the message when the rename is left with Escape", async () => {
     vi.mocked(updateSavedView).mockRejectedValue(new TypeError("Load failed"));
     const box = await startRename();
+    fireEvent.change(box, { target: { value: "Beach 2026" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Couldn't reach Lumiverb, so it wasn't renamed. Try again.");
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("link", { name: /Beach days/ })).toBeTruthy();
+  });
+
+  it("says the status when a proxy's error page has no reason to give", async () => {
+    vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(502, ""));
+    await openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it (error 502). Try again.");
+  });
+
+  it("counts a 404 that isn't Lumiverb's own as a failure, not as already deleted", async () => {
+    vi.mocked(deleteSavedView).mockRejectedValue(new ApiError(404, "")); // a proxy's page: no code
+    await openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't delete it (error 404). Try again.");
+    expect(listSavedViews).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the rename of a search already deleted elsewhere and takes it off the list", async () => {
+    vi.mocked(updateSavedView).mockRejectedValue(new ApiError(404, "View not found", "not_found"));
+    const box = await startRename();
+    vi.mocked(listSavedViews).mockResolvedValue({ items: [] });
+    fireEvent.change(box, { target: { value: "Beach 2026" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Beach days/ })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't send the name again when the box loses focus after a failed rename, and keeps saying why", async () => {
+    vi.mocked(updateSavedView).mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    const box = await startRename();
+    fireEvent.change(box, { target: { value: "Beach 2026" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByRole("alert");
+    fireEvent.blur(box);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(updateSavedView).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't rename it: The database didn't answer");
+  });
+
+  it("sends nothing when the name wasn't changed", async () => {
+    const box = await startRename();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(updateSavedView).not.toHaveBeenCalled();
+  });
+
+  it("says nothing when a rename left with Escape then fails", async () => {
+    let refuse!: (e: Error) => void;
+    vi.mocked(updateSavedView).mockReturnValue(new Promise((_, r) => { refuse = r; }));
+    const box = await startRename();
+    fireEvent.change(box, { target: { value: "Beach 2026" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.keyDown(box, { key: "Escape" });
+    refuse(new ApiError(500, "The database didn't answer"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves another search's rename open when an earlier rename finishes", async () => {
+    const dogs = { ...beach, view_id: "v2", name: "Dogs", query_params: "q=dog", position: 1 };
+    vi.mocked(listSavedViews).mockResolvedValue({ items: [beach, dogs] });
+    let answer!: (v: typeof beach) => void;
+    vi.mocked(updateSavedView).mockReturnValue(new Promise((r) => { answer = r; }));
+    const box = await startRename();
+    fireEvent.change(box, { target: { value: "Beach 2026" } });
+    fireEvent.blur(box); // clicking away saves it
+    fireEvent.click(screen.getByRole("button", { name: "Rename or delete Dogs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(screen.getByRole("textbox", { name: "New name for Dogs" })).toBeTruthy();
+    answer({ ...beach, name: "Beach 2026" });
+    await waitFor(() => expect(listSavedViews).toHaveBeenCalledTimes(2)); // the list asked for again
+    expect(screen.getByRole("textbox", { name: "New name for Dogs" })).toBeTruthy();
   });
 });

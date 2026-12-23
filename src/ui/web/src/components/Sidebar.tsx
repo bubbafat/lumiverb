@@ -10,14 +10,18 @@ import { AdminAlertDot } from "./HealthDot";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
 
-/** Why renaming or deleting a saved search failed, said under it: the server's reason, or that it wasn't reached. */
+/** Why renaming or deleting a saved search failed, said under it: the server's reason, or that it wasn't reached.
+ * A proxy's own error page has no reason to give (over HTTP/2 not even a status text), so it gets the status. */
 function viewFailure(doing: "rename" | "delete", err: unknown): string {
-  if (err instanceof ApiError) return `Couldn't ${doing} it: ${err.message}`;
+  if (err instanceof ApiError) {
+    return err.message ? `Couldn't ${doing} it: ${err.message}` : `Couldn't ${doing} it (error ${err.status}). Try again.`;
+  }
   return `Couldn't reach Lumiverb, so it wasn't ${doing === "rename" ? "renamed" : "deleted"}. Try again.`;
 }
 
-/** A saved search another tab or device already deleted: what was asked is done, or can't be. */
-const isGone = (err: unknown) => err instanceof ApiError && err.status === 404;
+/** A saved search another tab or device already deleted: what was asked is done, or can't be. Lumiverb's own
+ * answer, not a proxy's 404 page. */
+const isGone = (err: unknown) => err instanceof ApiError && err.status === 404 && err.code === "not_found";
 
 function photoStackIcon() {
   return (
@@ -221,6 +225,8 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
   const [viewError, setViewError] = useState<{ viewId: string; text: string } | null>(null);
   // One rename at a time: Enter, then the box losing focus, would send it twice.
   const renaming = useRef(false);
+  // The search whose rename was left with Escape: if the rename already sent then fails, that's what was wanted.
+  const leftRename = useRef<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Close menu on click outside
@@ -249,23 +255,30 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
     queryClient.invalidateQueries({ queryKey: ["saved-views"] });
   }, [queryClient]);
 
-  const handleRenameView = useCallback(async (viewId: string, newName: string) => {
-    if (!newName.trim() || renaming.current) return;
+  const handleRenameView = useCallback(async (viewId: string, newName: string, oldName: string) => {
+    const name = newName.trim();
+    if (!name || renaming.current) return;
+    // Closes only this search's box: another may have been opened since.
+    const close = () => setRenamingViewId((open) => (open === viewId ? null : open));
+    if (name === oldName) {
+      close();
+      return;
+    }
     renaming.current = true;
     setViewError(null);
     try {
-      await updateSavedView(viewId, { name: newName.trim() });
+      await updateSavedView(viewId, { name });
     } catch (err) {
       // The box stays open with the name typed, to try again or leave with Escape.
       if (!isGone(err)) {
-        setViewError({ viewId, text: viewFailure("rename", err) });
+        if (leftRename.current !== viewId) setViewError({ viewId, text: viewFailure("rename", err) });
         return;
       }
     } finally {
       renaming.current = false;
     }
     queryClient.invalidateQueries({ queryKey: ["saved-views"] });
-    setRenamingViewId(null);
+    close();
   }, [queryClient]);
 
   return (
@@ -518,13 +531,18 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                         setViewError(null);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") handleRenameView(sv.view_id, renameValue);
+                        if (e.key === "Enter") handleRenameView(sv.view_id, renameValue, sv.name);
                         if (e.key === "Escape") {
+                          leftRename.current = sv.view_id;
                           setRenamingViewId(null);
                           setViewError(null);
                         }
                       }}
-                      onBlur={() => handleRenameView(sv.view_id, renameValue)}
+                      // Leaving the box saves the name, unless saving it just failed: that stays said, and Enter tries
+                      // again.
+                      onBlur={() => {
+                        if (viewError?.viewId !== sv.view_id) handleRenameView(sv.view_id, renameValue, sv.name);
+                      }}
                       autoFocus
                       className="min-w-0 flex-1 rounded-sm border border-gray-600 bg-gray-800 px-1.5 py-0.5 text-sm text-gray-200 focus:border-indigo-500 focus:outline-hidden"
                     />
@@ -532,6 +550,9 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                 ) : (
                   <Link
                     to={viewPath}
+                    // Its name also when the sidebar is narrow and shows no words, and on its own: the menu button inside
+                    // it has its own.
+                    aria-label={sv.name}
                     className={`flex items-center gap-2 rounded-lg px-2 py-3 text-sm transition-colors duration-150 ${
                       isActive
                         ? "bg-indigo-600/30 text-indigo-200"
@@ -572,6 +593,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                       onClick={() => {
                         setMenuViewId(null);
                         setViewError(null);
+                        leftRename.current = null;
                         setRenameValue(sv.name);
                         setRenamingViewId(sv.view_id);
                       }}
