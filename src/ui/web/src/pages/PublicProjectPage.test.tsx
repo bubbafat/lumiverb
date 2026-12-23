@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import PublicProjectPage from "./PublicProjectPage";
@@ -54,8 +54,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/public/projects/prj_1"]}>
@@ -176,6 +175,57 @@ describe("PublicProjectPage when something doesn't load", () => {
     offline = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(thumbs(container).length).toBe(2));
+  });
+
+  it("shows it's loading again while it tries", async () => {
+    let answer!: (r: Response) => void;
+    let calls = 0;
+    const real = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/assets")) return real(url, init);
+      calls += 1;
+      if (calls === 1) return new Response("{}", { status: 502 });
+      return new Promise<Response>((r) => { answer = r; });
+    });
+    renderPage();
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loading...")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    answer(new Response(JSON.stringify({ project_id: "prj_1", name: "Shared", description: null, asset_count: 3 }),
+                        { status: 200 }));
+    expect(await screen.findByText("Shared")).toBeTruthy();
+  });
+
+  it("keeps a project already shown when fetching it again fails, and says not found once the server does", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = renderPage(client);
+    await waitFor(() => expect(thumbs(container).length).toBe(2));
+    const real = fetchMock.getMockImplementation()!;
+    let answer = () => new Response("<html>Bad Gateway</html>", { status: 502 });
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes("/assets") ? real(url, init) : answer());
+    // The failure lands, and its update (sent on a timer) reaches the page.
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["public-project", "prj_1"] });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(client.getQueryState(["public-project", "prj_1"])?.status).toBe("error");
+    expect(screen.getByText("Shared")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    answer = () => new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 });
+    await act(() => client.refetchQueries({ queryKey: ["public-project", "prj_1"] }));
+    expect(await screen.findByText("Project not found")).toBeTruthy();
+  });
+
+  it("says not found when the project went between its two answers", async () => {
+    const real = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes("/assets") ? new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 })
+        : real(url, init));
+    renderPage();
+    expect(await screen.findByText("Project not found")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("still says an empty project is empty", async () => {

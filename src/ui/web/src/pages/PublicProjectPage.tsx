@@ -61,6 +61,9 @@ async function fetchPublicAssets(
   return res.json();
 }
 
+/** The server's answer for a project that's missing, trashed or no longer public. */
+const isGone = (err: unknown) => err instanceof ApiError && err.status === 404;
+
 export default function PublicProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   // State, not refs: both mount only after the project loads, and
@@ -83,6 +86,7 @@ export default function PublicProjectPage() {
     isFetchingNextPage,
     isLoading: isAssetsLoading,
     isError: isAssetsError,
+    error: assetsError,
     refetch: refetchAssets,
   } = useInfiniteQuery({
     queryKey: ["public-project-assets", projectId],
@@ -199,8 +203,10 @@ export default function PublicProjectPage() {
   }
 
   // Only the server's 404 means there's no such public project; anything else (a passing 502, no connection)
-  // is a project that didn't load, and may on another try.
-  if (error && !(error instanceof ApiError && error.status === 404)) {
+  // is a project that didn't load, and may on another try (which shows Loading... again: with nothing loaded,
+  // a new try starts over). A project already shown stays up when a later fetch fails (coming back to the tab
+  // fetches it again).
+  if (error && !project && !isGone(error)) {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 bg-gray-950 text-gray-500">
         <p role="alert">Couldn't load this project.</p>
@@ -208,7 +214,8 @@ export default function PublicProjectPage() {
           type="button"
           onClick={() => {
             void refetchProject();
-            if (isAssetsError) void refetchAssets();
+            // What's in it, unless it came: a failure there isn't shown under this one.
+            if (isAssetsError || !data) void refetchAssets();
           }}
           className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800"
         >
@@ -218,7 +225,7 @@ export default function PublicProjectPage() {
     );
   }
 
-  if (error || !project) {
+  if (!project || isGone(error) || isGone(assetsError)) {
     return (
       <div className="flex h-screen items-center justify-center bg-gray-950 text-gray-500">
         Project not found
