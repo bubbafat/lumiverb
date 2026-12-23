@@ -113,7 +113,9 @@ describe("useFaceCrop calls off a crop no longer wanted", () => {
     const held: { url: string; signal?: AbortSignal; answer: (res: Response) => void }[] = [];
     vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
       const signal = init?.signal ?? undefined;
-      signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+      const aborted = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+      if (signal?.aborted) return aborted(); // called off before it was sent: never sent
+      signal?.addEventListener("abort", aborted);
       held.push({ url, signal, answer: resolve });
     })));
     return held;
@@ -138,5 +140,20 @@ describe("useFaceCrop calls off a crop no longer wanted", () => {
     held[1].answer(new Response("img", { status: 200 }));
     await waitFor(() => expect(result.current.url).toBe("blob:crop"));
     expect(result.current.isLoading).toBe(false);
+  });
+
+  it("without signing out when its card goes away during a token refresh", async () => {
+    const held = holdRequests();
+    const { unmount } = renderHook(() => useFaceCrop("face_1"));
+    await waitFor(() => expect(held).toHaveLength(1));
+    held[0].answer(new Response("{}", { status: 401 }));
+    await waitFor(() => expect(held.map((h) => h.url)).toContain("/v1/auth/refresh"));
+    unmount();
+    const refresh = held.find((h) => h.url === "/v1/auth/refresh")!;
+    expect(refresh.signal).toBeUndefined(); // shared by every request waiting on it: no one card's to call off
+    refresh.answer(new Response(JSON.stringify({ access_token: "new-token" }), { status: 200 }));
+    await waitFor(() => expect(getApiKey()).toBe("new-token"));
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe("new-token"); // still signed in
+    expect(held.filter((h) => h.url === "/v1/faces/face_1/crop")).toHaveLength(1); // its retry was never sent
   });
 });
