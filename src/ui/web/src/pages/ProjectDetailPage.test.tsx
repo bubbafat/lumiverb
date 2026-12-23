@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
+import { ApiError } from "../api/client";
 import ProjectDetailPage from "./ProjectDetailPage";
 
 const api = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const api = vi.hoisted(() => ({
   listProjectAssets: vi.fn(),
   trashProject: vi.fn(),
   restoreProjectClips: vi.fn(),
+  removeAssetsFromProject: vi.fn(),
   updateProject: vi.fn(),
   getCurrentUser: vi.fn(),
   getProjectVisits: vi.fn(),
@@ -281,5 +283,154 @@ describe("ProjectDetailPage's visits (ADR-025)", () => {
     renderPage();
     await screen.findByRole("button", { name: "Export options" });
     expect(screen.queryByRole("button", { name: "Visits" })).toBeNull();
+  });
+});
+
+describe("ProjectDetailPage's changes that fail", () => {
+  async function openSettings() {
+    renderPage();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  }
+
+  it("says the server's reason when saving the settings is refused, and keeps them open", async () => {
+    api.updateProject.mockRejectedValue(new ApiError(403, "Only an admin can make a project public"));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't save the settings: Only an admin can make a project public");
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  });
+
+  it("says Lumiverb wasn't reached, not the browser's words, and what the server answered when it gave no reason", async () => {
+    api.updateProject.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new ApiError(502, ""));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(
+      "Couldn't save the settings: the server answered 502. Try again."));
+  });
+
+  it("says why moving it to the trash failed, and stays on the project", async () => {
+    api.trashProject.mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't move it to the trash: The database didn't answer");
+    expect(screen.queryByText(/Projects list/)).toBeNull();
+  });
+
+  it("says why restoring its clips from the trash failed", async () => {
+    withProject({ trashed_asset_count: 2 });
+    api.restoreProjectClips.mockRejectedValue(new TypeError("Load failed"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore them" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again.");
+  });
+
+  it("fetches the project again when it can't tell whether a change happened", async () => {
+    withProject({ trashed_asset_count: 2 });
+    api.restoreProjectClips.mockRejectedValue(new SyntaxError("Unexpected token '<'"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore them" }));
+    const asked = api.getProject.mock.calls.length;
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't tell whether that worked. Check before trying again.");
+    await waitFor(() => expect(api.getProject.mock.calls.length).toBeGreaterThan(asked));
+  });
+
+  it("says why removing clips failed while they're the ones selected, and not when they're chosen again later", async () => {
+    api.removeAssetsFromProject.mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    renderPage();
+    await screen.findByText("camA.mov");
+    const box = (n: number) => screen.getAllByRole("checkbox", { name: "Select" })[n];
+    fireEvent.click(box(0));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from project" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't remove it: The database didn't answer");
+    expect(api.removeAssetsFromProject).toHaveBeenCalledWith("prj_1", ["ast_0"]);
+    // Another clip of as many: not the clips it was about.
+    fireEvent.click(box(0));
+    fireEvent.click(box(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(box(1));
+    fireEvent.click(box(0));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("fetches the project and its clips again after any failure: a change can go through and its answer be lost", async () => {
+    api.removeAssetsFromProject.mockRejectedValue(new TypeError("Load failed"));
+    renderPage();
+    await screen.findByText("camA.mov");
+    const project = api.getProject.mock.calls.length, clips = api.listProjectAssets.mock.calls.length;
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select" })[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from project" }));
+    await screen.findByRole("alert");
+    await waitFor(() => {
+      expect(api.getProject.mock.calls.length).toBeGreaterThan(project);
+      expect(api.listProjectAssets.mock.calls.length).toBeGreaterThan(clips);
+    });
+  });
+
+  it("fetches the project again after a refused save too", async () => {
+    api.updateProject.mockRejectedValue(new ApiError(409, "A project by that name exists"));
+    await openSettings();
+    const asked = api.getProject.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    await waitFor(() => expect(api.getProject.mock.calls.length).toBeGreaterThan(asked));
+  });
+
+  it("goes to the list, as moved, when the project is already gone from here", async () => {
+    api.trashProject.mockRejectedValue(new ApiError(404, "Project not found", "not_found"));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    expect(await screen.findByText("Projects list; trashed: Test")).toBeTruthy();
+  });
+
+  it("keeps the settings open while a change is on its way, so it can say how it went", async () => {
+    let refuse!: (e: Error) => void;
+    api.updateProject.mockReturnValue(new Promise((_r, j) => { refuse = j; }));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const cancel = screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    await waitFor(() => expect(cancel.disabled).toBe(true)); // once the save is shown as on its way
+    expect((screen.getByRole("button", { name: "Move to trash" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("Project settings").closest(".fixed")!); // the backdrop
+    expect(screen.getByText("Project settings")).toBeTruthy();
+    refuse(new ApiError(500, "The database didn't answer"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't save the settings: The database didn't answer");
+  });
+
+  it("clears an earlier failure as another try starts", async () => {
+    api.updateProject.mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    api.trashProject.mockReturnValue(new Promise(() => {}));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("clears a failed save's message as the save is tried again", async () => {
+    api.updateProject.mockRejectedValueOnce(new ApiError(500, "The database didn't answer"))
+      .mockReturnValueOnce(new Promise(() => {}));
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("says them for the clips it was asked to restore, though fewer are left", async () => {
+    api.getProject.mockResolvedValueOnce({ ...baseProject, trashed_asset_count: 2 })
+      .mockResolvedValue({ ...baseProject, trashed_asset_count: 1 });
+    api.restoreProjectClips.mockRejectedValue(new ApiError(500, "One of them is in a library in the trash"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore them" }));
+    await screen.findByRole("button", { name: "Restore it" }); // fetched again: one left
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't restore them: One of them is in a library in the trash");
+    expect(screen.getByRole("alert").closest("[role=status]")).toBeNull();
   });
 });
