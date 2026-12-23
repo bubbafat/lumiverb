@@ -29,15 +29,27 @@ export function groupAssetsByDate(assets: AssetPageItem[], sortedBy?: string): D
   const timeZone = sort === "taken_at" ? "UTC" : undefined;
   if (!dateOf) return [{ label: "", dateIso: null, assets }];
 
+  // One formatter for the call, and each day's words worked out once: a formatter of its own for every clip took
+  // seconds at 100,000 clips, and the grid groups them all again as each page comes. Made here, not kept between
+  // calls, so it's in the viewer's zone as it is now, as the day keys below are.
+  const format = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone });
+  const labelOfDay = new Map<string, string>();
   type Group = DateGroup & { latest: number | null };
   const groupsByLabel = new Map<string, Group>();
   for (const asset of assets) {
     const dateStr = dateOf(asset);
     const d = dateStr ? new Date(dateStr) : null;
     const time = d !== null && !Number.isNaN(d.getTime()) ? d.getTime() : null;
-    const label = time !== null
-      ? d!.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone })
-      : "Unknown date";
+    let label = "Unknown date";
+    if (time !== null) {
+      // The day in the zone it's labelled in: the camera's (UTC) or the viewer's.
+      const day = timeZone === "UTC"
+        ? `${d!.getUTCFullYear()}-${d!.getUTCMonth()}-${d!.getUTCDate()}`
+        : `${d!.getFullYear()}-${d!.getMonth()}-${d!.getDate()}`;
+      const known = labelOfDay.get(day);
+      if (known !== undefined) label = known;
+      else labelOfDay.set(day, (label = format.format(d!)));
+    }
     let group = groupsByLabel.get(label);
     if (!group) {
       // Only a taken date's header filters by its day (date_from / date_to are taken dates).

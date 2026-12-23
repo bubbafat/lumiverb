@@ -73,3 +73,64 @@ describe("whose day a clip is under", () => {
     expect(groups.map((g) => g.label)).toEqual(["Thursday, November 13, 2025"]);
   });
 });
+
+describe("each day's words, worked out once", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const words = { weekday: "long", year: "numeric", month: "long", day: "numeric" } as const;
+  // Moments over eight years, and either side of New York's clock changes and of midnight in UTC, New York and Tokyo.
+  const moments: string[] = [];
+  let seed = 7;
+  for (let i = 0; i < 400; i++) {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    moments.push(new Date(Date.UTC(2019, 0, 1) + (seed % (8 * 365 * 24 * 60)) * 60_000).toISOString());
+  }
+  for (const edge of ["2025-03-09T06:59:00Z", "2025-03-09T07:01:00Z", "2025-11-02T05:30:00Z", "2025-11-02T06:30:00Z",
+    "2024-12-31T23:59:59Z", "2025-01-01T00:00:00Z", "2025-01-01T04:59:00Z", "2025-01-01T05:01:00Z",
+    "2025-06-30T14:59:00Z", "2025-06-30T15:01:00Z", "2024-02-29T12:00:00Z"]) moments.push(edge);
+
+  it.each(["America/New_York", "UTC", "Asia/Tokyo"])("puts each clip under the words its own date gives, seen from %s", (zone) => {
+    vi.stubEnv("TZ", zone);
+    for (const sortedBy of ["taken_at", "created_at", "changed_at", undefined]) {
+      const field = sortedBy === "created_at" ? "created_at" : sortedBy === "changed_at" ? "changed_at" : "taken_at";
+      // Newest first, as the server sends a sort by date; a project's own order is left as it is.
+      const inOrder = sortedBy === undefined ? moments : [...moments].sort().reverse();
+      const clips = inOrder.map((at, i) => clip(String(i), { [field]: at }));
+      const groups = groupAssetsByDate(clips, sortedBy);
+      const timeZone = field === "taken_at" ? "UTC" : undefined;
+      for (const group of groups) {
+        for (const a of group.assets) {
+          expect(group.label).toBe(new Date(a[field]!).toLocaleDateString("en-US", { ...words, timeZone }));
+        }
+      }
+      if (sortedBy !== undefined) expect(groups.flatMap((g) => g.assets)).toEqual(clips); // in the order they came
+    }
+  });
+
+  it("makes one formatter a call and words each day once, not once a clip", () => {
+    const Real = Intl.DateTimeFormat;
+    let made = 0;
+    let worded = 0;
+    class Counting extends Real {
+      constructor(...args: ConstructorParameters<typeof Real>) {
+        super(...args);
+        made += 1;
+      }
+      format(date?: Date | number) {
+        worded += 1;
+        return super.format(date);
+      }
+    }
+    // The real Intl, but for its date formatter: its own properties aren't enumerable, so a spread would drop them.
+    vi.stubGlobal("Intl", Object.assign(Object.create(Intl), { DateTimeFormat: Counting }));
+    // 1,000 clips, 40 a day over 25 days.
+    const clips = Array.from({ length: 1000 }, (_, i) =>
+      clip(String(i), { taken_at: new Date(Date.UTC(2025, 0, 1) + Math.floor(i / 40) * 86_400_000 + (i % 40) * 600_000).toISOString() }));
+    const groups = groupAssetsByDate(clips, "taken_at");
+    expect(groups).toHaveLength(25);
+    expect([made, worded]).toEqual([1, 25]);
+  });
+});
