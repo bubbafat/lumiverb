@@ -19,13 +19,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+let unmount = () => {};
+
 function modal() {
   const onClose = vi.fn();
-  render(
+  ({ unmount } = render(
     <QueryClientProvider client={new QueryClient()}>
       <SaveSearchModal queryParams={search} onClose={onClose} />
     </QueryClientProvider>,
-  );
+  ));
   return onClose;
 }
 
@@ -86,10 +88,63 @@ describe("SaveSearchModal", () => {
     const input = screen.getByPlaceholderText("Search name");
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.click(screen.getByRole("button", { name: "Saving..." }));
+    expect((screen.getByRole("button", { name: "Saving..." }) as HTMLButtonElement).disabled).toBe(true);
     expect(create).toHaveBeenCalledTimes(1);
     await act(async () => finish({ view_id: "view_1" } as SavedViewItem));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("says the server's status when it gave no reason", async () => {
+    // A proxy's HTML error page over HTTP/2: no JSON, no status text.
+    create.mockRejectedValue(new ApiError(502, ""));
+    modal();
+    name("Canon");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't save: the server answered 502. Try again.");
+  });
+
+  it("doesn't say the server was unreachable when it answered", async () => {
+    // A garbled answer: the search may well have been saved.
+    create.mockRejectedValue(new SyntaxError("Unexpected token <"));
+    modal();
+    name("Canon");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't tell whether it was saved. Check before saving again.");
+  });
+
+  it("stays open on a stray click outside while saving; Cancel still closes it", async () => {
+    create.mockImplementation(() => new Promise(() => {}));
+    const onClose = modal();
+    name("Canon");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("dialog").parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on a click outside when nothing is on its way", () => {
+    const onClose = modal();
+    fireEvent.click(screen.getByRole("dialog").parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a save that lands after the dialog was closed doesn't close another", async () => {
+    let finish: (v: SavedViewItem) => void = () => {};
+    create.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const onClose = modal();
+    name("Canon");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    unmount();  // Cancel: the page takes the dialog away
+    await act(async () => finish({ view_id: "view_1" } as SavedViewItem));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("Enter that finishes composing a word doesn't save", () => {
+    modal();
+    name("東京");
+    fireEvent.keyDown(screen.getByPlaceholderText("Search name"), { key: "Enter", isComposing: true });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("needs a name", () => {

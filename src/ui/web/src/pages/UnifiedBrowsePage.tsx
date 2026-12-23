@@ -519,7 +519,7 @@ export default function UnifiedBrowsePage() {
         </div>
       </div>
 
-      {/* Save search modal (a saved search: GET /v1/views) */}
+      {/* Save search modal (saved searches: POST /v1/views) */}
       {showSaveModal && (
         <SaveSearchModal queryParams={searchParams.toString()} onClose={() => setShowSaveModal(false)} />
       )}

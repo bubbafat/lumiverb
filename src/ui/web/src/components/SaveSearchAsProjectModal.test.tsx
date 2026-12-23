@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -19,13 +19,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+let unmount = () => {};
+
 function modal() {
   const onClose = vi.fn();
-  render(
+  ({ unmount } = render(
     <QueryClientProvider client={new QueryClient()}>
       <SaveSearchAsProjectModal savedQuery={search} onClose={onClose} />
     </QueryClientProvider>,
-  );
+  ));
   return onClose;
 }
 
@@ -70,6 +72,42 @@ describe("SaveSearchAsProjectModal", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await new Promise((r) => setTimeout(r, 20));
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("can try again after a failure, and the message goes once the name changes", async () => {
+    create.mockRejectedValueOnce(new TypeError("Load failed"));
+    create.mockResolvedValueOnce({ project_id: "col_1" } as ProjectItem);
+    const onClose = modal();
+    const input = screen.getByPlaceholderText("Project name");
+    fireEvent.change(input, { target: { value: "Canon" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByRole("alert");
+    fireEvent.change(input, { target: { value: " Canon shots " } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(create).toHaveBeenLastCalledWith("Canon shots", { from_search: search });
+  });
+
+  it("a project made after the dialog was closed doesn't close another", async () => {
+    let finish: (v: ProjectItem) => void = () => {};
+    create.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const onClose = modal();
+    fireEvent.change(screen.getByPlaceholderText("Project name"), { target: { value: "Canon" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    unmount();
+    await act(async () => finish({ project_id: "col_1" } as ProjectItem));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("stays open on a stray click outside while saving", async () => {
+    create.mockImplementation(() => new Promise(() => {}));
+    const onClose = modal();
+    fireEvent.change(screen.getByPlaceholderText("Project name"), { target: { value: "Canon" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("dialog").parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("needs a name", () => {
