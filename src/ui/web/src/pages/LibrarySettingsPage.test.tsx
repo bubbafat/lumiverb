@@ -39,8 +39,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/libraries/lib_1/settings?tab=filters&exclude=Rejects%2F**"]}>
@@ -52,8 +51,8 @@ function renderPage() {
   );
 }
 
-async function excludeRejects() {
-  renderPage();
+async function excludeRejects(client?: QueryClient) {
+  renderPage(client);
   const add = await screen.findAllByRole("button", { name: "Add" });
   fireEvent.click(add[add.length - 1]);
   expect(await screen.findByText(/existing clips to the trash, deleted for good after 30 days unless restored, and prevent future ingestion/)).toBeTruthy();
@@ -82,6 +81,95 @@ describe("LibrarySettingsPage exclude filter that trashes clips", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(api.addLibraryFilter).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("LibrarySettingsPage: what a filter change refreshes", () => {
+  // What other pages keep, as they key it: anything that may show a clip the exclude trashed. (The library and the
+  // libraries list, with a library's cover, are fetched by this page's own sections, so they aren't markers here.)
+  const kept = {
+    grid: ["unified-query", { library_id: "lib_1" }, "taken", "desc"],
+    allGrid: ["unified-query", {}, "taken", "desc"],
+    facets: ["filtered-facets", { library_id: "lib_1" }],
+    bestMatches: ["best-matches", { library_id: "lib_1", q: "dog" }],
+    folders: ["directories", "lib_1", null],
+    revision: ["library-revision", "lib_1"],
+    clip: ["asset", "ast_1"],
+    similar: ["similar", "ast_1", "lib_1"],
+    trash: ["trash", "lib_1"],
+    allTrash: ["trash", null],
+    projects: ["projects"],
+    projectClips: ["project-assets", "prj_1"],
+  } as const;
+
+  function seeded() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    for (const key of Object.values(kept)) client.setQueryData([...key], []);
+    return client;
+  }
+  const refreshed = (client: QueryClient) =>
+    Object.entries(kept)
+      .filter(([, key]) => client.getQueryState([...key])?.isInvalidated)
+      .map(([name]) => name);
+  const filtersFetched = () => api.getLibraryFilters.mock.calls.length;
+
+  it("fetches only the filters again when an include is added: no listing changes until a scan", async () => {
+    api.addLibraryFilter.mockResolvedValue({ filter_id: "f1", type: "include", pattern: "Photos/**", created_at: "2026-12-23T00:00:00Z" });
+    const client = seeded();
+    renderPage(client);
+    const [include] = await screen.findAllByPlaceholderText("e.g. **/Proxy/**");
+    const before = filtersFetched();
+    fireEvent.change(include, { target: { value: "Photos/**" } });
+    fireEvent.click((await screen.findAllByRole("button", { name: "Add" }))[0]);
+    await waitFor(() => expect(filtersFetched()).toBe(before + 1));
+    expect(api.addLibraryFilter).toHaveBeenCalledWith("lib_1", "include", "Photos/**");
+    expect(refreshed(client)).toEqual([]);
+  });
+
+  it("fetches only the filters again when one is removed", async () => {
+    api.getLibraryFilters.mockResolvedValue({
+      includes: [{ filter_id: "f1", type: "include", pattern: "Photos/**", created_at: "2026-12-23T00:00:00Z" }],
+      excludes: [],
+    });
+    api.deleteLibraryFilter.mockResolvedValue(undefined);
+    const client = seeded();
+    renderPage(client);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const before = filtersFetched();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(filtersFetched()).toBe(before + 1));
+    expect(api.deleteLibraryFilter).toHaveBeenCalledWith("lib_1", "f1");
+    expect(refreshed(client)).toEqual([]);
+  });
+
+  it("refreshes everything that may show the clips when an exclude trashed them", async () => {
+    api.addLibraryFilter.mockResolvedValue({ filter_id: "f2", type: "exclude", pattern: "Rejects/**", created_at: "2026-12-23T00:00:00Z", trashed_count: 5 });
+    const client = seeded();
+    await excludeRejects(client);
+    await waitFor(() => expect(refreshed(client)).toEqual(Object.keys(kept)));
+  });
+
+  it("does the same when the trashed clips were in projects and that was confirmed", async () => {
+    api.addLibraryFilter.mockImplementation(async (_l: string, _t: string, _p: string, trash: boolean, remove: boolean) => {
+      if (!remove) throw new ApiError(409, "in projects", "in_projects", usage);
+      // As the server: clips are trashed only when that's asked.
+      return { filter_id: "f2", type: "exclude", pattern: "Rejects/**", created_at: "2026-12-23T00:00:00Z", trashed_count: trash ? 5 : 0 };
+    });
+    const client = seeded();
+    await excludeRejects(client);
+    const ask = await screen.findByRole("alertdialog", { name: "Clips in projects" });
+    expect(refreshed(client)).toEqual([]); // nothing changed yet
+    fireEvent.click(within(ask).getByRole("button", { name: "Exclude and move them to the trash" }));
+    await waitFor(() => expect(refreshed(client)).toEqual(Object.keys(kept)));
+  });
+
+  it("fetches only the filters again when the exclude matched nothing", async () => {
+    api.addLibraryFilter.mockResolvedValue({ filter_id: "f2", type: "exclude", pattern: "Rejects/**", created_at: "2026-12-23T00:00:00Z", trashed_count: 0 });
+    const client = seeded();
+    const before = filtersFetched();
+    await excludeRejects(client);
+    await waitFor(() => expect(filtersFetched()).toBeGreaterThan(before + 1)); // the page's first fetch, then again
+    expect(refreshed(client)).toEqual([]);
   });
 });
 
