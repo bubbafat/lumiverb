@@ -31,6 +31,7 @@ from src.server.api.rate_limit import (
 )
 from src.server.api.routers import auth
 from src.server.config import get_settings
+from tests.made_keys import new_key
 from tests.test_public_library_middleware import _ingest, located, public_lib_client  # noqa: F401
 
 _PASSWORD = "correct horse battery"
@@ -148,11 +149,9 @@ def test_editors_see_and_revoke_only_their_own_keys(public_lib_client):
     client, api_key, _, _ = public_lib_client
     admin = _bearer(api_key)
     _, ed = _user(client, admin, "keys-own@example.com", "editor")
-    mine = client.post("/v1/keys", json={"label": "mine", "role": "editor"}, headers=ed).json()
-    # A key the editor's key mints is the editor's too.
-    child = client.post("/v1/keys", json={"label": "child", "role": "viewer"},
-                        headers=_bearer(mine["plaintext"])).json()
-    worker = client.post("/v1/keys", json={"label": "worker", "role": "editor"}, headers=admin).json()
+    mine = new_key(ed, "mine", "editor")
+    child = new_key(ed, "child", "viewer")
+    worker = new_key(admin, "worker", "editor")
 
     listed = {k["key_id"] for k in client.get("/v1/keys", headers=ed).json()["keys"]}
     assert listed == {mine["key_id"], child["key_id"]}
@@ -170,9 +169,9 @@ def test_keys_dont_outlive_their_creators_role(public_lib_client):
     client, api_key, _, _ = public_lib_client
     admin = _bearer(api_key)
     uid, ed = _user(client, admin, "keys-demoted@example.com", "editor")
-    editor_key = client.post("/v1/keys", json={"label": "e", "role": "editor"}, headers=ed).json()["plaintext"]
-    viewer_key = client.post("/v1/keys", json={"label": "v", "role": "viewer"}, headers=ed).json()["plaintext"]
-    worker_key = client.post("/v1/keys", json={"label": "w", "role": "editor"}, headers=admin).json()["plaintext"]
+    editor_key = new_key(ed, "e", "editor")["plaintext"]
+    viewer_key = new_key(ed, "v", "viewer")["plaintext"]
+    worker_key = new_key(admin, "w", "editor")["plaintext"]
     assert all(_works(client, k) for k in (editor_key, viewer_key, worker_key))
 
     assert client.patch(f"/v1/users/{uid}", json={"role": "viewer"}, headers=admin).status_code == 200
@@ -510,7 +509,7 @@ def _refused_for_not_admin(r) -> bool:
 
 def _editor_key(client: TestClient, editor: dict) -> dict:
     """The editor's own API key: a key is refused the same as a sign-in."""
-    return _bearer(client.post("/v1/keys", json={"label": "ed", "role": "editor"}, headers=editor).json()["plaintext"])
+    return _bearer(new_key(editor, "ed", "editor")["plaintext"])
 
 
 @pytest.mark.slow

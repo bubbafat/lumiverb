@@ -18,6 +18,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
+from tests.made_keys import new_key
 
 
 def _ingest_asset(client, api_key, library_id, rel_path, media_type="image") -> str:
@@ -883,9 +884,7 @@ def _trashed(client, api_key) -> dict[str, dict]:
 
 
 def _other_user_key(client, api_key) -> str:
-    r = client.post("/v1/keys", json={"label": "other", "role": "editor"}, headers=_headers(api_key))
-    assert r.status_code in (200, 201), r.text
-    return r.json()["plaintext"]
+    return new_key(_headers(api_key), "other", "editor")["plaintext"]
 
 
 @pytest.mark.slow
@@ -1437,9 +1436,7 @@ def test_restoring_a_project_without_trashed_clips_needs_no_choice(projects_env)
 
 
 def _viewer_key(client, api_key) -> str:
-    r = client.post("/v1/keys", json={"label": "viewer", "role": "viewer"}, headers=_headers(api_key))
-    assert r.status_code in (200, 201), r.text
-    return r.json()["plaintext"]
+    return new_key(_headers(api_key), "viewer", "viewer")["plaintext"]
 
 
 def _library(client, api_key, name) -> str:

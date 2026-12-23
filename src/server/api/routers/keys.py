@@ -4,8 +4,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from src.server.api.dependencies import require_editor
+from src.server.api.dependencies import require_editor, signed_in_only
 from src.server.api.middleware import _error_response
+from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
 from src.server.repository.control_plane import (
     SCHEDULER_LABEL_TAKEN,
@@ -58,6 +59,7 @@ def _is_own(request: Request, session, key) -> bool:
 class CreateKeyRequest(BaseModel):
     label: str | None = None
     role: str | None = None
+    current_password: str | None = None  # the caller's own: 400 password_needed without it
 
 
 class CreateKeyResponse(BaseModel):
@@ -106,14 +108,16 @@ def list_keys(
     )
 
 
-@router.post("", response_model=CreateKeyResponse)
+@router.post("", response_model=CreateKeyResponse, dependencies=[
+    Depends(signed_in_only("An API key is made signed in, not with another key: in the web app, Settings › API Keys."))])
 def create_key(
     request: Request,
     body: CreateKeyRequest,
     _: Annotated[None, Depends(require_editor)],
 ) -> CreateKeyResponse:
     """Create a new key for the current tenant. Returns plaintext exactly once.
-    400 scheduler_label for the label of Lumiverb's own key, whatever its case:
+    A person signed in's, with their password again (check_password): a key
+    outlives the session it's made in. 400 scheduler_label for the label of Lumiverb's own key, whatever its case:
     no other key looks like the scheduler's."""
     tenant_id = getattr(request.state, "tenant_id", None)
     if not tenant_id:
@@ -130,12 +134,12 @@ def create_key(
         return _error_response(403, "role_escalation", "Cannot create a key with higher privileges than your own")
 
     with get_control_session() as session:
-        repo = ApiKeyRepository(session)
-        api_key, plaintext = repo.create(
+        maker = check_password(request, session, body.current_password)
+        api_key, plaintext = ApiKeyRepository(session).create(
             tenant_id=tenant_id,
             label=body.label,
             role=requested_role,
-            created_by_user_id=caller_user_id(request, session),
+            created_by_user_id=maker.user_id,
         )
 
     created_at = api_key.created_at.isoformat()

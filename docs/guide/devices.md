@@ -24,7 +24,7 @@ brew trust --tap bubbafat/lumiverb
 brew install bubbafat/lumiverb/lumiverb
 ```
 
-**Register it.** In the web app, **Settings › Devices**, under **Register a device**, type a name (such as "Studio Mac") and click **Register**. Its key appears once: click **Copy**. The panel also shows the next two commands with your server's address filled in.
+**Register it.** In the web app, **Settings › Devices**, under **Register a device**, type a name (such as "Studio Mac") and your password, and click **Register**. Its key appears once: click **Copy**. The panel also shows the next two commands with your server's address filled in.
 
 **Connect it.** On the device, tell Lumiverb where the server is, and paste the key when it asks (it isn't shown, and stays out of your shell's history):
 
@@ -75,7 +75,7 @@ Remakes (clips made again after an admin changes a quality setting, or after an 
 The key only scans the libraries that choose that device; it can do nothing else. In Settings › Devices, an admin can:
 
 - **Rename** the device.
-- **New key**: the old key stops at once. Set the new one on the device with `lumiverb config set --api-key -`.
+- **New key**, with your password: the old key stops at once. Set the new one on the device with `lumiverb config set --api-key -`.
 - **End key**: the device does nothing until it gets a new one.
 - **Remove**: the device and its key. Give its libraries another reader first.
 

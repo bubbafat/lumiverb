@@ -16,6 +16,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
+from tests.made_keys import new_key
 
 
 @pytest.fixture(scope="module")
@@ -207,13 +208,7 @@ def test_filters_require_admin(path_filters_client: tuple[TestClient, str, str])
 
     client, admin_key, library_id = path_filters_client
     # Create a key (inherits admin), then downgrade to viewer.
-    r_key = client.post(
-        "/v1/keys",
-        json={"label": "viewer-filter-test"},
-        headers={"Authorization": f"Bearer {admin_key}"},
-    )
-    assert r_key.status_code == 200
-    viewer_plaintext = r_key.json()["plaintext"]
+    viewer_plaintext = new_key({"Authorization": f"Bearer {admin_key}"}, "viewer-filter-test")["plaintext"]
 
     key_hash = hashlib.sha256(viewer_plaintext.encode()).hexdigest()
     with get_control_session() as session:
@@ -348,9 +343,7 @@ def test_tenant_defaults_are_an_account_admin_s(path_filters_client: tuple[TestC
 
     client, admin_key, _ = path_filters_client
     admin = {"Authorization": f"Bearer {admin_key}"}
-    made = client.post("/v1/keys", json={"label": "an editor's", "role": "editor"}, headers=admin)
-    assert made.status_code == 200, made.text
-    editor_key = made.json()["plaintext"]
+    editor_key = new_key(admin, "an editor's", "editor")["plaintext"]
     editor = {"Authorization": f"Bearer {editor_key}"}
 
     assert client.get("/v1/tenant/filter-defaults", headers=editor).status_code == 200

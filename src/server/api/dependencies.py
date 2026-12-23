@@ -1,6 +1,7 @@
 """FastAPI dependencies for auth and database sessions."""
 
 import hmac
+from collections.abc import Callable
 from typing import Generator
 
 from fastapi import HTTPException, Request
@@ -72,6 +73,21 @@ def require_tenant_admin(request: Request) -> None:
     role = getattr(request.state, "role", None)
     if role != "admin":
         raise HTTPException(status_code=403, detail="Admin API key required")
+
+
+def signed_in_only(message: str) -> Callable[[Request], None]:
+    """A route's first dependency: 403 signed_in_only (with `message`, where it's done instead) unless a person
+    signed in asks. An API key is for the command line and the API, never for what gives lasting access: whoever
+    holds a copy of one can't show its maker is there. First, so a key learns nothing else from the route (what's
+    wrong with its body, say). The route then asks for the password (routers/auth.py check_password)."""
+
+    def check(request: Request) -> None:
+        from src.server.api.errors import ApiError
+
+        if not getattr(request.state, "user_id", None) or getattr(request.state, "key_id", None):
+            raise ApiError(403, "signed_in_only", message)
+
+    return check
 
 
 def require_editor(request: Request) -> None:

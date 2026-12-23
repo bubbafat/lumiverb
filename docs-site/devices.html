@@ -132,7 +132,7 @@
 <p>You need an account admin for the web app steps, and Lumiverb installed on the device. On a Mac that's the same Homebrew install as a server, without starting its service:</p>
 <div class="cmd"><pre><code>brew trust --tap bubbafat/lumiverb</code></pre></div>
 <div class="cmd"><pre><code>brew install bubbafat/lumiverb/lumiverb</code></pre></div>
-<p><strong>Register it.</strong> In the web app, <strong>Settings › Devices</strong>, under <strong>Register a device</strong>, type a name (such as &quot;Studio Mac&quot;) and click <strong>Register</strong>. Its key appears once: click <strong>Copy</strong>. The panel also shows the next two commands with your server's address filled in.</p>
+<p><strong>Register it.</strong> In the web app, <strong>Settings › Devices</strong>, under <strong>Register a device</strong>, type a name (such as &quot;Studio Mac&quot;) and your password, and click <strong>Register</strong>. Its key appears once: click <strong>Copy</strong>. The panel also shows the next two commands with your server's address filled in.</p>
 <p><strong>Connect it.</strong> On the device, tell Lumiverb where the server is, and paste the key when it asks (it isn't shown, and stays out of your shell's history):</p>
 <div class="cmd"><pre><code>lumiverb config set --api-url http://your-server:6464 --api-key -</code></pre></div>
 <p>Then start it reading:</p>
@@ -180,7 +180,7 @@
 <p>The key only scans the libraries that choose that device; it can do nothing else. In Settings › Devices, an admin can:</p>
 <ul>
 <li><strong>Rename</strong> the device.</li>
-<li><strong>New key</strong>: the old key stops at once. Set the new one on the device with <code>lumiverb config set --api-key -</code>.</li>
+<li><strong>New key</strong>, with your password: the old key stops at once. Set the new one on the device with <code>lumiverb config set --api-key -</code>.</li>
 <li><strong>End key</strong>: the device does nothing until it gets a new one.</li>
 <li><strong>Remove</strong>: the device and its key. Give its libraries another reader first.</li>
 </ul>

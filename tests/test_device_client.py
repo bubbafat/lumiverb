@@ -28,6 +28,7 @@ from sqlalchemy import create_engine, text
 from src.processing.device import Device
 from src.producers.names import ANALYSIS_PROXY
 from src.shared.producers import FOREVER
+from tests.made_keys import new_device
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_scan_outcomes import Lib, _image, _video
 
@@ -53,15 +54,14 @@ def _device_client(key: str):
 def device(env, tmp_path: Path):
     """A registered device, a library it reads at a folder of its own, and its Device."""
     client, headers, *_ = env
-    made = client.post("/v1/devices", json={"name": f"Studio {uuid.uuid4().hex[:6]}"}, headers=headers)
-    assert made.status_code == 200, made.text
+    made = new_device(headers, f"Studio {uuid.uuid4().hex[:6]}")
     root = tmp_path / "library"
     root.mkdir()
     r = client.post("/v1/libraries", headers=headers, json={
         "name": f"On the device {uuid.uuid4().hex[:8]}", "root_path": str(root),
-        "reader": made.json()["device_id"]})
+        "reader": made["device_id"]})
     assert r.status_code == 200, r.text
-    api = _device_client(made.json()["key"])
+    api = _device_client(made["key"])
     # On mains power and an unmetered network, whatever this machine is on.
     return Lib(root, r.json()), Device(api, full_scan_every=0, name="Test Studio", held=lambda: None), api
 

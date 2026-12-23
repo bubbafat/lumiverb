@@ -22,6 +22,7 @@ from src.server.lifecycle import cli
 from src.server.repository.control_plane import PasswordResetTokenRepository
 from src.server.scheduler.service import scheduler_key
 from src.server.setup import create_first_admin
+from tests.made_keys import new_key
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
     LOCALHOST,
@@ -72,10 +73,8 @@ def _login(client: TestClient, email: str, password: str) -> str:
 
 
 def _new_key(client: TestClient, token: str) -> str:
-    """A key made in Settings › API Keys (or by the CLI with its own key)."""
-    made = client.post("/v1/keys", json={"label": "cli"}, headers=_bearer(token))
-    assert made.status_code == 200, made.text
-    return made.json()["plaintext"]
+    """A key as made in Settings › API Keys (or with a key, as they could be once: it's the same person's)."""
+    return new_key(_bearer(token), "cli")["plaintext"]
 
 
 def _works(client: TestClient, key: str) -> int:

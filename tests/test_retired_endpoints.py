@@ -23,6 +23,7 @@ import uuid
 import pytest
 
 from tests.machine_lineage import made
+from tests.made_keys import bearer, new_key
 from tests.test_analysis_proxy_api import _ingest, env  # noqa: F401 — the shared server fixture
 
 pytestmark = pytest.mark.slow
@@ -44,10 +45,8 @@ FACE = {"bounding_box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}, "detection_con
 
 
 def _key(env, role: str) -> dict:
-    client, headers, *_ = env
-    r = client.post("/v1/keys", json={"label": f"retired-{role}", "role": role}, headers=headers)
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['plaintext']}"}
+    _, headers, *_ = env
+    return bearer(new_key(headers, f"retired-{role}", role))
 
 
 def _as_an_old_client(env, method: str, path: str, headers: dict | None, asset_id: str | None = None):

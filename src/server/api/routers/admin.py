@@ -21,6 +21,7 @@ from src.server.accounts import AccountError, create_account, remove_account
 from src.server.api import account_folders
 from src.server.api.dependencies import get_db_session, require_server_admin
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
+from src.server.api.routers.auth import check_password
 from src.server.repository.control_plane import (
     DELETED,
     SCHEDULER_LABEL_TAKEN,
@@ -109,6 +110,7 @@ class UpdateTenantResponse(BaseModel):
 
 class CreateTenantKeyRequest(BaseModel):
     name: str
+    current_password: str | None = None  # the server admin's own; the install's key gives none
 
 
 class CreateTenantKeyResponse(BaseModel):
@@ -246,10 +248,15 @@ def set_tenant_folders(
 def create_tenant_key(
     tenant_id: str,
     body: CreateTenantKeyRequest,
+    request: Request,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> CreateTenantKeyResponse:
     """
     Create a new API key for a tenant. Returns the raw key once; it is never stored.
+    A server admin signed in gives their password again (check_password); the
+    install's own key, a script's on the machine, has none to give. The key is
+    the account's, nobody's: it stays when the server admin who made it gets a
+    new password.
     Returns 404 if the tenant does not exist or is soft-deleted; 400
     scheduler_label for the name of Lumiverb's own key, whatever its case.
     """
@@ -262,6 +269,8 @@ def create_tenant_key(
         raise HTTPException(status_code=404, detail="Tenant not found")
     if scheduler_label(body.name):
         raise ApiError(400, "scheduler_label", SCHEDULER_LABEL_TAKEN)
+    if getattr(request.state, "install_key", False) is not True:
+        check_password(request, session, body.current_password)
 
     api_key_row, plaintext_key = key_repo.create(
         tenant_id=tenant_id,

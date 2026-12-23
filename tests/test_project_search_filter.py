@@ -25,6 +25,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
+from tests.made_keys import new_key
 
 PATHS = ["harbor/a.jpg", "harbor/b.jpg", "market/c.jpg", "market/d.jpg"]
 
@@ -125,9 +126,7 @@ def env():
 
                 keys = {}
                 for role in ("editor", "viewer"):
-                    r = client.post("/v1/keys", json={"label": f"other-{role}", "role": role}, headers=_headers(admin_key))
-                    assert r.status_code in (200, 201), r.text
-                    keys[role] = r.json()["plaintext"]
+                    keys[role] = new_key(_headers(admin_key), f"other-{role}", role)["plaintext"]
 
                 yield {
                     "client": client, "owner": admin_key, "editor": keys["editor"], "viewer": keys["viewer"],

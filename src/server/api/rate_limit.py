@@ -118,6 +118,11 @@ reset_password_limiter = RateLimiter(max_requests=5, window_seconds=60)
 change_password_limiter = RateLimiter(max_requests=5, window_seconds=60)
 change_password_failures_here = RateLimiter(max_requests=5, window_seconds=15 * 60)
 change_password_failures = RateLimiter(max_requests=25, window_seconds=15 * 60)
+# The password asked for again before something that gives lasting access (an API key, a device's:
+# routers/auth.py check_password). By address, every try, looser than changing it, since someone may make several
+# in a row; by the person, wrong ones count with changing it's above: one password, guessed at in one place or the
+# other.
+password_check_limiter = RateLimiter(max_requests=30, window_seconds=60)
 # What a browser couldn't load (routers/me.py report_failed_requests): it sends once a request gets through, so a
 # person sends a few a minute at most; a script filling the log is held back (by address, and by the person).
 failed_requests_limiter = RateLimiter(max_requests=10, window_seconds=60)

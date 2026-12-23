@@ -22,6 +22,7 @@ from src.server.database import _engines
 
 from tests.app_routes import api_routes
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import new_key
 
 # Writes a viewer may make: their own ratings, saved views and password, and
 # reads sent as POST (a body too big for a query string).
@@ -100,10 +101,7 @@ def viewer_client():
                 session.commit()
 
             with TestClient(app) as client:
-                r = client.post("/v1/keys", json={"label": "viewer", "role": "viewer"},
-                                headers={"Authorization": f"Bearer {admin_key}"})
-                assert r.status_code == 200, r.text
-                yield client, r.json()["plaintext"]
+                yield client, new_key({"Authorization": f"Bearer {admin_key}"}, "viewer", "viewer")["plaintext"]
         _engines.clear()
 
 

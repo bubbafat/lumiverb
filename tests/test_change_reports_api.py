@@ -23,6 +23,7 @@ from src.server.api.main import app
 from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import bearer, new_key
 
 ROOT = "/Volumes/media-01/Footage"
 
@@ -277,10 +278,8 @@ def test_unknown_library_is_404(env) -> None:
 
 @pytest.fixture(scope="module")
 def viewer(env) -> dict:
-    client, headers, _ = env
-    r = client.post("/v1/keys", json={"label": "changes-viewer", "role": "viewer"}, headers=headers)
-    assert r.status_code in (200, 201), r.text
-    return {"Authorization": f"Bearer {r.json()['plaintext']}"}
+    _, headers, _ = env
+    return bearer(new_key(headers, "changes-viewer", "viewer"))
 
 
 @pytest.mark.slow

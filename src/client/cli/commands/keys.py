@@ -74,7 +74,8 @@ def keys_create(
     label: Annotated[str | None, typer.Option("--label", help="Optional human-readable label for the key.")] = None,
     role: Annotated[str | None, typer.Option("--role", help="Key role: admin, editor, or viewer. Defaults to caller's role.")] = None,
 ) -> None:
-    """Create a new API key for the current tenant."""
+    """Keys are made in the web app: Settings › API Keys, signed in and with
+    your password. A key can't make another, so this says so and exits 1."""
     if role is not None and role not in ("admin", "editor", "viewer"):
         console.print("[red]Role must be 'admin', 'editor', or 'viewer'.[/red]")
         raise typer.Exit(1)

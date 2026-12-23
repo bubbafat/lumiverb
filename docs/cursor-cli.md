@@ -110,7 +110,7 @@ There is no worker command. Processing runs in the server-side scheduler (`lumiv
 
 #### Keys
 - `lumiverb keys list` — List API keys for the current account.
-- `lumiverb keys create [--label <label>] [--role admin|editor|viewer]` — Create API key.
+- `lumiverb keys create [--label <label>] [--role admin|editor|viewer]` — Says where a key is made: in the web app, Settings › API Keys, signed in and with your password. The command line has a key, and a key can't make another (403 `signed_in_only`; exits 1).
 - `lumiverb keys revoke --key-id <key_id>` — Revoke an API key.
 
 #### Filter

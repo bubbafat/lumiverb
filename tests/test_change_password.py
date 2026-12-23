@@ -118,6 +118,17 @@ def test_guessing_the_current_password_is_held_back(install):  # noqa: F811 (ins
     assert _signs_in(client, PASSWORD) == 200
 
 
+def test_right_ones_are_held_back_too_sooner_than_when_making_a_key(install):  # noqa: F811 (install: a fixture)
+    """By address every try counts: a change of password ends every session, so a few a minute is plenty."""
+    client, _, robert = install
+    _new_key(client, robert)  # so each is asked about, and changes nothing
+    most = rate_limit.change_password_limiter.max_requests
+    assert most < rate_limit.password_check_limiter.max_requests
+    for _ in range(most):
+        assert _change(client, robert).status_code == 409
+    assert _change(client, robert).status_code == 429
+
+
 def test_guesses_with_their_session_elsewhere_dont_keep_them_from_changing_it(install):  # noqa: F811
     """By the person, only wrong current passwords count, from this address and from anywhere, the first held
     sooner: someone guessing with a session of theirs from another address is held back, and the person
