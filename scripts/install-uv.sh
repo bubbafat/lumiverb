@@ -52,10 +52,11 @@ done < <(read_svc "$APP_DIR/scripts/uv-sha256.txt" 4096)
   || fail "scripts/uv-sha256.txt has no sha256 for ${PIN}/${FILE}: the pin is moved with scripts/uv_pin.py bump"
 
 # What the uv at $1 says it is, run by the service user (who runs it: one only root can run is no use to it) from /
-# (no project of anyone's around it), or nothing: a uv that fails says nothing.
+# (no project of anyone's around it), or nothing: a uv that fails, or hangs, says nothing, and so does one that
+# isn't root's (in a /usr/local/bin a group may write to, one of the group's own could say anything).
 says() {
   local said
-  [[ -f "$1" && ! -L "$1" && -x "$1" ]] && said="$(cd / && as_svc "$1" --version 2>/dev/null)" \
+  [[ -f "$1" && ! -L "$1" && -x "$1" && -O "$1" ]] && said="$(cd / && as_svc timeout 30 "$1" --version 2>/dev/null)" \
     && echo "${said%%$'\n'*}"
   return 0
 }
@@ -83,6 +84,8 @@ curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --loca
 [[ "$(sha256sum "${TMP}/${FILE}" | cut -d' ' -f1)" == "$SHA256" ]] \
   || fail "${FILE} isn't the one scripts/uv-sha256.txt names for ${PIN}: nothing was installed"
 tar -xzf "${TMP}/${FILE}" -C "$TMP" --no-same-owner --no-same-permissions
+[[ -d "${TMP}/uv-${TARGET}" && ! -L "${TMP}/uv-${TARGET}" ]] \
+  || fail "${FILE} held no uv-${TARGET} folder: nothing was installed"
 for name in uv uvx; do
   [[ -f "${TMP}/uv-${TARGET}/${name}" && ! -L "${TMP}/uv-${TARGET}/${name}" ]] \
     || fail "${FILE} held no uv-${TARGET}/${name}: nothing was installed"
@@ -92,7 +95,7 @@ done
 install -m 0755 "${TMP}/uv-${TARGET}/uv" "${UV_DIR}/.uv.new"
 install -m 0755 "${TMP}/uv-${TARGET}/uvx" "${UV_DIR}/.uvx.new"
 pinned "${UV_DIR}/.uv.new" \
-  || fail "uv ${PIN} doesn't run here: $(cd / && as_svc "${UV_DIR}/.uv.new" --version 2>&1 | head -1 || true)"
+  || fail "uv ${PIN} doesn't run here: $(cd / && as_svc timeout 30 "${UV_DIR}/.uv.new" --version 2>&1 | head -1 || true)"
 mv -f "${UV_DIR}/.uvx.new" "${UV_DIR}/uvx"
 mv -f "${UV_DIR}/.uv.new" "${UV_DIR}/uv"
 ok "uv ${PIN} installed (${UV_DIR}/uv), Lumiverb's own$([[ -z "$WAS" ]] || echo ", in place of ${WAS}")"

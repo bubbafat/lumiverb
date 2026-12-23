@@ -183,7 +183,7 @@ python_patch
 # the whole version, letters too (3.14.0rc1), but only what a version is
 # made of, as it's printed.
 HAVE_PY="$(as_svc timeout 10 head -c 65536 -- "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null \
-  | sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' || true)"
+  | sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' | head -n 1 || true)"
 WANT_PY="$PY_WANT"
 # From here a failure may leave Lumiverb stopped (now, or by an earlier run): say so.
 # The scheduler isn't started for you: the code may be half-deployed.

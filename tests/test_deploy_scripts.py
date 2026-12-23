@@ -2926,6 +2926,58 @@ def test_what_installing_uv_reads_it_reads_as_the_service_user(tmp_path):
     assert runs and all(call.startswith("/" + svc) and call.endswith(" --version") for call in runs), runs
 
 
+@pytest.mark.skipif(os.geteuid() != 0, reason="only root can give a file to another user")
+def test_a_pinned_uv_that_isnt_roots_is_installed_again(tmp_path):
+    # In a /usr/local/bin a group may write to, one of the group's own could answer "uv PIN" (Claude).
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    os.chown(bin_ / "uv", 4321, -1)
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"uv {UV_PIN} installed ({bin_}/uv), Lumiverb's own\n" in out.stdout and len(_downloads(tmp_path)) == 2
+    assert (bin_ / "uv").stat().st_uid == 0
+
+
+def test_a_uv_that_hangs_is_asked_with_a_time_limit():
+    # Every run of a uv to ask its version: one that hangs would hold the lock, and the update (Gemini).
+    text = INSTALL_UV.read_text()
+    assert text.count(" --version") == 2 and text.count('as_svc timeout 30 "') == 2
+
+
+def test_a_uv_download_whose_folder_is_a_link_installs_nothing(tmp_path):
+    # Only if its sha256 were already someone else's: the folder is checked as its files are.
+    bin_ = _uv_checkout(tmp_path)
+    _old_uv(bin_)
+    top = tmp_path / "unpack"
+    _exe(top / "real" / "uv", f'echo "uv {UV_PIN}"\n')
+    _exe(top / "real" / "uvx", f'echo "uvx {UV_PIN}"\n')
+    (top / UV_X86).symlink_to("real")
+    download = tmp_path / "dist" / UV_PIN / f"{UV_X86}.tar.gz"
+    subprocess.run(["tar", "-czf", str(download), "-C", str(top), UV_X86, "real"], check=True)
+    sums = (tmp_path / "app" / "scripts" / "uv-sha256.txt")
+    sums.write_text(f"{hashlib.sha256(download.read_bytes()).hexdigest()}  {UV_PIN}/{UV_X86}.tar.gz\n")
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86} folder: nothing was installed" in out.stderr
+    _kept(bin_)
+
+
+@pytest.mark.parametrize("uv", ["link", "missing"])
+def test_a_uv_download_whose_uv_isnt_a_file_of_its_own_installs_nothing(tmp_path, uv):
+    bin_ = _uv_checkout(tmp_path)
+    _old_uv(bin_)
+    top = tmp_path / "unpack"
+    _exe(top / UV_X86 / "uvx", f'echo "uvx {UV_PIN}"\n')
+    if uv == "link":
+        (top / UV_X86 / "uv").symlink_to("uvx")
+    download = tmp_path / "dist" / UV_PIN / f"{UV_X86}.tar.gz"
+    subprocess.run(["tar", "-czf", str(download), "-C", str(top), UV_X86], check=True)
+    (tmp_path / "app" / "scripts" / "uv-sha256.txt").write_text(
+        f"{hashlib.sha256(download.read_bytes()).hexdigest()}  {UV_PIN}/{UV_X86}.tar.gz\n")
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86}/uv: nothing was installed" in out.stderr
+    _kept(bin_)
+
+
 def test_a_pinned_uv_the_service_user_cant_run_is_installed_again(tmp_path):
     # One only root may run (a 0700 one) passes as root's, then python_patch stops the update on it (Gemini).
     bin_ = _uv_checkout(tmp_path)
@@ -2998,7 +3050,7 @@ def test_a_uv_download_without_its_folder_installs_nothing(tmp_path, folder):
     bin_ = _uv_checkout(tmp_path, folder=folder)
     _old_uv(bin_)
     out = _install_uv(tmp_path)
-    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86}/uv: nothing was installed" in out.stderr
+    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86} folder: nothing was installed" in out.stderr
     _kept(bin_)
 
 
@@ -3091,6 +3143,23 @@ def test_lumiverbs_uv_offers_no_python_its_pin_doesnt_name(tmp_path):
         calls, _, err = _update_python(tmp_path, VENV_CFG.format("3.12.11"), offered=offered, ok=False)
         assert "Lumiverb's uv offers no CPython 3.12: .python-version or scripts/uv-version needs moving" in err
         assert not [c for c in calls if c.startswith("systemctl stop") or c in _uv_calls(calls)], calls
+
+
+def test_a_venv_with_its_version_twice_isnt_rebuilt(tmp_path):
+    # The first version_info line only: two would read as a Python of two lines, never the one wanted (Gemini).
+    calls, out, _ = _update_python(tmp_path, VENV_CFG.format(PY_WANT) + f"version_info = {PY_WANT}\n")
+    assert "Python changes" not in out and not [c for c in calls if c.startswith("systemctl stop")]
+
+
+def test_uv_is_never_pointed_at_another_list_of_pythons():
+    # python_patch counts on the list built into Lumiverb's uv: uv takes another from UV_PYTHON_DOWNLOADS_JSON_URL
+    # (or a mirror), which sudo leaves out of root's and UV_NO_CONFIG out of a config file. Nothing here sets one
+    # (Claude).
+    for script in (DEPLOY_API, UPDATE_API, INSTALL_UV):
+        text = script.read_text()
+        assert "UV_PYTHON_DOWNLOADS" not in text and "UV_PYTHON_INSTALL_MIRROR" not in text, script.name
+        # A sudo keeping all of root's environment (only named variables, as for UV_BIN, Lumiverb's own).
+        assert not re.search(r"--preserve-env(?!=)", text) and "sudo -E" not in text, script.name
 
 
 def test_the_newest_patch_release_offered_is_the_one(tmp_path):

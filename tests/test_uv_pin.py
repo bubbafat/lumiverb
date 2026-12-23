@@ -279,18 +279,29 @@ def _gh(tmp_path: Path, answer: int, says: str) -> str:
     return str(gh)
 
 
-def _attestation(*signers: str, sources: tuple[str, ...] = ()) -> str:
-    """gh's answer: one attestation per signer, each built from COMMIT unless `sources` says otherwise."""
-    return json.dumps([{"verificationResult": {"signature": {"certificate": {
-        "buildSignerURI": s, "sourceRepositoryDigest": (sources or (COMMIT,) * len(signers))[i]}}}}
-        for i, s in enumerate(signers)])
+def _attestation(*signers: str, sources: tuple[str, ...] = (), names: dict[str, str] | None = None) -> str:
+    """gh's answer: one attestation per signer, each built from COMMIT unless `sources` says otherwise, each naming
+    the release's files by their sha256 (`names`: which name each file's sha256 is given, by default its own)."""
+    names = names if names is not None else {X86: X86, ARM: ARM}
+    subjects = [{"name": "dist-manifest.json", "digest": {"sha256": "d" * 64}}] + [
+        {"name": named, "digest": {"sha256": SHA[file]}} for file, named in names.items()]
+    sources = sources or (COMMIT,) * len(signers)
+    return json.dumps([{"verificationResult": {
+        "signature": {"certificate": {"buildSignerURI": s, "sourceRepositoryDigest": source}},
+        "statement": {"subject": subjects}}} for s, source in zip(signers, sources, strict=True)])
+
+
+def _download(tmp_path: Path, name: str = X86) -> Path:
+    """The file attested() is asked about, as bump downloaded it."""
+    (tmp_path / name).write_bytes(FILES[name])
+    return tmp_path / name
 
 
 def test_attested_asks_gh_for_uvs_release_workflow_on_githubs_machines(tmp_path):
     # Its releases are built from main, given the tag (each of 0.13.17's files: release.yml@refs/heads/main).
     signer = "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/main"
     gh = _gh(tmp_path, 0, _attestation(signer, signer))
-    assert uv_pin.attested(tmp_path / X86, COMMIT, gh) == signer
+    assert uv_pin.attested(_download(tmp_path), COMMIT, gh) == signer
     assert (tmp_path / "gh-args").read_text().splitlines() == [
         "attestation", "verify", str(tmp_path / X86), "--repo", "astral-sh/uv", "--signer-workflow",
         "astral-sh/uv/.github/workflows/release.yml", "--source-ref", "refs/heads/main", "--deny-self-hosted-runners",
@@ -299,6 +310,7 @@ def test_attested_asks_gh_for_uvs_release_workflow_on_githubs_machines(tmp_path)
 
 NOT_SAID = f"gh didn't say {uv_pin.BUILT_BY} built"
 BUILT_FROM = f"gh didn't say {X86} was built from {COMMIT}, the commit its version's tag is"
+NOT_NAMED = f"gh's attestation doesn't name this file {X86}"
 
 
 @pytest.mark.parametrize(("answer", "says", "error"), [
@@ -315,15 +327,30 @@ BUILT_FROM = f"gh didn't say {X86} was built from {COMMIT}, the commit its versi
     (0, _attestation(uv_pin.BUILT_BY, sources=("2" * 40,)), BUILT_FROM),
     (0, _attestation(uv_pin.BUILT_BY, uv_pin.BUILT_BY, sources=(COMMIT, "2" * 40)), BUILT_FROM),
     (0, json.dumps([{"verificationResult": {"signature": {"certificate": {"buildSignerURI": uv_pin.BUILT_BY}}}}]),
-     NOT_SAID)])
+     NOT_SAID),
+    # The other machine's file, from the same commit, served under this one's name: its sha256 is named ARM (Gemini).
+    (0, _attestation(uv_pin.BUILT_BY, names={X86: ARM, ARM: X86}), NOT_NAMED),
+    (0, _attestation(uv_pin.BUILT_BY, names={ARM: ARM}), NOT_NAMED),  # this file's sha256 not among them
+    (0, json.dumps([{"verificationResult": {  # this file's sha256 under both names
+        "signature": {"certificate": {"buildSignerURI": uv_pin.BUILT_BY, "sourceRepositoryDigest": COMMIT}},
+        "statement": {"subject": [{"name": n, "digest": {"sha256": SHA[X86]}} for n in (X86, ARM)]}}}]), NOT_NAMED)])
 def test_attested_refuses_what_gh_doesnt_vouch_for(tmp_path, answer, says, error):
     with pytest.raises(uv_pin.PinError, match=re.escape(error)):
-        uv_pin.attested(tmp_path / X86, COMMIT, _gh(tmp_path, answer, says))
+        uv_pin.attested(_download(tmp_path), COMMIT, _gh(tmp_path, answer, says))
 
 
 def test_attested_needs_gh(tmp_path):
     with pytest.raises(uv_pin.PinError, match="isn't installed"):
-        uv_pin.attested(tmp_path / X86, COMMIT, str(tmp_path / "no-gh"))
+        uv_pin.attested(_download(tmp_path), COMMIT, str(tmp_path / "no-gh"))
+
+
+def test_a_gh_that_hangs_is_said_plainly(tmp_path, monkeypatch):
+    # Not a traceback: the command's usual "✗ ..." (Gemini).
+    def hangs(*args, **kwargs):
+        raise uv_pin.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+    monkeypatch.setattr(uv_pin.subprocess, "run", hangs)
+    with pytest.raises(uv_pin.PinError, match=f"gh didn't answer about {X86} in 2 minutes: nothing was changed"):
+        uv_pin.attested(_download(tmp_path), COMMIT)
 
 
 def test_the_command_says_what_failed_and_how_its_used(capsys):
@@ -417,5 +444,10 @@ def test_a_fetch_follows_a_redirect_only_to_https_and_without_the_token():
     assert elsewhere.full_url == "https://objects.githubusercontent.com/x" and not elsewhere.has_header("Authorization")
     with pytest.raises(urllib.error.HTTPError, match="refused a redirect away from https: http://api.github.com/x"):
         handler.redirect_request(request, None, 302, "Found", {}, "http://api.github.com/x")
+    # GitHub's API's host on another port isn't GitHub's API (Gemini).
+    other_port = handler.redirect_request(request, None, 302, "Found", {}, "https://api.github.com:8443/x")
+    assert not other_port.has_header("Authorization")
+    assert handler.redirect_request(request, None, 302, "Found", {}, "https://api.github.com:443/x").has_header(
+        "Authorization")
     assert any(isinstance(h, uv_pin.HttpsOnly) for h in uv_pin.OPENER.handlers)
     assert not any(type(h) is uv_pin.urllib.request.HTTPRedirectHandler for h in uv_pin.OPENER.handlers)

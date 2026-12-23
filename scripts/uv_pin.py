@@ -89,6 +89,12 @@ def listed_sha256(version: str, target: str, fetch: Fetch) -> str:
     return parts[0]
 
 
+def github_api(url: str) -> bool:
+    """Whether `url` is GitHub's API, the one place the token goes: https, its host, its port."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == "https" and parts.hostname == "api.github.com" and parts.port in (None, 443)
+
+
 class HttpsOnly(urllib.request.HTTPRedirectHandler):
     """Follows a redirect only to another https:// address, as install-uv.sh's curl does, and never takes the token
     along: GitHub's downloads redirect to another host."""
@@ -97,7 +103,7 @@ class HttpsOnly(urllib.request.HTTPRedirectHandler):
         if not newurl.startswith("https://"):
             raise urllib.error.HTTPError(newurl, code, f"refused a redirect away from https: {newurl}", headers, fp)
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and urllib.parse.urlsplit(newurl).hostname != "api.github.com":
+        if new is not None and not github_api(newurl):
             new.remove_header("Authorization")
         return new
 
@@ -111,7 +117,7 @@ def fetch_url(url: str, tries: int = 2, wait: float = 10.0) -> bytes:
     one, goes only to GitHub's API, whose limit for a machine without one is low."""
     headers = {"User-Agent": "lumiverb-uv-pin"}
     token = os.environ.get("GITHUB_TOKEN", "")
-    if token and urllib.parse.urlsplit(url).hostname == "api.github.com":
+    if token and github_api(url):
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
     for attempt in range(1, tries + 1):
@@ -204,7 +210,8 @@ def tag_commit(version: str, fetch: Fetch) -> str:
 def attested(path: Path, commit: str, gh: str = "gh") -> str:
     """Who built `path`, once `gh attestation verify` has checked that uv's release workflow did, from uv's main
     branch, on GitHub's own machines (a self-hosted one could be anyone's), and the attestation says it was built from
-    `commit`: the one the version's tag names, so no other version's file passes as this one."""
+    `commit`: the one the version's tag names, so no other version's file passes as this one. And it names this file
+    by its own name: the other machine's file, built from the same commit, can't pass as this one either."""
     try:
         verified = subprocess.run(
             [gh, "attestation", "verify", str(path), "--repo", "astral-sh/uv", "--signer-workflow", SIGNER,
@@ -212,19 +219,25 @@ def attested(path: Path, commit: str, gh: str = "gh") -> str:
             capture_output=True, text=True, timeout=120, check=False)
     except FileNotFoundError:
         raise PinError(f"{gh} isn't installed (brew install gh, then gh auth login)") from None
+    except subprocess.TimeoutExpired:
+        raise PinError(f"gh didn't answer about {path.name} in 2 minutes: nothing was changed") from None
     if verified.returncode != 0:
         raise PinError(f"{path.name} isn't attested as built by {SIGNER}:\n" + verified.stderr.strip())
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     try:
-        certificates = [r["verificationResult"]["signature"]["certificate"] for r in json.loads(verified.stdout)]
-        signers = {c["buildSignerURI"] for c in certificates}
-        sources = {c["sourceRepositoryDigest"] for c in certificates}
-    except (ValueError, KeyError, TypeError):
-        signers, sources = set(), set()
+        results = [r["verificationResult"] for r in json.loads(verified.stdout)]
+        signers = {r["signature"]["certificate"]["buildSignerURI"] for r in results}
+        sources = {r["signature"]["certificate"]["sourceRepositoryDigest"] for r in results}
+        names = {s["name"] for r in results for s in r["statement"]["subject"] if s["digest"]["sha256"] == digest}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        signers, sources, names = set(), set(), set()
     if signers != {BUILT_BY}:
         raise PinError(f"gh didn't say {BUILT_BY} built {path.name}: nothing was changed")
     if sources != {commit}:
         raise PinError(f"gh didn't say {path.name} was built from {commit}, the commit its version's tag is: "
                        "nothing was changed")
+    if names != {path.name}:
+        raise PinError(f"gh's attestation doesn't name this file {path.name}: nothing was changed")
     return BUILT_BY
 
 
