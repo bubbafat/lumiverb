@@ -1,7 +1,7 @@
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getApiKey, listLibraries, listSavedViews, deleteSavedView, updateSavedView, logout } from "../api/client";
+import { ApiError, getApiKey, listLibraries, listSavedViews, deleteSavedView, updateSavedView, logout } from "../api/client";
 import type { SavedViewItem } from "../api/client";
 import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
@@ -9,6 +9,15 @@ import { DirectoryTree } from "./DirectoryTree";
 import { AdminAlertDot } from "./HealthDot";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
+
+/** Why renaming or deleting a saved search failed, said under it: the server's reason, or that it wasn't reached. */
+function viewFailure(doing: "rename" | "delete", err: unknown): string {
+  if (err instanceof ApiError) return `Couldn't ${doing} it: ${err.message}`;
+  return `Couldn't reach Lumiverb, so it wasn't ${doing === "rename" ? "renamed" : "deleted"}. Try again.`;
+}
+
+/** A saved search another tab or device already deleted: what was asked is done, or can't be. */
+const isGone = (err: unknown) => err instanceof ApiError && err.status === 404;
 
 function photoStackIcon() {
   return (
@@ -208,6 +217,10 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
   const [menuViewId, setMenuViewId] = useState<string | null>(null);
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  // A rename or delete that failed, said under that saved search until the next try.
+  const [viewError, setViewError] = useState<{ viewId: string; text: string } | null>(null);
+  // One rename at a time: Enter, then the box losing focus, would send it twice.
+  const renaming = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Close menu on click outside
@@ -224,13 +237,33 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
 
   const handleDeleteView = useCallback(async (viewId: string) => {
     setMenuViewId(null);
-    await deleteSavedView(viewId);
+    setViewError(null);
+    try {
+      await deleteSavedView(viewId);
+    } catch (err) {
+      if (!isGone(err)) {
+        setViewError({ viewId, text: viewFailure("delete", err) });
+        return;
+      }
+    }
     queryClient.invalidateQueries({ queryKey: ["saved-views"] });
   }, [queryClient]);
 
   const handleRenameView = useCallback(async (viewId: string, newName: string) => {
-    if (!newName.trim()) return;
-    await updateSavedView(viewId, { name: newName.trim() });
+    if (!newName.trim() || renaming.current) return;
+    renaming.current = true;
+    setViewError(null);
+    try {
+      await updateSavedView(viewId, { name: newName.trim() });
+    } catch (err) {
+      // The box stays open with the name typed, to try again or leave with Escape.
+      if (!isGone(err)) {
+        setViewError({ viewId, text: viewFailure("rename", err) });
+        return;
+      }
+    } finally {
+      renaming.current = false;
+    }
     queryClient.invalidateQueries({ queryKey: ["saved-views"] });
     setRenamingViewId(null);
   }, [queryClient]);
@@ -478,11 +511,18 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                     <span className="h-2 w-2 rounded-full bg-gray-500 shrink-0" />
                     <input
                       type="text"
+                      aria-label={`New name for ${sv.name}`}
                       value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
+                      onChange={(e) => {
+                        setRenameValue(e.target.value);
+                        setViewError(null);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleRenameView(sv.view_id, renameValue);
-                        if (e.key === "Escape") setRenamingViewId(null);
+                        if (e.key === "Escape") {
+                          setRenamingViewId(null);
+                          setViewError(null);
+                        }
                       }}
                       onBlur={() => handleRenameView(sv.view_id, renameValue)}
                       autoFocus
@@ -509,6 +549,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                           e.stopPropagation();
                           setMenuViewId(menuViewId === sv.view_id ? null : sv.view_id);
                         }}
+                        aria-label={`Rename or delete ${sv.name}`}
                         className="ml-auto shrink-0 rounded-sm p-0.5 text-gray-500 opacity-0 transition-opacity hover:text-gray-300 group-hover/sv:opacity-100"
                       >
                         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -530,6 +571,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                       type="button"
                       onClick={() => {
                         setMenuViewId(null);
+                        setViewError(null);
                         setRenameValue(sv.name);
                         setRenamingViewId(sv.view_id);
                       }}
@@ -545,6 +587,9 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                       Delete
                     </button>
                   </div>
+                )}
+                {showLabels && viewError?.viewId === sv.view_id && (
+                  <p role="alert" className="px-2 pb-1 text-xs text-red-400">{viewError.text}</p>
                 )}
               </div>
             );
