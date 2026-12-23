@@ -351,13 +351,15 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     fireEvent.click(screen.getByRole("button", { name: "Other project" }));
     await screen.findByText("Second");
     await waitFor(() => expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" })); // the second project's own
     finish({ ...baseProject, sort_order: "taken_at" });
     await waitFor(() => expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at"));
     expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true); // read again when shown
     await new Promise((r) => setTimeout(r, 20)); // a refetch would have started by now
     expect(api.listProjectAssets.mock.calls.filter(([id]) => id === "prj_2")).toHaveLength(1);
     expect(client.getQueryData<{ name: string }>(["project", "prj_2"])?.name).toBe("Second");
-    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy(); // the settings open here stay open
+    // The settings open here stay open, and are this one's.
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second");
   });
 
   it("keeps a failed save's words to its own project when the page has moved to another meanwhile", async () => {
@@ -388,14 +390,41 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     fireEvent.click(screen.getByRole("button", { name: "Other project" }));
     await screen.findByText("Second");
     await waitFor(() => expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" })); // the second project's own: where words would show
     fail(new TypeError("Failed to fetch"));
     // Its own project is read again when shown, for the save may have landed; the one shown now is left alone.
     await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
     expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText(/save the settings/)).toBeNull();
+    expect(screen.queryByText(/Couldn't/)).toBeNull(); // "Couldn't reach Lumiverb", had it shown
     expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second");
+  });
+
+  it("closes the settings opened for one project when the page moves to another", async () => {
+    api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
+    function Other() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate("/projects/prj_2")}>Other project</button>;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ScrollContainerContext.Provider value={document.createElement("div")}>
+          <MemoryRouter initialEntries={["/projects/prj_1"]}>
+            <Routes>
+              <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
+            </Routes>
+          </MemoryRouter>
+        </ScrollContainerContext.Provider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    expect(screen.queryByLabelText("Name")).toBeNull(); // a Save there would have put "Test" on this one
+    expect(api.updateProject).not.toHaveBeenCalled();
   });
 
   it("keeps the saved project when a read of it that started before the save comes back after", async () => {
@@ -453,7 +482,7 @@ describe("ProjectDetailPage's sort", () => {
     change();
     const asked = api.listProjectAssets.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull()); // closed: saved
+    await waitFor(() => expect(screen.queryByLabelText("Sort order")).toBeNull()); // closed: saved
     return asked;
   }
 
@@ -473,9 +502,10 @@ describe("ProjectDetailPage's sort", () => {
   });
 
   it("shows the saved settings when they're opened again straight after", async () => {
-    await saveSettings(() =>
-      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
-    api.getProject.mockImplementation(() => new Promise(() => {})); // a read now would never come back
+    await saveSettings(() => {
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+      api.getProject.mockImplementation(() => new Promise(() => {})); // a read from the save on never comes back
+    });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect((screen.getByLabelText("Sort order") as HTMLSelectElement).value).toBe("taken_at");
   });

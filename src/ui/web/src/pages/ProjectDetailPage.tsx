@@ -78,6 +78,14 @@ export default function ProjectDetailPage() {
   const [editVisibility, setEditVisibility] = useState("private");
   const [visitsOpen, setVisitsOpen] = useState(false);
   const [settingsError, setSettingsError] = useState("");
+  // The page can move to another project (Back, Forward) while it stays on screen: settings opened for the one before
+  // close then, or a Save would put its name and sort on this one.
+  const [settingsFor, setSettingsFor] = useState(projectId);
+  if (settingsFor !== projectId) {
+    setSettingsFor(projectId);
+    setSettingsOpen(false);
+    setSettingsError("");
+  }
 
 
   // Grid state
@@ -241,17 +249,18 @@ export default function ProjectDetailPage() {
       return { savedFor: projectId };
     },
     onSuccess: async (saved) => {
-      // Its settings close, unless the page has moved to another project since.
-      if (saved.project_id === projectId) {
-        setSettingsOpen(false);
-        setSettingsError("");
-      }
       // The saved project is the project now: kept at once, so settings opened again straight after show it, and
       // not fetched again, which could bring back the one before. A read still on its way may have started before
       // the save: called off first, or it would put the old one back. By the saved one's id: the page may show
       // another.
       await queryClient.cancelQueries({ queryKey: ["project", saved.project_id] });
       queryClient.setQueryData(["project", saved.project_id], saved);
+      // Its settings close once that's kept, unless the page has moved to another project since: those open now
+      // are that one's.
+      if (saved.project_id === projectId) {
+        setSettingsOpen(false);
+        setSettingsError("");
+      }
       queryClient.invalidateQueries({ queryKey: ["projects"] });
       // The clips come in the project's sort: fetched again unless those here came in the saved one and none are on
       // their way (they may come in another).
