@@ -28,10 +28,10 @@ import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
 
-const PAGE_SIZE = 200;
-
 /** What a failed change to the project says, as a failed save does (lib/saveFailure in PR 478): the server's
- * reason, what it answered when it gave none (a proxy's page over HTTP/2), or that Lumiverb wasn't reached. */
+ * reason, what it answered when it gave none (a proxy's page over HTTP/2), or that Lumiverb wasn't reached.
+ * Whatever it says, the page is fetched again after it, to show what is so: a change can go through and its
+ * answer still go wrong on the way back. */
 function actionFailure(what: string, err: unknown): string {
   if (err instanceof ApiError) {
     const reason = err.message.trim();
@@ -39,12 +39,11 @@ function actionFailure(what: string, err: unknown): string {
   }
   // fetch rejects with a TypeError when no answer came back.
   if (err instanceof TypeError) return "Couldn't reach Lumiverb. Try again.";
-  // Anything else went wrong after an answer, so it may have been done: the page is fetched again to show it.
+  // Anything else went wrong after an answer, so it may have been done.
   return "Couldn't tell whether that worked. Check before trying again.";
 }
 
-/** A failure after an answer, so the change may have happened. */
-const unclear = (err: unknown) => !(err instanceof ApiError) && !(err instanceof TypeError);
+const PAGE_SIZE = 200;
 const ROW_GAP = 4;
 const FIXED_GRID_BREAKPOINT = 700;
 
@@ -227,6 +226,7 @@ export default function ProjectDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (body: Parameters<typeof updateProject>[1]) =>
       updateProject(projectId!, body),
+    onMutate: () => setSettingsError(""),
     onSuccess: () => {
       setSettingsOpen(false);
       setSettingsError("");
@@ -235,7 +235,7 @@ export default function ProjectDetailPage() {
     },
     onError: (err: unknown) => {
       setSettingsError(actionFailure("save the settings", err));
-      if (unclear(err)) refreshProject();
+      refreshProject();
     },
   });
 
@@ -248,17 +248,22 @@ export default function ProjectDetailPage() {
       navigate("/projects", { state: { justTrashed: project } });
     },
     onError: (err: unknown) => {
+      // Not there any more: an earlier try went through after all (or another tab did it), so it's in the trash.
+      if (err instanceof ApiError && err.status === 404 && err.code === "not_found") {
+        queryClient.invalidateQueries({ queryKey: ["projects"] });
+        navigate("/projects", { state: { justTrashed: project } });
+        return;
+      }
       setSettingsError(actionFailure("move it to the trash", err));
-      if (unclear(err)) refreshProject();
+      refreshProject();
     },
   });
 
+  // How many it was asked to restore rides along, so what a failure says doesn't change as the count is fetched again.
   const restoreClipsMutation = useMutation({
-    mutationFn: () => restoreProjectClips(projectId!),
+    mutationFn: ({ id }: { id: string; count: number }) => restoreProjectClips(id),
     onSuccess: () => refreshProject(),
-    onError: (err: unknown) => {
-      if (unclear(err)) refreshProject();
-    },
+    onError: () => refreshProject(),
   });
 
   // The clips it was asked to remove go with it, so its failure is said only while they're still the ones selected.
@@ -268,12 +273,17 @@ export default function ProjectDetailPage() {
       selection.clear();
       refreshProject();
     },
-    onError: (err: unknown) => {
-      if (unclear(err)) refreshProject();
-    },
+    onError: () => refreshProject(),
   });
   const removeFailed = removeMutation.isError && removeMutation.variables !== undefined
     && removeMutation.variables.length === selection.count && removeMutation.variables.every((id) => selection.has(id));
+  // Once the selection is another, the failure is over: choosing the same clips later doesn't bring it back.
+  const resetRemove = removeMutation.reset;
+  useEffect(() => {
+    if (removeMutation.isError && !removeFailed) resetRemove();
+  }, [removeMutation.isError, removeFailed, resetRemove]);
+  // A change to the settings or the trash is on its way: the dialog stays, to say how it went.
+  const settingsBusy = updateMutation.isPending || trashMutation.isPending;
 
   const openSettings = () => {
     if (project) {
@@ -378,51 +388,52 @@ export default function ProjectDetailPage() {
 
       {/* Clips still in the project but not shown: trashed, or files missing */}
       {(trashedClips > 0 || missingClips > 0 || libraryTrashedClips > 0 || archivedClips > 0) && (
-        <div
-          role="status"
-          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-900/40 bg-amber-950/30 px-4 py-2 text-sm text-amber-200/90"
-        >
-          {trashedClips > 0 && (
-            <span>
-              {trashedClips === 1 ? "1 clip is" : `${trashedClips} clips are`} in the trash, so
-              {trashedClips === 1 ? " it isn't" : " they aren't"} shown or exported.
-            </span>
-          )}
-          {missingClips > 0 && (
-            <span>
-              {missingClips === 1 ? "1 clip is" : `${missingClips} clips are`} missing from disk and will
-              come back when {missingClips === 1 ? "its file does" : "their files do"}.
-            </span>
-          )}
-          {libraryTrashedClips > 0 && (
-            <span>
-              {libraryTrashedClips === 1 ? "1 clip is" : `${libraryTrashedClips} clips are`} in a library in the
-              trash, and {libraryTrashedClips === 1 ? "comes" : "come"} back if the library is restored.
-            </span>
-          )}
-          {archivedClips > 0 && (
-            <span>
-              {archivedClips === 1 ? "1 clip is" : `${archivedClips} clips are`} archived, so
-              {archivedClips === 1 ? " it isn't" : " they aren't"} shown or exported.{" "}
-              <Link to="/archive?kind=by_hand" className="underline hover:text-amber-100">
-                Go to Archive
-              </Link>
-            </span>
-          )}
-          {trashedClips > 0 && (
-            <button
-              type="button"
-              onClick={() => restoreClipsMutation.mutate()}
-              disabled={restoreClipsMutation.isPending}
-              className="rounded-md border border-amber-700/60 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-900/40 disabled:opacity-50"
-            >
-              {trashedClips === 1 ? "Restore it" : "Restore them"}
-            </button>
-          )}
+        <div className="shrink-0 border-b border-amber-900/40 bg-amber-950/30 px-4 py-2 text-sm text-amber-200/90">
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {trashedClips > 0 && (
+              <span>
+                {trashedClips === 1 ? "1 clip is" : `${trashedClips} clips are`} in the trash, so
+                {trashedClips === 1 ? " it isn't" : " they aren't"} shown or exported.
+              </span>
+            )}
+            {missingClips > 0 && (
+              <span>
+                {missingClips === 1 ? "1 clip is" : `${missingClips} clips are`} missing from disk and will
+                come back when {missingClips === 1 ? "its file does" : "their files do"}.
+              </span>
+            )}
+            {libraryTrashedClips > 0 && (
+              <span>
+                {libraryTrashedClips === 1 ? "1 clip is" : `${libraryTrashedClips} clips are`} in a library in the
+                trash, and {libraryTrashedClips === 1 ? "comes" : "come"} back if the library is restored.
+              </span>
+            )}
+            {archivedClips > 0 && (
+              <span>
+                {archivedClips === 1 ? "1 clip is" : `${archivedClips} clips are`} archived, so
+                {archivedClips === 1 ? " it isn't" : " they aren't"} shown or exported.{" "}
+                <Link to="/archive?kind=by_hand" className="underline hover:text-amber-100">
+                  Go to Archive
+                </Link>
+              </span>
+            )}
+            {trashedClips > 0 && (
+              <button
+                type="button"
+                onClick={() => restoreClipsMutation.mutate({ id: projectId!, count: trashedClips })}
+                disabled={restoreClipsMutation.isPending}
+                className="rounded-md border border-amber-700/60 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-900/40 disabled:opacity-50"
+              >
+                {trashedClips === 1 ? "Restore it" : "Restore them"}
+              </button>
+            )}
+          </div>
+          {/* Apart from the status above, so it's announced once. */}
           {trashedClips > 0 && restoreClipsMutation.isError && (
-            <span role="alert" className="text-xs text-red-300">
-              {actionFailure(trashedClips === 1 ? "restore it" : "restore them", restoreClipsMutation.error)}
-            </span>
+            <p role="alert" className="mt-1 text-xs text-red-300">
+              {actionFailure(restoreClipsMutation.variables?.count === 1 ? "restore it" : "restore them",
+                restoreClipsMutation.error)}
+            </p>
           )}
         </div>
       )}
@@ -564,7 +575,8 @@ export default function ProjectDetailPage() {
           {removeMutation.isPending ? "Removing..." : "Remove from project"}
         </button>
         {removeFailed && (
-          <span role="alert" className="whitespace-normal text-xs text-red-400">
+          // Narrow, so a long reason wraps rather than stretching the toolbar across the screen.
+          <span role="alert" className="max-w-xs whitespace-normal text-xs text-red-400">
             {actionFailure(selection.count === 1 ? "remove it" : "remove them", removeMutation.error)}
           </span>
         )}
@@ -583,7 +595,7 @@ export default function ProjectDetailPage() {
       {settingsOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setSettingsOpen(false)}
+          onClick={() => { if (!settingsBusy) setSettingsOpen(false); }}
         >
           <div
             className="w-full max-w-md rounded-xl bg-gray-900 p-6 shadow-2xl"
@@ -671,7 +683,7 @@ export default function ProjectDetailPage() {
                   <button
                     type="button"
                     onClick={() => trashMutation.mutate()}
-                    disabled={trashMutation.isPending}
+                    disabled={settingsBusy}
                     className="text-sm text-red-400 hover:text-red-300 disabled:opacity-50"
                   >
                     Move to trash
@@ -683,13 +695,14 @@ export default function ProjectDetailPage() {
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(false)}
-                    className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-medium text-gray-300 hover:bg-gray-800"
+                    disabled={settingsBusy}
+                    className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-medium text-gray-300 hover:bg-gray-800 disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={updateMutation.isPending || !editName.trim()}
+                    disabled={settingsBusy || !editName.trim()}
                     className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
                   >
                     {updateMutation.isPending ? "Saving..." : "Save"}
