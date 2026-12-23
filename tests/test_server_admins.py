@@ -224,7 +224,7 @@ def _invited(client: TestClient, admin: dict[str, str], email: str) -> tuple[str
     """Someone an account admin invites: their user id and their link's token."""
     invited = client.post("/v1/users", json={"email": email, "role": "editor"}, headers=admin)
     assert invited.status_code == 201, invited.text
-    return invited.json()["user_id"], invited.json()["invite_urls"][0].split("token=", 1)[1]
+    return invited.json()["user_id"], invited.json()["invite_urls"][0].split("#token=", 1)[1]
 
 
 def _joins(client: TestClient, token: str) -> tuple[int, str | None]:
@@ -245,7 +245,7 @@ def test_naming_someone_a_server_admin_ends_the_links_they_havent_used(install, 
     assert again.json()["links_ended"] == 0, "one already is: nothing changes"
     link = client.post(f"/v1/users/{newcomer}/invite", headers=robert)
     assert link.status_code == 200, link.text
-    assert _joins(client, link.json()["invite_urls"][0].split("token=", 1)[1])[0] == 200, "a server admin's link"
+    assert _joins(client, link.json()["invite_urls"][0].split("#token=", 1)[1])[0] == 200, "a server admin's link"
 
     # On the machine itself, the same.
     _, token = _invited(client, other, "second@example.com")

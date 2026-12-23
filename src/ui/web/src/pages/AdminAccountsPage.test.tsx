@@ -41,7 +41,7 @@ beforeEach(() => {
     if (path === "/system/network") return json({ available: false });
     if (path === "/admin/tenants" && method === "GET") return json(accounts);
     if (path === "/admin/tenants" && method === "POST") {
-      return json({ tenant_id: "ten_sam", api_key: "lv_x", invite_urls: ["http://studio.local:6464/join?token=abc"],
+      return json({ tenant_id: "ten_sam", api_key: "lv_x", invite_urls: ["http://studio.local:6464/join#token=abc"],
                     invite_expires_at: "2026-10-27T00:00:00Z" });
     }
     if (path === "/admin/tenants/ten_ana" && method === "DELETE") {
@@ -117,7 +117,7 @@ describe("Admin › Accounts", () => {
     fireEvent.change(screen.getByLabelText("Its first admin's email"), { target: { value: "sam@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Make the account" }));
     expect(((await screen.findByLabelText("Invite link")) as HTMLInputElement).value)
-      .toBe("http://studio.local:6464/join?token=abc");
+      .toBe("http://studio.local:6464/join#token=abc");
     expect(sent.find((s) => s.method === "POST")?.body).toEqual({ name: "Sam's", email: "sam@example.com" });
   });
 

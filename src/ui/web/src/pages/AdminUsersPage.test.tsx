@@ -6,8 +6,8 @@ import AdminUsersPage from "./AdminUsersPage";
 
 const fetchMock = vi.fn();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
-const LINK = "http://macstudio.local:6464/join?token=abc";
-const BY_ADDRESS = "http://192.168.86.55:6464/join?token=abc";
+const LINK = "http://macstudio.local:6464/join#token=abc";
+const BY_ADDRESS = "http://192.168.86.55:6464/join#token=abc";
 let network = { available: true, other_devices: true, addresses: ["http://macstudio.local:6464"] };
 let posts: { url: string; body: unknown }[] = [];
 let patches: { url: string; body: unknown }[] = [];

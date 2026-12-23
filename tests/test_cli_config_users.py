@@ -283,8 +283,8 @@ def test_user_remove_says_why_a_400_failed() -> None:
     assert "Cannot delete your own account" in result.output
 
 
-URL = "http://macstudio.local:6464/join?token=abc"
-BY_ADDRESS = "http://192.168.86.55:6464/join?token=abc"
+URL = "http://macstudio.local:6464/join#token=abc"
+BY_ADDRESS = "http://192.168.86.55:6464/join#token=abc"
 
 
 def _create(answer: MagicMock, *args: str):
