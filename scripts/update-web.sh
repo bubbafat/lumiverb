@@ -122,7 +122,6 @@ bash "$APP_DIR/scripts/install-node.sh"
 chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR/src/ui/web"
 # Beside the live build, then switched to in one step: a visitor never meets an empty folder (build-web.sh).
 as_svc bash "$APP_DIR/scripts/build-web.sh"
-bash "$APP_DIR/scripts/install-node.sh" --prune  # the versions before it, now that it builds
 ok "Web UI built"
 
 # ---------------------------------------------------------------------------
@@ -279,6 +278,11 @@ if ! nginx -t; then
 fi
 nginx -s reload
 ok "nginx reloaded"
+
+# The Node versions before this one, now that the site is built with it. Last, and only a warning: it changes
+# nothing the site needs, so it never keeps an update from its other steps.
+bash "$APP_DIR/scripts/install-node.sh" --prune \
+  || warn "Older versions of Lumiverb's Node are still in /usr/local/lib/lumiverb/node (above): the next update removes them"
 
 # ---------------------------------------------------------------------------
 echo ""

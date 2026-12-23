@@ -2497,11 +2497,12 @@ def test_svc_env_is_made_once_so_the_pin_stays_on_it():
 INSTALL_NODE = REPO / "scripts" / "install-node.sh"
 
 
-def _node_download(tmp_path: Path, answers: str = NODE_PIN) -> Path:
+def _node_download(tmp_path: Path, answers: str = NODE_PIN, npm: str = "echo 11.21.3\n",
+                   folder: str = f"node-v{NODE_PIN}-linux-x64") -> Path:
     """A stand-in for nodejs.org's linux-x64 download (in tmp_path/dist): a node that says its version, an npm."""
-    top = tmp_path / "unpack" / f"node-v{NODE_PIN}-linux-x64"
+    top = tmp_path / "unpack" / folder
     _exe(top / "bin" / "node", f"echo v{answers}\n")
-    _exe(top / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js", "echo 11.21.3\n")
+    _exe(top / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js", npm)
     for path in (top / "bin" / "node", top / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js"):
         path.chmod(0o777)
     (top / "bin" / "npm").symlink_to("../lib/node_modules/npm/bin/npm-cli.js")
@@ -2513,7 +2514,7 @@ def _node_download(tmp_path: Path, answers: str = NODE_PIN) -> Path:
 
 
 def _node_checkout(tmp_path: Path, pin: str | None = NODE_PIN + "\n", answers: str = NODE_PIN,
-                   sums: str | None = None) -> Path:
+                   sums: str | None = None, **download: str) -> Path:
     """A checkout with install-node.sh, a pin and the sha256 of _node_download's file; returns Lumiverb's Node folder."""
     app = tmp_path / "app"
     (app / "src" / "ui" / "web").mkdir(parents=True)
@@ -2521,14 +2522,14 @@ def _node_checkout(tmp_path: Path, pin: str | None = NODE_PIN + "\n", answers: s
     shutil.copy(INSTALL_NODE, app / "scripts" / "install-node.sh")
     if pin is not None:
         (app / "src" / "ui" / "web" / ".node-version").write_text(pin)
-    download = _node_download(tmp_path, answers)
+    download = _node_download(tmp_path, answers, **download)
     if sums is None:
         sums = (f"{hashlib.sha256(download.read_bytes()).hexdigest()}  {download.name}\n"
                 f"{'b' * 64}  node-v{NODE_PIN}-linux-arm64.tar.gz\n")
     (app / "scripts" / "node-sha256.txt").write_text(sums)
     _fake_bin(tmp_path, "id", '[ "$1" = "-u" ] && echo "${FAKE_UID}" || /usr/bin/id "$@"\n')
     _fake_bin(tmp_path, "uname", '[ "$1" = "-m" ] && echo "${FAKE_ARCH}" || /usr/bin/uname "$@"\n')
-    _fake_bin(tmp_path, "sudo", '[ "$1" = "-u" ] && shift 2\nexec "$@"\n')
+    _fake_bin(tmp_path, "sudo", f'echo "$PWD | $*" >> "{tmp_path}/sudo-calls"\n[ "$1" = "-u" ] && shift 2\nexec "$@"\n')
     # nodejs.org: the file the URL (its last word) names, from tmp_path/dist; a 404 for any other.
     _fake_bin(tmp_path, "curl", f'echo "curl $*" >> "{tmp_path}/calls"\n'
                                 'while [ $# -gt 1 ]; do [ "$1" = -o ] && out="$2"; shift; done\n'
@@ -2537,8 +2538,12 @@ def _node_checkout(tmp_path: Path, pin: str | None = NODE_PIN + "\n", answers: s
     return tmp_path / "node"
 
 
-def _install_node(tmp_path: Path, *args: str, arch: str = "x86_64", uid: str = "0") -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(tmp_path / "app" / "scripts" / "install-node.sh"), *args],
+def _install_node(tmp_path: Path, *args: str, arch: str = "x86_64", uid: str = "0",
+                  umask: str | None = None) -> subprocess.CompletedProcess:
+    script = str(tmp_path / "app" / "scripts" / "install-node.sh")
+    command = ["bash", script, *args] if umask is None else \
+        ["bash", "-c", f'umask {umask}; exec bash "$0" "$@"', script, *args]
+    return subprocess.run(command,
                           capture_output=True, text=True, timeout=60,
                           env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_ARCH": arch,
                                "FAKE_UID": uid, "LUMIVERB_NODE_ROOT": str(tmp_path / "node")})
@@ -2556,12 +2561,28 @@ def test_the_pinned_node_is_downloaded_checked_and_installed(tmp_path):
     assert f"Node {NODE_PIN} installed ({root}/v{NODE_PIN})" in out.stdout
     (call,) = _downloads(tmp_path)
     assert call.endswith(f" https://nodejs.org/dist/v{NODE_PIN}/node-v{NODE_PIN}-linux-x64.tar.gz")
-    for flag in ("--fail", "--proto =https", "--tlsv1.2", "--connect-timeout 30", "--max-time 900"):
+    for flag in ("--fail", "--proto =https", "--proto-redir =https", "--location", "--max-redirs 5", "--tlsv1.2",
+                 "--connect-timeout 30", "--max-time 900", "--retry-max-time 900"):
         assert f" {flag} " in call, flag
     node = root / f"v{NODE_PIN}" / "bin" / "node"
     assert subprocess.run([str(node), "--version"], capture_output=True, text=True).stdout == f"v{NODE_PIN}\n"
     assert not node.stat().st_mode & 0o022, "only root may change what root's scripts run"
     assert sorted(p.name for p in root.iterdir()) == [".lock", f"v{NODE_PIN}"]  # no download left
+
+
+def test_what_installing_node_reads_and_runs_it_does_as_the_service_user(tmp_path):
+    # Root reads the checkout's two files, and runs the Node it unpacked, only through sudo -u lumiverb.
+    _node_checkout(tmp_path)
+    assert _install_node(tmp_path).returncode == 0
+    calls = (tmp_path / "sudo-calls").read_text().splitlines()
+    svc = " | -u lumiverb env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null "
+    assert calls and all(svc in call for call in calls), calls
+    app = tmp_path / "app"
+    reads = [call.split(svc)[1] for call in calls if " head " in call]
+    assert reads == [f"timeout 10 head -c 64 -- {app}/src/ui/web/.node-version",
+                     f"timeout 10 head -c 4096 -- {app}/scripts/node-sha256.txt"]
+    runs = [call for call in calls if call.endswith(("/bin/node --version", "/bin/npm --version"))]
+    assert len(runs) == 2 and all(call.startswith("/ | ") for call in runs), runs  # from /, not the checkout
 
 
 def test_a_node_thats_there_isnt_downloaded_again(tmp_path):
@@ -2606,6 +2627,31 @@ def test_a_node_that_doesnt_run_here_installs_nothing(tmp_path):
     assert sorted(p.name for p in root.iterdir()) == [".lock"]
 
 
+def test_a_node_whose_npm_doesnt_run_installs_nothing_and_says_which(tmp_path):
+    root = _node_checkout(tmp_path, npm='echo "Cannot find module npm-cli" >&2; exit 1\n')
+    out = _install_node(tmp_path)
+    assert out.returncode != 0 and f"Node {NODE_PIN}'s npm doesn't run here: Cannot find module npm-cli" in out.stderr
+    assert sorted(p.name for p in root.iterdir()) == [".lock"]
+
+
+def test_a_download_without_its_folder_installs_nothing(tmp_path):
+    root = _node_checkout(tmp_path, folder="node")
+    out = _install_node(tmp_path)
+    assert out.returncode != 0
+    assert f"node-v{NODE_PIN}-linux-x64.tar.gz held no node-v{NODE_PIN}-linux-x64 folder" in out.stderr
+    assert sorted(p.name for p in root.iterdir()) == [".lock"]
+
+
+def test_root_with_a_tight_umask_still_installs_a_node_everyone_can_run(tmp_path):
+    # tar takes root's umask for what it unpacks: 077 would leave a Node only root could run.
+    root = _node_checkout(tmp_path)
+    out = _install_node(tmp_path, umask="077")
+    assert out.returncode == 0, out.stdout + out.stderr
+    modes = {str(p.relative_to(root)): oct(p.stat().st_mode & 0o777)
+             for p in [root / f"v{NODE_PIN}", *(root / f"v{NODE_PIN}").rglob("*")] if not p.is_symlink()}
+    assert set(modes.values()) == {"0o755"}, modes
+
+
 NODE_BAD_PINS = {"major only": "26\n", "no patch": "26.15\n", "leading zero": "26.015.1\n", "v": "v26.15.1\n",
                  "two lines": "26.15.1\nrm -rf /\n", "trailing junk": "26.15.1 x\n", "too long": "1.1." + "1" * 70,
                  "path": "/usr/bin/node\n", "empty": "", "missing": None}
@@ -2632,8 +2678,12 @@ def test_a_pin_without_a_sha256_stops_before_any_download(tmp_path):
 
 def test_an_arm_machine_gets_the_arm_download_and_others_none(tmp_path):
     _node_checkout(tmp_path)
+    x64 = tmp_path / "dist" / f"node-v{NODE_PIN}-linux-x64.tar.gz"
+    shutil.copy(x64, x64.with_name(f"node-v{NODE_PIN}-linux-arm64.tar.gz"))
     out = _install_node(tmp_path, arch="aarch64")
-    assert out.returncode != 0  # the stand-in has no arm64 file
+    # The x64 file under the arm name: x64's sum would pass it, so it was held to the arm line.
+    assert out.returncode != 0
+    assert f"node-v{NODE_PIN}-linux-arm64.tar.gz isn't the one scripts/node-sha256.txt names" in out.stderr
     assert [c.rsplit(" ", 1)[1] for c in _downloads(tmp_path)] == [
         f"https://nodejs.org/dist/v{NODE_PIN}/node-v{NODE_PIN}-linux-arm64.tar.gz"]
     out = _install_node(tmp_path, arch="armv7l")
@@ -2684,23 +2734,27 @@ def test_pruning_never_leaves_no_node(tmp_path):
 def test_the_web_scripts_install_the_node_before_the_build_and_prune_after():
     for name in ("deploy-web.sh", "update-web.sh"):
         text = SCRIPTS[name].read_text()
-        install, prune = 'bash "$APP_DIR/scripts/install-node.sh"\n', 'bash "$APP_DIR/scripts/install-node.sh" --prune'
-        assert text.count(install) == 1 and text.count(prune) == 1, name
+        install = 'bash "$APP_DIR/scripts/install-node.sh"\n'
+        prune = 'bash "$APP_DIR/scripts/install-node.sh" --prune \\\n  || warn "Older versions of Lumiverb\'s Node'
+        assert text.count(install) == 1 and text.count("install-node.sh\" --prune") == 1, name
         assert text.index(install) < text.index('as_svc bash "$APP_DIR/scripts/build-web.sh"') < text.index(prune), name
-    deploy = SCRIPTS["deploy-web.sh"].read_text()
+    deploy, update = SCRIPTS["deploy-web.sh"].read_text(), SCRIPTS["update-web.sh"].read_text()
+    # Last, and only a warning: a prune that fails never keeps nginx from its steps (Gemini).
+    assert update.index("nginx -s reload") < update.index(prune)
+    assert deploy.rindex("systemctl reload nginx") < deploy.index(prune)
     # The checkout has its pin by then; a dry run reads none (it may be another branch's, or not there yet).
     assert deploy.index('step "Deploying application to ${APP_DIR}"') < deploy.index('scripts/install-node.sh"\n')
     assert deploy.index('if [[ "$DRY_RUN" == "true" ]]') < deploy.index('scripts/install-node.sh"\n')
-    update = SCRIPTS["update-web.sh"].read_text()
     assert update.index('exec bash "$APP_DIR/scripts/update-web.sh"') < update.index('scripts/install-node.sh"\n')
 
 
 def test_no_install_gets_node_any_other_way():
-    for name, path in SCRIPTS.items():
+    for path in [*SCRIPTS.values(), REPO / "scripts" / "install-node.sh", REPO / "scripts" / "build-web.sh"]:
         text = path.read_text()
-        assert "nodesource" not in text.lower() and "NODE_MAJOR" not in text, name
-        for line in text.splitlines():
-            assert not (line.lstrip().startswith("apt-get install") and re.search(r"\b(nodejs|npm)\b", line)), line
+        assert "nodesource" not in text.lower() and "NODE_MAJOR" not in text, path.name
+        # Each command whole (a line ending in \ goes on), whatever is before it: a variable, sudo, a comment.
+        for command in text.replace("\\\n", " ").splitlines():
+            assert not re.search(r"\b(apt|apt-get|snap)\b.*\binstall\b.*\b(nodejs|npm|node)\b", command), command
 
 
 def test_an_update_gets_the_node_before_the_api_changes():

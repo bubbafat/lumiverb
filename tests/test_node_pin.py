@@ -11,6 +11,7 @@ import importlib.util
 import json
 import re
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -132,23 +133,39 @@ def test_a_sum_that_isnt_nodejs_orgs_fails(tmp_path):
                    "scripts/node_pin.py bump 26.15.1 writes it"]
 
 
-def _gpgv(tmp_path: Path, answer: int) -> str:
+SIGNER = "A Releaser <releaser@example.com>, key 0123456789ABCDEF0123456789ABCDEF01234567"
+
+
+def _gpgv(tmp_path: Path, answer: int, says_who: bool = True) -> str:
+    # gpgv's --status-fd lines, as it writes them for a good signature (GOODSIG names the key's 16-digit id).
+    status = ('echo "[GNUPG:] NEWSIG"; echo "[GNUPG:] GOODSIG 0123456789ABCDEF A Releaser <releaser@example.com>"; '
+              'echo "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 2026-12-17 1734450000 0 4 0 1 10 00 '
+              '0123456789ABCDEF0123456789ABCDEF01234567"') if answer == 0 and says_who else ":"
     gpgv = tmp_path / "gpgv"
-    gpgv.write_text(f'#!/bin/bash\necho "$*" > "{tmp_path}/gpgv-args"\necho "BAD signature" >&2\nexit {answer}\n')
+    gpgv.write_text(f'#!/bin/bash\necho "$*" > "{tmp_path}/gpgv-args"\ncat "$4" "$5" "$6" > "{tmp_path}/gpgv-saw"\n'
+                    f'{status}\n'
+                    f'[ {answer} -eq 0 ] || echo "BAD signature" >&2\nexit {answer}\n')
     gpgv.chmod(0o755)
     return str(gpgv)
+
+
+def test_a_bump_trusts_only_the_keys_of_nodes_active_releasers():
+    # release-keys' gpg/ keyring also holds every retired releaser's key, kept to check old releases.
+    assert node_pin.KEYRING == ("https://github.com/nodejs/release-keys/raw/HEAD/gpg-only-active-keys/"
+                                "pubring.kbx")
 
 
 def test_a_bump_signed_by_nodes_keys_writes_the_pin_and_its_sums(tmp_path):
     fetch, asked = _site()
     pin_file, sums_file = _repo(tmp_path)
-    assert node_pin.bump("26.16.0", fetch, _gpgv(tmp_path, 0), pin_file, sums_file) == PIN
+    assert node_pin.bump("26.16.0", fetch, _gpgv(tmp_path, 0), pin_file, sums_file) == (PIN, SIGNER)
     assert pin_file.read_text() == "26.16.0\n"
     assert sums_file.read_text() == (f"{'3' * 64}  node-v26.16.0-linux-x64.tar.gz\n"
                                      f"{'2' * 64}  node-v26.16.0-linux-arm64.tar.gz\n")
     args = (tmp_path / "gpgv-args").read_text().split()
-    assert args[0] == "--keyring" and args[1].endswith("pubring.kbx")
-    assert [Path(a).name for a in args[2:]] == ["SHASUMS256.txt.sig", "SHASUMS256.txt"]
+    assert args[:3] == ["--status-fd", "1", "--keyring"] and args[3].endswith("pubring.kbx")
+    assert [Path(a).name for a in args[4:]] == ["SHASUMS256.txt.sig", "SHASUMS256.txt"]
+    assert (tmp_path / "gpgv-saw").read_bytes() == b"keys" + b"signed" + _shasums("26.16.0").encode()
     assert asked == [f"{node_pin.DIST}/v26.16.0/SHASUMS256.txt", f"{node_pin.DIST}/v26.16.0/SHASUMS256.txt.sig",
                      node_pin.KEYRING]
 
@@ -156,8 +173,16 @@ def test_a_bump_signed_by_nodes_keys_writes_the_pin_and_its_sums(tmp_path):
 def test_a_bump_without_a_good_signature_writes_nothing(tmp_path):
     fetch, _ = _site()
     pin_file, sums_file = _repo(tmp_path)
-    with pytest.raises(node_pin.PinError, match="isn't signed by Node's release keys:\nBAD signature"):
+    with pytest.raises(node_pin.PinError, match="isn't signed by an active releaser of Node:\nBAD signature"):
         node_pin.bump("26.16.0", fetch, _gpgv(tmp_path, 1), pin_file, sums_file)
+    assert (pin_file.read_text(), sums_file.read_text()) == (PIN + "\n", SUMS)
+
+
+def test_a_bump_whose_gpgv_names_no_signer_writes_nothing(tmp_path):
+    fetch, _ = _site()
+    pin_file, sums_file = _repo(tmp_path)
+    with pytest.raises(node_pin.PinError, match="didn't say whose key signed"):
+        node_pin.bump("26.16.0", fetch, _gpgv(tmp_path, 0, says_who=False), pin_file, sums_file)
     assert (pin_file.read_text(), sums_file.read_text()) == (PIN + "\n", SUMS)
 
 
@@ -187,6 +212,75 @@ def test_the_command_says_what_failed_and_how_its_used(capsys):
     assert node_pin.main([], fetch, TODAY) == 2
     assert node_pin.main(["bump"], fetch, TODAY) == 2
     assert "node_pin.py check | node_pin.py bump VERSION" in capsys.readouterr().err
+
+
+class _Page:
+    def __init__(self, body: bytes):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def _answers(monkeypatch, *answers):
+    left = list(answers)
+
+    def open_(request, timeout):
+        assert request.full_url == URL and timeout == 30
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(node_pin.OPENER, "open", open_)
+    return left
+
+
+URL = "https://nodejs.org/dist/index.json"
+
+
+def test_a_fetch_tries_once_more_after_a_network_failure_or_a_servers_error(monkeypatch):
+    left = _answers(monkeypatch, urllib.error.URLError("reset"), _Page(b"index"))
+    assert node_pin.fetch_url(URL, wait=0) == b"index" and left == []
+    left = _answers(monkeypatch, urllib.error.HTTPError(URL, 503, "busy", {}, None), _Page(b"index"))
+    assert node_pin.fetch_url(URL, wait=0) == b"index" and left == []
+    left = _answers(monkeypatch, TimeoutError("timed out"), TimeoutError("timed out"), _Page(b"never"))
+    with pytest.raises(TimeoutError):
+        node_pin.fetch_url(URL, wait=0)
+    assert len(left) == 1, "two tries, then the failure is the answer"
+
+
+def test_a_fetch_of_a_page_that_isnt_there_isnt_tried_again(monkeypatch):
+    left = _answers(monkeypatch, urllib.error.HTTPError(URL, 404, "Not Found", {}, None), _Page(b"never"))
+    with pytest.raises(urllib.error.HTTPError):
+        node_pin.fetch_url(URL, wait=0)
+    assert len(left) == 1
+
+
+def test_a_fetch_follows_a_redirect_only_to_https():
+    handler = node_pin.HttpsOnly()
+    request = node_pin.urllib.request.Request(URL)
+    assert handler.redirect_request(request, None, 302, "Found", {}, "https://nodejs.org/x").full_url == \
+        "https://nodejs.org/x"
+    with pytest.raises(urllib.error.HTTPError, match="refused a redirect away from https: http://nodejs.org/x"):
+        handler.redirect_request(request, None, 302, "Found", {}, "http://nodejs.org/x")
+    assert any(isinstance(h, node_pin.HttpsOnly) for h in node_pin.OPENER.handlers)
+    assert not any(type(h) is node_pin.urllib.request.HTTPRedirectHandler for h in node_pin.OPENER.handlers)
+
+
+@pytest.mark.parametrize("releases", [(), (("26.16.0", False),), (("24.12.0", True),)])
+def test_a_list_of_releases_without_the_pin_fails_the_check(tmp_path, releases):
+    # Not "nothing newer fixes a security issue": nothing could be read of it.
+    fetch, _ = _site(releases=releases)
+    pin_file, sums_file = _repo(tmp_path)
+    good, bad = node_pin.check(fetch, TODAY, pin_file, sums_file)
+    assert bad == [f"nodejs.org's list of releases doesn't have {PIN}: nothing could be said of its security fixes"]
+    assert not any("security" in g for g in good)
 
 
 def test_a_check_that_cant_reach_nodejs_org_fails(capsys):

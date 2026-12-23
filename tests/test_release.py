@@ -6,6 +6,7 @@ scripts/audit_release.py; and the script refuses what it can't release."""
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -101,6 +102,15 @@ def test_the_release_reads_its_node_from_what_it_releases():
     text = (SCRIPTS / "release.sh").read_text()
     assert 'tar -xzOf "${WORK}/release.tar.gz" "lumiverb-${VERSION#v}/src/ui/web/.node-version"' in text
     assert '"$ARCHIVE" "$SHA256" "$NODE_PIN"' in text
+
+
+def test_the_release_checks_its_node_pin_before_it_tags():
+    # Read from the archive only after the tag and the release are made: a pin the tap can't use stopped it there.
+    text = (SCRIPTS / "release.sh").read_text()
+    early = 'git show "${COMMIT}:src/ui/web/.node-version"'
+    assert text.index(early) < text.index("if $DRY_RUN; then") < text.index('git tag -a "$VERSION" "$COMMIT"')
+    pin_check = re.compile(r'\[\[ "\$\w+" =~ (\^\(0\|.+\$) \]\]')
+    assert pin_check.findall(text) == pin_check.findall((SCRIPTS / "install-node.sh").read_text())
 
 
 @pytest.mark.parametrize("args", [[], ["0.1.1"], ["v0.1"], ["latest"]])

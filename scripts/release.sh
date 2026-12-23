@@ -58,6 +58,13 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 if ! $TAGGED; then
+  # The tap's formula takes its Node line from this file (below, from the archive): one that isn't a version
+  # would stop this after the tag and the release, so it's read here first. As install-node.sh reads it.
+  PIN_HERE="$(git show "${COMMIT}:src/ui/web/.node-version" 2>/dev/null | head -c 64 || true)"
+  [[ "$PIN_HERE" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$ ]] \
+    || fail "src/ui/web/.node-version isn't a Node version on main: the tap's formula takes its Node line from it"
+  ok "Node ${PIN_HERE}: the tap's formula builds with node@${PIN_HERE%%.*}"
+
   step "Advisories in what it ships"
   gh api "repos/${TAP}/contents/Formula/lumiverb.rb" --jq .content | base64 --decode > "${WORK}/formula.rb"
   set +e

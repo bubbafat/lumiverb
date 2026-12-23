@@ -10,9 +10,9 @@ sha256 of its two downloads in scripts/node-sha256.txt.
 when the line's support ends within six months (Node's own schedule), or when
 a sha256 isn't the one nodejs.org lists. `bump` fetches that version's
 SHASUMS256.txt and its signature, checks the signature with gpgv against
-Node's release keys (github.com/nodejs/release-keys), and writes the version
-and its two sha256. The Homebrew formula's Node line follows the pin at the
-next release (scripts/release.sh).
+the keys of Node's active releasers (github.com/nodejs/release-keys), says
+whose key signed it, and writes the version and its two sha256. The Homebrew
+formula's Node line follows the pin at the next release (scripts/release.sh).
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -32,7 +34,8 @@ PIN_FILE = REPO / "src" / "ui" / "web" / ".node-version"
 SUMS_FILE = REPO / "scripts" / "node-sha256.txt"
 DIST = "https://nodejs.org/dist"
 SCHEDULE = "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"
-KEYRING = "https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx"
+# Only the keys of Node's active releasers: gpg/ also holds every retired one, there to check old releases.
+KEYRING = "https://github.com/nodejs/release-keys/raw/HEAD/gpg-only-active-keys/pubring.kbx"
 ARCHES = ("x64", "arm64")  # install-node.sh's, for x86_64 and aarch64 machines
 # install-node.sh's and build-web.sh's: no leading zeros, nothing else in the file.
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
@@ -76,10 +79,35 @@ def sums_for(version: str, shasums: str) -> str:
     return "".join(lines)
 
 
-def fetch_url(url: str) -> bytes:
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another https:// address, as install-node.sh's curl does."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise urllib.error.HTTPError(newurl, code, f"refused a redirect away from https: {newurl}", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnly)  # in place of the redirect handler that follows any address
+
+
+def fetch_url(url: str, tries: int = 2, wait: float = 10.0) -> bytes:
+    """`url`'s body. A network failure or a server's error is tried once more, so a moment's trouble at a site
+    doesn't turn the weekly check red; a page that isn't there isn't. Two tries of each of check's three pages
+    fit the workflow's five minutes."""
     request = urllib.request.Request(url, headers={"User-Agent": "lumiverb-node-pin"})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 (https only, constants above)
-        return response.read()
+    for attempt in range(1, tries + 1):
+        try:
+            with OPENER.open(request, timeout=30) as response:  # https only: the constants above, and HttpsOnly
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            if attempt == tries or (exc.code < 500 and exc.code != 429):
+                raise
+        except OSError:  # no answer, a reset, a timeout
+            if attempt == tries:
+                raise
+        time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def check(fetch: Fetch, today: dt.date, pin_file: Path = PIN_FILE,
@@ -96,18 +124,22 @@ def check(fetch: Fetch, today: dt.date, pin_file: Path = PIN_FILE,
         bad.append(f"scripts/node-sha256.txt isn't what nodejs.org lists for {pin}: "
                    f"scripts/node_pin.py bump {pin} writes it")
 
-    line = []
+    line, listed_pin = [], False
     for release in json.loads(fetch(f"{DIST}/index.json")):
         try:
             v = parse_version(str(release.get("version", "")).removeprefix("v"))
         except PinError:
             continue
+        listed_pin = listed_pin or v == version
         if v[0] == version[0]:
             line.append((v, bool(release.get("security"))))
     newest = max((v for v, _ in line), default=version)
     fixes = sorted(v for v, security in line if security and v > version)
     newest_text = ".".join(map(str, newest))
-    if fixes:
+    if not listed_pin:
+        # An empty list, or one whose form changed, would otherwise read as "nothing newer fixes anything".
+        bad.append(f"nodejs.org's list of releases doesn't have {pin}: nothing could be said of its security fixes")
+    elif fixes:
         bad.append(f"Node {'.'.join(map(str, fixes[-1]))} fixes security issues that {pin} has: "
                    f"scripts/node_pin.py bump {newest_text}")
     else:
@@ -124,9 +156,19 @@ def check(fetch: Fetch, today: dt.date, pin_file: Path = PIN_FILE,
     return good, bad
 
 
+def signer(status: str) -> str:
+    """Whose key made the signature gpgv checked, from its --status-fd lines: "NAME, key FINGERPRINT"."""
+    names = re.findall(r"^\[GNUPG:\] GOODSIG [0-9A-F]+ (.+)$", status, re.MULTILINE)
+    keys = re.findall(r"^\[GNUPG:\] VALIDSIG ([0-9A-F]{40}) ", status, re.MULTILINE)
+    if len(names) != 1 or len(keys) != 1:
+        raise PinError("gpgv didn't say whose key signed SHASUMS256.txt: nothing was changed")
+    return f"{names[0]}, key {keys[0]}"
+
+
 def bump(version: str, fetch: Fetch, gpgv: str = "gpgv", pin_file: Path = PIN_FILE,
-         sums_file: Path = SUMS_FILE) -> str:
-    """Moves the pin to `version` once its SHASUMS256.txt is signed by Node's release keys; returns the old pin."""
+         sums_file: Path = SUMS_FILE) -> tuple[str, str]:
+    """Moves the pin to `version` once its SHASUMS256.txt is signed by an active releaser's key; returns the old
+    pin and who signed."""
     parse_version(version)
     old = read_pin(pin_file)
     with tempfile.TemporaryDirectory() as tmp:
@@ -136,17 +178,18 @@ def bump(version: str, fetch: Fetch, gpgv: str = "gpgv", pin_file: Path = PIN_FI
         signature.write_bytes(fetch(f"{DIST}/v{version}/SHASUMS256.txt.sig"))
         keyring.write_bytes(fetch(KEYRING))
         try:
-            verified = subprocess.run([gpgv, "--keyring", str(keyring), str(signature), str(shasums)],
-                                      capture_output=True, text=True, timeout=60, check=False)
+            verified = subprocess.run([gpgv, "--status-fd", "1", "--keyring", str(keyring), str(signature),
+                                       str(shasums)], capture_output=True, text=True, timeout=60, check=False)
         except FileNotFoundError:
             raise PinError(f"{gpgv} isn't installed (brew install gnupg, or apt install gpgv)") from None
         if verified.returncode != 0:
-            raise PinError(f"{version}'s SHASUMS256.txt isn't signed by Node's release keys:\n"
+            raise PinError(f"{version}'s SHASUMS256.txt isn't signed by an active releaser of Node:\n"
                            + verified.stderr.strip())
+        signed_by = signer(verified.stdout)
         sums = sums_for(version, shasums.read_text())
     sums_file.write_text(sums)
     pin_file.write_text(version + "\n")
-    return old
+    return old, signed_by
 
 
 def main(argv: list[str], fetch: Fetch = fetch_url, today: dt.date | None = None) -> int:
@@ -160,8 +203,9 @@ def main(argv: list[str], fetch: Fetch = fetch_url, today: dt.date | None = None
                 print(f"✗ {line}", file=sys.stderr)
             return 1 if bad else 0
         if len(argv) == 2 and argv[0] == "bump":
-            old = bump(argv[1], fetch)
+            old, signed_by = bump(argv[1], fetch)
             print(f"✓ Node {old} → {argv[1]}: src/ui/web/.node-version and scripts/node-sha256.txt")
+            print(f"  SHASUMS256.txt signed by {signed_by}")
             if parse_version(old)[0] != parse_version(argv[1])[0]:
                 print(f"  The Mac's formula moves to node@{parse_version(argv[1])[0]} at the next release.")
             return 0

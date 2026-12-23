@@ -88,8 +88,11 @@ fi
 TMP="$(mktemp -d "${NODE_ROOT}/.download.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 chmod 0755 "$TMP"  # the service user checks what's unpacked here
-curl --fail --silent --show-error --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 900 \
-  --retry 3 --retry-delay 5 -o "${TMP}/${FILE}" "${NODE_DIST}/v${PIN}/${FILE}" \
+# A redirect is followed, to https only, so a move at nodejs.org isn't reported as a bad file. Retries stop
+# starting after 15 minutes: an update waiting on this holds its lock, with the scheduler stopped.
+curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-redirs 5 --tlsv1.2 \
+  --connect-timeout 30 --max-time 900 --retry 3 --retry-delay 5 --retry-max-time 900 \
+  -o "${TMP}/${FILE}" "${NODE_DIST}/v${PIN}/${FILE}" \
   || fail "Couldn't download ${NODE_DIST}/v${PIN}/${FILE}"
 [[ "$(sha256sum "${TMP}/${FILE}" | cut -d' ' -f1)" == "$SHA256" ]] \
   || fail "${FILE} isn't the one scripts/node-sha256.txt names: nothing was installed"
@@ -97,8 +100,13 @@ tar -xzf "${TMP}/${FILE}" -C "$TMP" --no-same-owner --no-same-permissions
 UNPACKED="${TMP}/node-v${PIN}-linux-${ARCH}"
 [[ -d "$UNPACKED" && ! -L "$UNPACKED" ]] || fail "${FILE} held no node-v${PIN}-linux-${ARCH} folder"
 chmod -R u+rwX,go+rX,go-w "$UNPACKED"
-works "$UNPACKED" \
-  || fail "Node ${PIN} doesn't run here: $(cd / && "$UNPACKED/bin/node" --version 2>&1 | head -1 || true)"
+if ! works "$UNPACKED"; then
+  # What each says, asked as works() asks: as the service user, from /.
+  said="$(cd / && as_svc "$UNPACKED/bin/node" --version 2>&1 | head -1 || true)"
+  [[ "$said" == "v${PIN}" ]] || fail "Node ${PIN} doesn't run here: ${said}"
+  fail "Node ${PIN}'s npm doesn't run here: $(cd / && as_svc env PATH="$UNPACKED/bin:/usr/bin:/bin" \
+    "$UNPACKED/bin/npm" --version 2>&1 | head -1 || true)"
+fi
 rm -rf "$DEST"  # one that no longer works
 mv -T "$UNPACKED" "$DEST"
 ok "Node ${PIN} installed (${DEST}): Lumiverb's own, for its web build"
