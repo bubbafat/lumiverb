@@ -78,13 +78,9 @@ function DismissedPersonCard({
     onSuccess: onRestored,
   });
 
-  // Merge into existing person: undismiss first, then merge
+  // Their faces given to someone already named: one request, so it's done whole or not at all.
   const mergeIntoMutation = useMutation({
-    mutationFn: async (targetPersonId: string) => {
-      // Undismiss with a temp name, then merge into the target
-      await undismissPerson(person.person_id, "(merging)");
-      await mergePerson(targetPersonId, person.person_id);
-    },
+    mutationFn: (targetPersonId: string) => mergePerson(targetPersonId, person.person_id),
     onSuccess: onRestored,
   });
 

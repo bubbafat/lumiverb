@@ -396,6 +396,23 @@ def test_dismiss_then_list_then_undismiss_cluster(clusters_client) -> None:
 
 
 @pytest.mark.slow
+def test_a_dismissed_group_merges_into_someone_as_it_is(clusters_client) -> None:
+    """What the dismissed page's "this is Ada" does, in one request: no restoring them under some name first."""
+    auth_client, library_id, tenant_url = clusters_client
+    _, face_ids = _create_asset_with_faces(auth_client, tenant_url, library_id, "merge_dis", "merge_dis", n_faces=3)
+    mine = [c for c in _clusters(auth_client, limit=50, faces_per_cluster=20)
+            if {f["face_id"] for f in c["faces"]} & set(face_ids)]
+    dismissed = auth_client.post(f"/v1/faces/clusters/{mine[0]['cluster_id']}/dismiss", json={}).json()["person_id"]
+    ada = auth_client.post("/v1/people", json={"display_name": "MergeDisAda"}).json()["person_id"]
+
+    r = auth_client.post(f"/v1/people/{ada}/merge", json={"source_person_id": dismissed})
+    assert r.status_code == 200, r.text
+    assert r.json()["face_count"] == len(face_ids)
+    assert auth_client.get(f"/v1/people/{dismissed}").status_code == 404
+    assert ada in [p["person_id"] for p in auth_client.get("/v1/people", params={"q": "MergeDisAda"}).json()["items"]]
+
+
+@pytest.mark.slow
 def test_dismiss_cluster_409_for_an_unknown_id(clusters_client) -> None:
     auth_client, *_ = clusters_client
     r = auth_client.post("/v1/faces/clusters/fc_gone/dismiss", json={})
