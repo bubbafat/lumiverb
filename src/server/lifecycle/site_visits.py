@@ -68,7 +68,7 @@ class Site:
     names: frozenset[str]
     root: Path | None
     app: bool  # the web app's (deploy-web.sh's), else a static site of deploy-site.sh's
-    pages: frozenset[str] = frozenset()  # a static site's pages ("/docs.html"), its front page aside
+    pages: frozenset[str] = frozenset()  # a static site's pages ("/docs.html", "/privacy/"), its front page aside
 
     def own_file(self, path: str) -> bool:
         """One of the page's own files, which a browser showing it loads (a scanner asking for pages doesn't)."""
@@ -106,7 +106,9 @@ def sites(available: Path = Path(SITES)) -> list[Site]:
             root = Path(said["root"])
             app = path.name == APP_SITE
             pages = frozenset() if app else frozenset(
-                "/" + p.relative_to(root).as_posix() for p in root.rglob("*.html") if p.name != "index.html")
+                "/" + (f"{p.parent.relative_to(root).as_posix()}/" if p.name == "index.html"
+                       else p.relative_to(root).as_posix())
+                for p in root.rglob("*.html") if p != root / "index.html")
             found.append(Site(name=names[0] if names != ["_"] else "the web app", names=frozenset(names) - {"_"},
                               root=root, app=app, pages=pages))
             break

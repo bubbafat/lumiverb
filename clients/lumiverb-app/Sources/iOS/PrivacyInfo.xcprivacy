@@ -8,9 +8,25 @@
     <false/>
     <key>NSPrivacyTrackingDomains</key>
     <array/>
-    <!-- Nothing reaches Lumiverb's makers: the app talks to the server the person chose. -->
+    <!-- Only from someone trying the demo, Lumiverb's makers' own server: its visitor log has their address and
+         the pages asked for, for about 15 days. Any other server is its owner's, and nothing from it reaches them.
+         App Store Connect's privacy answers have to say the same. -->
     <key>NSPrivacyCollectedDataTypes</key>
-    <array/>
+    <array>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeProductInteraction</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+    </array>
     <key>NSPrivacyAccessedAPITypes</key>
     <array>
         <!-- The app's own settings: servers signed in to, the library last open. -->

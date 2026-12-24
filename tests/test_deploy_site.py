@@ -69,7 +69,7 @@ def test_a_folder_goes_into_nginx_only_as_a_folder_s_name(folder):
     assert out.returncode == 1 and f"Not a folder of this checkout: {folder}" in out.stderr, out.stderr
 
 
-@pytest.mark.parametrize("page", ["site/index.html", "docs-site/index.html", "scripts/docs_theme/page.html"])
+@pytest.mark.parametrize("page", ["site/index.html", "site/privacy/index.html", "docs-site/index.html", "scripts/docs_theme/page.html"])
 def test_its_policy_is_the_pages_own(page):
     text = (REPO / page).read_text(encoding="utf-8")
     [meta] = re.findall(r'http-equiv="Content-Security-Policy" content="([^"]+)"', text)

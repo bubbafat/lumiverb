@@ -133,7 +133,11 @@ SITE="/etc/nginx/sites-available/lumiverb"
 KEPT=()
 keep_before() { cp -p "$1" "$1.before-update"; KEPT+=("$1"); }
 # The format the sites' access log lines name the site in (lumiverb_host), before a site uses it.
-python3 -I "$APP_DIR/src/server/lifecycle/site_update.py" --log-format "${LUMIVERB_NGINX_CONF_D:-/etc/nginx/conf.d}/lumiverb-log.conf"
+LOG_FORMAT="${LUMIVERB_NGINX_CONF_D:-/etc/nginx/conf.d}/lumiverb-log.conf"
+if [[ -f "$LOG_FORMAT" ]]; then
+  keep_before "$LOG_FORMAT"
+fi
+python3 -I "$APP_DIR/src/server/lifecycle/site_update.py" --log-format "$LOG_FORMAT"
 if [[ -f "$SITE" ]]; then
   keep_before "$SITE"
 fi
@@ -274,6 +278,7 @@ if ! nginx -t; then
   for KEPT_SITE in ${KEPT[@]+"${KEPT[@]}"}; do
     cp -p "${KEPT_SITE}.before-update" "$KEPT_SITE"
   done
+  [[ -f "${LOG_FORMAT}.before-update" ]] || rm -f "$LOG_FORMAT"  # there was none, and no site uses it now
   fail "nginx config test failed (above): the sites are back as they were before this update (nginx still serves them)"
 fi
 nginx -s reload
