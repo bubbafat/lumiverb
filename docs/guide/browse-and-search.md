@@ -95,7 +95,7 @@ To keep the clips a search finds today as a fixed list, [save it as a project](r
 
 Click a clip to open it. The panel beside it shows the file name and its folders, **Description**, **Text in Image**, **Tags**, a video's **Transcript** and **People**, your **Rating**, **Notes**, and **Details**: when it was taken, camera, lens, exposure, size and **Location**. Below them, as your role allows: **Add to project**, **Archive**, **Move to trash**, **Show faces** and, except on a person's page, **Find similar**.
 
-Close it with ×, the browser's Back (on a phone, a swipe back) or Esc. The page's address holds the open clip: a reload keeps it open, and you can send the address to someone who can see that clip. For anyone else, and for a clip that's gone, the page says "That photo isn't available". On a project's page or a person's page the address doesn't hold the clip yet: close it with × or Esc.
+Close it with ×, the browser's Back (on a phone, a swipe back) or Esc. The page's address holds the open clip: a reload keeps it open, and you can send the address to someone who can see that clip. For anyone else, and for a clip that's gone, the page says "That photo isn't available". On the People pages the address doesn't hold the clip yet: close it with × or Esc.
 
 Editors and admins can click **Edit** beside the description, the text in a photo or the tags. What a person writes is marked **Edited** and the machine never writes over it; **Remove** lets the machine write its own again. They can also **Add note**: everyone who can see the clip reads it, with who wrote it and when.
 

@@ -13,6 +13,9 @@ import { useLoadMore } from "../lib/useLoadMore";
 import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import type { VirtualRowKind } from "../lib/virtualRows";
 import { usePageTitle } from "../lib/pageTitle";
+import { useNotice } from "../lib/useNotice";
+import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 const PAGE_SIZE = 200;
 const ROW_GAP = 4;
@@ -75,7 +78,6 @@ export default function PublicProjectPage() {
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [lightboxAsset, setLightboxAsset] = useState<AssetPageItem | null>(null);
 
   const { data: project, isLoading: isProjectLoading, error, refetch: refetchProject } = useQuery({
     queryKey: ["public-project", projectId],
@@ -174,17 +176,27 @@ export default function PublicProjectPage() {
 
   const loadMore = useLoadMore(scrollEl, clipsQuery, rowVirtualizer.getTotalSize());
 
-  const handleAssetClick = useCallback((asset: AssetPageItem) => {
-    setLightboxAsset(asset);
-  }, []);
+  // The open photo, in the address (lib/useOpenPhoto). The project first: its request is the visit that's counted.
+  const notice = useNotice();
+  const openPhoto = useOpenPhoto({
+    address: useSearchParamsBatched(),
+    photos: shownAssets,
+    hasMore: hasNextPage,
+    gridEl,
+    ready: !!project,
+    say: notice.say,
+    isPublic: true,
+    publicProjectId: projectId,
+  });
+  const { photos: lightboxAssets, step: stepInViewer } = openPhoto;
 
   const handleLightboxNavigate = useCallback(
     (index: number) => {
-      const asset = shownAssets[index];
-      if (asset) setLightboxAsset(asset);
-      if (index >= shownAssets.length - 20) loadMore();
+      const asset = lightboxAssets[index];
+      if (asset) stepInViewer(asset);
+      if (index >= lightboxAssets.length - 20) loadMore();
     },
-    [shownAssets, loadMore],
+    [lightboxAssets, stepInViewer, loadMore],
   );
 
   usePageTitle(project?.name);
@@ -243,7 +255,7 @@ export default function PublicProjectPage() {
 
       {/* Grid */}
       <div ref={setScrollEl} className="flex-1 overflow-y-auto">
-        <div ref={setGridEl} className="px-2 py-2">
+        <div ref={setGridEl} tabIndex={-1} className="px-2 py-2 outline-hidden">
           {isAssetsLoading ? (
             <div className="flex h-32 items-center justify-center text-gray-500">
               Loading...
@@ -324,7 +336,7 @@ export default function PublicProjectPage() {
                           >
                             <AssetCell
                               asset={asset}
-                              onClick={() => handleAssetClick(asset)}
+                              onClick={() => openPhoto.open(asset)}
                               aspectRatio={aspectRatio}
                               isPublic
                               publicProjectId={projectId}
@@ -342,17 +354,18 @@ export default function PublicProjectPage() {
       </div>
 
       {/* Lightbox */}
-      {lightboxAsset && (
+      {openPhoto.photo && (
         <Lightbox
-          asset={lightboxAsset}
-          assets={shownAssets}
-          hasMore={hasNextPage}
-          onClose={() => setLightboxAsset(null)}
+          asset={openPhoto.photo}
+          assets={lightboxAssets}
+          hasMore={openPhoto.hasMore}
+          onClose={openPhoto.close}
           onNavigate={handleLightboxNavigate}
           isPublic
           publicProjectId={projectId}
         />
       )}
+      {notice.ui}
     </div>
   );
 }

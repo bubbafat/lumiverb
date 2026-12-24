@@ -1,5 +1,5 @@
 /**
- * The open photo in the address (lib/useOpenPhoto), on both browse pages: what Back, ×, a link, a reload and each
+ * The open photo in the address (lib/useOpenPhoto), on each page with a viewer: what Back, ×, a link, a reload and each
  * click in the viewer do. With the real viewer and the browser's own history (jsdom's), since who closes what, and
  * how many times, is the point.
  */
@@ -10,6 +10,8 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import { ApiError } from "../api/client";
 import BrowsePage from "./BrowsePage";
+import ProjectDetailPage from "./ProjectDetailPage";
+import PublicProjectPage from "./PublicProjectPage";
 import UnifiedBrowsePage from "./UnifiedBrowsePage";
 import { stubLayout } from "./scrolledGrid.testutil";
 
@@ -31,18 +33,22 @@ const api = vi.hoisted(() => ({
   archiveClips: vi.fn(),
   trashClips: vi.fn(),
   createSavedView: vi.fn(),
+  getProject: vi.fn(),
+  listProjectAssets: vi.fn(),
 }));
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
   ...api,
 }));
 vi.mock("../api/useAuthenticatedImage", () => ({
-  useAuthenticatedImage: () => ({ url: "blob:thumb", isLoading: false, error: null }),
+  useAuthenticatedImage: (id: string) => ({ url: `blob:${id}`, isLoading: false, error: null }),
 }));
 vi.mock("../components/PluginFactsSection", () => ({ PluginFactsSection: () => null }));
 
 const ALL = "/browse";
 const LIBRARY = "/libraries/lib_1/browse";
+const PROJECT = "/projects/prj_1";
+const PUBLIC_PROJECT = "/public/projects/prj_1";
 
 function clip(name: string) {
   return {
@@ -60,6 +66,18 @@ const details = (id: string) => ({
 });
 const listing = (...names: string[]) => ({ items: names.map(clip), next_cursor: null, total_estimate: names.length, best: null });
 
+const PROJECT_DETAILS = { project_id: "prj_1", name: "Boats", description: null, cover_asset_id: null, owner_user_id: "usr_1",
+  visibility: "public", ownership: "own", sort_order: "manual", asset_count: 5, created_at: null, updated_at: null, status: "active" };
+
+/** What the page's list holds: a search's answer, or a project's clips (the public page asks for them itself). */
+function holds(...names: string[]) {
+  api.queryAssets.mockImplementation(async () => listing(...names));
+  const inProject = { items: names.map(clip), next_cursor: null, sort_order: "manual" };
+  api.listProjectAssets.mockResolvedValue(inProject);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    new Response(JSON.stringify(url.includes("/assets") ? inProject : PROJECT_DETAILS))));
+}
+
 class FakeResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
   observe(target: Element) {
@@ -73,6 +91,9 @@ class FakeResizeObserver {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  // The public project's page scrolls in an element of its own.
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
   localStorage.clear();
   api.getApiKey.mockReturnValue("test-key");
   api.getAsset.mockImplementation(async (id: string) => details(id));
@@ -81,7 +102,6 @@ beforeEach(() => {
   api.listLibraries.mockResolvedValue([{ library_id: "lib_1", name: "Footage", root_path: "/m", revision: 1,
                                          last_scan_at: null, status: "active", is_public: false, role: "editor" }]);
   api.listDirectories.mockResolvedValue([]);
-  api.queryAssets.mockImplementation(async () => listing("1", "2", "3", "4", "5"));
   api.getFilteredFacets.mockResolvedValue({ media_types: ["image"], camera_makes: [], camera_models: [],
     lens_models: [], iso_range: [null, null], aperture_range: [null, null], focal_length_range: [null, null],
     has_gps_count: 0, has_face_count: 0 });
@@ -96,6 +116,8 @@ beforeEach(() => {
   api.archiveClips.mockResolvedValue({ archived: ["ast_1"] });
   api.trashClips.mockResolvedValue({ trashed: ["ast_1"] });
   api.createSavedView.mockResolvedValue({});
+  api.getProject.mockResolvedValue(PROJECT_DETAILS);
+  holds("1", "2", "3", "4", "5");
 });
 
 afterEach(() => {
@@ -130,6 +152,8 @@ async function load() {
           <Routes>
             <Route path="/browse" element={<UnifiedBrowsePage />} />
             <Route path="/libraries/:libraryId/browse" element={<BrowsePage />} />
+            <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+            <Route path="/public/projects/:projectId" element={<PublicProjectPage />} />
             <Route path="/people/:id" element={<p>Ada's page</p>} />
             <Route path="/start" element={<p>Before Lumiverb</p>} />
             <Route path="/login" element={<p>Sign in</p>} />
@@ -162,7 +186,8 @@ async function settle() {
 
 const search = () => decodeURIComponent(window.location.search);
 const viewer = () => document.querySelector<HTMLElement>("[data-lightbox]");
-const shown = () => viewer() && within(viewer()!).getByText(/^\w+\.jpg$/, { selector: "div" }).textContent;
+/** The photo in the viewer, by its picture: a public page doesn't say its file's name. */
+const shown = () => viewer() && viewer()!.querySelector("img")!.src.replace("blob:ast_", "") + ".jpg";
 const tile = (name: string) => document.querySelector<HTMLElement>(`[data-asset-id="ast_${name}"]`)!;
 const key = (k: string) => fireEvent.keyDown(window, { key: k });
 async function openTile(name: string) {
@@ -174,7 +199,10 @@ async function press(name: string | RegExp) {
   await wait(10);
 }
 
-describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%s", (_, at) => {
+const BROWSE_PAGES = [["every library's page", ALL], ["a library's page", LIBRARY]];
+const EVERY_PAGE = [...BROWSE_PAGES, ["a project's page", PROJECT], ["a public project's page", PUBLIC_PROJECT]];
+
+describe.each(EVERY_PAGE)("%s", (_, at) => {
   it("opens a photo as one Back entry: Back closes it, Forward opens it again", async () => {
     await visit(at);
     await openTile("2");
@@ -298,6 +326,34 @@ describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%
     expect(window.location.pathname).toBe("/start");
   });
 
+  it("writes the address a few times a second at most while an arrow key is held, ending on the photo shown", async () => {
+    holds(...Array.from({ length: 200 }, (_n, i) => String(i + 1)));
+    await visit(at);
+    await openTile("1");
+    const writes = vi.spyOn(window.history, "replaceState");
+    for (let i = 0; i < 60; i++) {
+      key("ArrowRight");
+      await wait(33);
+    }
+    await wait(400);
+    expect(writes.mock.calls.length).toBeLessThanOrEqual(8);
+    expect([shown(), search(), added()]).toEqual(["61.jpg", "?asset=ast_61", 1]);
+  });
+
+  it("stays closed when Back comes right after stepping", async () => {
+    await visit(at);
+    await openTile("1");
+    key("ArrowRight");
+    await wait(10);
+    key("ArrowRight");  // this one's address still waits
+    await back();
+    expect(viewer()).toBeNull();
+    await wait(1000);
+    expect([viewer(), search()]).toEqual([null, ""]);
+  });
+});
+
+describe.each(BROWSE_PAGES)("%s, which can be narrowed and changed", (_, at) => {
   it("keeps showing a photo that a refresh takes out of the grid", async () => {
     await visit(at);
     await openTile("2");
@@ -355,32 +411,6 @@ describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%
       await back();
       expect(window.location.pathname).toBe("/start");
     });
-
-  it("writes the address a few times a second at most while an arrow key is held, ending on the photo shown", async () => {
-    api.queryAssets.mockImplementation(async () => listing(...Array.from({ length: 200 }, (_n, i) => String(i + 1))));
-    await visit(at);
-    await openTile("1");
-    const writes = vi.spyOn(window.history, "replaceState");
-    for (let i = 0; i < 60; i++) {
-      key("ArrowRight");
-      await wait(33);
-    }
-    await wait(400);
-    expect(writes.mock.calls.length).toBeLessThanOrEqual(8);
-    expect([shown(), search(), added()]).toEqual(["61.jpg", "?asset=ast_61", 1]);
-  });
-
-  it("stays closed when Back comes right after stepping", async () => {
-    await visit(at);
-    await openTile("1");
-    key("ArrowRight");
-    await wait(10);
-    key("ArrowRight");  // this one's address still waits
-    await back();
-    expect(viewer()).toBeNull();
-    await wait(1000);
-    expect([viewer(), search()]).toEqual([null, ""]);
-  });
 
   it("goes to a person in the photo's place, and from a link keeps the link to come back to", async () => {
     await visit(at);
@@ -451,9 +481,9 @@ describe("a saved search", () => {
   });
 });
 
-describe("a library's page", () => {
+describe.each([["a library's page", LIBRARY], ["a project's page", PROJECT]])("%s", (_, at) => {
   it("opens a similar photo in the same entry", async () => {
-    await visit(LIBRARY);
+    await visit(at);
     await openTile("2");
     await press("Find similar");
     await wait(50);
@@ -464,7 +494,28 @@ describe("a library's page", () => {
     // Not in the grid: focus goes to the one first opened.
     expect([viewer(), document.activeElement]).toEqual([null, tile("2")]);
   });
+});
 
+describe("a public project's page", () => {
+  it("asks for a visitor's linked photo through the project, once the project is there", async () => {
+    let answer!: () => void;
+    const there = new Promise<void>((r) => { answer = r; });
+    const rest = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (!String(url).includes("/assets")) await there;
+      return rest(url, init);
+    });
+    await visit(`${PUBLIC_PROJECT}?asset=ast_far`);
+    expect(api.getAsset).not.toHaveBeenCalled();  // the visit is counted by the project's own request, so that's first
+    answer();
+    await wait(50);
+    await wait(50);
+    expect(shown()).toBe("far.jpg");
+    expect(api.getAsset.mock.calls).toEqual([["ast_far", undefined, "prj_1"]]);
+  });
+});
+
+describe("a library's page", () => {
   it("goes to a folder in the photo's place", async () => {
     await visit(LIBRARY);
     await openTile("2");

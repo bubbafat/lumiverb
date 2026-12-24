@@ -134,7 +134,7 @@ describe("a project sorted by date taken", () => {
     inGrid(<ProjectDetailPage />, "/projects/prj_1", "/projects/:projectId", scroller);
     await screen.findByAltText("b.jpg");
     fireEvent.click(screen.getByAltText("a.jpg"));
-    expect(screen.getByTestId("lightbox").textContent).toBe("a.jpg,b.jpg");
+    expect((await screen.findByTestId("lightbox")).textContent).toBe("a.jpg,b.jpg");
     scroller.scrollTop = 4000; // near the bottom
     fireEvent.scroll(scroller);
     await waitFor(() => expect(screen.getByTestId("lightbox").textContent).toBe("a.jpg,b.jpg,undated.jpg"));
