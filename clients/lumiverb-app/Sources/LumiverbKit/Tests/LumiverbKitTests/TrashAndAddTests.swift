@@ -112,11 +112,24 @@ final class TrashAndAddTests: XCTestCase {
         XCTAssertEqual(body["remove_from_projects"] as? Bool, false)
     }
 
-    func testTrashingTheLastOneClosesTheViewerAndKeepsTheUndo() async {
+    func testAfterTheLastComesTheOneBeforeItThenTheViewerCloses() async {
         let state = await viewing(["a", "b"], open: "b")
         await state.trashOpenClip()
+        XCTAssertEqual(state.selectedAssetId, "a")
+        XCTAssertEqual(state.focusedIndex, 0)
+        await state.undoTrash(of: "b")
+        XCTAssertEqual(state.selectedAssetId, "b")
+        await state.trashOpenClip()
+        await state.trashOpenClip()
         XCTAssertNil(state.selectedAssetId)
-        XCTAssertEqual(state.notice?.undoTrashOf, "b")
+        XCTAssertEqual(state.notice?.undoTrashOf, "a")
+    }
+
+    func testNextFollowsTheDatesAGridShowsNotTheProjectsOrder() {
+        let clips = [("old", "2026-05-01T12:00:00Z"), ("undated", nil), ("new", "2026-05-05T12:00:00Z"),
+                     ("old too", "2026-05-01T09:00:00Z")]
+        XCTAssertEqual(idsAsShownByDate(clips, dateString: { $0.1 }, assetId: { $0.0 }),
+                       ["new", "old", "old too", "undated"])
     }
 
     func testAPhotoShownForSeveralFacesIsSkippedWhole() async {
@@ -185,6 +198,11 @@ final class TrashAndAddTests: XCTestCase {
         XCTAssertEqual(state.trashedIds, ["a"])
         XCTAssertEqual(state.notice?.text, "Couldn't undo: Try later.")
         XCTAssertEqual(state.notice?.undoTrashOf, "a")
+        // Another clip took its place: trying again can't help.
+        server.answers["POST /v1/assets/a/restore"] = (409, #"{"error": {"code": "path_taken", "message": "Taken."}}"#)
+        await state.undoTrash(of: "a")
+        XCTAssertEqual(state.notice?.text, "Couldn't undo: Taken.")
+        XCTAssertNil(state.notice?.undoTrashOf)
     }
 
     func testOneTheServerListsAgainIsBackInSight() async {

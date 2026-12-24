@@ -278,7 +278,8 @@ struct BrowseWindow: View {
         case .collections:
             CollectionsListView(
                 collectionsState: collectionsState,
-                client: appState.client
+                client: appState.client,
+                canCreate: browseState.canAddToProjects
             )
         case .collectionDetail:
             CollectionDetailView(

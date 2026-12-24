@@ -135,7 +135,7 @@ public struct AddToCollectionSheet: View {
             let result = await collectionsState.add(assetIds: assetIds, to: selectedIds)
             isWorking = false
             guard result.problem != nil else {
-                onDone(result.done ?? "")
+                if let done = result.done { onDone(done) }
                 dismiss()
                 return
             }
@@ -143,6 +143,9 @@ public struct AddToCollectionSheet: View {
             done = result.done
             problem = result.problem
             selectedIds = result.refused
+            // The sheet stays open: say why to someone who can't see it.
+            let said = [result.done, result.problem].compactMap { $0 }.joined(separator: " ")
+            AccessibilityNotification.Announcement(said).post()
         }
     }
 

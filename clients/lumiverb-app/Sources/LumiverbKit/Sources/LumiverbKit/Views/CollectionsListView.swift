@@ -12,17 +12,21 @@ public struct CollectionsListView: View {
     /// macOS sidebar already has its own paths to favorited photos via
     /// the FilterChicletBar.
     public let showFavoritesLink: Bool
+    /// Only an editor or admin of the account can make one.
+    public let canCreate: Bool
 
     @State private var showCreateSheet = false
 
     public init(
         collectionsState: CollectionsState,
         client: APIClient?,
-        showFavoritesLink: Bool = false
+        showFavoritesLink: Bool = false,
+        canCreate: Bool
     ) {
         self.collectionsState = collectionsState
         self.client = client
         self.showFavoritesLink = showFavoritesLink
+        self.canCreate = canCreate
     }
 
     public var body: some View {
@@ -77,11 +81,13 @@ public struct CollectionsListView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button {
-                    showCreateSheet = true
-                } label: {
-                    Label("New project", systemImage: "plus")
+            if canCreate {
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        showCreateSheet = true
+                    } label: {
+                        Label("New project", systemImage: "plus")
+                    }
                 }
             }
         }

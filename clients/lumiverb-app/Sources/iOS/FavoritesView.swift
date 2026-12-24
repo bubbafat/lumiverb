@@ -91,7 +91,8 @@ struct FavoritesView: View {
                 isLoading: isLoading,
                 onTap: { item in
                     // Next and previous walk the favorites.
-                    browseState.displayedAssetIdsOverride = items.map(\.assetId)
+                    browseState.displayedAssetIdsOverride = idsAsShownByDate(
+                        items, dateString: \.takenAt, assetId: \.assetId)
                     Task { await browseState.showInLightbox(item.assetId) }
                 }
             )

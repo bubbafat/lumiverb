@@ -54,7 +54,8 @@ struct MainTabView: View {
                     CollectionsListView(
                         collectionsState: collectionsState,
                         client: appState.client,
-                        showFavoritesLink: true
+                        showFavoritesLink: true,
+                        canCreate: browseState.canAddToProjects
                     )
                     .navigationTitle("Projects")
                     .navigationDestination(for: FavoritesDestination.self) { _ in
@@ -169,6 +170,7 @@ private struct CollectionDetailDestinationView: View {
                 where: { $0.projectId == route.collectionId }
             ) {
                 await collectionsState.openCollectionDetail(col)
+                browseState.listed(collectionsState.collectionAssets.map(\.assetId))
             }
         }
         .onChange(of: collectionsState.openCollection?.projectId) { _, newId in

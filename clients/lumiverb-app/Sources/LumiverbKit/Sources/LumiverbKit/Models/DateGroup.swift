@@ -96,6 +96,17 @@ fileprivate struct DateBucketAccumulator<I> {
     var latestTimestamp: Date?
 }
 
+/// The ids in the order a grid grouped by date shows them, for next and
+/// previous to follow what's on screen (a project's clips come in its own
+/// order).
+public func idsAsShownByDate<Item>(
+    _ items: [Item],
+    dateString: (Item) -> String?,
+    assetId: (Item) -> String
+) -> [String] {
+    bucketByDate(items, dateString: dateString, assetId: assetId).flatMap(\.assetIds)
+}
+
 /// Generic version of `groupAssetsByDate`. Each item supplies its
 /// `takenAt` (or fallback) string via a closure and its assetId via
 /// another. Used by `DateGroupedGrid` to bucket any item shape.

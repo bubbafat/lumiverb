@@ -163,6 +163,12 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                 onLastItemAppear(item)
             }
         }
+        // It became the last one while on screen: those after it were trashed.
+        .onChange(of: lastId) {
+            if id == lastId {
+                onLastItemAppear(item)
+            }
+        }
     }
 }
 

@@ -81,9 +81,15 @@ public struct CollectionDetailView: View {
         }
     }
 
-    /// Open one of the project's clips: next and previous walk the project.
+    /// Open one of the project's clips: next and previous walk the project,
+    /// as it's shown.
     private func open(_ asset: ProjectAsset) {
-        browseState.displayedAssetIdsOverride = collectionsState.collectionAssets.map(\.assetId)
+        let clips = collectionsState.collectionAssets
+        #if os(iOS)
+        browseState.displayedAssetIdsOverride = idsAsShownByDate(clips, dateString: \.takenAt, assetId: \.assetId)
+        #else
+        browseState.displayedAssetIdsOverride = clips.map(\.assetId)
+        #endif
         Task { await browseState.showInLightbox(asset.assetId) }
     }
 

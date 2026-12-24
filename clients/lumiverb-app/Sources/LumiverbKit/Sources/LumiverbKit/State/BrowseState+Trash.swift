@@ -34,8 +34,8 @@ extension BrowseState {
         if !trashedIds.isEmpty { trashedIds.subtract(ids) }
     }
 
-    /// Move the open clip to the trash, then open the next one, or close
-    /// after the last. A clip in projects is asked about first
+    /// Move the open clip to the trash, then open the next one (after the
+    /// last, the one before it), or close when none is left. A clip in projects is asked about first
     /// (`trashAsk`); say yes with `removeFromProjects`.
     public func trashOpenClip(removeFromProjects: Bool = false) async {
         guard let client, let id = selectedAssetId, !isTrashing else { return }
@@ -54,7 +54,9 @@ extension BrowseState {
         }
         // Read what comes next before the clip leaves the list.
         let ids = displayedAssetIds
-        let next = ids.firstIndex(of: id).flatMap { at in ids[(at + 1)...].first { $0 != id } }
+        let next = ids.firstIndex(of: id).flatMap { at in
+            ids[(at + 1)...].first { $0 != id } ?? ids[..<at].last
+        }
         trashedIds.insert(id)
         selectedAssetIds.remove(id)
         notice = Notice("Moved to the trash.", undoTrashOf: id)
@@ -71,7 +73,11 @@ extension BrowseState {
         do {
             try await client.restoreAsset(id: id)
         } catch {
-            notice = Notice("Couldn't undo: \(APIError.said(error))", undoTrashOf: id, isProblem: true)
+            // The server's 409s (another clip is there now, its library is in
+            // the trash) stay so however often it's tried.
+            var again = true
+            if case APIError.serverError(409, _) = error { again = false }
+            notice = Notice("Couldn't undo: \(APIError.said(error))", undoTrashOf: again ? id : nil, isProblem: true)
             return
         }
         trashedIds.remove(id)
