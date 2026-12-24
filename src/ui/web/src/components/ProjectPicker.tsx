@@ -1,10 +1,11 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   listProjects,
   createProject,
   addAssetsToProject,
 } from "../api/client";
+import { useFocusBack } from "../lib/useFocusBack";
 
 interface ProjectPickerProps {
   assetIds: string[];
@@ -19,6 +20,15 @@ export function ProjectPicker({ assetIds, onClose, onDone }: ProjectPickerProps)
   const [showCreate, setShowCreate] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [error, setError] = useState("");
+
+  useFocusBack();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const { data: projects } = useQuery({
     queryKey: ["projects"],
@@ -77,12 +87,15 @@ export function ProjectPicker({ assetIds, onClose, onDone }: ProjectPickerProps)
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="project-picker-title"
         className="flex w-full max-w-sm flex-col rounded-xl bg-gray-900 shadow-2xl"
         style={{ maxHeight: "70vh" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="border-b border-gray-800 px-4 py-3">
-          <h2 className="text-sm font-semibold text-gray-100">
+          <h2 id="project-picker-title" className="text-sm font-semibold text-gray-100">
             Add {assetIds.length} {assetIds.length === 1 ? "item" : "items"} to project
           </h2>
         </div>
