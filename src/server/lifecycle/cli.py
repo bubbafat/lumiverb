@@ -219,8 +219,9 @@ def server_children(env: dict[str, str], *, migrated: threading.Event | None = N
     api = Child(
         "api",
         # No line per request (over half the log, every thumbnail): nginx
-        # answers the web, and the API logs what goes wrong.
-        [python, "-m", "uvicorn", "src.server.api.main:app", "--no-access-log",
+        # answers the web, and the API logs what goes wrong. A slow worker has
+        # 30 s to answer before it's replaced, as Linux's (api/__main__.py).
+        [python, "-m", "uvicorn", "src.server.api.main:app", "--no-access-log", "--timeout-worker-healthcheck", "30",
          "--host", env.get("API_LISTEN_HOST") or "127.0.0.1",
          "--port", env.get("API_PORT") or DEFAULT_API_PORT,
          "--workers", env.get("LUMIVERB_API_WORKERS") or DEFAULT_API_WORKERS],

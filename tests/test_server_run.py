@@ -37,6 +37,7 @@ def test_the_children_are_linux_s_units(tmp_path):
     api, scheduler, plugins = cli.server_children(env, python="/py", cwd=tmp_path)
 
     assert api.argv == ["/py", "-m", "uvicorn", "src.server.api.main:app", "--no-access-log",
+                        "--timeout-worker-healthcheck", "30",
                         "--host", "0.0.0.0", "--port", "8100", "--workers", "2"]
     assert api.env["TMPDIR"] == str(tmp_path / "tmp") and api.empty_first == tmp_path / "tmp"
     assert (api.restart_after, api.stop_within, api.term_main_only) == (5, 90, False)
