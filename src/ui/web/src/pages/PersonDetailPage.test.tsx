@@ -42,6 +42,7 @@ beforeEach(() => {
       return new Response(JSON.stringify({ person_id: "per_1", display_name: "Ada", face_count: 2 }));
     }
     if (path === "/people/per_1/faces") return new Response(JSON.stringify({ items: faces, next_cursor: null }));
+    if (path.startsWith("/assets/")) return new Response(JSON.stringify({ asset_id: path.slice(8), rel_path: "", media_type: "image" }));
     if (path === "/me") return new Response(JSON.stringify({ email: "e@x.y", role }));
     return new Response("{}", { status: 404 });
   });
@@ -54,10 +55,10 @@ afterEach(() => {
   role = "viewer";
 });
 
-function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), at = "/people/per_1") {
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/people/per_1"]}>
+      <MemoryRouter initialEntries={[at]}>
         <Routes>
           <Route path="/people/:personId" element={<PersonDetailPage />} />
         </Routes>
@@ -79,6 +80,7 @@ describe("PersonDetailPage", () => {
   it("opens a video where they're shown, or at the moment picked", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Play party.mov" }));
+    await screen.findByTestId("lightbox");
     expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_video", media_type: "video", startAt: 8 });
     fireEvent.click(screen.getByRole("button", { name: "1:35" }));
     expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_video", media_type: "video", startAt: 95 });
@@ -107,9 +109,17 @@ describe("PersonDetailPage", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("opens a video from its link where they're first shown", async () => {
+    renderPage(undefined, "/people/per_1?asset=ast_video");
+    await screen.findByRole("button", { name: "Play party.mov" });
+    await screen.findByTestId("lightbox");
+    await waitFor(() => expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_video", media_type: "video", startAt: 8 }));
+  });
+
   it("opens a photo as a photo", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Open beach.jpg" }));
+    await screen.findByTestId("lightbox");
     expect(opened[opened.length - 1]).toEqual({ asset_id: "ast_photo", media_type: "image", startAt: undefined });
   });
 });
@@ -143,6 +153,7 @@ describe("PersonDetailPage's lightbox, with more photos than one page", () => {
   it("asks for the next page on Next past the last photo loaded, and stays open until it's in", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Play party.mov" }));
+    await screen.findByTestId("lightbox");
     expect(shown.props?.hasMore).toBe(true);
     act(() => shown.props!.onNavigate(2)); // Next on the last of the two loaded
     expect(screen.getByTestId("lightbox")).toBeTruthy();
@@ -167,6 +178,7 @@ describe("PersonDetailPage's lightbox, with more photos than one page", () => {
     });
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Open 0.jpg" }));
+    await screen.findByTestId("lightbox");
     act(() => shown.props!.onNavigate(4)); // 21 from the end
     expect(opened[opened.length - 1].asset_id).toBe("ast_4");
     await new Promise((r) => setTimeout(r, 20));
@@ -180,6 +192,7 @@ describe("PersonDetailPage's lightbox, with more photos than one page", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderPage(client);
     fireEvent.click(await screen.findByRole("button", { name: "Play party.mov" }));
+    await screen.findByTestId("lightbox");
     let release!: () => void;
     hold = new Promise((r) => { release = r; });
     act(() => { void client.invalidateQueries({ queryKey: ["person-faces"] }); });

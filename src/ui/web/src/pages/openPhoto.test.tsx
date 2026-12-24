@@ -10,6 +10,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import { ApiError } from "../api/client";
 import BrowsePage from "./BrowsePage";
+import PersonDetailPage from "./PersonDetailPage";
 import ProjectDetailPage from "./ProjectDetailPage";
 import PublicProjectPage from "./PublicProjectPage";
 import UnifiedBrowsePage from "./UnifiedBrowsePage";
@@ -35,6 +36,8 @@ const api = vi.hoisted(() => ({
   createSavedView: vi.fn(),
   getProject: vi.fn(),
   listProjectAssets: vi.fn(),
+  getPerson: vi.fn(),
+  listPersonFaces: vi.fn(),
 }));
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
@@ -49,6 +52,7 @@ const ALL = "/browse";
 const LIBRARY = "/libraries/lib_1/browse";
 const PROJECT = "/projects/prj_1";
 const PUBLIC_PROJECT = "/public/projects/prj_1";
+const PERSON = "/people/per_grace";
 
 function clip(name: string) {
   return {
@@ -69,11 +73,14 @@ const listing = (...names: string[]) => ({ items: names.map(clip), next_cursor: 
 const PROJECT_DETAILS = { project_id: "prj_1", name: "Boats", description: null, cover_asset_id: null, owner_user_id: "usr_1",
   visibility: "public", ownership: "own", sort_order: "manual", asset_count: 5, created_at: null, updated_at: null, status: "active" };
 
-/** What the page's list holds: a search's answer, or a project's clips (the public page asks for them itself). */
+/** What the page's list holds: a search's answer, a person's, or a project's clips (the public page asks for them itself). */
 function holds(...names: string[]) {
   api.queryAssets.mockImplementation(async () => listing(...names));
   const inProject = { items: names.map(clip), next_cursor: null, sort_order: "manual" };
   api.listProjectAssets.mockResolvedValue(inProject);
+  api.listPersonFaces.mockResolvedValue({ next_cursor: null, items: names.map((name) => ({
+    face_id: `f_${name}`, asset_id: `ast_${name}`, rel_path: `trip/${name}.jpg`, media_type: "image", frame_ms: null, seen_ms: null,
+    bounding_box: null, detection_confidence: 0.9, taken_at: null })) });
   vi.stubGlobal("fetch", vi.fn(async (url: string) =>
     new Response(JSON.stringify(url.includes("/assets") ? inProject : PROJECT_DETAILS))));
 }
@@ -91,6 +98,7 @@ class FakeResizeObserver {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
   // The public project's page scrolls in an element of its own.
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
@@ -117,6 +125,7 @@ beforeEach(() => {
   api.trashClips.mockResolvedValue({ trashed: ["ast_1"] });
   api.createSavedView.mockResolvedValue({});
   api.getProject.mockResolvedValue(PROJECT_DETAILS);
+  api.getPerson.mockResolvedValue({ person_id: "per_grace", display_name: "Grace", face_count: 5 });
   holds("1", "2", "3", "4", "5");
 });
 
@@ -154,7 +163,8 @@ async function load() {
             <Route path="/libraries/:libraryId/browse" element={<BrowsePage />} />
             <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
             <Route path="/public/projects/:projectId" element={<PublicProjectPage />} />
-            <Route path="/people/:id" element={<p>Ada's page</p>} />
+            <Route path="/people/per_ada" element={<p>Ada's page</p>} />
+            <Route path="/people/:personId" element={<PersonDetailPage />} />
             <Route path="/start" element={<p>Before Lumiverb</p>} />
             <Route path="/login" element={<p>Sign in</p>} />
           </Routes>
@@ -200,7 +210,8 @@ async function press(name: string | RegExp) {
 }
 
 const BROWSE_PAGES = [["every library's page", ALL], ["a library's page", LIBRARY]];
-const EVERY_PAGE = [...BROWSE_PAGES, ["a project's page", PROJECT], ["a public project's page", PUBLIC_PROJECT]];
+const EVERY_PAGE = [...BROWSE_PAGES, ["a project's page", PROJECT], ["a public project's page", PUBLIC_PROJECT],
+  ["a person's page", PERSON]];
 
 describe.each(EVERY_PAGE)("%s", (_, at) => {
   it("opens a photo as one Back entry: Back closes it, Forward opens it again", async () => {
@@ -493,6 +504,24 @@ describe.each([["a library's page", LIBRARY], ["a project's page", PROJECT]])("%
     await back();
     // Not in the grid: focus goes to the one first opened.
     expect([viewer(), document.activeElement]).toEqual([null, tile("2")]);
+  });
+});
+
+describe("a person's page", () => {
+  it("is what View person goes to from a photo open on it, with nothing extra to go Back through", async () => {
+    api.listFaces.mockResolvedValue({ faces: [{ face_id: "f_2", bounding_box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+      detection_confidence: 0.9, person: { person_id: "per_grace", display_name: "Grace", dismissed: false } }] });
+    await visit(PERSON);
+    await openTile("2");
+    await press("Show faces");
+    await wait(50);
+    fireEvent.click(within(viewer()!).getByText("Grace"));
+    await wait(10);
+    await press("View person");
+    await settle();
+    expect([viewer(), window.location.pathname, search()]).toEqual([null, PERSON, ""]);
+    await back();
+    expect(window.location.pathname).toBe("/start");
   });
 });
 
