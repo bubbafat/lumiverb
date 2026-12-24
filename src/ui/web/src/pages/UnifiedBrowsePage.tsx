@@ -785,41 +785,18 @@ export default function UnifiedBrowsePage() {
           onDateClick={(day) => narrowTo("date", composeDate(day, day))}
           onAddToProject={canEdit && !demo ? (assetId) => setPickerAssetIds([assetId]) : undefined}
           onArchive={canEditClips ? (assetId) => {
-            leaveViewer();
+            openPhoto.close();
             void clipActions.archive([assetId]);
           } : undefined}
           onTrash={canEditClips ? (assetId) => {
-            leaveViewer();
+            openPhoto.close();
             clipActions.trash([assetId]);
           } : undefined}
           rating={ratingsMap[openPhoto.photo.asset_id]}
           onRatingChange={demo || !ratingsMap[openPhoto.photo.asset_id] ? undefined : handleRatingChange}
           onTagClick={(tag) => narrowTo("tag", tag)}
-          onFilterClick={(params) => {
-            leaveViewer();
-            // Translate old-style lightbox params to filter algebra types
-            if (params.camera_make) narrowTo("camera_make", params.camera_make);
-            if (params.camera_model) narrowTo("camera_model", params.camera_model);
-            if (params.lens_model) narrowTo("lens", params.lens_model);
-            if (params.iso_min || params.iso_max) {
-              const v = params.iso_min === params.iso_max ? params.iso_min : `${params.iso_min ?? ""}-${params.iso_max ?? ""}`;
-              narrowTo("iso", v);
-            }
-            if (params.aperture_min || params.aperture_max) {
-              const v = params.aperture_min === params.aperture_max ? params.aperture_min : `${params.aperture_min ?? ""}-${params.aperture_max ?? ""}`;
-              narrowTo("aperture", v);
-            }
-            if (params.exposure_min_us || params.exposure_max_us) {
-              const v = params.exposure_min_us === params.exposure_max_us ? params.exposure_min_us : `${params.exposure_min_us ?? ""}-${params.exposure_max_us ?? ""}`;
-              narrowTo("exposure", v);
-            }
-            if (params.focal_length_min || params.focal_length_max) {
-              const v = params.focal_length_min === params.focal_length_max ? params.focal_length_min : `${params.focal_length_min ?? ""}-${params.focal_length_max ?? ""}`;
-              narrowTo("focal_length", v);
-            }
-            if (params.has_exposure) narrowTo("has_exposure", params.has_exposure === "true" ? "yes" : "no");
-            if (params.has_gps) narrowTo("has_gps", params.has_gps === "true" ? "yes" : "no");
-            if (params.media_type) narrowTo("media", params.media_type);
+          onFilterClick={(filters) => {
+            for (const [type, value] of Object.entries(filters)) narrowTo(type, value);
           }}
           onNearbyClick={(lat, lon) => narrowTo("near", composeNear(String(lat), String(lon), "1"))}
         />

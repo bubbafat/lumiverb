@@ -67,8 +67,9 @@ interface OpenPhotoOptions extends Through {
  *
  * - Opening adds a Back entry, marked as opened from here. Stepping to another photo replaces it, so one Back always
  *   closes the viewer.
- * - × and Escape go Back over that entry. A photo opened by its link has no page behind it: they stay on this one.
- * - Leaving by a click (a tag, a date, the trash) replaces the entry (LEAVING).
+ * - × and Escape, and archiving or trashing it, go Back over that entry. A photo opened by its link has no page
+ *   behind it: they stay on this one.
+ * - Leaving by a click that narrows the page (a tag, a date) replaces the entry (LEAVING).
  */
 export function useOpenPhoto({
   address: [searchParams, setSearchParams], photos, hasMore, gridEl, fromBest = false, ready = true, say, ...through
@@ -151,14 +152,14 @@ export function useOpenPhoto({
     waiting.current = { id: asset.asset_id, timer };
   }, [write]);
 
-  /** Out of the viewer by a click that changes the page: see LEAVING. */
+  /** Out of the viewer by a click that narrows the page: see LEAVING. */
   const leave = useCallback(() => {
     stopWaiting();
     wanted.current = null;
     write(null, LEAVING);
   }, [stopWaiting, write]);
 
-  /** × and Escape. */
+  /** ×, Escape, and a photo that's no longer here. */
   const close = useCallback(() => {
     if (wanted.current === null) return;
     if (photoOpenedHere(latest.current.state)) {
@@ -178,19 +179,20 @@ export function useOpenPhoto({
   useEffect(() => {
     if (gone) {
       say("That photo isn't available.");
-      leave();
+      close();
     } else if (unopened !== null) {
       // Its address stays: a reload, or the network coming back, tries again.
       say(`Couldn't open the photo: ${unopened}`);
     }
-  }, [id, gone, unopened, say, leave]);
+  }, [id, gone, unopened, say, close]);
 
   // Closed, however it was: focus goes to the photo's tile, for the keyboard and VoiceOver to carry on from. The grid
   // keeps only the rows near the screen, so it may be the one first opened, or the grid itself.
   const seen = useRef<{ first: string; last: string } | null>(null);
+  const shown = photo !== null;
   useEffect(() => {
     if (id !== null) {
-      seen.current = { first: seen.current?.first ?? id, last: id };
+      if (shown) seen.current = { first: seen.current?.first ?? id, last: id };
       return;
     }
     if (seen.current === null) return;
@@ -202,7 +204,7 @@ export function useOpenPhoto({
       return its[fromBest ? 0 : its.length - 1];
     };
     (tileOf(last) ?? tileOf(first) ?? gridEl)?.focus({ preventScroll: true });
-  }, [id, gridEl, fromBest]);
+  }, [id, shown, gridEl, fromBest]);
 
   // Not in what's loaded (a link, a similar photo): shown alone until it is.
   const listed = index >= 0;

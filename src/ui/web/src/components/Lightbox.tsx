@@ -39,7 +39,8 @@ interface LightboxProps {
   onSimilarClick?: (asset: AssetPageItem, startAt?: number) => void;
   onDateClick?: (dateStr: string) => void;
   onNearbyClick?: (lat: number, lon: number) => void;
-  onFilterClick?: (params: Record<string, string>) => void;
+  /** The page's filters by type (lib/queryFilter), each with the value to narrow to. */
+  onFilterClick?: (filters: Record<string, string>) => void;
   onPathClick?: (path: string) => void;
   onAddToProject?: (assetId: string) => void;
   /** Archive this clip (out of sight, kept forever). Left out for people who can't. */
@@ -294,13 +295,14 @@ function MetadataSkeleton() {
 
 function FilterLink({
   children,
-  params,
+  filters,
   onFilterClick,
   title,
 }: {
   children: React.ReactNode;
-  params: Record<string, string>;
-  onFilterClick?: (params: Record<string, string>) => void;
+  filters: Record<string, string>;
+  /** The page's filters by type (lib/queryFilter), each with the value to narrow to. */
+  onFilterClick?: (filters: Record<string, string>) => void;
   title?: string;
 }) {
   if (!onFilterClick) {
@@ -309,7 +311,7 @@ function FilterLink({
   return (
     <button
       type="button"
-      onClick={() => onFilterClick(params)}
+      onClick={() => onFilterClick(filters)}
       title={title ?? "Filter by this value"}
       className="text-gray-300 hover:text-indigo-400 hover:underline transition-colors text-left"
     >
@@ -657,9 +659,9 @@ export function Lightbox({
     return peopleData?.items ?? [];
   })();
 
-  // Tagging the highlighted face moves on after a moment, unless the viewer was closed first.
+  // Tagging the highlighted face moves on after a moment, unless the person did first.
   const movingOn = useRef<number>();
-  useEffect(() => () => clearTimeout(movingOn.current), []);
+  useEffect(() => () => clearTimeout(movingOn.current), [asset.asset_id]);
 
   const assignMutation = useMutation({
     mutationFn: (opts: { faceId: string } & ({ personId: string } | { newPersonName: string })) => {
@@ -1649,7 +1651,7 @@ export function Lightbox({
                           <dt className="w-2/5 text-xs text-gray-500">Camera</dt>
                           <dd className="w-3/5 text-sm">
                             <FilterLink
-                              params={{
+                              filters={{
                                 ...(detail.camera_make
                                   ? { camera_make: detail.camera_make }
                                   : {}),
@@ -1672,7 +1674,7 @@ export function Lightbox({
                         <dt className="w-2/5 text-xs text-gray-500">Lens</dt>
                         <dd className="w-3/5 text-sm">
                           <FilterLink
-                            params={{ lens_model: detail.lens_model }}
+                            filters={{ lens: detail.lens_model }}
                             onFilterClick={onFilterClick}
                             title="Filter by this lens"
                           >
@@ -1693,20 +1695,11 @@ export function Lightbox({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const p: Record<string, string> = {};
-                                    if (detail.exposure_time_us != null) {
-                                      p.exposure_min_us = String(detail.exposure_time_us);
-                                      p.exposure_max_us = String(detail.exposure_time_us);
-                                    }
-                                    if (detail.iso != null) {
-                                      p.iso_min = String(detail.iso);
-                                      p.iso_max = String(detail.iso);
-                                    }
-                                    if (detail.aperture != null) {
-                                      p.aperture_min = String(detail.aperture);
-                                      p.aperture_max = String(detail.aperture);
-                                    }
-                                    onFilterClick(p);
+                                    const filters: Record<string, string> = {};
+                                    if (detail.exposure_time_us != null) filters.exposure = String(detail.exposure_time_us);
+                                    if (detail.iso != null) filters.iso = String(detail.iso);
+                                    if (detail.aperture != null) filters.aperture = String(detail.aperture);
+                                    onFilterClick(filters);
                                   }}
                                   title="Filter by all exposure settings"
                                   className="text-gray-500 hover:text-indigo-400 transition-colors text-xs mr-0.5"
@@ -1716,10 +1709,7 @@ export function Lightbox({
                               ) : null}
                               {detail.exposure_time_us != null && (
                                 <FilterLink
-                                  params={{
-                                    exposure_min_us: String(detail.exposure_time_us),
-                                    exposure_max_us: String(detail.exposure_time_us),
-                                  }}
+                                  filters={{ exposure: String(detail.exposure_time_us) }}
                                   onFilterClick={onFilterClick}
                                   title="Filter by this shutter speed"
                                 >
@@ -1728,10 +1718,7 @@ export function Lightbox({
                               )}
                               {detail.aperture != null && (
                                 <FilterLink
-                                  params={{
-                                    aperture_min: String(detail.aperture),
-                                    aperture_max: String(detail.aperture),
-                                  }}
+                                  filters={{ aperture: String(detail.aperture) }}
                                   onFilterClick={onFilterClick}
                                   title="Filter by this aperture"
                                 >
@@ -1740,10 +1727,7 @@ export function Lightbox({
                               )}
                               {detail.iso != null && (
                                 <FilterLink
-                                  params={{
-                                    iso_min: String(detail.iso),
-                                    iso_max: String(detail.iso),
-                                  }}
+                                  filters={{ iso: String(detail.iso) }}
                                   onFilterClick={onFilterClick}
                                   title="Filter by this ISO"
                                 >
@@ -1753,7 +1737,7 @@ export function Lightbox({
                             </span>
                           ) : (
                             <FilterLink
-                              params={{ has_exposure: "false" }}
+                              filters={{ has_exposure: "no" }}
                               onFilterClick={onFilterClick}
                               title="Find images with no exposure data"
                             >
@@ -1771,10 +1755,7 @@ export function Lightbox({
                           </dt>
                           <dd className="w-3/5 text-sm">
                             <FilterLink
-                              params={{
-                                focal_length_min: String(detail.focal_length),
-                                focal_length_max: String(detail.focal_length),
-                              }}
+                              filters={{ focal_length: String(detail.focal_length) }}
                               onFilterClick={onFilterClick}
                               title="Filter by this focal length"
                             >

@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   listFaces: vi.fn(),
   findSimilar: vi.fn(),
   archiveClips: vi.fn(),
+  trashClips: vi.fn(),
   createSavedView: vi.fn(),
 }));
 vi.mock("../api/client", async (importOriginal) => ({
@@ -54,7 +55,8 @@ function clip(name: string) {
 }
 const details = (id: string) => ({
   ...clip(id.replace("ast_", "")), proxy_key: null, thumbnail_key: null, video_preview_key: null, ai_tags: ["boat"],
-  ai_description: null, camera_make: "Sony", camera_model: "A7", corrected: [], video_facet: null, note: null,
+  ai_description: null, camera_make: "Sony", camera_model: "A7", lens_model: "FE 35mm", focal_length: 35,
+  focal_length_35mm: null, iso: 200, aperture: 2.8, exposure_time_us: 4000, corrected: [], video_facet: null, note: null,
 });
 const listing = (...names: string[]) => ({ items: names.map(clip), next_cursor: null, total_estimate: names.length, best: null });
 
@@ -92,6 +94,7 @@ beforeEach(() => {
   api.findSimilar.mockResolvedValue({ embedding_available: true,
     hits: [{ asset_id: "ast_like", rel_path: "trip/like.jpg", distance: 0.1, media_type: "image" }] });
   api.archiveClips.mockResolvedValue({ archived: ["ast_1"] });
+  api.trashClips.mockResolvedValue({ trashed: ["ast_1"] });
   api.createSavedView.mockResolvedValue({});
 });
 
@@ -271,6 +274,7 @@ describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%
     expect(screen.getByRole("alert").textContent).toContain("That photo isn't available.");
     expect([viewer(), search(), added()]).toEqual([null, "?f=media:image", 0]);
     expect(api.getAsset).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(document.body);  // nothing was closed, so the focus stays where it was
   });
 
   it("keeps a linked photo's address when the server can't be reached, and says so", async () => {
@@ -288,7 +292,10 @@ describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%
     api.getAsset.mockRejectedValue(new ApiError(404, "Asset not found"));
     await wait(10_100);
     expect(screen.getByRole("alert").textContent).toContain("That photo isn't available.");
+    await settle();
     expect([viewer(), search()]).toEqual([null, ""]);
+    await back();
+    expect(window.location.pathname).toBe("/start");
   });
 
   it("keeps showing a photo that a refresh takes out of the grid", async () => {
@@ -320,7 +327,13 @@ describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%
     expect([viewer(), search(), window.location.pathname]).toEqual([null, "", at]);
   });
 
-  it.each([["a tag", "boat", "?f=tag:boat"], ["the date", /2026/, "?f=date:2026-04-09,2026-04-09"]])(
+  it.each([
+    ["a tag", "boat", "?f=tag:boat"], ["the date", /2026/, "?f=date:2026-04-09,2026-04-09"],
+    ["the lens", "FE 35mm", "?f=lens:FE+35mm"], ["the focal length", /^35mm/, "?f=focal_length:35"],
+    ["the ISO", "ISO 200", "?f=iso:200"], ["the aperture", "f/2.8", "?f=aperture:2.8"],
+    ["the shutter speed", "1/250", "?f=exposure:4000"],
+    ["all exposure settings", "▸", "?f=exposure:4000&f=iso:200&f=aperture:2.8"],
+  ])(
     "does the same for %s", async (_what, name, then) => {
       await visit(at);
       await openTile("2");
@@ -329,17 +342,19 @@ describe.each([["every library's page", ALL], ["a library's page", LIBRARY]])("%
       expect([viewer(), search(), added()]).toEqual([null, then, 1]);
     });
 
-  it("can't come back to an archived photo with Forward", async () => {
-    await visit(at);
-    await openTile("1");
-    await press("Archive");
-    await settle();
-    expect(api.archiveClips).toHaveBeenCalledWith({ asset_ids: ["ast_1"] });
-    expect([viewer(), search()]).toEqual([null, ""]);
-    await back();
-    await travel(1);
-    expect([viewer(), window.location.pathname]).toEqual([null, at]);
-  });
+  it.each([["Archive", api.archiveClips], ["Move to trash", api.trashClips]])(
+    "leaves nothing extra to go Back through after %s", async (button, sent) => {
+      await visit(at);
+      for (const name of ["1", "2"]) {
+        await openTile(name);
+        await press(button);
+        await settle();
+        expect([viewer(), window.location.pathname, search()]).toEqual([null, at, ""]);
+      }
+      expect(sent).toHaveBeenCalledTimes(2);
+      await back();
+      expect(window.location.pathname).toBe("/start");
+    });
 
   it("writes the address a few times a second at most while an arrow key is held, ending on the photo shown", async () => {
     api.queryAssets.mockImplementation(async () => listing(...Array.from({ length: 200 }, (_n, i) => String(i + 1))));
