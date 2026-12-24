@@ -1,4 +1,4 @@
-import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
+import { useMemo, useState, useCallback, useLayoutEffect } from "react";
 import { useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -9,6 +9,7 @@ import type { AssetPageItem } from "../api/types";
 import { apiPath } from "../api/paths";
 import { cameFromQuery } from "../lib/cameFrom";
 import { groupProjectAssets } from "../lib/groupByDate";
+import { useLoadMore } from "../lib/useLoadMore";
 import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import type { VirtualRowKind } from "../lib/virtualRows";
 import { usePageTitle } from "../lib/pageTitle";
@@ -82,22 +83,21 @@ export default function PublicProjectPage() {
     enabled: !!projectId,
   });
 
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isLoading: isAssetsLoading,
-    isError: isAssetsError,
-    error: assetsError,
-    refetch: refetchAssets,
-  } = useInfiniteQuery({
+  const clipsQuery = useInfiniteQuery({
     queryKey: ["public-project-assets", projectId],
     queryFn: ({ pageParam }) => fetchPublicAssets(projectId!, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
     enabled: !!projectId,
   });
+  const {
+    data,
+    hasNextPage,
+    isLoading: isAssetsLoading,
+    isError: isAssetsError,
+    error: assetsError,
+    refetch: refetchAssets,
+  } = clipsQuery;
 
   // Adapt public assets to AssetPageItem shape for reuse of grid components
   const orderedAssets: AssetPageItem[] = useMemo(() => {
@@ -172,24 +172,7 @@ export default function PublicProjectPage() {
     gap: ROW_GAP,
   });
 
-  // Infinite scroll
-  const hasNextPageRef = useRef(hasNextPage);
-  const isFetchingNextPageRef = useRef(isFetchingNextPage);
-  hasNextPageRef.current = hasNextPage;
-  isFetchingNextPageRef.current = isFetchingNextPage;
-
-  useEffect(() => {
-    const el = scrollEl;
-    if (!el) return;
-    const handleScroll = () => {
-      const { scrollHeight, scrollTop, clientHeight } = el;
-      if (scrollHeight - scrollTop - clientHeight < 400 && hasNextPageRef.current && !isFetchingNextPageRef.current) {
-        fetchNextPage();
-      }
-    };
-    el.addEventListener("scroll", handleScroll, { passive: true });
-    return () => el.removeEventListener("scroll", handleScroll);
-  }, [scrollEl, fetchNextPage]);
+  const loadMore = useLoadMore(scrollEl, clipsQuery, rowVirtualizer.getTotalSize());
 
   const handleAssetClick = useCallback((asset: AssetPageItem) => {
     setLightboxAsset(asset);
@@ -199,11 +182,9 @@ export default function PublicProjectPage() {
     (index: number) => {
       const asset = shownAssets[index];
       if (asset) setLightboxAsset(asset);
-      if (hasNextPage && !isFetchingNextPage && index >= shownAssets.length - 20) {
-        fetchNextPage();
-      }
+      if (index >= shownAssets.length - 20) loadMore();
     },
-    [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
+    [shownAssets, loadMore],
   );
 
   usePageTitle(project?.name);

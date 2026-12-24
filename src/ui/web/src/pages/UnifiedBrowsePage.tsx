@@ -1,6 +1,7 @@
-import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
+import { useMemo, useRef, useEffect, useState, useCallback } from "react";
 import { useLocation } from "react-router-dom";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
+import { useLoadMore } from "../lib/useLoadMore";
 import { LEAVING, useOpenPhoto, withoutPhoto } from "../lib/useOpenPhoto";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -28,6 +29,7 @@ import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem, BrowseItem } from "../api/types";
 import { HeartButton, StarPicker, ColorPicker } from "../components/RatingControls";
 import { useScrollContainer } from "../context/ScrollContainerContext";
+import { mediaCount } from "../lib/format";
 import { groupAssetsByDate } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
 import { BEST_FIRST, BEST_MORE, searchRows, type GridLayout } from "../lib/bestMatches";
@@ -89,8 +91,6 @@ export default function UnifiedBrowsePage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const parentEl = useScrollContainer();
-  const isFetchingNextPageRef = useRef(false);
-  const hasNextPageRef = useRef(false);
   const [containerWidth, setContainerWidth] = useState(0);
   // The grid's own box, not the scroll container: the page pads the grid,
   // so the scroll container is wider than the rows can be. State, not a
@@ -98,6 +98,8 @@ export default function UnifiedBrowsePage() {
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
   // Opened from a search's best matches: the lightbox steps through them, else through the days.
   const [lightboxFromBest, setLightboxFromBest] = useState(false);
+  // A similar video opened at the scene it was found by (seconds); only while that clip is shown.
+  const [similarStart, setSimilarStart] = useState<{ assetId: string; startAt: number } | null>(null);
   const [zoomLevel, setZoomLevel] = useLocalStorage("lv_grid_zoom", 2);
   const [showSaveModal, setShowSaveModal] = useState(false);
 
@@ -304,13 +306,6 @@ export default function UnifiedBrowsePage() {
   const isLoading = browseQuery.isLoading;
   const isFetchingNextPage = browseQuery.isFetchingNextPage;
   const hasNextPage = browseQuery.hasNextPage;
-  const fetchNextPage = browseQuery.fetchNextPage;
-
-  // Stable ref for scroll handler — avoids re-attaching listener on every data update
-  // A next page waits for a refresh in flight instead of cancelling it (the
-  // default), which would keep the old pages and lose the refresh.
-  const fetchNextPageRef = useRef(fetchNextPage);
-  fetchNextPageRef.current = () => fetchNextPage({ cancelRefetch: false });
 
   const browseCount = flatAssets.length;
 
@@ -451,29 +446,7 @@ export default function UnifiedBrowsePage() {
     return () => ro.disconnect();
   }, [gridEl]);
 
-  useLayoutEffect(() => {
-    isFetchingNextPageRef.current = isFetchingNextPage;
-  }, [isFetchingNextPage]);
-
-  useLayoutEffect(() => {
-    hasNextPageRef.current = hasNextPage;
-  }, [hasNextPage]);
-
-  useEffect(() => {
-    if (!parentEl) return;
-    const onScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = parentEl;
-      if (
-        scrollHeight - scrollTop - clientHeight < 400 &&
-        hasNextPageRef.current &&
-        !isFetchingNextPageRef.current
-      ) {
-        fetchNextPageRef.current();
-      }
-    };
-    parentEl.addEventListener("scroll", onScroll);
-    return () => parentEl.removeEventListener("scroll", onScroll);
-  }, [parentEl]);
+  const loadMore = useLoadMore(parentEl, browseQuery, rowVirtualizer.getTotalSize());
 
   const handleAssetClick = useCallback((asset: AssetPageItem, fromBest = false) => {
     setLightboxFromBest(fromBest);
@@ -484,11 +457,9 @@ export default function UnifiedBrowsePage() {
     (index: number) => {
       const asset = lightboxAssets[index];
       if (asset) stepInViewer(asset);
-      if (!lightboxFromBest && hasNextPage && !isFetchingNextPage && index >= lightboxAssets.length - 20) {
-        fetchNextPageRef.current();
-      }
+      if (!lightboxFromBest && index >= lightboxAssets.length - 20) loadMore();
     },
-    [lightboxAssets, stepInViewer, lightboxFromBest, hasNextPage, isFetchingNextPage],
+    [lightboxAssets, stepInViewer, lightboxFromBest, loadMore],
   );
 
   // A click in the viewer that narrows the page: out of the viewer, in the same change of the address.
@@ -557,7 +528,7 @@ export default function UnifiedBrowsePage() {
       {/* Status line */}
       {!isLoading && browseCount > 0 && (
         <p className="text-xs text-gray-500">
-          {browseCount.toLocaleString()} photo{browseCount === 1 ? "" : "s"}
+          {mediaCount(browseCount, filters.find((f) => f.type === "media")?.value, null, hasNextPage)}
         </p>
       )}
 
@@ -798,6 +769,11 @@ export default function UnifiedBrowsePage() {
           onFilterClick={(filters) => {
             for (const [type, value] of Object.entries(filters)) narrowTo(type, value);
           }}
+          onSimilarClick={(similarAsset, startAt) => {
+            setSimilarStart(startAt != null ? { assetId: similarAsset.asset_id, startAt } : null);
+            stepInViewer(similarAsset);
+          }}
+          startAt={similarStart?.assetId === openPhoto.photo.asset_id ? similarStart.startAt : undefined}
           onNearbyClick={(lat, lon) => narrowTo("near", composeNear(String(lat), String(lon), "1"))}
         />
       )}

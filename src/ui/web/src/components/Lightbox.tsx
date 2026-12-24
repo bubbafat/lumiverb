@@ -518,15 +518,18 @@ export function Lightbox({
   });
   const corrected = detail?.corrected ?? [];
 
-  const { data: similarData, isLoading: similarLoading } = useQuery({
-    queryKey: ["similar", asset.asset_id, libraryId],
+  // Similar clips are looked for in the clip's own library: the page's, else the one its details name. Not offered
+  // where the page can't open what's found.
+  const similarIn = (onSimilarClick && (libraryId ?? detail?.library_id)) || null;
+  const { data: similarData, isLoading: similarLoading, isError: similarFailed } = useQuery({
+    queryKey: ["similar", asset.asset_id, similarIn],
     queryFn: () =>
       findSimilar({
         assetId: asset.asset_id,
-        libraryId: libraryId ?? "",
+        libraryId: similarIn!,
         limit: 20,
       }),
-    enabled: showSimilar && !!libraryId,
+    enabled: showSimilar && similarIn !== null,
   });
 
   const isImage = !isVideo;
@@ -1909,7 +1912,7 @@ export function Lightbox({
                 </>
               )}
 
-              {libraryId && (
+              {similarIn !== null && (
                 <>
                   <hr className="border-gray-700" />
                   <button
@@ -1931,8 +1934,11 @@ export function Lightbox({
                           ))}
                         </div>
                       )}
-                      {!similarLoading &&
-                        !similarData?.embedding_available && (
+                      {similarFailed && (
+                        <p role="alert" className="text-xs text-red-400">Couldn't look for similar clips. Try again.</p>
+                      )}
+                      {similarData &&
+                        !similarData.embedding_available && (
                           <p className="text-xs text-gray-500">
                             {isVideo
                               ? "Its scenes aren't compared by their look yet."

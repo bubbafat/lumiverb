@@ -1,6 +1,7 @@
-import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
+import { useMemo, useRef, useEffect, useState, useCallback } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
+import { useLoadMore } from "../lib/useLoadMore";
 import { LEAVING, useOpenPhoto, withoutPhoto } from "../lib/useOpenPhoto";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -98,8 +99,6 @@ export default function BrowsePage() {
   const { libraryId } = useParams<{ libraryId: string }>();
   const [searchParams, setSearchParams] = useSearchParamsBatched();
   const parentEl = useScrollContainer();
-  const isFetchingNextPageRef = useRef(false);
-  const hasNextPageRef = useRef(false);
   const [containerWidth, setContainerWidth] = useState(0);
   // The grid's own box, not the scroll container: the page pads the grid,
   // so the scroll container is wider than the rows can be. State, not a
@@ -394,15 +393,8 @@ export default function BrowsePage() {
   const isLoading = browseQuery.isLoading;
   const isFetchingNextPage = browseQuery.isFetchingNextPage;
   const hasNextPage = browseQuery.hasNextPage ?? false;
-  const fetchNextPage = browseQuery.fetchNextPage;
   const error = browseQuery.error;
   const isError = browseQuery.isError;
-
-  // Stable ref for scroll/pagination handlers
-  // A next page waits for a refresh in flight instead of cancelling it (the
-  // default), which would keep the old pages and lose the refresh.
-  const fetchNextPageRef = useRef(fetchNextPage);
-  fetchNextPageRef.current = () => fetchNextPage({ cancelRefetch: false });
 
   const browseCount = useMemo(() => {
     return browseQuery.data?.pages.flatMap((p) => p?.items ?? []).length ?? 0;
@@ -579,29 +571,7 @@ export default function BrowsePage() {
     return () => ro.disconnect();
   }, [gridEl]);
 
-  useLayoutEffect(() => {
-    isFetchingNextPageRef.current = isFetchingNextPage;
-  }, [isFetchingNextPage]);
-
-  useLayoutEffect(() => {
-    hasNextPageRef.current = hasNextPage;
-  }, [hasNextPage]);
-
-  useEffect(() => {
-    if (!parentEl) return;
-    const onScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = parentEl;
-      if (
-        scrollHeight - scrollTop - clientHeight < 400 &&
-        hasNextPageRef.current &&
-        !isFetchingNextPageRef.current
-      ) {
-        fetchNextPageRef.current();
-      }
-    };
-    parentEl.addEventListener("scroll", onScroll);
-    return () => parentEl.removeEventListener("scroll", onScroll);
-  }, [parentEl]);
+  const loadMore = useLoadMore(parentEl, browseQuery, rowVirtualizer.getTotalSize());
 
   const handleAssetClick = useCallback((asset: AssetPageItem, fromBest = false) => {
     setLightboxFromBest(fromBest);
@@ -612,11 +582,9 @@ export default function BrowsePage() {
     (index: number) => {
       const asset = lightboxAssets[index];
       if (asset) stepInViewer(asset);
-      if (!lightboxFromBest && hasNextPage && !isFetchingNextPage && index >= lightboxAssets.length - 20) {
-        fetchNextPageRef.current();
-      }
+      if (!lightboxFromBest && index >= lightboxAssets.length - 20) loadMore();
     },
-    [lightboxAssets, stepInViewer, lightboxFromBest, hasNextPage, isFetchingNextPage],
+    [lightboxAssets, stepInViewer, lightboxFromBest, loadMore],
   );
 
   // A click in the viewer that narrows the page: out of the viewer, in the same change of the address.
@@ -821,7 +789,7 @@ export default function BrowsePage() {
       {/* Toolbar: status line */}
       {!isLoading && browseCount > 0 && (
         <p className="text-xs text-gray-500">
-          {mediaCount(browseCount, mediaFilter, currentDirTotal)}
+          {mediaCount(browseCount, mediaFilter, currentDirTotal, hasNextPage)}
         </p>
       )}
 
@@ -943,15 +911,7 @@ export default function BrowsePage() {
                         <button
                           type="button"
                           title="Browse all photos from this date"
-                          onClick={() => {
-                            setSearchParams((prev) => {
-                              const next = new URLSearchParams(prev);
-                              next.set("date_from", vr.dateIso!);
-                              next.set("date_to", vr.dateIso!);
-                              next.delete("q");
-                              return next;
-                            });
-                          }}
+                          onClick={() => handleSetFilter("date", composeDate(vr.dateIso!, vr.dateIso!))}
                           className="p-1 text-gray-500 hover:text-indigo-400 transition-colors"
                         >
                           <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

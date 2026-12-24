@@ -24,6 +24,7 @@ import { useScrollContainer } from "../context/ScrollContainerContext";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
 import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
+import { useLoadMore } from "../lib/useLoadMore";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
@@ -109,13 +110,7 @@ export default function ProjectDetailPage() {
   const [similarStart, setSimilarStart] = useState<{ assetId: string; startAt: number } | null>(null);
 
   // Fetch project assets with infinite query
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isLoading: isAssetsLoading,
-  } = useInfiniteQuery({
+  const clipsQuery = useInfiniteQuery({
     queryKey: ["project-assets", projectId],
     queryFn: ({ pageParam }) =>
       listProjectAssets(projectId!, pageParam, PAGE_SIZE),
@@ -123,6 +118,7 @@ export default function ProjectDetailPage() {
     getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
     enabled: !!projectId,
   });
+  const { data, hasNextPage, isLoading: isAssetsLoading } = clipsQuery;
 
   // Flatten pages into ordered asset list, adapted to AssetPageItem shape
   const orderedAssets: AssetPageItem[] = useMemo(() => {
@@ -199,27 +195,7 @@ export default function ProjectDetailPage() {
     gap: ROW_GAP,
   });
 
-  // Infinite scroll trigger
-  const hasNextPageRef = useRef(hasNextPage);
-  const isFetchingNextPageRef = useRef(isFetchingNextPage);
-  hasNextPageRef.current = hasNextPage;
-  isFetchingNextPageRef.current = isFetchingNextPage;
-
-  useEffect(() => {
-    if (!parentEl) return;
-    const handleScroll = () => {
-      const { scrollHeight, scrollTop, clientHeight } = parentEl;
-      if (
-        scrollHeight - scrollTop - clientHeight < 400 &&
-        hasNextPageRef.current &&
-        !isFetchingNextPageRef.current
-      ) {
-        fetchNextPage();
-      }
-    };
-    parentEl.addEventListener("scroll", handleScroll, { passive: true });
-    return () => parentEl.removeEventListener("scroll", handleScroll);
-  }, [parentEl, fetchNextPage]);
+  const loadMore = useLoadMore(parentEl, clipsQuery, rowVirtualizer.getTotalSize());
 
   // Lightbox handlers
   const handleAssetClick = useCallback((asset: AssetPageItem) => {
@@ -234,11 +210,9 @@ export default function ProjectDetailPage() {
     (index: number) => {
       const asset = shownAssets[index];
       if (asset) setLightboxAsset(asset);
-      if (hasNextPage && !isFetchingNextPage && index >= shownAssets.length - 20) {
-        fetchNextPage();
-      }
+      if (index >= shownAssets.length - 20) loadMore();
     },
-    [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
+    [shownAssets, loadMore],
   );
 
   // The project (this page's, unless another is named), its clips and the list, as they are now: after a change, or

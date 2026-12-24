@@ -44,8 +44,11 @@ function hit(asset_id: string, rel_path: string, media_type: string, at_ms: numb
            width: null, height: null, at_ms };
 }
 
-function open(answer: SimilarityResponse, onSimilarClick = vi.fn()) {
-  vi.mocked(findSimilar).mockResolvedValue(answer);
+function open(answer: SimilarityResponse, onSimilarClick = vi.fn(), failure?: Error) {
+  vi.mocked(findSimilar).mockImplementation(async () => {
+    if (failure) throw failure;
+    return answer;
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -69,6 +72,12 @@ describe("Find similar from a video", () => {
     expect(opened).toHaveBeenLastCalledWith(expect.objectContaining({ asset_id: "ast_trip", media_type: "video" }), 42);
     fireEvent.click(screen.getByRole("button", { name: "shore.jpg" }));
     expect(opened).toHaveBeenLastCalledWith(expect.objectContaining({ asset_id: "ast_shore" }), undefined);
+  });
+
+  it("says when it couldn't ask, and not that the clip isn't ready", async () => {
+    open({ source_asset_id: "ast_walk", total: 0, embedding_available: false, hits: [] }, vi.fn(), new Error("no answer"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't look for similar clips. Try again.");
+    expect(screen.queryByText("Its scenes aren't compared by their look yet.")).toBeNull();
   });
 
   it("says when its scenes aren't compared yet", async () => {

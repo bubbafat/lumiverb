@@ -34,11 +34,12 @@ export function formatTakenAt(iso: string | null | undefined): string {
   return taken && !Number.isNaN(taken.getTime()) ? taken.toLocaleString(undefined, { timeZone: "UTC" }) : "Unknown";
 }
 
-/** "5 photos", "1 video", "3 of 10 items": what a list holds, by the media filter in force. */
-export function mediaCount(n: number, media?: string | null, ofTotal?: number | null): string {
+/** "5 photos", "1 video", "3 of 10 items": what a list holds, by the media filter in force. "100+ photos" when there are
+ * more to load and nothing says how many. */
+export function mediaCount(n: number, media?: string | null, ofTotal?: number | null, more = false): string {
   const noun = media === "image" ? "photo" : media === "video" ? "video" : "item";
-  const of = ofTotal != null ? ` of ${ofTotal.toLocaleString()}` : "";
-  return `${n.toLocaleString()}${of} ${noun}${n === 1 && ofTotal == null ? "" : "s"}`;
+  const of = ofTotal != null ? ` of ${ofTotal.toLocaleString()}` : more ? "+" : "";
+  return `${n.toLocaleString()}${of} ${noun}${n === 1 && of === "" ? "" : "s"}`;
 }
 
 /** When something in the trash is deleted for good: `days` after it went in.
