@@ -252,13 +252,18 @@ On Ubuntu:
   it until they restart; `sudo needrestart -r l` lists them and restarts nothing (without `-r l` it offers to
   restart them, Lumiverb's and PostgreSQL among them).
 - **PostgreSQL on 24.04** comes from PostgreSQL's own repository, apt.postgresql.org: Lumiverb installs PostgreSQL 18
-  and its pgvector, which 24.04 doesn't have. Automatic updates leave that repository alone unless told to, so its
-  fixes wait for an `apt upgrade` by hand, or for a line that lets them in, in
-  `/etc/apt/apt.conf.d/51lumiverb-pgdg` (its admin's call: each fix restarts the database, as Ubuntu's own does):
+  and its pgvector, which 24.04 doesn't have. Automatic updates leave that repository alone unless told to, so the
+  install tells them (and an update, on a server installed before), in `/etc/apt/apt.conf.d/51lumiverb-pgdg`:
 
   ```text
   Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org,codename=${distro_codename}-pgdg"; };
   ```
+
+  Where automatic updates are on, PostgreSQL's fixes then come with Ubuntu's, each restarting every database that came
+  from that repository for a few seconds, as Ubuntu's own do. Lumiverb's stays on 18: its packages are named by
+  version. Another app's PostgreSQL on the same machine (Ubuntu's 16, say) moves to that repository's build of it too,
+  as an `apt upgrade` would move it. To leave these fixes to an `apt upgrade` by hand, put `//` before the line; a deleted file comes back with
+  the next update. Where the repository was there before Lumiverb, nothing is written.
 - **ffmpeg and libvips** are in `universe`, and so is **libde265** on 26.04 (24.04 has it in `main`, with ordinary
   fixes). Outside ESM Apps, ffmpeg and libvips on both releases, and 26.04's libde265, have only their release builds:
   in 2026 every security fix Ubuntu published for them went to Ubuntu Pro's ESM Apps alone. Ubuntu Pro is free for

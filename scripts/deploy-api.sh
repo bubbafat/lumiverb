@@ -389,6 +389,29 @@ apt-get update -qq
 
 apt-get install -y -qq curl ca-certificates gnupg lsb-release openssl
 
+# PostgreSQL from its own repository (Ubuntu 24.04 has no 18): automatic updates leave that repository alone unless told
+# to, so PostgreSQL's security fixes would wait for someone's apt upgrade. Told where the repository is the one
+# deploy-api.sh added and the file isn't there: one an admin wrote, or turned off, stays. It turns no automatic
+# updates on by itself. Held to the same text in deploy-api.sh and update-api.sh.
+postgres_updates() {
+  local conf="$1/apt.conf.d/51lumiverb-pgdg"
+  if [[ -e "$conf" ]]; then
+    ok "PostgreSQL's fixes: as ${conf} says"
+    return 0
+  elif ! grep -qs '^deb \[signed-by=/usr/share/keyrings/postgresql.gpg\] http://apt.postgresql.org/' \
+      "$1/sources.list.d/pgdg.list"; then
+    ok "PostgreSQL's fixes: as this machine's own packages are set up"
+    return 0
+  fi
+  cat > "$conf" <<'CONF'
+// Written by Lumiverb: automatic updates install PostgreSQL's fixes too, from apt.postgresql.org. Each restarts the
+// database, as Ubuntu's own do. To stop them, put // before the next line; if this file is deleted, Lumiverb's next
+// update writes it again.
+Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org,codename=${distro_codename}-pgdg"; };
+CONF
+  ok "PostgreSQL's fixes: with this machine's automatic updates (to stop them: ${conf})"
+}
+
 # PostgreSQL: the distribution's packages when it has them, else the PGDG repo.
 if ! apt-cache show "postgresql-${PG_VERSION}-pgvector" >/dev/null 2>&1; then
   curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
@@ -396,6 +419,7 @@ if ! apt-cache show "postgresql-${PG_VERSION}-pgvector" >/dev/null 2>&1; then
     > /etc/apt/sources.list.d/pgdg.list
   apt-get update -qq
 fi
+postgres_updates /etc/apt
 
 # Create the cluster ourselves, on PG_PORT: left to itself the package
 # creates one on 5432, which may belong to something else (DaVinci
