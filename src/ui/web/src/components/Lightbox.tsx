@@ -22,6 +22,7 @@ import { basename, formatFileSize, formatDate, formatExposure, formatTakenAt } f
 import { PREVIEW, THUMBNAIL } from "../lib/names";
 import { useSideways } from "../lib/sideways";
 import { photoTitle, usePhotoTitle } from "../lib/pageTitle";
+import { useFocusBack } from "../lib/useFocusBack";
 import { photoDetail, photoOpenedHere } from "../lib/useOpenPhoto";
 
 /** How long a running slideshow says how to stop it, from its start or the mouse's last move. */
@@ -101,6 +102,14 @@ function SimilarThumbnail({
 function isTyping(): boolean {
   const el = document.activeElement as HTMLElement | null;
   return el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || !!el?.isContentEditable;
+}
+
+/**
+ * Whether Space is the focused control's own: a video plays or pauses, and a button reached with Tab is pressed. A
+ * button clicked with the mouse keeps the focus too, but Space there still means the slideshow.
+ */
+function takesSpace(el: Element | null): boolean {
+  return el instanceof HTMLVideoElement || !!el?.matches("button:focus-visible");
 }
 
 /** Why saving or deleting a note failed, said as a failed save says it (lib/saveFailure in PR 478). */
@@ -384,6 +393,10 @@ export function Lightbox({
     setMetaOpen(!sideways);
   }, [asset.asset_id, sideways]);
 
+  // The viewer takes the focus while it's open, or Enter and Space would press the tile behind it.
+  useFocusBack();
+  useEffect(() => lightboxRef.current?.focus({ preventScroll: true }), []);
+
   // Keyboard hint: show for 3s on open, reset on key use
   const resetHintTimer = useCallback(() => {
     setShowHints(true);
@@ -537,6 +550,7 @@ export function Lightbox({
 
   // Face assignment popover state
   const [assignFaceId, setAssignFaceId] = useState<string | null>(null);
+  const faceBoxRef = useRef<HTMLDivElement>(null);  // while it's on screen: hiding the faces takes it away too
   const [assignMode, setAssignMode] = useState<"pick" | "name">("pick");
   const [newPersonName, setNewPersonName] = useState("");
   // Typeahead search over the full people list for when the right
@@ -907,6 +921,14 @@ export function Lightbox({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      // The browser's own shortcuts (Cmd+F, Ctrl+1), and a box open over the viewer, which has the keys.
+      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('[aria-modal="true"]')) return;
+      if (e.isComposing) return;  // Escape there drops the half-typed word
+      if (e.key === "Escape" && faceBoxRef.current) {
+        setAssignFaceId(null);  // naming a face: only that closes
+        lightboxRef.current?.focus({ preventScroll: true });
+        return;
+      }
       if (isTyping()) return;
 
       switch (e.key) {
@@ -968,6 +990,7 @@ export function Lightbox({
           }
           break;
         case " ":
+          if (!slideshowActive && takesSpace(document.activeElement)) break;
           e.preventDefault();
           setSlideshowActive((a) => !a);
           resetHintTimer();
@@ -996,6 +1019,7 @@ export function Lightbox({
       rating,
       hasFaces,
       showFaces,
+      slideshowActive,
     ],
   );
 
@@ -1023,7 +1047,10 @@ export function Lightbox({
     <div
       ref={lightboxRef}
       data-lightbox="true"
-      className={`fixed inset-0 z-50 flex bg-black/90 ${isFullscreen ? "bg-black" : ""}`}
+      role="dialog"
+      aria-label={filename}
+      tabIndex={-1}
+      className={`fixed inset-0 z-50 flex outline-hidden bg-black/90 ${isFullscreen ? "bg-black" : ""}`}
       onMouseMove={slideshowActive ? showSlideshowHint : undefined}
     >
       {/* Slideshow progress bar */}
@@ -1205,6 +1232,7 @@ export function Lightbox({
                       {/* Face popover — assign (unidentified) or manage (identified) */}
                       {isPopoverTarget && (
                         <div
+                          ref={faceBoxRef}
                           className={`absolute z-50 w-64 max-h-[80vh] overflow-y-auto rounded-lg border border-gray-600 bg-gray-800 p-3 shadow-xl ${popoverAnchorClass}`}
                           onClick={(e) => e.stopPropagation()}
                         >
@@ -1556,6 +1584,7 @@ export function Lightbox({
                             </div>
                             {isPopoverTarget && (
                               <div
+                                ref={faceBoxRef}
                                 className="absolute left-0 top-full z-50 mt-1 w-64 max-h-[60vh] overflow-y-auto rounded-lg border border-gray-600 bg-gray-800 p-3 shadow-xl"
                                 onClick={(e) => e.stopPropagation()}
                               >

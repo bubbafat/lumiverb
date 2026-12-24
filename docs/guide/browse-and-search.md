@@ -103,10 +103,10 @@ Keys in the viewer:
 
 | Key | What it does |
 |---|---|
-| ← and → | Previous and next clip |
-| Esc | Close, or leave full screen |
+| ← and → | Previous and next clip, also while a video plays: seek with the bar under it |
+| Esc | Close, or leave full screen. With a box open over the clip (a face's name, **Add to project**), close only that |
 | Shift+F | Full screen |
-| Space | Start or stop a slideshow (3 seconds a clip; while it runs, a note at the top says Space stops it, again whenever you move the mouse) |
+| Space | Start or stop a slideshow (3 seconds a clip; while it runs, a note at the top says Space stops it, again whenever you move the mouse). Without a slideshow running: on a video you've clicked, play or pause; on a button reached with Tab, press it |
 | f | Favorite on or off |
 | 1 to 5 | Stars (the same number again clears them) |
 | 0 | Clear the stars |
