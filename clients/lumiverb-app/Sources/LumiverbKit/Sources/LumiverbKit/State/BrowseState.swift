@@ -257,6 +257,18 @@ public class BrowseState: ObservableObject {
     /// `closeLightbox()`.
     @Published public var displayedAssetIdsOverride: [String]?
 
+    /// The public project the open clip was opened from, if it was: its link
+    /// goes there (`openClipLink`). Cleared by `closeLightbox()`.
+    @Published public var publicProjectId: String?
+
+    /// The open clip's address in the web app, for Share. Nil until its
+    /// details are here, which say what library it's in.
+    public var openClipLink: URL? {
+        guard let client, let detail = assetDetail, detail.assetId == selectedAssetId else { return nil }
+        return ClipLink.url(server: client.baseURL, assetId: detail.assetId, libraryId: detail.libraryId,
+                            publicProjectId: publicProjectId)
+    }
+
     /// Parallel to ``displayedAssetIdsOverride``: the face_id to highlight
     /// on the asset at the same index in that list. Used by the cluster
     /// review so navigating left/right in the lightbox doesn't just walk
@@ -816,6 +828,7 @@ public class BrowseState: ObservableObject {
         // lightbox open from the library grid uses the normal mode list.
         displayedAssetIdsOverride = nil
         displayedFaceIdsOverride = nil
+        publicProjectId = nil
         // Clear any cluster-review face highlight so the next lightbox
         // open doesn't pop a stale popover.
         pendingHighlightFaceId = nil

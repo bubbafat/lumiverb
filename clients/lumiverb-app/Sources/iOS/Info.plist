@@ -15,8 +15,6 @@
     <string>APPL</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
-    <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>Lumiverb needs permission to save photos to your library.</string>
     <!-- A Lumiverb on a Mac at home serves other devices plain HTTP by default
          (http://<name>.local:6464): allowed for the local network only, as the
          Mac app's. HTTPS needs nothing here. -->
