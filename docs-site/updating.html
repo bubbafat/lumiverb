@@ -132,6 +132,11 @@ changes them, updates them, and restarts the services. One update runs at a time
 <p>Everything it does is shown and also written to <code>/var/log/lumiverb/update-latest.log</code>, which ends with
 <code>Result: OK</code> or <code>Result: FAILED</code>. It keeps the settings in <code>/etc/lumiverb/env</code> and any changes you made to nginx's
 site.</p>
+<p>The software Lumiverb runs on (nginx, PostgreSQL, ffmpeg, libvips) comes from the machine's package manager, and its
+fixes arrive that way, not with Lumiverb's updates. On Linux, an update ends with a warning when this machine is set
+up to miss Ubuntu's fixes for ffmpeg and libvips (Ubuntu Pro's ESM Apps off), or is waiting to restart for fixes it
+has: the server guide's &quot;The software under Lumiverb&quot; says what to do, and how to check the rest. On a Mac,
+<code>brew upgrade</code> brings them, then <code>brew services restart lumiverb</code>.</p>
 <h2 id="what-an-update-never-does-on-its-own">What an update never does on its own<a class="anchor" href="#what-an-update-never-does-on-its-own" aria-label="Link to this section">#</a></h2>
 <p>Sometimes a new version makes something better: a newer face model, a better way to write descriptions. What was
 already made the old way isn't made again on its own, since that can take days, or cost money on an AI provider

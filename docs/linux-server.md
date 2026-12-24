@@ -235,6 +235,90 @@ Caches used to live in the `lumiverb` user's home, on the root disk. They are no
 sudo rm -rf /var/lib/lumiverb/.cache/lumiverb
 ```
 
+## The software under Lumiverb
+
+Lumiverb reads every photo and video with libvips (and libde265, for an iPhone's HEIC photos), ffmpeg and exiftool,
+serves through nginx and keeps its data in PostgreSQL with pgvector. None of these is Lumiverb's own: the machine's
+package manager installs and patches them, and Lumiverb's own checks (the audit of the Python and npm packages it
+ships, and of its pinned Node) don't see them. A bug in ffmpeg or libvips is set off by a crafted file, so this
+matters most where others can add files to a library.
+
+On Ubuntu:
+
+- **nginx** is in Ubuntu's `main`: Ubuntu fixes it, and automatic updates (`unattended-upgrades`, on by default)
+  install the fixes within a day or two. So is **PostgreSQL** on 26.04. Services still holding an old library keep
+  it until they restart; `sudo needrestart -r l` lists them and restarts nothing (without `-r l` it offers to
+  restart them, Lumiverb's and PostgreSQL among them).
+- **PostgreSQL on 24.04** comes from PostgreSQL's own repository, apt.postgresql.org: Lumiverb installs PostgreSQL 18
+  and its pgvector, which 24.04 doesn't have. Automatic updates leave that repository alone unless told to, so its
+  fixes wait for an `apt upgrade` by hand, or for a line that lets them in, in
+  `/etc/apt/apt.conf.d/51lumiverb-pgdg` (its admin's call: each fix restarts the database, as Ubuntu's own does):
+
+  ```text
+  Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org,codename=${distro_codename}-pgdg"; };
+  ```
+- **ffmpeg and libvips** are in `universe`, and so is **libde265** on 26.04 (24.04 has it in `main`, with ordinary
+  fixes). Outside ESM Apps, ffmpeg and libvips on both releases, and 26.04's libde265, have only their release builds:
+  in 2026 every security fix Ubuntu published for them went to Ubuntu Pro's ESM Apps alone. Ubuntu Pro is free for
+  personal use, up to 5 machines; attaching it (`sudo pro attach TOKEN`) turns on ESM Apps, and the next automatic
+  update installs the fixed builds (their versions end in `esm…`). It means a Canonical account, a token on the
+  server, and a machine that checks in with Canonical from then on; it may also turn on ESM Infra and Livepatch.
+  Whether that suits a given install, and whether its use is personal, is its admin's call.
+- pgvector is in `universe` on 26.04, but has had ordinary updates there. Whether exiftool's fixes are ESM-only isn't
+  checked yet.
+- **Kernel and C library** fixes take effect only after a restart of the machine, which automatic updates don't do.
+Ubuntu marks one waiting in `/var/run/reboot-required` (from `update-notifier-common`, which some minimal images leave
+out).
+
+The install and every update end with up to two warnings, and say nothing when neither applies:
+
+```text
+  ⚠ ffmpeg (videos), libvips (photos) and libde265 (iPhone photos) are from Ubuntu's universe: Ubuntu's security fixes for them come through Ubuntu Pro's ESM Apps, which isn't on here (Ubuntu Pro is free for personal use, up to 5 machines): docs/linux-server.md, "The software under Lumiverb"
+  ⚠ This machine is waiting to restart: fixes to its kernel or system libraries take effect only after one (sudo reboot, when Lumiverb can be away a few minutes)
+```
+
+The first shows only on an Ubuntu LTS (the releases ESM Apps covers) where `pro` is installed, ESM Apps is off
+(attached without it or with a contract that ended, or not attached), and one of those packages is installed from
+`universe`, as apt's record of that version says (a server that doesn't process has none, and on 24.04 libde265 isn't
+named; an ESM build left after Ubuntu Pro was detached or its contract ended goes by the package's other records). It
+asks `pro` only what it knows itself (`pro api u.pro.status.is_attached.v1`, and `u.pro.status.enabled_services.v1`),
+never Canonical: `pro status` would. When it can't tell (apt's lists cleaned away, an installed build they no longer
+have, a `pro` that fails or takes over 10 seconds), it says nothing, so silence isn't proof: the commands below are.
+`scripts/system-patches.sh` prints them; it changes nothing (`pro` adds to its own log), and it never stops an install
+or an update.
+
+To check by hand:
+
+```bash
+systemctl is-enabled unattended-upgrades
+```
+
+```bash
+pro status
+```
+
+(Not attached, `pro status` asks Canonical's server which services there are.)
+
+```bash
+apt-cache policy ffmpeg libvips42t64 libde265-0
+```
+
+```bash
+ls /var/run/reboot-required
+```
+
+On a Mac, Homebrew installs all of these and never updates them by itself: they're as current as the last
+`brew upgrade`. After one, restart Lumiverb so it starts its own nginx and PostgreSQL from the new versions (it
+restarts by itself only when Lumiverb itself was upgraded):
+
+```bash
+brew upgrade
+```
+
+```bash
+brew services restart lumiverb
+```
+
 ## Going back a version
 
 If an update leaves Lumiverb broken, an earlier version can be put back. What was saved since stays, except what only the newer version could hold: stepping a database down removes what the newer version added to it, with anything saved there. The order matters: the databases are stepped down while the newer version is still installed, because only it knows how to undo its own changes. Do steps 1 to 4 in one terminal, as they share `OLD`. (Rehearsed on the test machine on 2026-12-23: v0.1.175 back to v0.1.174, which has the same database revisions, and on to v0.1.169, which doesn't.)

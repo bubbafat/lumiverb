@@ -1033,6 +1033,11 @@ echo ""
 echo "API listening on ${API_LISTEN_HOST}:${API_PORT}; people reach it at ${APP_HOST}"
 echo ""
 [[ -z "$LOW_MEMORY" ]] || { warn "$LOW_MEMORY"; echo ""; }
+# What this machine misses to keep ffmpeg, libvips and the kernel patched, if anything: never a failure. An older
+# branch's checkout (--branch) may not have the script.
+PATCHES=""
+[[ ! -f "$APP_DIR/scripts/system-patches.sh" ]] || PATCHES="$(bash "$APP_DIR/scripts/system-patches.sh" || true)"
+[[ -z "$PATCHES" ]] || { echo "$PATCHES"; echo ""; }
 echo "Next steps:"
 echo ""
 echo "  1. Create the first admin (while nobody can log in), here in this session: no screen needed"
