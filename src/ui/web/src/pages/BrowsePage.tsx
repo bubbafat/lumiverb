@@ -1,6 +1,7 @@
 import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
+import { LEAVING, useOpenPhoto, withoutPhoto } from "../lib/useOpenPhoto";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -104,7 +105,6 @@ export default function BrowsePage() {
   // so the scroll container is wider than the rows can be. State, not a
   // ref, because the grid mounts only once there are assets.
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
-  const [lightboxAsset, setLightboxAsset] = useState<AssetPageItem | null>(null);
   // Opened from a search's best matches: the lightbox steps through them, else through the days.
   const [lightboxFromBest, setLightboxFromBest] = useState(false);
   // A similar video opened at the scene it was found by (seconds); only while that clip is shown.
@@ -271,22 +271,14 @@ export default function BrowsePage() {
     setSearchParamsRef.current(new URLSearchParams());
   }, []);
 
-  function setParam(key: string, value: string | null) {
+  function setParam(key: string, value: string | null, how?: SearchWrite) {
     setSearchParamsRef.current((prev) => {
       const next = new URLSearchParams(prev);
       if (value) next.set(key, value);
       else next.delete(key);
       return next;
-    });
+    }, how);
   }
-
-  const handleLightboxDateClick = useCallback(
-    (dateStr: string) => {
-      handleSetFilter("date", composeDate(dateStr, dateStr));
-      setLightboxAsset(null);
-    },
-    [handleSetFilter],
-  );
 
   const apiKey = getApiKey();
   const isAuthenticated = Boolean(apiKey);
@@ -496,13 +488,28 @@ export default function BrowsePage() {
   const [locationAssetIds, setLocationAssetIds] = useState<string[] | null>(null);
   const [showSaveAsProject, setShowSaveAsProject] = useState(false);
 
+  // The open photo, in the address (lib/useOpenPhoto). It steps through the best matches when opened from them, else
+  // through the days.
+  const openPhoto = useOpenPhoto({
+    address: [searchParams, setSearchParams],
+    photos: lightboxFromBest ? bestItems : orderedAssets,
+    hasMore: !lightboxFromBest && !!hasNextPage,
+    gridEl,
+    fromBest: lightboxFromBest,
+    ready: canFetchAssets,
+    isPublic: isPublicMode,
+    publicLibraryId: libraryId,
+    say: clipActions.say,
+  });
+  const { photos: lightboxAssets, open: openInViewer, step: stepInViewer, leave: leaveViewer } = openPhoto;
+
   // ---------------------------------------------------------------------------
   // Ratings
   // ---------------------------------------------------------------------------
 
   // Every clip whose rating can show: the days', the best matches (the days may not have reached them yet) and the
   // open one (a similar clip can be in neither).
-  const openId = lightboxAsset?.asset_id;
+  const openId = openPhoto.photo?.asset_id;
   const ratedIds = useMemo(
     () => [...orderedAssetIds, ...bestItems.map((a) => a.asset_id), ...(openId ? [openId] : [])],
     [orderedAssetIds, bestItems, openId],
@@ -516,10 +523,11 @@ export default function BrowsePage() {
     [selection, rateSelection],
   );
 
-  // Clear selection on navigation
+  // Clear selection on navigation (opening a photo isn't one)
+  const searched = withoutPhoto(searchParams);
   useEffect(() => {
     selection.clear();
-  }, [location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.pathname, searched]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoom = ZOOM_LEVELS[zoomLevel] ?? ZOOM_LEVELS[2];
 
@@ -597,25 +605,25 @@ export default function BrowsePage() {
 
   const handleAssetClick = useCallback((asset: AssetPageItem, fromBest = false) => {
     setLightboxFromBest(fromBest);
-    setLightboxAsset(asset);
-  }, []);
+    openInViewer(asset);
+  }, [openInViewer]);
 
-  const handleLightboxClose = useCallback(() => {
-    setLightboxAsset(null);
-  }, []);
-
-  // The lightbox steps through the best matches when opened from them, else through the days.
-  const lightboxAssets = lightboxFromBest ? bestItems : orderedAssets;
   const handleLightboxNavigate = useCallback(
     (index: number) => {
       const asset = lightboxAssets[index];
-      if (asset) setLightboxAsset(asset);
+      if (asset) stepInViewer(asset);
       if (!lightboxFromBest && hasNextPage && !isFetchingNextPage && index >= lightboxAssets.length - 20) {
         fetchNextPageRef.current();
       }
     },
-    [lightboxAssets, lightboxFromBest, hasNextPage, isFetchingNextPage],
+    [lightboxAssets, stepInViewer, lightboxFromBest, hasNextPage, isFetchingNextPage],
   );
+
+  // A click in the viewer that narrows the page: out of the viewer, in the same change of the address.
+  const narrowTo = (type: string, value: string | null | undefined) => {
+    leaveViewer();
+    handleSetFilter(type, value ?? null, LEAVING);
+  };
 
   usePageTitle(library?.name);
 
@@ -877,7 +885,7 @@ export default function BrowsePage() {
           )}
         </div>
       ) : (
-        <div ref={setGridEl} style={{ width: "100%" }}>
+        <div ref={setGridEl} tabIndex={-1} className="outline-hidden" style={{ width: "100%" }}>
           <NewClipsPill count={newAbove} onClick={showNewAbove} />
           <div
             style={{
@@ -1048,66 +1056,42 @@ export default function BrowsePage() {
         </div>
       )}
 
-      {lightboxAsset && (
+      {openPhoto.photo && (
         <Lightbox
-          asset={lightboxAsset}
+          asset={openPhoto.photo}
           assets={lightboxAssets}
-          hasMore={lightboxFromBest ? false : hasNextPage}
-          onClose={handleLightboxClose}
+          hasMore={openPhoto.hasMore}
+          onClose={openPhoto.close}
           onNavigate={handleLightboxNavigate}
-          onTagClick={(tag) => {
-            setLightboxAsset(null);
-            handleSetFilter("tag", tag);
-          }}
+          onTagClick={(tag) => narrowTo("tag", tag)}
           onPathClick={(path) => {
-            setLightboxAsset(null);
-            setParam("path", path);
+            leaveViewer();
+            setParam("path", path, LEAVING);
           }}
-          onDateClick={handleLightboxDateClick}
+          onDateClick={(day) => narrowTo("date", composeDate(day, day))}
           onAddToProject={canEdit && !demo ? (assetId) => setPickerAssetIds([assetId]) : undefined}
           onArchive={canEditClips ? (assetId) => {
-            setLightboxAsset(null);
+            openPhoto.close();
             void clipActions.archive([assetId]);
           } : undefined}
           onTrash={canEditClips ? (assetId) => {
-            setLightboxAsset(null);
+            openPhoto.close();
             clipActions.trash([assetId]);
           } : undefined}
-          rating={lightboxAsset ? ratingsMap[lightboxAsset.asset_id] : undefined}
-          onRatingChange={demo || !ratingsMap[lightboxAsset.asset_id] ? undefined : handleRatingChange}
+          rating={ratingsMap[openPhoto.photo.asset_id]}
+          onRatingChange={demo || !ratingsMap[openPhoto.photo.asset_id] ? undefined : handleRatingChange}
           libraryId={libraryId}
           isPublic={isPublicMode}
           publicLibraryId={libraryId}
           onSimilarClick={(similarAsset, startAt) => {
             setSimilarStart(startAt != null ? { assetId: similarAsset.asset_id, startAt } : null);
-            setLightboxAsset(similarAsset);
+            stepInViewer(similarAsset);
           }}
-          startAt={similarStart?.assetId === lightboxAsset.asset_id ? similarStart.startAt : undefined}
-          onFilterClick={(params) => {
-            setLightboxAsset(null);
-            if (params.camera_make) handleSetFilter("camera_make", params.camera_make);
-            if (params.camera_model) handleSetFilter("camera_model", params.camera_model);
-            if (params.lens_model) handleSetFilter("lens", params.lens_model);
-            if (params.iso_min || params.iso_max) {
-              const v = params.iso_min === params.iso_max ? params.iso_min : `${params.iso_min ?? ""}-${params.iso_max ?? ""}`;
-              handleSetFilter("iso", v);
-            }
-            if (params.aperture_min || params.aperture_max) {
-              const v = params.aperture_min === params.aperture_max ? params.aperture_min : `${params.aperture_min ?? ""}-${params.aperture_max ?? ""}`;
-              handleSetFilter("aperture", v);
-            }
-            if (params.exposure_min_us || params.exposure_max_us) {
-              const v = params.exposure_min_us === params.exposure_max_us ? params.exposure_min_us : `${params.exposure_min_us ?? ""}-${params.exposure_max_us ?? ""}`;
-              handleSetFilter("exposure", v);
-            }
-            if (params.has_exposure) handleSetFilter("has_exposure", params.has_exposure === "true" ? "yes" : "no");
-            if (params.has_gps) handleSetFilter("has_gps", params.has_gps === "true" ? "yes" : "no");
-            if (params.media_type) handleSetFilter("media", params.media_type);
+          startAt={similarStart?.assetId === openPhoto.photo.asset_id ? similarStart.startAt : undefined}
+          onFilterClick={(filters) => {
+            for (const [type, value] of Object.entries(filters)) narrowTo(type, value);
           }}
-          onNearbyClick={(lat, lon) => {
-            setLightboxAsset(null);
-            handleSetFilter("near", composeNear(String(lat), String(lon), "1"));
-          }}
+          onNearbyClick={(lat, lon) => narrowTo("near", composeNear(String(lat), String(lon), "1"))}
         />
       )}
 

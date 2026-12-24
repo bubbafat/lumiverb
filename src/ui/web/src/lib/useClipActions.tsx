@@ -50,10 +50,10 @@ export function useClipActions(onDone?: () => void) {
     void queryClient.invalidateQueries();
     onDone?.();
   };
+  const say = useCallback((text: string) => setNotice({ text, error: true }), []);
   const fail = useCallback(
-    (what: string, err: unknown) =>
-      setNotice({ text: `Couldn't ${what}: ${err instanceof Error ? err.message : String(err)}`, error: true }),
-    [],
+    (what: string, err: unknown) => say(`Couldn't ${what}: ${err instanceof Error ? err.message : String(err)}`),
+    [say],
   );
 
   const run = async <T,>(what: string, fn: () => Promise<T>, after: (r: T) => void) => {
@@ -224,6 +224,7 @@ export function useClipActions(onDone?: () => void) {
     document.body,
   );
 
-  // `fail`: what else the page does to clips (ratings) says it failed in the same notice.
-  return { archive, trash: (ids: string[]) => trash(ids), archiveFolder, fail, busy, ui };
+  // `fail` and `say`: what else goes wrong with the page's clips (ratings, a link to a photo that's gone) says so in
+  // the same notice.
+  return { archive, trash: (ids: string[]) => trash(ids), archiveFolder, fail, say, busy, ui };
 }
