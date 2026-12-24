@@ -18,13 +18,18 @@ from sqlmodel import Session
 from src.server.config import get_settings
 from src.server.database import get_control_engine
 from src.shared.utils import utcnow
+from src.server.models.control_plane import User
 from src.server.repository.control_plane import (
     PasswordResetTokenRepository,
     RevokedTokenRepository,
     TenantRepository,
     UserRepository,
 )
+from src.server.api.errors import ApiError
 from src.server.api.rate_limit import (
+    RateLimiter,
+    change_password_failures,
+    change_password_failures_here,
     demo_limiter,
     forgot_password_anywhere,
     forgot_password_here,
@@ -35,6 +40,7 @@ from src.server.api.rate_limit import (
     name_cleared,
     name_counted,
     name_held,
+    password_check_limiter,
     reset_password_limiter,
 )
 from ulid import ULID
@@ -127,6 +133,31 @@ def token_user_is_current(user, claims: dict) -> bool:
     )
 
 
+def check_password(request: Request, session: Session, password: str | None,
+                   by_address: RateLimiter = password_check_limiter) -> User:
+    """The person signed in shows they're there: their password, asked for again before something that gives lasting
+    access. Called after the route's own cheap refusals and before it does anything. Returns them.
+
+    400 password_needed without one (counted nowhere), 400 wrong_password for a wrong one (not 401: the session is
+    good, and a 401 would sign the browser out), 429 once too many were tried (rate_limit.py). 403 signed_in_only
+    for an API key, which the route should have refused first (dependencies.signed_in_only)."""
+    user_id: str | None = getattr(request.state, "user_id", None)
+    if not user_id or getattr(request.state, "key_id", None):
+        raise ApiError(403, "signed_in_only", "This is done signed in, not with an API key.")
+    if not password:
+        raise ApiError(400, "password_needed", "Type your password to do this.")
+    by_address.check(request)
+    person = f"user:{user_id}"
+    name_held(request, person, change_password_failures_here, change_password_failures)
+    user = UserRepository(session).get_by_id(user_id)
+    given = password.encode()
+    if user is None or len(given) > MAX_PASSWORD_BYTES or not bcrypt.checkpw(given, user.password_hash.encode()):
+        name_counted(request, person, change_password_failures_here, change_password_failures)
+        raise ApiError(400, "wrong_password", "That isn't your current password.")
+    name_cleared(request, person, change_password_failures_here)
+    return user
+
+
 @router.post("/login", response_model=LoginResponse)
 def login(
     body: LoginRequest,
@@ -173,7 +204,6 @@ class DemoResponse(BaseModel):
 
 
 def _demo_viewer(session: Session):
-    from src.server.api.errors import ApiError
     from src.server.demo import demo_viewer
 
     viewer = demo_viewer(session)
@@ -283,7 +313,6 @@ def forgot_password(
     email would carry, at once (a Mac has no email set up). Otherwise: the
     email, when SMTP is set up."""
     from src.server.api.client_address import on_this_machine
-    from src.server.api.errors import ApiError
 
     # Every request by address; each link asked for by email, from here and from anywhere (rate_limit.py says why).
     forgot_password_limiter.check(request)
@@ -384,8 +413,6 @@ def join(
 ) -> LoginResponse:
     """An invite's link (src/server/invites.py): the new person chooses their
     password, and is signed in."""
-    from src.server.api.errors import ApiError
-
     reset_password_limiter.check(request)
     settings = get_settings()
     if not settings.jwt_secret:

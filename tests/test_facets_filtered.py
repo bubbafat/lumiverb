@@ -24,6 +24,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
+from tests.made_keys import bearer, new_key
 
 
 def _ingest_asset(
@@ -301,9 +302,7 @@ def test_facets_count_the_callers_ratings_not_everyones(facet_env):
     """A favorite filter is the caller's favorites, as the query's: someone
     else's favorite clip isn't counted for them."""
     e = facet_env
-    r = e["client"].post("/v1/keys", json={"label": "someone else", "role": "editor"}, headers=_headers(e["api_key"]))
-    assert r.status_code == 200, r.text
-    someone = _headers(r.json()["plaintext"])
+    someone = bearer(new_key(_headers(e["api_key"]), "someone else", "editor"))
     for headers, clip in ((_headers(e["api_key"]), e["canon1"]), (someone, e["sony1"])):
         assert e["client"].put(f"/v1/assets/{clip}/rating", json={"favorite": True},
                                headers=headers).status_code == 200

@@ -41,6 +41,7 @@ from src.server.scheduler.inputs import Inputs
 from src.shared.producers import FOREVER
 from src.shared.waits import HELD, REASONS, SCAN, Waiting
 from tests.derived import saved
+from tests.made_keys import new_device
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha, _want
 from tests.test_reconciler import _library
@@ -364,9 +365,8 @@ def _hold_device(case: Case) -> None:
     originals is the device's, and the scheduler no longer reads it (its
     check-in leaves the library out)."""
     client, headers, library_id, *_ = case.lib
-    device = client.post("/v1/devices", json={"name": f"Studio Mac {library_id[-6:]}"}, headers=headers)
-    assert device.status_code == 200, device.text
-    r = client.put(f"/v1/libraries/{library_id}/reader", json={"reader": device.json()["device_id"]}, headers=headers)
+    device = new_device(headers, f"Studio Mac {library_id[-6:]}")
+    r = client.put(f"/v1/libraries/{library_id}/reader", json={"reader": device["device_id"]}, headers=headers)
     assert r.status_code == 200, r.text
     case.h.acct.libraries = case.h.acct.reachable = ()
 

@@ -24,6 +24,7 @@ from sqlalchemy import create_engine, text
 from sqlmodel import Session
 
 from src.shared.utils import utcnow
+from tests.made_keys import new_key
 from tests.test_analysis_proxy_api import _ingest, env  # noqa: F401 — the shared server fixture
 
 
@@ -424,8 +425,8 @@ def _key_with_role(env, role: str) -> dict:
 
     from src.server.database import get_control_session
 
-    client, headers, *_ = env
-    plaintext = client.post("/v1/keys", json={"label": f"{role}-delete"}, headers=headers).json()["plaintext"]
+    _, headers, *_ = env
+    plaintext = new_key(headers, f"{role}-delete")["plaintext"]
     with get_control_session() as session:
         session.exec(sql_text("UPDATE api_keys SET role = :r WHERE key_hash = :h"),
                      params={"r": role, "h": hashlib.sha256(plaintext.encode()).hexdigest()})

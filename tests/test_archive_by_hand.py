@@ -21,6 +21,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlmodel import Session
 
+from tests.made_keys import new_key
 from tests.scan_plan import scan_would
 from tests.test_analysis_proxy_api import _ingest, env  # noqa: F401 — the shared server fixture
 
@@ -266,10 +267,8 @@ def viewer_headers(env):
 
     from src.server.database import get_control_session
 
-    client, headers, *_ = env
-    r = client.post("/v1/keys", json={"label": "viewer-archive"}, headers=headers)
-    assert r.status_code == 200, r.text
-    plaintext = r.json()["plaintext"]
+    _, headers, *_ = env
+    plaintext = new_key(headers, "viewer-archive")["plaintext"]
     with get_control_session() as session:
         session.exec(sql_text("UPDATE api_keys SET role = 'viewer' WHERE key_hash = :h"),
                      params={"h": hashlib.sha256(plaintext.encode()).hexdigest()})

@@ -4,9 +4,10 @@
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator
 
+from src.server.api.dependencies import signed_in_only
 from src.server.database import get_control_session
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 
@@ -46,7 +47,7 @@ def get_current_user(request: Request) -> CurrentUserResponse:
 
 
 class PasswordChange(BaseModel):
-    current_password: str
+    current_password: str | None = None  # 400 password_needed without it
     new_password: str
     # The API keys they made end with the old password (devices' too): said first, 409 keys_end_with_password.
     end_api_keys: bool = False
@@ -59,14 +60,14 @@ class PasswordChanged(BaseModel):
     api_keys_revoked: int
 
 
-@router.post("/password", response_model=PasswordChanged)
+@router.post("/password", response_model=PasswordChanged, dependencies=[
+    Depends(signed_in_only("A password is changed signed in with it, not with an API key."))])
 def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
     """A person signed in changes their own password, knowing the one they have. As a reset does, it ends what
     the old one could have made (every session, the API keys they made, their links not yet used), and this
     browser gets a new session. Never with an API key: whoever holds a key mustn't take the account."""
     import bcrypt
 
-    from src.server.api import rate_limit
     from src.server.api.errors import ApiError, DecisionRequiredError
     from src.server.api.rate_limit import change_password_limiter
     from src.server.api.routers.auth import (
@@ -74,16 +75,10 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
         MAX_PASSWORD_BYTES,
         MIN_PASSWORD_LENGTH,
         _issue_jwt,
+        check_password,
     )
     from src.server.config import get_settings
 
-    user_id: str | None = getattr(request.state, "user_id", None)
-    if not user_id or getattr(request.state, "key_id", None):
-        raise ApiError(403, "signed_in_only", "A password is changed signed in with it, not with an API key.")
-    # Every try by address; by the person only wrong current passwords (rate_limit.py says why).
-    change_password_limiter.check(request)
-    person = f"user:{user_id}"
-    rate_limit.name_held(request, person, rate_limit.change_password_failures_here, rate_limit.change_password_failures)
     new = body.new_password
     if len(new) < MIN_PASSWORD_LENGTH or len(new.encode()) > MAX_PASSWORD_BYTES:
         raise ApiError(400, "password_length", f"Use {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_BYTES} characters.")
@@ -93,14 +88,7 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
 
     with get_control_session() as session:
         users = UserRepository(session)
-        user = users.get_by_id(user_id)
-        current = body.current_password.encode()
-        # 400, not 401: the session is good, and a 401 would sign this browser out.
-        if user is None or len(current) > MAX_PASSWORD_BYTES or not bcrypt.checkpw(current, user.password_hash.encode()):
-            rate_limit.name_counted(request, person, rate_limit.change_password_failures_here,
-                                    rate_limit.change_password_failures)
-            raise ApiError(400, "wrong_password", "That isn't your current password.")
-        rate_limit.name_cleared(request, person, rate_limit.change_password_failures_here)
+        user = check_password(request, session, body.current_password, change_password_limiter)
         keys = ApiKeyRepository(session).live_made_by(user.tenant_id, user.user_id)
         if keys and not body.end_api_keys:
             raise DecisionRequiredError(
@@ -111,7 +99,7 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
                            "last_used_at": k.last_used_at} for k in keys]},
             )
         revoked = users.update_password(user.user_id, bcrypt.hashpw(new.encode(), bcrypt.gensalt(rounds=12)).decode())
-        token = _issue_jwt(users.get_by_id(user_id), settings.jwt_secret)
+        token = _issue_jwt(users.get_by_id(user.user_id), settings.jwt_secret)
     return PasswordChanged(access_token=token, expires_in=JWT_EXPIRY_SECONDS, api_keys_revoked=revoked)
 
 

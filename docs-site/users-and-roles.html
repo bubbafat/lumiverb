@@ -217,7 +217,7 @@
 <p>On Linux:</p>
 <div class="cmd"><pre><code>sudo /opt/lumiverb/.venv/bin/lumiverb-server reset-password --env /etc/lumiverb/env --email them@example.com</code></pre></div>
 <p>A new password signs that person out everywhere, stops the API keys they made, and voids any reset or invite link they hadn't used.</p>
-<p>Wrong passwords are held back, not right ones: after a few failed sign-ins from one place, that place waits 15 minutes before trying that email again, while you still sign in from your own. Many failures for one email from many places hold it back for everyone for a while. Asking for reset links and changing your password are held back the same way.</p>
+<p>Wrong passwords are held back, not right ones: after a few failed sign-ins from one place, that place waits 15 minutes before trying that email again, while you still sign in from your own. Many failures for one email from many places hold it back for everyone for a while. Asking for reset links, changing your password and typing it to make a key are held back the same way.</p>
 <p>To change your own password, signed in: <strong>Settings › Account › Change password</strong>, with the one you have now
 and the new one twice. Every other browser and device signs in again; this one stays signed in. If you made API
 keys, it names them first: a new password ends them, so whatever uses them (a script, the command line, a device
@@ -226,10 +226,12 @@ you registered) needs a new one. <strong>Change it and end them</strong> goes ah
 <p>The command line and scripts sign in with an API key instead of a password. Editors and admins make them in <strong>Settings › API Keys</strong>:</p>
 <ol>
 <li>Under <strong>Create key</strong>, give it a <strong>Label</strong> (where it's used) and a <strong>Role</strong>, at most your own.</li>
-<li>Copy the key it shows. It isn't shown again.</li>
+<li>Type <strong>Your password</strong>. A key keeps working after you sign out, so Lumiverb checks it's you.</li>
+<li>Click <strong>Create key</strong> and copy the key it shows. It isn't shown again.</li>
 </ol>
 <p>Then give it to the command line (it asks you to paste the key):</p>
 <div class="cmd"><pre><code>lumiverb config set --api-url http://your-server:6464 --api-key -</code></pre></div>
+<p>A key is only for the command line and scripts: it can't sign in to the web app or make another key.</p>
 <p>The list shows when each key was last used. <strong>Revoke</strong> stops one. A key also stops when the person who made it gets a new password, is given a lower role, or is removed.</p>
 <p>The label <code>scheduler</code> belongs to the key Lumiverb makes for itself to process with, so no other key can have it.</p>
 <p>An admin can end keys nobody uses: under <strong>Unused keys</strong>, tick <strong>End keys not used for</strong> a number of days, then <strong>Save</strong>. If some keys would end at once, it names them and asks first. Keys Lumiverb makes for itself, devices' keys and the last admin key are never ended this way.</p>

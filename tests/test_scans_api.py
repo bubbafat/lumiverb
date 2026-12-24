@@ -38,6 +38,7 @@ from src.server.storage.local import LocalStorage
 from tests.clips import make_clip
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made, made_json
+from tests.made_keys import bearer, new_key
 from tests.stored_in import stored_in
 from tests.videos import playable
 
@@ -103,9 +104,7 @@ def env(tmp_path_factory):
                     admin = {"Authorization": f"Bearer {api_key}"}
 
                     def key(role: str) -> dict:
-                        r = client.post("/v1/keys", json={"label": role, "role": role}, headers=admin)
-                        assert r.status_code == 200, r.text
-                        return {"Authorization": f"Bearer {r.json()['plaintext']}"}
+                        return bearer(new_key(admin, role, role))
 
                     db = create_engine(tenant_url)
                     yield SimpleNamespace(client=client, admin=admin, editor=key("editor"), viewer=key("viewer"),

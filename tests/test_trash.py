@@ -16,6 +16,7 @@ from src.server.database import _engines
 
 from tests.clips import make_clip
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import new_key
 
 
 def _create_asset_for_test(tenant_url: str, library_id: str, rel_path: str) -> str:
@@ -194,13 +195,7 @@ def test_empty_trash_requires_admin(trash_api_client: tuple[TestClient, str, str
     auth_admin = {"Authorization": f"Bearer {api_key}"}
 
     # Create a key (inherits admin), then downgrade to viewer.
-    r_create = client.post(
-        "/v1/keys",
-        json={"label": "viewer-trash-test"},
-        headers=auth_admin,
-    )
-    assert r_create.status_code == 200
-    viewer_plaintext = r_create.json()["plaintext"]
+    viewer_plaintext = new_key(auth_admin, "viewer-trash-test")["plaintext"]
 
     key_hash = hashlib.sha256(viewer_plaintext.encode()).hexdigest()
     with get_control_session() as session:

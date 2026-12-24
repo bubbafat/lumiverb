@@ -20,6 +20,7 @@ from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.repository.control_plane import ApiKeyRepository
 from src.shared.utils import utcnow
+from tests.made_keys import bearer, new_device, new_key
 from tests.real_account import admin_with_database, drop_databases
 from tests.test_first_run_setup import HERE, LOCALHOST, control  # noqa: F401 (control: a fixture)
 
@@ -38,9 +39,8 @@ def account(control, monkeypatch):  # noqa: F811
 
 
 def _key(client: TestClient, robert: dict[str, str], label: str, role: str) -> tuple[str, dict[str, str]]:
-    made = client.post("/v1/keys", json={"label": label, "role": role}, headers=robert)
-    assert made.status_code == 200, made.text
-    return made.json()["key_id"], {"Authorization": f"Bearer {made.json()['plaintext']}"}
+    made = new_key(robert, label, role)
+    return made["key_id"], bearer(made)
 
 
 def _last_used(control_url: str, key_id: str, at: datetime | None, made: datetime) -> None:
@@ -69,7 +69,7 @@ def test_unused_keys_end_once_an_admin_sets_the_days(account):
     _last_used(control_url, fresh, now - timedelta(days=10), now - timedelta(days=400))
     scheduler, scheduler_auth = _the_scheduler_s(tenant_id)
     _last_used(control_url, scheduler, now - timedelta(days=500), now - timedelta(days=500))
-    device = client.post("/v1/devices", json={"name": "Studio Mac"}, headers=robert).json()
+    device = new_device(robert, "Studio Mac")
     _last_used(control_url, _device_key_id(tenant_id), now - timedelta(days=500), now - timedelta(days=500))
 
     assert client.get("/v1/tenant/settings", headers=robert).json()["key_idle_days"] is None, "off until set"

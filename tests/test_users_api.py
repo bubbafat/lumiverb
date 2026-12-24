@@ -15,6 +15,7 @@ from src.server.api.main import app
 from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import new_key
 
 
 @pytest.fixture(scope="module")
@@ -96,9 +97,7 @@ def test_list_users_requires_admin(users_client: tuple[TestClient, str]) -> None
     auth_admin = {"Authorization": f"Bearer {admin_key}"}
 
     # Create a key (inherits admin), then downgrade to viewer.
-    r = client.post("/v1/keys", json={"label": "viewer-users-test"}, headers=auth_admin)
-    assert r.status_code == 200
-    viewer_key = r.json()["plaintext"]
+    viewer_key = new_key(auth_admin, "viewer-users-test")["plaintext"]
 
     key_hash = hashlib.sha256(viewer_key.encode()).hexdigest()
     with get_control_session() as session:
@@ -142,9 +141,7 @@ def test_create_user_requires_admin(users_client: tuple[TestClient, str]) -> Non
     auth_admin = {"Authorization": f"Bearer {admin_key}"}
 
     # Create a key (inherits admin), then downgrade to editor.
-    r = client.post("/v1/keys", json={"label": "editor-users-test"}, headers=auth_admin)
-    assert r.status_code == 200
-    editor_key = r.json()["plaintext"]
+    editor_key = new_key(auth_admin, "editor-users-test")["plaintext"]
 
     key_hash = hashlib.sha256(editor_key.encode()).hexdigest()
     with get_control_session() as session:

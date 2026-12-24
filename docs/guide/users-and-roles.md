@@ -143,7 +143,7 @@ sudo /opt/lumiverb/.venv/bin/lumiverb-server reset-password --env /etc/lumiverb/
 
 A new password signs that person out everywhere, stops the API keys they made, and voids any reset or invite link they hadn't used.
 
-Wrong passwords are held back, not right ones: after a few failed sign-ins from one place, that place waits 15 minutes before trying that email again, while you still sign in from your own. Many failures for one email from many places hold it back for everyone for a while. Asking for reset links and changing your password are held back the same way.
+Wrong passwords are held back, not right ones: after a few failed sign-ins from one place, that place waits 15 minutes before trying that email again, while you still sign in from your own. Many failures for one email from many places hold it back for everyone for a while. Asking for reset links, changing your password and typing it to make a key are held back the same way.
 
 To change your own password, signed in: **Settings › Account › Change password**, with the one you have now
 and the new one twice. Every other browser and device signs in again; this one stays signed in. If you made API
@@ -155,13 +155,16 @@ you registered) needs a new one. **Change it and end them** goes ahead.
 The command line and scripts sign in with an API key instead of a password. Editors and admins make them in **Settings › API Keys**:
 
 1. Under **Create key**, give it a **Label** (where it's used) and a **Role**, at most your own.
-2. Copy the key it shows. It isn't shown again.
+2. Type **Your password**. A key keeps working after you sign out, so Lumiverb checks it's you.
+3. Click **Create key** and copy the key it shows. It isn't shown again.
 
 Then give it to the command line (it asks you to paste the key):
 
 ```bash
 lumiverb config set --api-url http://your-server:6464 --api-key -
 ```
+
+A key is only for the command line and scripts: it can't sign in to the web app or make another key.
 
 The list shows when each key was last used. **Revoke** stops one. A key also stops when the person who made it gets a new password, is given a lower role, or is removed.
 

@@ -36,6 +36,7 @@ from src.server.database import _engines
 from src.server.storage.local import LocalStorage
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made, made_json
+from tests.made_keys import bearer, new_key
 from tests.stored_in import stored_in
 
 
@@ -109,9 +110,7 @@ def env(tmp_path_factory):
                     admin = {"Authorization": f"Bearer {api_key}"}
                     keys = {"admin": admin}
                     for role in ("editor", "viewer"):
-                        r = client.post("/v1/keys", json={"label": role, "role": role}, headers=admin)
-                        assert r.status_code == 200, r.text
-                        keys[role] = {"Authorization": f"Bearer {r.json()['plaintext']}"}
+                        keys[role] = bearer(new_key(admin, role, role))
                     r = client.post("/v1/libraries", json={"name": "Footage", "root_path": "/Volumes/media-01/Footage"},
                                     headers=admin)
                     assert r.status_code == 200, r.text
@@ -395,7 +394,7 @@ def test_a_link_plays_while_whoever_it_was_made_for_can_still_see_the_clip(env, 
     client, admin, library_id, _storage, _keys = env
     asset_id = _video(env, media, "whose")
 
-    made = client.post("/v1/keys", json={"label": "short-lived", "role": "viewer"}, headers=admin).json()
+    made = new_key(admin, "short-lived", "viewer")
     by_key = _path(_playback(env, asset_id, headers={"Authorization": f"Bearer {made['plaintext']}"}).json()["url"])
     assert _fetch(client, by_key).status_code == 200
     assert client.delete(f"/v1/keys/{made['key_id']}", headers=admin).status_code in (200, 204)

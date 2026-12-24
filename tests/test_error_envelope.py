@@ -63,10 +63,24 @@ def test_a_file_sent_where_json_was_asked_for_is_a_422_envelope():
     assert r.status_code == 422
     err = _envelope(r)
     assert err["code"] == "invalid_request"
-    assert err["details"]["errors"][0]["input"] == "1024 bytes that aren't text"
+    assert err["details"]["errors"]
 
 
-def test_a_body_that_isnt_json_is_still_echoed_as_text():
+@pytest.mark.parametrize("body", [
+    {"email": 5, "password": "hunter2-secret"},  # a field wrong beside it
+    {"password": "hunter2-secret"},  # a field left out: pydantic's "input" is the whole body
+    {"email": "a@b.c", "password": ["hunter2-secret"]},  # itself wrong
+    ["a@b.c", "hunter2-secret"],
+    "hunter2-secret",
+])
+def test_a_validation_error_never_says_what_was_sent(body):
+    """It may hold a password."""
+    r = TestClient(app, raise_server_exceptions=False).post("/v1/auth/login", json=body)
+    assert r.status_code == 422 and _envelope(r)["details"]["errors"], r.text
+    assert "hunter2" not in r.text and "input" not in r.text
+
+
+def test_a_body_that_isnt_json_is_a_422_envelope():
     client = TestClient(app, raise_server_exceptions=False)
     r = client.post("/v1/auth/login", content=b'{"email": "a@b.c",', headers={"Content-Type": "application/json"})
     assert r.status_code == 422

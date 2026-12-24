@@ -426,17 +426,21 @@ export async function listDevices(): Promise<Device[]> {
   return (await apiFetch<{ devices: Device[] }>("/devices")).devices;
 }
 
-export async function registerDevice(name: string): Promise<DeviceWithKey> {
-  return apiFetch<DeviceWithKey>("/devices", { method: "POST", body: { name } });
+/** With your own password: 400 password_needed or wrong_password, as for any key (createApiKey). */
+export async function registerDevice(name: string, password: string): Promise<DeviceWithKey> {
+  return apiFetch<DeviceWithKey>("/devices", { method: "POST", body: { name, current_password: password } });
 }
 
 export async function renameDevice(deviceId: string, name: string): Promise<Device> {
   return apiFetch<Device>(apiPath`/devices/${deviceId}`, { method: "PATCH", body: { name } });
 }
 
-/** A new key, shown this once: the old one stops at once. */
-export async function newDeviceKey(deviceId: string): Promise<DeviceWithKey> {
-  return apiFetch<DeviceWithKey>(apiPath`/devices/${deviceId}/key`, { method: "POST" });
+/** A new key, with your own password, shown this once: the old one stops at once. */
+export async function newDeviceKey(deviceId: string, password: string): Promise<DeviceWithKey> {
+  return apiFetch<DeviceWithKey>(apiPath`/devices/${deviceId}/key`, {
+    method: "POST",
+    body: { current_password: password },
+  });
 }
 
 export async function endDeviceKey(deviceId: string): Promise<void> {
@@ -2100,8 +2104,10 @@ export async function listApiKeys(): Promise<ApiKeyItem[]> {
   return res.keys;
 }
 
-export async function createApiKey(label: string, role?: string): Promise<ApiKeyCreateResponse> {
-  const body: Record<string, string> = { label };
+/** With your own password, as a key works after you sign out: 400 password_needed or wrong_password (not a 401: you
+ * stay signed in), 429 after too many tries. */
+export async function createApiKey(label: string, password: string, role?: string): Promise<ApiKeyCreateResponse> {
+  const body: Record<string, string> = { label, current_password: password };
   if (role) body.role = role;
   return apiFetch<ApiKeyCreateResponse>("/keys", {
     method: "POST",

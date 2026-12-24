@@ -58,9 +58,13 @@ describe("DevicesSection", () => {
     api.registerDevice.mockResolvedValue({ ...STUDIO, device_id: "dev_2", name: "Laptop", libraries: [], key: "lv_secret" });
     renderSection();
     fireEvent.change(await screen.findByPlaceholderText("e.g. Studio Mac"), { target: { value: " Laptop " } });
-    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    const register = screen.getByRole("button", { name: "Register" }) as HTMLButtonElement;
+    expect(register.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "mine" } });
+    fireEvent.click(register);
     const panel = await screen.findByRole("region", { name: "Its key" });
-    expect(api.registerDevice).toHaveBeenCalledWith("Laptop");
+    expect(api.registerDevice).toHaveBeenCalledWith("Laptop", "mine");
+    expect((screen.getByLabelText("Your password") as HTMLInputElement).value).toBe("");
     expect(within(panel).getByText("lv_secret")).toBeTruthy();
     expect(within(panel).getByText("lumiverb config set --api-url http://studio.local:6464 --api-key -")).toBeTruthy();
     expect(within(panel).getByText("lumiverb device run")).toBeTruthy();
@@ -74,10 +78,54 @@ describe("DevicesSection", () => {
     const row = await screen.findByRole("listitem", { name: "Studio Mac" });
     fireEvent.click(within(row).getByRole("button", { name: "New key" }));
     expect(within(row).getByText(/its old one stops working at once/)).toBeTruthy();
+    const dialog = within(within(row).getByRole("alertdialog"));
+    const go = dialog.getByRole("button", { name: "New key" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText("Your password"), { target: { value: "mine" } });
     expect(api.newDeviceKey).not.toHaveBeenCalled();
-    fireEvent.click(within(within(row).getByRole("alertdialog")).getByRole("button", { name: "New key" }));
+    fireEvent.click(go);
     expect(await screen.findByText("lv_new")).toBeTruthy();
-    expect(api.newDeviceKey).toHaveBeenCalledWith("dev_1");
+    expect(api.newDeviceKey).toHaveBeenCalledWith("dev_1", "mine");
+  });
+
+  it("says a wrong password under it, once, and forgets it when it's cancelled", async () => {
+    const wrong = new ApiError(400, "That isn't your current password.", "wrong_password");
+    api.newDeviceKey.mockRejectedValue(wrong);
+    api.registerDevice.mockRejectedValue(wrong);
+    renderSection();
+    const row = await screen.findByRole("listitem", { name: "Studio Mac" });
+    fireEvent.click(within(row).getByRole("button", { name: "New key" }));
+    fireEvent.change(within(row).getByLabelText("Your password"), { target: { value: "not it" } });
+    fireEvent.click(within(within(row).getByRole("alertdialog")).getByRole("button", { name: "New key" }));
+    expect((await within(row).findByRole("alert")).textContent).toBe("That isn't your current password.");
+    expect((within(row).getByLabelText("Your password") as HTMLInputElement).value).toBe("not it");
+    fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(row).getByRole("button", { name: "New key" }));
+    expect((within(row).getByLabelText("Your password") as HTMLInputElement).value).toBe("");
+    expect(within(row).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.change(screen.getByPlaceholderText("e.g. Studio Mac"), { target: { value: "Laptop" } });
+    fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "not it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That isn't your current password.");
+    expect((screen.getByPlaceholderText("e.g. Studio Mac") as HTMLInputElement).value).toBe("Laptop");
+  });
+
+  it("ends a key and removes a device with no password: they only take access away", async () => {
+    api.endDeviceKey.mockResolvedValue(undefined);
+    api.removeDevice.mockResolvedValue(undefined);
+    renderSection();
+    const row = await screen.findByRole("listitem", { name: "Studio Mac" });
+    for (const [action, called] of [["End key", api.endDeviceKey], ["Remove", api.removeDevice]] as const) {
+      fireEvent.click(within(row).getByRole("button", { name: action }));
+      const dialog = within(within(row).getByRole("alertdialog"));
+      expect(dialog.queryByLabelText("Your password")).toBeNull();
+      fireEvent.click(dialog.getByRole("button", { name: action }));
+      await waitFor(() => expect(called).toHaveBeenCalledWith("dev_1"));
+      await waitFor(() => expect(within(row).queryByRole("alertdialog")).toBeNull());
+    }
+    expect(api.newDeviceKey).not.toHaveBeenCalled();
   });
 
   it("says which libraries to hand to another reader before it can be removed", async () => {

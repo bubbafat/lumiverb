@@ -16,6 +16,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import PASSWORD, new_key, new_person
 
 
 runner = CliRunner()
@@ -86,14 +87,8 @@ def test_viewer_cannot_create_list_or_revoke_keys(keys_client: tuple[TestClient,
     auth = {"Authorization": f"Bearer {api_key}"}
 
     # Create a key (inherits admin role from caller), then downgrade it to viewer in the DB.
-    r_admin = client.post(
-        "/v1/keys",
-        json={"label": "viewer-key"},
-        headers=auth,
-    )
-    assert r_admin.status_code == 200
-    viewer_key_id = r_admin.json()["key_id"]
-    viewer_plaintext = r_admin.json()["plaintext"]
+    made = new_key(auth, "viewer-key")
+    viewer_key_id, viewer_plaintext = made["key_id"], made["plaintext"]
 
     import hashlib
     from src.server.database import get_control_session
@@ -120,6 +115,9 @@ def test_viewer_cannot_create_list_or_revoke_keys(keys_client: tuple[TestClient,
         headers=auth_viewer,
     )
     assert r_create.status_code == 403
+    r_person = client.post("/v1/keys", json={"label": "should-fail", "current_password": PASSWORD},
+                           headers=new_person(auth, "viewer"))
+    assert r_person.status_code == 403, "nor a viewer signed in"
 
     # Viewer cannot revoke keys.
     r_delete = client.delete(f"/v1/keys/{viewer_key_id}", headers=auth_viewer)
@@ -153,14 +151,8 @@ def test_last_admin_key_cannot_be_revoked(keys_client: tuple[TestClient, str]) -
     auth_admin = {"Authorization": f"Bearer {admin_plaintext}"}
 
     # Create a key (inherits admin), then downgrade to editor so it can still call revoke.
-    r_create = client.post(
-        "/v1/keys",
-        json={"label": "editor-for-revoke-test"},
-        headers=auth_admin,
-    )
-    assert r_create.status_code == 200
-    editor_plaintext = r_create.json()["plaintext"]
-    editor_key_id = r_create.json()["key_id"]
+    made = new_key(auth_admin, "editor-for-revoke-test")
+    editor_plaintext, editor_key_id = made["plaintext"], made["key_id"]
 
     key_hash = hashlib.sha256(editor_plaintext.encode()).hexdigest()
     with get_control_session() as session:
@@ -210,9 +202,9 @@ def test_editor_cannot_revoke_an_admin_key_even_with_admins_to_spare(keys_client
 
     client, admin_plaintext = keys_client
     auth_admin = {"Authorization": f"Bearer {admin_plaintext}"}
-    spare = client.post("/v1/keys", json={"label": "spare-admin", "role": "admin"}, headers=auth_admin).json()
-    editor = client.post("/v1/keys", json={"label": "an-editor", "role": "editor"}, headers=auth_admin).json()
-    viewer = client.post("/v1/keys", json={"label": "a-viewer", "role": "viewer"}, headers=auth_admin).json()
+    spare = new_key(auth_admin, "spare-admin", "admin")
+    editor = new_key(auth_admin, "an-editor", "editor")
+    viewer = new_key(auth_admin, "a-viewer", "viewer")
     auth_editor = {"Authorization": f"Bearer {editor['plaintext']}"}
 
     r = client.delete(f"/v1/keys/{spare['key_id']}", headers=auth_editor)
@@ -239,14 +231,8 @@ def test_non_admin_key_can_be_revoked_when_single_admin_exists(keys_client: tupl
     auth = {"Authorization": f"Bearer {api_key}"}
 
     # Create a key (inherits admin), then downgrade to editor.
-    r_create = client.post(
-        "/v1/keys",
-        json={"label": "temp-editor"},
-        headers=auth,
-    )
-    assert r_create.status_code == 200
-    editor_key_id = r_create.json()["key_id"]
-    editor_plaintext = r_create.json()["plaintext"]
+    made = new_key(auth, "temp-editor")
+    editor_key_id, editor_plaintext = made["key_id"], made["plaintext"]
 
     key_hash = hashlib.sha256(editor_plaintext.encode()).hexdigest()
     with get_control_session() as session:
@@ -266,92 +252,27 @@ def test_non_admin_key_can_be_revoked_when_single_admin_exists(keys_client: tupl
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.slow
-def test_admin_can_create_viewer_key(keys_client: tuple[TestClient, str]) -> None:
-    """Admin creating a viewer key should succeed."""
+def _create(keys_client: tuple[TestClient, str], as_role: str, **body):
+    """POST /v1/keys as someone with this role, signed in, with their password (tests/test_key_password.py has what
+    happens without it, and with a key)."""
     client, api_key = keys_client
-    auth = {"Authorization": f"Bearer {api_key}"}
-
-    r = client.post("/v1/keys", json={"label": "admin-creates-viewer", "role": "viewer"}, headers=auth)
-    assert r.status_code == 200
-    assert r.json()["role"] == "viewer"
+    person = new_person({"Authorization": f"Bearer {api_key}"}, as_role)
+    return client.post("/v1/keys", json={"label": "a key", "current_password": PASSWORD, **body}, headers=person)
 
 
 @pytest.mark.slow
-def test_admin_can_create_editor_key(keys_client: tuple[TestClient, str]) -> None:
-    """Admin creating an editor key should succeed."""
-    client, api_key = keys_client
-    auth = {"Authorization": f"Bearer {api_key}"}
-
-    r = client.post("/v1/keys", json={"label": "admin-creates-editor", "role": "editor"}, headers=auth)
-    assert r.status_code == 200
-    assert r.json()["role"] == "editor"
-
-
-@pytest.mark.slow
-def test_admin_can_create_admin_key(keys_client: tuple[TestClient, str]) -> None:
-    """Admin creating an admin key should succeed."""
-    client, api_key = keys_client
-    auth = {"Authorization": f"Bearer {api_key}"}
-
-    r = client.post("/v1/keys", json={"label": "admin-creates-admin", "role": "admin"}, headers=auth)
-    assert r.status_code == 200
-    assert r.json()["role"] == "admin"
-
-
-@pytest.mark.slow
-def test_editor_can_create_viewer_key(keys_client: tuple[TestClient, str]) -> None:
-    """Editor creating a viewer key should succeed."""
-    import hashlib
-    from src.server.database import get_control_session
-    from sqlmodel import text as sql_text
-
-    client, api_key = keys_client
-    auth_admin = {"Authorization": f"Bearer {api_key}"}
-
-    # Create a key, then downgrade to editor.
-    r = client.post("/v1/keys", json={"label": "editor-for-matrix"}, headers=auth_admin)
-    assert r.status_code == 200
-    editor_plaintext = r.json()["plaintext"]
-
-    key_hash = hashlib.sha256(editor_plaintext.encode()).hexdigest()
-    with get_control_session() as session:
-        session.exec(
-            sql_text("UPDATE api_keys SET role = 'editor' WHERE key_hash = :h"),
-            params={"h": key_hash},
-        )
-        session.commit()
-
-    auth_editor = {"Authorization": f"Bearer {editor_plaintext}"}
-    r = client.post("/v1/keys", json={"label": "editor-creates-viewer", "role": "viewer"}, headers=auth_editor)
-    assert r.status_code == 200
-    assert r.json()["role"] == "viewer"
+@pytest.mark.parametrize("as_role,role", [("admin", "viewer"), ("admin", "editor"), ("admin", "admin"),
+                                          ("editor", "viewer"), ("editor", "editor")])
+def test_a_key_at_or_below_your_role(keys_client: tuple[TestClient, str], as_role: str, role: str) -> None:
+    r = _create(keys_client, as_role, role=role)
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == role
 
 
 @pytest.mark.slow
 def test_editor_cannot_create_admin_key(keys_client: tuple[TestClient, str]) -> None:
     """Editor trying to create an admin key should be rejected with 403."""
-    import hashlib
-    from src.server.database import get_control_session
-    from sqlmodel import text as sql_text
-
-    client, api_key = keys_client
-    auth_admin = {"Authorization": f"Bearer {api_key}"}
-
-    r = client.post("/v1/keys", json={"label": "editor-for-escalation"}, headers=auth_admin)
-    assert r.status_code == 200
-    editor_plaintext = r.json()["plaintext"]
-
-    key_hash = hashlib.sha256(editor_plaintext.encode()).hexdigest()
-    with get_control_session() as session:
-        session.exec(
-            sql_text("UPDATE api_keys SET role = 'editor' WHERE key_hash = :h"),
-            params={"h": key_hash},
-        )
-        session.commit()
-
-    auth_editor = {"Authorization": f"Bearer {editor_plaintext}"}
-    r = client.post("/v1/keys", json={"label": "should-fail", "role": "admin"}, headers=auth_editor)
+    r = _create(keys_client, "editor", role="admin")
     assert r.status_code == 403
     assert r.json().get("error", {}).get("code") == "role_escalation"
 
@@ -359,41 +280,18 @@ def test_editor_cannot_create_admin_key(keys_client: tuple[TestClient, str]) -> 
 @pytest.mark.slow
 def test_create_key_invalid_role_returns_400(keys_client: tuple[TestClient, str]) -> None:
     """Creating a key with an unknown role returns 400."""
-    client, api_key = keys_client
-    auth = {"Authorization": f"Bearer {api_key}"}
-
-    r = client.post("/v1/keys", json={"label": "bad-role", "role": "superuser"}, headers=auth)
+    r = _create(keys_client, "admin", role="superuser")
     assert r.status_code == 400
     assert r.json().get("error", {}).get("code") == "invalid_role"
 
 
 @pytest.mark.slow
-def test_create_key_no_role_inherits_caller(keys_client: tuple[TestClient, str]) -> None:
+@pytest.mark.parametrize("as_role", ["admin", "editor"])
+def test_create_key_no_role_inherits_caller(keys_client: tuple[TestClient, str], as_role: str) -> None:
     """Omitting role should inherit the caller's role."""
-    import hashlib
-    from src.server.database import get_control_session
-    from sqlmodel import text as sql_text
-
-    client, api_key = keys_client
-    auth_admin = {"Authorization": f"Bearer {api_key}"}
-
-    # Editor creates key without specifying role — should inherit editor.
-    r = client.post("/v1/keys", json={"label": "editor-for-inherit"}, headers=auth_admin)
-    assert r.status_code == 200
-    editor_plaintext = r.json()["plaintext"]
-
-    key_hash = hashlib.sha256(editor_plaintext.encode()).hexdigest()
-    with get_control_session() as session:
-        session.exec(
-            sql_text("UPDATE api_keys SET role = 'editor' WHERE key_hash = :h"),
-            params={"h": key_hash},
-        )
-        session.commit()
-
-    auth_editor = {"Authorization": f"Bearer {editor_plaintext}"}
-    r = client.post("/v1/keys", json={"label": "inherited-role"}, headers=auth_editor)
-    assert r.status_code == 200
-    assert r.json()["role"] == "editor"
+    r = _create(keys_client, as_role)
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == as_role
 
 
 @pytest.mark.fast

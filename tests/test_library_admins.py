@@ -25,6 +25,7 @@ from src.client.cli.client import LumiverbClient
 from src.client.cli.main import app as cli_app
 from src.server.config import get_settings
 from src.shared.producers import FOREVER
+from tests.made_keys import new_device
 from tests.test_library_access import PASSWORD, _key, _person
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
     File,
@@ -128,7 +129,7 @@ def test_where_its_files_are_and_who_reads_them_are_an_account_admins(env, team)
     _ok(_role(env, team.a, team.lead_id, "admin", env.admin))
     before = _ok(env.client.get(f"/v1/libraries/{team.a}", headers=team.lead))
     assert (before["role"], before["reader"]) == ("admin", "server")
-    device = _ok(env.client.post("/v1/devices", json={"name": f"lead's {team.a}"}, headers=env.admin))
+    device = new_device(env.admin, f"lead's {team.a}")
 
     elsewhere = "/Volumes/elsewhere"
     for r in (env.client.patch(f"/v1/libraries/{team.a}", json={"root_path": elsewhere}, headers=team.lead),

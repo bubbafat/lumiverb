@@ -20,7 +20,7 @@ lumiverb producers --help
 
 `lumiverb` needs the server's address and an API key.
 
-**Get a key.** In the web app, **Settings › API Keys** (editors and admins), under **Create key**: a **Label** to know it by, and a **Role** no higher than your own. Click **Create key** and copy the key: it's shown once. The key acts as you, at its role.
+**Get a key.** In the web app, **Settings › API Keys** (editors and admins), under **Create key**: a **Label** to know it by, a **Role** no higher than your own, and **Your password**. Click **Create key** and copy the key: it's shown once. The key acts as you, at its role. Keys are made only there: `lumiverb` itself can list and revoke them, not make them.
 
 **Set it.** Paste the key when asked; it isn't shown, and stays out of your shell's history:
 

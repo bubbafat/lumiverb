@@ -11,8 +11,10 @@ import {
   type TenantSettings,
 } from "../../api/client";
 import type { ApiKeyItem } from "../../api/types";
+import YourPassword from "../../components/YourPassword";
 import { copyText, selectText } from "../../lib/copyText";
 import { timeAgo } from "../../lib/format";
+import { passwordError } from "../../lib/passwordError";
 
 function relativeTime(iso: string | null): string {
   return iso ? timeAgo(iso) : "never";
@@ -95,11 +97,11 @@ export default function ApiKeysSection() {
   const qc = useQueryClient();
   const [label, setLabel] = useState("");
   const [role, setRole] = useState("");
+  const [password, setPassword] = useState("");
   const [newPlaintext, setNewPlaintext] = useState<string | null>(null);
   // Whether the key was copied: "copied", "select" (it couldn't be: selected to copy by hand), or not yet.
   const [copied, setCopied] = useState<"copied" | "select" | null>(null);
   const keyText = useRef<HTMLElement>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const { data: me } = useQuery({
@@ -114,22 +116,16 @@ export default function ApiKeysSection() {
   });
 
   const createMutation = useMutation({
-    mutationFn: ({ l, r }: { l: string; r: string }) => createApiKey(l, r || undefined),
+    mutationFn: () => createApiKey(label.trim(), password, role || undefined),
     onSuccess: (data) => {
       setNewPlaintext(data.plaintext);
       setLabel("");
       setRole("");
-      setCreateError(null);
+      setPassword("");
       qc.invalidateQueries({ queryKey: ["settings", "apiKeys"] });
     },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setCreateError(err.message);
-      } else {
-        setCreateError("Failed to create key.");
-      }
-    },
   });
+  const createError = createMutation.error;
 
   const revokeMutation = useMutation({
     mutationFn: (keyId: string) => revokeApiKey(keyId),
@@ -148,10 +144,9 @@ export default function ApiKeysSection() {
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setCreateError(null);
     setNewPlaintext(null);
     setCopied(null);
-    createMutation.mutate({ l: label.trim(), r: role });
+    createMutation.mutate();
   }
 
   async function handleCopy() {
@@ -229,11 +224,15 @@ export default function ApiKeysSection() {
       )}
 
       <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6">
-        <h3 className="mb-4 text-sm font-semibold text-gray-100">Create key</h3>
-        <form onSubmit={handleCreate} className="flex items-end gap-3">
-          <div className="flex-1">
-            <label className="mb-1 block text-sm font-medium text-gray-300">Label</label>
+        <h3 className="mb-1 text-sm font-semibold text-gray-100">Create key</h3>
+        <p className="mb-4 text-sm text-gray-400">
+          For the command line and scripts. A key keeps working after you sign out, so it takes your password.
+        </p>
+        <form onSubmit={handleCreate} className="flex flex-wrap items-start gap-3">
+          <div className="min-w-40 flex-1">
+            <label htmlFor="new-key-label" className="mb-1 block text-sm font-medium text-gray-300">Label</label>
             <input
+              id="new-key-label"
               type="text"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
@@ -242,8 +241,9 @@ export default function ApiKeysSection() {
             />
           </div>
           <div className="w-36">
-            <label className="mb-1 block text-sm font-medium text-gray-300">Role</label>
+            <label htmlFor="new-key-role" className="mb-1 block text-sm font-medium text-gray-300">Role</label>
             <select
+              id="new-key-role"
               value={role}
               onChange={(e) => setRole(e.target.value)}
               className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
@@ -254,16 +254,19 @@ export default function ApiKeysSection() {
               {callerRole !== "viewer" && <option value="viewer">Viewer</option>}
             </select>
           </div>
+          <YourPassword className="min-w-40 flex-1" value={password} onChange={setPassword} error={createError} />
           <button
             type="submit"
-            disabled={createMutation.isPending || !label.trim()}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={createMutation.isPending || !label.trim() || !password}
+            className="mt-6 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {createMutation.isPending ? "Creating..." : "Create key"}
           </button>
         </form>
-        {createError && (
-          <p className="mt-3 text-sm text-red-400">{createError}</p>
+        {createError && !passwordError(createError) && (
+          <p role="alert" className="mt-3 text-sm text-red-400">
+            {createError instanceof ApiError ? createError.message : "Failed to create key."}
+          </p>
         )}
       </div>
     </div>

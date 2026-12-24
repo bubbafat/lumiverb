@@ -22,6 +22,7 @@ from src.server.database import _engines, get_control_session
 from src.server.repository.control_plane import TenantDbRoutingRepository
 from src.server.storage import local
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import new_key
 
 
 @pytest.fixture(scope="module")
@@ -99,12 +100,8 @@ def test_cleanup_without_valid_key_is_401(env, headers) -> None:
 
 
 def _new_key(client, api_key: str, role: str) -> tuple[str, str]:
-    r = client.post(
-        "/v1/keys", json={"label": f"{role}-key", "role": role},
-        headers={"Authorization": f"Bearer {api_key}"},
-    )
-    assert r.status_code == 200, r.text
-    return r.json()["key_id"], r.json()["plaintext"]
+    key = new_key({"Authorization": f"Bearer {api_key}"}, f"{role}-key", role)
+    return key["key_id"], key["plaintext"]
 
 
 @pytest.mark.slow

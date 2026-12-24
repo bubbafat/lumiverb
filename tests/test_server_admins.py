@@ -25,10 +25,12 @@ from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.lifecycle import cli
 from src.server.repository.control_plane import UserRepository
+from tests.made_keys import bearer, new_key
 from tests.real_account import admin_with_database, drop_databases, someone
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
     LOCALHOST,
+    PASSWORD,
     _env_file,
     control,
 )
@@ -101,9 +103,7 @@ def test_whoever_sets_up_the_install_is_its_server_admin_and_nobody_else_is(inst
 
 def test_a_key_is_never_a_server_admin(install):
     client, robert, _ = install
-    made = client.post("/v1/keys", json={"label": "a script", "role": "admin"}, headers=robert)
-    assert made.status_code == 200, made.text
-    key = {"Authorization": f"Bearer {made.json()['plaintext']}"}
+    key = bearer(new_key(robert, "a script", "admin"))
     assert client.get("/v1/me", headers=key).json()["server_admin"] is False
     _refused(client, key)
 
@@ -185,10 +185,10 @@ def test_a_server_admin_is_out_of_an_account_admin_s_reach(install):
     client, robert, tenant_id = install
     first = _never_signed_in_server_admin(tenant_id)
     other = someone(client, tenant_id, "admin")
-    theirs = client.post("/v1/keys", json={"label": "a script", "role": "admin"}, headers=other)
-    nobody_s = client.post(f"/v1/admin/tenants/{tenant_id}/keys", json={"name": "ops"}, headers=robert)
-    assert theirs.status_code == 200 and nobody_s.status_code == 200, (theirs.text, nobody_s.text)
-    callers = [other, {"Authorization": f"Bearer {theirs.json()['plaintext']}"},
+    nobody_s = client.post(f"/v1/admin/tenants/{tenant_id}/keys", json={"name": "ops", "current_password": PASSWORD},
+                           headers=robert)
+    assert nobody_s.status_code == 200, nobody_s.text
+    callers = [other, bearer(new_key(other, "a script", "admin")),
                {"Authorization": f"Bearer {nobody_s.json()['api_key']}"}]
     for caller in callers:
         for method, body in (("POST", None), ("PATCH", {"role": "viewer"}), ("PATCH", {"every_library": False}),

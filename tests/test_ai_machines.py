@@ -23,6 +23,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from tests.made_keys import PASSWORD, bearer, new_key
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_archive_trash_safety import _key_with_role
 from tests.test_authz_hardening import _user
@@ -479,18 +480,16 @@ def test_only_the_schedulers_own_key_reads_ai_machines_keys(env, none):
         _add(env, name="Gaming PC", api_key="sk-1")
         _model(env, "vision", QWEN)
     _, signed_in = _user(client, headers, "ai-keys-admin@example.com", "admin")
-    for maker in (headers, signed_in):  # the account's first key, made by no person; a person signed in
-        for label in ("scheduler", " Scheduler "):
-            refused = client.post("/v1/keys", json={"label": label, "role": "admin"}, headers=maker)
-            assert (refused.status_code, refused.json()["error"]["code"]) == (400, "scheduler_label"), refused.text
+    for label in ("scheduler", " Scheduler "):
+        refused = client.post("/v1/keys", json={"label": label, "role": "admin"}, headers=signed_in)
+        assert (refused.status_code, refused.json()["error"]["code"]) == (400, "scheduler_label"), refused.text
     by_install = client.post(f"/v1/admin/tenants/{env[4]}/keys", json={"name": "SCHEDULER"}, headers=_server_admin(env))
     assert (by_install.status_code, by_install.json()["error"]["code"]) == (400, "scheduler_label"), by_install.text
-    ops = client.post(f"/v1/admin/tenants/{env[4]}/keys", json={"name": "ops"}, headers=_server_admin(env))
+    ops = client.post(f"/v1/admin/tenants/{env[4]}/keys", json={"name": "ops", "current_password": PASSWORD},
+                      headers=_server_admin(env))
     assert ops.status_code == 200, ops.text
     ops_key = {"Authorization": f"Bearer {ops.json()['api_key']}"}
-    made = client.post("/v1/keys", json={"label": "cron", "role": "admin"}, headers=ops_key)  # no maker either
-    assert made.status_code == 200, made.text
-    unmade = {"Authorization": f"Bearer {made.json()['plaintext']}"}
+    unmade = bearer(new_key(ops_key, "cron", "admin"))  # no maker either
     for admin in (headers, signed_in, ops_key, unmade):
         r = client.get("/v1/ai/jobs/vision", headers=admin)
         assert r.json()["machines"][0]["api_key"] == "" and "sk-1" not in r.text

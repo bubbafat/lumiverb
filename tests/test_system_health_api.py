@@ -20,6 +20,7 @@ from sqlalchemy import text
 from src.shared.producers import FOREVER
 from src.shared.utils import utcnow
 from tests.clips import make_clip
+from tests.made_keys import bearer, new_key
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha
 
@@ -110,9 +111,7 @@ def test_only_someone_signed_in_sees_it(env):
 def test_only_admins_see_it(env, role):
     """The Admin page's: nothing in it is theirs to fix."""
     client, headers, *_ = env
-    made = client.post("/v1/keys", json={"label": f"{role}-health", "role": role}, headers=headers)
-    assert made.status_code == 200, made.text
-    theirs = {"Authorization": f"Bearer {made.json()['plaintext']}"}
+    theirs = bearer(new_key(headers, f"{role}-health", role))
     assert client.get("/v1/system/health", headers=theirs).status_code == 403
 
 

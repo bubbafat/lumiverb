@@ -17,7 +17,6 @@ details.
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from fastapi import Request
@@ -123,26 +122,11 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
                     headers=getattr(exc, "headers", None))
 
 
-def _answerable(value: Any) -> Any:
-    """The rejected input as JSON can carry it: inf or NaN as text, and a body
-    that isn't text (a file sent where JSON was asked for) as its size."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return str(value)
-    if isinstance(value, bytes):
-        try:
-            return value.decode()
-        except UnicodeDecodeError:
-            return f"{len(value)} bytes that aren't text"
-    if isinstance(value, dict):
-        return {k: _answerable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_answerable(v) for v in value]
-    return value
-
-
 async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
-    errors = jsonable_encoder(_answerable(exc.errors()))
+    # What was wrong and where, never what was sent ("input", the whole body for a field left out): it may hold a
+    # password.
+    errors = jsonable_encoder([{k: v for k, v in e.items() if k != "input"} for e in exc.errors()])
     first = errors[0] if errors else {}
     where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
     # A validator's ValueError reads as its own words (Pydantic puts "Value error, " before them).

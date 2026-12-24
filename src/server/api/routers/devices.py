@@ -17,9 +17,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
-from src.server.api.dependencies import get_tenant_session, require_tenant_admin
+from src.server.api.dependencies import get_tenant_session, require_tenant_admin, signed_in_only
 from src.server.api.errors import ConflictError
-from src.server.api.routers.keys import caller_user_id
+from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
 from src.server.models.control_plane import ApiKey
 from src.server.repository.control_plane import ApiKeyRepository
@@ -28,6 +28,9 @@ from src.shared.path_filter import has_control_character
 from src.shared.utils import utcnow
 
 router = APIRouter(prefix="/v1/devices", tags=["devices"], dependencies=[Depends(require_tenant_admin)])
+
+_SIGNED_IN = Depends(signed_in_only(
+    "A device's key is made signed in, not with an API key: in the web app, Settings › Devices."))
 
 
 class DeviceName(BaseModel):
@@ -41,6 +44,14 @@ class DeviceName(BaseModel):
         if not name or has_control_character(name):
             raise ValueError("a name, with no control characters")
         return name
+
+
+class NewDevice(DeviceName):
+    current_password: str | None = None  # the caller's own: 400 password_needed without it
+
+
+class NewDeviceKey(BaseModel):
+    current_password: str | None = None  # as above
 
 
 class Device(BaseModel):
@@ -81,11 +92,9 @@ def _held(session: Session, device_id: str) -> dict:
     return device
 
 
-def _new_key(request: Request, device: dict) -> DeviceWithKey:
-    with get_control_session() as ctrl:
-        key, plaintext = ApiKeyRepository(ctrl).new_device_key(
-            request.state.tenant_id, device["device_id"], caller_user_id(request, ctrl))
-        return DeviceWithKey(**_shown(device, key).model_dump(), key=plaintext)
+def _new_key(ctrl: Session, request: Request, device: dict, maker: str) -> DeviceWithKey:
+    key, plaintext = ApiKeyRepository(ctrl).new_device_key(request.state.tenant_id, device["device_id"], maker)
+    return DeviceWithKey(**_shown(device, key).model_dump(), key=plaintext)
 
 
 @router.get("", response_model=DeviceList)
@@ -95,16 +104,17 @@ def list_devices(request: Request, session: Annotated[Session, Depends(get_tenan
     return DeviceList(devices=[_shown(d, keys.get(d["device_id"])) for d in DeviceRepository(session).list()])
 
 
-@router.post("", response_model=DeviceWithKey)
-def register_device(body: DeviceName, request: Request,
+@router.post("", response_model=DeviceWithKey, dependencies=[_SIGNED_IN])
+def register_device(body: NewDevice, request: Request,
                     session: Annotated[Session, Depends(get_tenant_session)]) -> DeviceWithKey:
-    """Register a device: its key comes back this once. It reads no library
-    until one names it as its reader."""
+    """Register a device, with the caller's password again (check_password):
+    its key comes back this once. It reads no library until one names it as
+    its reader."""
     with get_control_session() as ctrl:
-        by = caller_user_id(request, ctrl)
-    device_id = DeviceRepository(session).add(body.name, by, utcnow())
-    session.commit()
-    return _new_key(request, _held(session, device_id))
+        maker = check_password(request, ctrl, body.current_password).user_id
+        device_id = DeviceRepository(session).add(body.name, maker, utcnow())
+        session.commit()
+        return _new_key(ctrl, request, _held(session, device_id), maker)
 
 
 @router.patch("/{device_id}", response_model=Device)
@@ -117,11 +127,15 @@ def rename_device(device_id: str, body: DeviceName, request: Request,
     return _shown(_held(session, device_id), _keys(request.state.tenant_id).get(device_id))
 
 
-@router.post("/{device_id}/key", response_model=DeviceWithKey)
-def new_device_key(device_id: str, request: Request,
-                   session: Annotated[Session, Depends(get_tenant_session)]) -> DeviceWithKey:
-    """A new key for the device, back this once; its old one stops at once. 404 when there's no such device."""
-    return _new_key(request, _held(session, device_id))
+@router.post("/{device_id}/key", response_model=DeviceWithKey, dependencies=[_SIGNED_IN])
+def new_device_key(device_id: str, request: Request, session: Annotated[Session, Depends(get_tenant_session)],
+                   body: NewDeviceKey | None = None) -> DeviceWithKey:
+    """A new key for the device, with the caller's password again, back this once; its old one stops at once. 404
+    when there's no such device."""
+    device = _held(session, device_id)
+    with get_control_session() as ctrl:
+        maker = check_password(request, ctrl, body.current_password if body else None).user_id
+        return _new_key(ctrl, request, device, maker)
 
 
 @router.delete("/{device_id}/key", status_code=204)

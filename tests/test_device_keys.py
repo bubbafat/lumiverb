@@ -24,6 +24,7 @@ from src.server.api import devices
 from src.server.api.main import app
 from src.server.api.middleware import _skip_tenant_middleware
 from tests.machine_lineage import made, made_json
+from tests.made_keys import PASSWORD, new_device, new_person
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
     File,
     _error,
@@ -71,7 +72,7 @@ def _bearer(key: str) -> dict:
 
 
 def _register(env, name: str = "Robert's Mac Studio", headers: dict | None = None) -> tuple[str, dict]:
-    device = _ok(env.client.post("/v1/devices", json={"name": name}, headers=headers or env.admin))
+    device = new_device(headers or env.admin, name)
     return device["device_id"], _bearer(device["key"])
 
 
@@ -99,7 +100,9 @@ def _not_for_devices(r) -> None:
 @pytest.mark.slow
 def test_an_account_admin_registers_a_device_and_sees_its_key_once(env):
     keys_before = {k["key_id"] for k in _ok(env.client.get("/v1/keys", headers=env.admin))["keys"]}
-    device = _ok(env.client.post("/v1/devices", json={"name": "  Robert's Mac Studio "}, headers=env.admin))
+    admin = new_person(env.admin, "admin")
+    mine = {"current_password": PASSWORD}
+    device = _ok(env.client.post("/v1/devices", json={"name": "  Robert's Mac Studio ", **mine}, headers=admin))
     assert re.fullmatch(r"dev_[0-9A-Z]{26}", device["device_id"])
     assert device["name"] == "Robert's Mac Studio" and device["has_key"] and device["libraries"] == []
     assert device["key"].startswith("lv_")
@@ -113,12 +116,12 @@ def test_an_account_admin_registers_a_device_and_sees_its_key_once(env):
     renamed = _ok(env.client.patch(f"/v1/devices/{device['device_id']}", json={"name": "Studio"}, headers=env.admin))
     assert renamed["name"] == "Studio" and "key" not in renamed
     for name in ("", "   ", "a\nb", "x" * 101):
-        assert env.client.post("/v1/devices", json={"name": name}, headers=env.admin).status_code == 422, name
+        assert env.client.post("/v1/devices", json={"name": name, **mine}, headers=admin).status_code == 422, name
     for headers in (env.editor, env.viewer):  # an account admin's
         assert env.client.get("/v1/devices", headers=headers).status_code == 403
         assert env.client.post("/v1/devices", json={"name": "mine"}, headers=headers).status_code == 403
     assert env.client.patch("/v1/devices/dev_nope", json={"name": "x"}, headers=env.admin).status_code == 404
-    assert env.client.post("/v1/devices/dev_nope/key", headers=env.admin).status_code == 404
+    assert env.client.post("/v1/devices/dev_nope/key", json=mine, headers=admin).status_code == 404
     other = _ok(env.client.get("/v1/devices", headers=env.other))["devices"]
     assert device["device_id"] not in {d["device_id"] for d in other}, "another account's devices are its own"
 
@@ -233,14 +236,16 @@ def test_every_other_route_turns_a_device_away(env):
 @pytest.mark.slow
 def test_a_new_key_stops_the_old_one_at_once(env):
     device_id, first = _register(env)
-    second = _ok(env.client.post(f"/v1/devices/{device_id}/key", headers=env.admin))
+    admin = new_person(env.admin, "admin")
+    mine = {"current_password": PASSWORD}
+    second = _ok(env.client.post(f"/v1/devices/{device_id}/key", json=mine, headers=admin))
     assert second["device_id"] == device_id and second["has_key"]
     _error(_check_in(env, first), 401, "unauthorized")
     _ok(_check_in(env, _bearer(second["key"])))
     assert env.client.delete(f"/v1/devices/{device_id}/key", headers=env.admin).status_code == 204
     _error(_check_in(env, _bearer(second["key"])), 401, "unauthorized")
     assert not _device(env, device_id)["has_key"]
-    third = _ok(env.client.post(f"/v1/devices/{device_id}/key", headers=env.admin))
+    third = _ok(env.client.post(f"/v1/devices/{device_id}/key", json=mine, headers=admin))
     _ok(_check_in(env, _bearer(third["key"])))
 
 

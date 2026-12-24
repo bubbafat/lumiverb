@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from src.server.repository.control_plane import TenantRepository
+from tests.made_keys import bearer, new_key
 from tests.test_first_run_setup import control  # noqa: F401 (a fixture)
 from tests.test_server_admins import INSTALL_KEY, install  # noqa: F401 (a fixture)
 
@@ -66,9 +67,7 @@ def test_an_account_is_renamed(install):  # noqa: F811
 def test_deleting_says_what_it_holds_asks_its_name_and_then_nobody_reaches_it(install):  # noqa: F811
     client, robert, _ = install
     tenant_id, ana = _account(client, robert)
-    key = client.post("/v1/keys", json={"label": "a script", "role": "admin"}, headers=ana)
-    assert key.status_code == 200, key.text
-    ana_key = {"Authorization": f"Bearer {key.json()['plaintext']}"}
+    ana_key = bearer(new_key(ana, "a script", "admin"))
     assert client.get("/v1/me", headers=ana).status_code == 200
 
     r = client.delete(f"/v1/admin/tenants/{tenant_id}", headers=robert)
