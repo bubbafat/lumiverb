@@ -22,6 +22,7 @@ import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { SkeletonRow } from "../components/SkeletonRow";
 import { copyText } from "../lib/copyText";
 import { deletedForGoodOn, shortDate } from "../lib/format";
+import { loadFailure } from "../lib/loadFailure";
 import { useCanEdit, useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -249,7 +250,7 @@ export default function LibrariesPage() {
 
         {error && (
           <div className="flex items-center justify-between rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-400">
-            <span>{(error as Error).message}</span>
+            <span>{loadFailure("the libraries", error)}</span>
           </div>
         )}
         {visibilityError && (

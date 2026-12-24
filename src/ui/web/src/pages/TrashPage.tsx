@@ -15,6 +15,7 @@ import { Modal } from "../components/Modal";
 import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { useCanEditClips, useRole } from "../lib/useCanEdit";
 import { deletedForGoodOn, shortDate } from "../lib/format";
+import { loadFailure } from "../lib/loadFailure";
 import { usePageTitle } from "../lib/pageTitle";
 
 /** Clips a person moved to the trash: restorable until they're deleted for good
@@ -184,7 +185,7 @@ export default function TrashPage() {
         </div>
       ) : trash.isError ? (
         <div role="alert" className="rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-300">
-          Couldn&apos;t load the trash: {(trash.error as Error).message}
+          {loadFailure("the trash", trash.error)}
         </div>
       ) : clips.length === 0 ? (
         <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-8 text-center text-gray-400">

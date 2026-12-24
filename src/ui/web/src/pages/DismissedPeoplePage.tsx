@@ -6,6 +6,7 @@ import type { PersonItem } from "../api/client";
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { useFaceCrop } from "../api/useFaceCrop";
 import { Lightbox } from "../components/Lightbox";
+import { LoadFailed } from "../components/LoadFailed";
 import { clipCount } from "../components/ProjectUsageList";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
@@ -285,7 +286,10 @@ export default function DismissedPeoplePage() {
         <h1 className="text-2xl font-bold text-white">Dismissed People</h1>
       </div>
 
-      {people.length === 0 && !dismissedQuery.isLoading && (
+      {dismissedQuery.isError && !dismissedQuery.data && (
+        <LoadFailed what="the dismissed people" error={dismissedQuery.error} onRetry={() => void dismissedQuery.refetch()} />
+      )}
+      {people.length === 0 && dismissedQuery.data && (
         <p className="text-sm text-gray-500">No dismissed people.</p>
       )}
 

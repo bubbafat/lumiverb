@@ -7,8 +7,10 @@ import type { AssetPageItem } from "../api/types";
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { FaceCropImage } from "../components/FaceCropImage";
 import { Lightbox } from "../components/Lightbox";
+import { LoadFailed } from "../components/LoadFailed";
 import { clipCount } from "../components/ProjectUsageList";
 import { clipOfFace, isVideoFace, momentLabel, personClips, type PersonClip } from "../lib/faceMoments";
+import { isGone } from "../lib/loadFailure";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
@@ -233,7 +235,18 @@ export default function PersonDetailPage() {
   if (!person) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-gray-500">Person not found.</p>
+        {personQuery.error && !isGone(personQuery.error) ? (
+          <LoadFailed
+            what="this person"
+            error={personQuery.error}
+            onRetry={() => {
+              void personQuery.refetch();
+              if (facesQuery.isError) void facesQuery.refetch();
+            }}
+          />
+        ) : (
+          <p className="text-gray-500">Person not found.</p>
+        )}
       </div>
     );
   }
@@ -418,7 +431,10 @@ export default function PersonDetailPage() {
         fetchNextPage={facesQuery.fetchNextPage}
       />
 
-      {faces.length === 0 && !facesQuery.isLoading && (
+      {facesQuery.isError && !facesQuery.data && (
+        <LoadFailed what="their photos and videos" error={facesQuery.error} onRetry={() => void facesQuery.refetch()} />
+      )}
+      {faces.length === 0 && facesQuery.data && (
         <p className="text-sm text-gray-500">No photos or videos assigned to this person yet.</p>
       )}
 

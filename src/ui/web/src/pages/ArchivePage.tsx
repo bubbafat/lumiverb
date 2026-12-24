@@ -16,6 +16,7 @@ import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { useCanEditClips, useRole } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { shortDate } from "../lib/format";
+import { loadFailure } from "../lib/loadFailure";
 import { usePageTitle } from "../lib/pageTitle";
 
 type Kind = "all" | "by_hand" | "missing";
@@ -226,7 +227,7 @@ export default function ArchivePage() {
         </div>
       ) : archive.isError ? (
         <div role="alert" className="rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-300">
-          Couldn&apos;t load the archive: {(archive.error as Error).message}
+          {loadFailure("the archive", archive.error)}
         </div>
       ) : clips.length === 0 ? (
         <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-8 text-center text-gray-400">

@@ -76,7 +76,7 @@ export default function DevicesSection() {
               <DeviceRow key={d.device_id} device={d} libraryNames={names} onKey={setShown} onChanged={refresh} />
             ))}
           </ul>
-        ) : (
+        ) : devices && (
           <p className="text-sm text-gray-500 italic">No devices yet.</p>
         )}
       </Frame>

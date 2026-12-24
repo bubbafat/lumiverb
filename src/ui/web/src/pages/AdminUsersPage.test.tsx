@@ -194,10 +194,10 @@ describe("AdminUsersPage when the list doesn't load", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("says what the server answered when its page wasn't Lumiverb's (a proxy's, over HTTP/2)", async () => {
+  it("says Lumiverb wasn't reached when a proxy answered for it", async () => {
     usersAnswer(async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
     renderPage();
-    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load the users: the server answered 502. Try again");
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach Lumiverb. Try again");
   });
 
   it("shows it's loading again while it tries", async () => {

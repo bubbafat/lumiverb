@@ -13,6 +13,7 @@ import {
 } from "../api/client";
 import type { LibraryListItem } from "../api/types";
 import { HealthDot } from "../components/HealthDot";
+import { LoadFailed } from "../components/LoadFailed";
 import { timeAgo } from "../lib/format";
 import { useSystemHealth } from "../lib/useSystemHealth";
 import { SETUP_QUERY_KEY } from "./WelcomePage";
@@ -111,7 +112,7 @@ export default function AdminPage() {
   usePageTitle("Admin");
   const health = useSystemHealth(POLL_INTERVAL);
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
-  const { data: libraries, isLoading: libsLoading } = useQuery({
+  const { data: libraries, isLoading: libsLoading, error: libsError, refetch: refetchLibs } = useQuery({
     queryKey: ["admin", "libraries"],
     queryFn: () => listLibraries(false),
     refetchInterval: POLL_INTERVAL,
@@ -214,6 +215,8 @@ export default function AdminPage() {
               <div key={i} className="h-16 rounded-lg border border-gray-700/50 bg-gray-900/50 animate-pulse" />
             ))}
           </div>
+        ) : !libraries ? (
+          <LoadFailed what="the libraries" error={libsError} onRetry={() => void refetchLibs()} />
         ) : activeLibraries.length === 0 ? (
           <p className="text-sm text-gray-500 italic">No libraries.</p>
         ) : (

@@ -146,13 +146,13 @@ export default function AdminLogsPage() {
 
           {log.isError && !(log.error instanceof ApiError && log.error.status === 403) && (
             <p className="text-sm text-red-400">
-              The log can&apos;t be read: {log.error instanceof ApiError ? log.error.message : "the API isn't answering"}
+              The log can&apos;t be read: {(log.error instanceof ApiError && log.error.message) || "the API isn't answering"}
             </p>
           )}
 
           {log.isLoading ? (
             <div className="h-40 rounded-lg border border-gray-700/50 bg-gray-900/50 animate-pulse" />
-          ) : entries.length === 0 && !log.hasNextPage ? (
+          ) : !log.data ? null : entries.length === 0 && !log.hasNextPage ? (
             <p className="text-sm text-gray-500 italic">{filtered ? "No lines match." : "Nothing here yet."}</p>
           ) : (
             <ol aria-label="Log" className="space-y-1 font-mono text-xs">
