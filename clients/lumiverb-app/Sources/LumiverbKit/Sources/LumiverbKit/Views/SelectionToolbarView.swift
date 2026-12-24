@@ -51,7 +51,7 @@ public struct SelectionToolbarView: View {
                 // Batch rating
                 batchRatingControls
 
-                if collectionsState != nil {
+                if collectionsState != nil && browseState.canAddToProjects {
                     Divider().frame(height: 20)
 
                     Button {
@@ -61,6 +61,7 @@ public struct SelectionToolbarView: View {
                             .font(.title3)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Add to a project")
                 }
 
                 Spacer()
@@ -72,7 +73,8 @@ public struct SelectionToolbarView: View {
                 if let cs = collectionsState {
                     AddToCollectionSheet(
                         collectionsState: cs,
-                        assetIds: Array(browseState.selectedAssetIds)
+                        assetIds: Array(browseState.selectedAssetIds),
+                        onDone: { browseState.notice = Notice($0) }
                     )
                 }
             }

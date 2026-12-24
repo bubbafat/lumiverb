@@ -9,6 +9,8 @@ public struct Library: Decodable, Identifiable, Sendable {
     public let status: String?
     public let isPublic: Bool?
     public let coverAssetId: String?
+    /// The caller's role on it: "admin", "editor" or "viewer". Nil: their account's.
+    public let role: String?
 
     public var id: String { libraryId }
 }

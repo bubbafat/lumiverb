@@ -574,6 +574,7 @@ struct LibrarySettingsSheet: View {
             switch api {
             case .serverError(_, let message): return message
             case .networkError(let message): return "Network error: \(message)"
+            case .inProjects(let usage): return usage.question
             case .unauthorized(let message): return "Unauthorized: \(message)"
             case .noToken: return "Not signed in."
             case .decodingError(let message): return "Decoding error: \(message)"

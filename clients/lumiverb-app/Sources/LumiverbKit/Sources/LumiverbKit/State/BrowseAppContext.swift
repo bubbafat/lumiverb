@@ -30,8 +30,12 @@ public protocol BrowseAppContext: AnyObject {
     /// The session may only read (trying a demo server, `CurrentUser.demo`):
     /// BrowseState then asks for nothing a demo refuses, such as ratings.
     var readsOnly: Bool { get }
+
+    /// The person's role on the account: "admin", "editor" or "viewer".
+    var accountRole: String? { get }
 }
 
 public extension BrowseAppContext {
     var readsOnly: Bool { false }
+    var accountRole: String? { nil }
 }

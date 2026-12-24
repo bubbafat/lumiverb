@@ -39,7 +39,7 @@ public final class CollectionsState: ObservableObject {
         do {
             collections = try await client.listProjects()
         } catch {
-            self.error = "Failed to load collections: \(error)"
+            self.error = "Couldn't load your projects: \(APIError.said(error))"
         }
         isLoadingList = false
     }
@@ -57,7 +57,7 @@ public final class CollectionsState: ObservableObject {
             collectionAssets = response.items
             nextCursor = response.nextCursor
         } catch {
-            self.error = "Failed to load collection assets: \(error)"
+            self.error = "Couldn't load the project: \(APIError.said(error))"
         }
         isLoadingAssets = false
     }
@@ -75,7 +75,7 @@ public final class CollectionsState: ObservableObject {
             collectionAssets.append(contentsOf: response.items)
             nextCursor = response.nextCursor
         } catch {
-            self.error = "Failed to load more assets: \(error)"
+            self.error = "Couldn't load more of the project: \(APIError.said(error))"
         }
         isLoadingAssets = false
     }
@@ -106,7 +106,7 @@ public final class CollectionsState: ObservableObject {
             collections.insert(created, at: 0)
             return created
         } catch {
-            self.error = "Failed to create collection: \(error)"
+            self.error = "Couldn't make the project: \(APIError.said(error))"
             return nil
         }
     }
@@ -135,7 +135,7 @@ public final class CollectionsState: ObservableObject {
                 openCollection = updated
             }
         } catch {
-            self.error = "Failed to rename collection: \(error)"
+            self.error = "Couldn't rename the project: \(APIError.said(error))"
         }
     }
 
@@ -148,24 +148,48 @@ public final class CollectionsState: ObservableObject {
                 closeDetail()
             }
         } catch {
-            self.error = "Failed to delete collection: \(error)"
+            self.error = "Couldn't delete the project: \(APIError.said(error))"
         }
     }
 
-    public func addAssets(collectionId: String, assetIds: [String]) async -> Int {
-        guard let client else { return 0 }
-        do {
-            let added = try await client.addAssetsToProject(id: collectionId, assetIds: assetIds)
-            // Refresh the collection metadata (asset count changed)
-            if let idx = collections.firstIndex(where: { $0.projectId == collectionId }) {
-                let refreshed = try await client.getProject(id: collectionId)
-                collections[idx] = refreshed
+    /// What adding clips to projects came to.
+    public struct Added: Equatable, Sendable {
+        /// What happened, to say when every project took them: "Added to Summer."
+        public var done: String?
+        /// Which projects refused, and why.
+        public var problem: String?
+        /// The projects that refused.
+        public var refused: Set<String> = []
+    }
+
+    /// Add clips to projects. Adding is per project, so some can take them
+    /// and others refuse: `Added` says which.
+    public func add(assetIds: [String], to projectIds: Set<String>) async -> Added {
+        guard let client else { return Added(problem: "Sign in again.", refused: projectIds) }
+        var added: [String] = [], had: [String] = [], said: [String] = []
+        var refused: Set<String> = []
+        // In the list's order.
+        for project in collections where projectIds.contains(project.projectId) {
+            do {
+                let count = try await client.addAssetsToProject(id: project.projectId, assetIds: assetIds)
+                if count > 0 { added.append(project.name) } else { had.append(project.name) }
+            } catch {
+                refused.insert(project.projectId)
+                said.append("Couldn't add to \(project.name): \(APIError.said(error))")
+                continue
             }
-            return added
-        } catch {
-            self.error = "Failed to add assets: \(error)"
-            return 0
+            // Its count and cover changed. They're added even if this fails.
+            if let refreshed = try? await client.getProject(id: project.projectId),
+               let index = collections.firstIndex(where: { $0.projectId == project.projectId }) {
+                collections[index] = refreshed
+            }
         }
+        var done: [String] = []
+        if !added.isEmpty { done.append("Added to \(added.joinedAsText).") }
+        if !had.isEmpty { done.append("Already in \(had.joinedAsText).") }
+        return Added(done: done.isEmpty ? nil : done.joined(separator: " "),
+                     problem: said.isEmpty ? nil : said.joined(separator: "\n"),
+                     refused: refused)
     }
 
     public func removeAssets(collectionId: String, assetIds: [String]) async -> Int {
@@ -180,7 +204,7 @@ public final class CollectionsState: ObservableObject {
             }
             return removed
         } catch {
-            self.error = "Failed to remove assets: \(error)"
+            self.error = "Couldn't take them out of the project: \(APIError.said(error))"
             return 0
         }
     }

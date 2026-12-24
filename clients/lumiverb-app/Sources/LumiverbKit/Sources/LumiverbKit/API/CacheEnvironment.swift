@@ -60,7 +60,7 @@ private struct CollectionsStateKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// Optional `CollectionsState` for views that show "Add to Collection"
+    /// Optional `CollectionsState` for views that show "Add to a project"
     /// context menus. Nil in previews/tests and on platforms where
     /// collections aren't wired up yet.
     var collectionsState: CollectionsState? {

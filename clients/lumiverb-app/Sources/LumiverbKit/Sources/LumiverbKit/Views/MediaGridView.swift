@@ -258,12 +258,12 @@ extension MediaGridView {
                         assetId: asset.assetId,
                         client: client
                     )
-                    if collectionsState != nil {
+                    if collectionsState != nil && browseState.canAddToProjects {
                         Divider()
                         Button {
                             addToCollectionAssetId = asset.assetId
                         } label: {
-                            Label("Add to Collection...", systemImage: "folder.badge.plus")
+                            Label("Add to a project…", systemImage: "folder.badge.plus")
                         }
                     }
                 }

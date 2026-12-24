@@ -37,7 +37,7 @@ public struct CollectionDetailView: View {
                         Image(systemName: "photo.on.rectangle")
                             .font(.largeTitle)
                             .foregroundColor(.secondary)
-                        Text("No assets in this collection")
+                        Text("Nothing in this project yet")
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -67,7 +67,7 @@ public struct CollectionDetailView: View {
             }
         }
         .confirmationDialog(
-            "Delete this collection?",
+            "Delete this project?",
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible
         ) {
@@ -77,8 +77,20 @@ public struct CollectionDetailView: View {
                 }
             }
         } message: {
-            Text("Assets in the collection won't be deleted from your library.")
+            Text("What's in it stays in your library.")
         }
+    }
+
+    /// Open one of the project's clips: next and previous walk the project.
+    private func open(_ asset: ProjectAsset) {
+        browseState.displayedAssetIdsOverride = collectionsState.collectionAssets.map(\.assetId)
+        Task { await browseState.showInLightbox(asset.assetId) }
+    }
+
+    /// The project's count, less what was moved to the trash since it was read.
+    private func itemsLeft(_ col: Project) -> Int {
+        let gone = collectionsState.collectionAssets.filter { browseState.trashedIds.contains($0.assetId) }
+        return max(0, col.assetCount - gone.count)
     }
 
     @ViewBuilder
@@ -88,7 +100,8 @@ public struct CollectionDetailView: View {
                 Text(col.name)
                     .font(.title3)
                     .fontWeight(.semibold)
-                Text("\(col.assetCount) item\(col.assetCount == 1 ? "" : "s")")
+                let count = itemsLeft(col)
+                Text("\(count) item\(count == 1 ? "" : "s")")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -127,12 +140,7 @@ public struct CollectionDetailView: View {
             assetId: { $0.assetId },
             isVideo: { $0.isVideo },
             isLoading: collectionsState.isLoadingAssets,
-            onTap: { asset in
-                if let idx = collectionsState.collectionAssets.firstIndex(where: { $0.assetId == asset.assetId }) {
-                    browseState.focusedIndex = idx
-                }
-                Task { await browseState.loadAssetDetail(assetId: asset.assetId) }
-            },
+            onTap: open,
             onLastItemAppear: { _ in
                 Task { await collectionsState.loadNextPage() }
             }
@@ -195,13 +203,12 @@ public struct CollectionDetailView: View {
                         if browseState.isSelecting {
                             browseState.toggleSelection(assetId: asset.assetId)
                         } else {
-                            browseState.focusedIndex = index
-                            Task { await browseState.loadAssetDetail(assetId: asset.assetId) }
+                            open(asset)
                         }
                     }
                     .contextMenu {
                         if let col = collectionsState.openCollection, col.isOwn {
-                            Button("Remove from Collection", role: .destructive) {
+                            Button("Remove from project", role: .destructive) {
                                 Task {
                                     _ = await collectionsState.removeAssets(
                                         collectionId: col.projectId,
@@ -284,7 +291,7 @@ struct RenameCollectionSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Rename Collection")
+            Text("Rename project")
                 .font(.headline)
 
             TextField("Name", text: $name)

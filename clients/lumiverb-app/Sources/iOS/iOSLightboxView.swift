@@ -8,6 +8,8 @@ struct iOSLightboxView: View {
     @ObservedObject var browseState: BrowseState
     let client: APIClient?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.collectionsState) private var collectionsState
+    @State private var addingAssetId: AddingAsset?
 
     var body: some View {
         ZStack {
@@ -19,6 +21,11 @@ struct iOSLightboxView: View {
                 imageArea
                 Spacer(minLength: 0)
                 bottomBar
+                    // Over the picture, so it doesn't move as this comes and goes.
+                    .overlay(alignment: .top) {
+                        NoticeView(browseState: browseState)
+                            .alignmentGuide(.top) { $0[.bottom] }
+                    }
             }
         }
         .statusBar(hidden: true)
@@ -177,17 +184,45 @@ struct iOSLightboxView: View {
             ) {
                 Task { await prepareShare() }
             }
-            if !readsOnly {
+            if browseState.canAddToProjects, collectionsState != nil {
                 bottomButton("Add to", systemImage: "plus.rectangle.on.folder") {
-                    // TODO: add to collection
+                    addingAssetId = browseState.selectedAssetId.map(AddingAsset.init)
                 }
-                bottomButton("Trash", systemImage: "trash") {
-                    // TODO: trash asset
+                .accessibilityLabel("Add to a project")
+            }
+            let trash = browseState.trashButton
+            if trash != .hidden {
+                bottomButton("Trash", systemImage: "trash", isLoading: browseState.isTrashing) {
+                    Task { await browseState.trashOpenClip() }
                 }
+                .disabled(trash == .waiting)
+                .accessibilityLabel("Move to the trash")
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        .sheet(item: $addingAssetId) { adding in
+            if let collectionsState {
+                AddToCollectionSheet(collectionsState: collectionsState, assetIds: [adding.id]) {
+                    browseState.notice = Notice($0)
+                }
+            }
+        }
+        .alert(
+            "Move to the trash?",
+            isPresented: Binding(
+                get: { browseState.trashAsk != nil },
+                set: { if !$0 { browseState.trashAsk = nil } }
+            ),
+            presenting: browseState.trashAsk
+        ) { _ in
+            Button("Move to the trash", role: .destructive) {
+                Task { await browseState.trashOpenClip(removeFromProjects: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { usage in
+            Text(usage.question)
+        }
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.url])
                 .ignoresSafeArea()
@@ -451,6 +486,11 @@ private struct ChicletFlowLayout: Layout {
             rowHeight = max(rowHeight, size.height)
         }
     }
+}
+
+/// The clip the Add to sheet is for, whatever is open behind it.
+private struct AddingAsset: Identifiable {
+    let id: String
 }
 
 // MARK: - Share sheet plumbing

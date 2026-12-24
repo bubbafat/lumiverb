@@ -53,7 +53,7 @@ struct LibrarySidebar: View {
                 ) { section = .review }
 
                 sidebarRow(
-                    label: "Collections",
+                    label: "Projects",
                     icon: "folder.fill",
                     isActive: section == .collections || section == .collectionDetail
                 ) { section = .collections }

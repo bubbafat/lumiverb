@@ -19,7 +19,7 @@ public struct SaveSmartCollectionSheet: View {
 
     public var body: some View {
         VStack(spacing: 16) {
-            Text("Save Search as Collection")
+            Text("Save search as a project")
                 .font(.headline)
 
             Text("Holds the photos that match now.")
@@ -27,7 +27,7 @@ public struct SaveSmartCollectionSheet: View {
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
 
-            TextField("Collection name", text: $name)
+            TextField("Project name", text: $name)
                 .textFieldStyle(.roundedBorder)
 
             if let errorMessage {

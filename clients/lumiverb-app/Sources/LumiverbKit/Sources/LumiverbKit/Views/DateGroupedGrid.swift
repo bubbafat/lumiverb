@@ -74,6 +74,8 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     }
 
     public var body: some View {
+        // Before counting dates or finding the last one, which loads more.
+        let items = browseState.inSight(self.items, id: assetId)
         let lastId = items.last.map(assetId)
         ScrollView {
             LazyVGrid(
@@ -116,6 +118,12 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
             .padding(MediaGridLayoutConstants.spacing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+            // Every one it had was just moved to the trash.
+            if items.isEmpty && !self.items.isEmpty && !isLoading {
+                ContentUnavailableView("Nothing left here", systemImage: "photo.on.rectangle")
+            }
+        }
     }
 
     @ViewBuilder

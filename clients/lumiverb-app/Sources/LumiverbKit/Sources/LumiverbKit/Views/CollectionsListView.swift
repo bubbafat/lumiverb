@@ -65,7 +65,7 @@ public struct CollectionsListView: View {
             }
 
             if collectionsState.collections.isEmpty && !collectionsState.isLoadingList {
-                Text("No collections yet")
+                Text("No projects yet")
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding()
@@ -81,7 +81,7 @@ public struct CollectionsListView: View {
                 Button {
                     showCreateSheet = true
                 } label: {
-                    Label("New Collection", systemImage: "plus")
+                    Label("New project", systemImage: "plus")
                 }
             }
         }
@@ -171,7 +171,7 @@ struct CreateCollectionSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("New Collection")
+            Text("New project")
                 .font(.headline)
 
             TextField("Name", text: $name)

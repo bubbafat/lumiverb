@@ -49,8 +49,9 @@ public struct SimilarResultsGrid<ScrollIntrospector: View>: View {
             .background(.bar)
 
             GeometryReader { geo in
+                let hits = browseState.inSight(browseState.similarResults, id: \.assetId)
                 let layout = MediaLayout.compute(
-                    aspectRatios: browseState.similarResults.map { $0.aspectRatio },
+                    aspectRatios: hits.map { $0.aspectRatio },
                     containerWidth: geo.size.width - MediaGridLayoutConstants.spacing * 2,
                     targetRowHeight: MediaGridLayoutConstants.targetRowHeight,
                     spacing: MediaGridLayoutConstants.spacing
@@ -59,7 +60,7 @@ public struct SimilarResultsGrid<ScrollIntrospector: View>: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: MediaGridLayoutConstants.spacing) {
                         ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
-                            justifiedRow(row: row, layout: layout)
+                            justifiedRow(row: row, hits: hits, layout: layout)
                         }
                     }
                     .padding(MediaGridLayoutConstants.spacing)
@@ -75,11 +76,11 @@ public struct SimilarResultsGrid<ScrollIntrospector: View>: View {
     }
 
     @ViewBuilder
-    private func justifiedRow(row: [Int], layout: MediaLayout) -> some View {
+    private func justifiedRow(row: [Int], hits: [SimilarHit], layout: MediaLayout) -> some View {
         let rowHeight = row.first.map { layout.frames[$0].height } ?? MediaGridLayoutConstants.targetRowHeight
         HStack(spacing: MediaGridLayoutConstants.spacing) {
             ForEach(row, id: \.self) { index in
-                let hit = browseState.similarResults[index]
+                let hit = hits[index]
                 let size = layout.frames[index]
                 SimilarHitCellView(hit: hit, client: client)
                     .frame(width: size.width, height: size.height)
