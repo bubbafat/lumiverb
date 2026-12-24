@@ -400,6 +400,14 @@ if [[ -f "$API_UNIT" ]]; then
   elif ! grep -qE "^ExecStart=.* -m src\.server\.api " "$API_UNIT"; then
     warn "${API_UNIT}'s ExecStart isn't deploy-api.sh's: uvicorn's own process stays readable to the other processes of its user until it runs ${APP_DIR}/.venv/bin/python -m src.server.api with uvicorn's arguments"
   fi
+  # Its memory stays off the disk (swap), from 4 GB, as deploy-api.sh writes it now (its api_swap says why). What's
+  # set by hand stays: MemorySwapMax=infinity is as before.
+  MEM_KB="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || true)"
+  if (( ${MEM_KB:-0} >= 3670016 )) && ! grep -q "^MemorySwapMax=" "$API_UNIT"; then
+    sed -i '/^\[Service\]$/a MemorySwapMax=0' "$API_UNIT"
+    systemctl daemon-reload
+    ok "The API's memory stays off the disk (MemorySwapMax=0)"
+  fi
 fi
 
 # ---------------------------------------------------------------------------

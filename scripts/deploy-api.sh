@@ -349,6 +349,16 @@ memory_check() {
   fi
 }
 
+# The API's memory stays off the disk (swap): one at rest had to read it back before it could answer, for seconds.
+# From 4 GB (3.5 as the kernel counts it): each of its two processes takes up to 1 GB with the search model, and
+# with less the kernel could have to stop something. update-api.sh gives it to an install from before.
+API_SWAP=""
+api_swap() {
+  local mem_kb
+  mem_kb="$(awk '/^MemTotal:/ { print $2 }' "$MEMINFO" 2>/dev/null || true)"
+  if (( ${mem_kb:-0} >= 3670016 )); then API_SWAP="MemorySwapMax=0"; fi
+}
+
 # Photos are read with libvips 8.13 or later, the first that can turn off its untrusted loaders:
 # src/processing/libvips.py refuses an older one (TRUSTED_ONLY_SINCE), and scans stop, saying why. Ubuntu 22.04's
 # is 8.12, 24.04's 8.15. Held to the same text in deploy-api.sh and update-api.sh.
@@ -736,6 +746,7 @@ fi
 # ---------------------------------------------------------------------------
 step "Installing systemd units"
 
+api_swap
 cat > /etc/systemd/system/lumiverb-api.service <<UNIT
 [Unit]
 Description=Lumiverb API Server
@@ -763,6 +774,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=${DATA_DIR}
+${API_SWAP}
 
 [Install]
 WantedBy=multi-user.target

@@ -226,17 +226,43 @@ ReadWritePaths=/mnt/ssd2/lumiverb
 """
 
 
-def _update_api_unit(tmp_path: Path, unit: Path) -> None:
-    """Run update-api.sh's API-unit step against `unit`."""
+def _update_api_unit(tmp_path: Path, unit: Path, mem_kb: int = 0) -> None:
+    """Run update-api.sh's API-unit step against `unit`, on a machine with `mem_kb` of memory."""
+    (tmp_path / "meminfo").write_text(f"MemTotal: {mem_kb} kB\n")
     text = UPDATE_API.read_text()
     block = text.split('step "Updating the API unit"', 1)[1].split("# ----", 1)[0]
     script = (
         'step() { :; }; ok() { :; }; warn() { :; }; systemctl() { :; }\n'
         "DATA_DIR=/mnt/ssd2/lumiverb; APP_DIR=/opt/lumiverb\n"
         + block.replace("/etc/systemd/system/lumiverb-api.service", str(unit))
+               .replace("/proc/meminfo", str(tmp_path / "meminfo"))
     )
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stdout + out.stderr
+
+
+@pytest.mark.parametrize(("mem_kb", "by_hand", "kept_off"), [
+    (4003840, "", ["MemorySwapMax=0"]),  # try.lumiverb.io's, sold as 4 GB
+    (2035000, "", []),  # 2 GB: two processes with the search model could need it all
+    (4003840, "MemorySwapMax=infinity\n", ["MemorySwapMax=infinity"]),
+], ids=["4-gb", "2-gb", "set-by-hand"])
+def test_the_api_s_memory_stays_off_the_disk(tmp_path, mem_kb, by_hand, kept_off):
+    # At rest, its memory went to swap; read back, it took longer than uvicorn waits, and requests in hand got a 502.
+    unit = tmp_path / "lumiverb-api.service"
+    unit.write_text(API_UNIT + by_hand)
+    _update_api_unit(tmp_path, unit, mem_kb)
+    _update_api_unit(tmp_path, unit, mem_kb)  # reruns change nothing
+    assert [line for line in unit.read_text().splitlines() if line.startswith("Memory")] == kept_off
+    if by_hand:
+        return
+    # A new install's, the same.
+    deploy = DEPLOY_API.read_text()
+    api_swap = deploy[deploy.index('API_SWAP=""'):]
+    script = f'MEMINFO="{tmp_path}/meminfo"\n' + api_swap[:api_swap.index("\n}\n") + 3] + 'api_swap; echo "$API_SWAP"'
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
+    assert (out.returncode, out.stdout.split()) == (0, kept_off), out.stderr
+    fresh = deploy.split("cat > /etc/systemd/system/lumiverb-api.service <<UNIT", 1)
+    assert fresh[0].endswith("\napi_swap\n") and "\n${API_SWAP}\n\n[Install]" in fresh[1].split("\nUNIT\n", 1)[0]
 
 
 def test_update_moves_an_existing_api_unit_s_tmpdir_to_the_data_disk(tmp_path):
@@ -269,7 +295,8 @@ def test_an_update_starts_the_api_as_a_new_install_does_with_no_process_of_it_du
     out = subprocess.run(["bash", "-euo", "pipefail", "-c",
                           'step() { :; }; ok() { :; }; warn() { echo "warn: $1"; }; systemctl() { :; }\n'
                           "DATA_DIR=; APP_DIR=/opt/lumiverb; ENV_FILE=/etc/lumiverb/env\n"
-                          + block.replace("/etc/systemd/system/lumiverb-api.service", str(unit))],
+                          + block.replace("/etc/systemd/system/lumiverb-api.service", str(unit))
+                                 .replace("/proc/meminfo", str(tmp_path / "meminfo"))],
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert "readable to the other processes of its user" in out.stdout
@@ -1842,6 +1869,7 @@ def _update_quickwit(tmp_path: Path, p: dict[str, Path], *, data_dir: str | None
         f'CONF_DIR="{p["conf"]}"; ENV_FILE="{p["conf"]}/env"; APP_DIR=/opt/lumiverb\n'
         f'DATA_DIR="{p["data"] if data_dir is None else data_dir}"\n'
         + (quickwit + api_unit).replace("/etc/systemd/system/", f"{p['units']}/")
+                               .replace("/proc/meminfo", f"{tmp_path}/meminfo")
                                .replace("/usr/local/bin/quickwit", f"{p['bin']}/quickwit")
     )
     path = f"{p['units'].parent / 'opt' / 'quickwit' / 'bin'}:{os.environ['PATH']}"
