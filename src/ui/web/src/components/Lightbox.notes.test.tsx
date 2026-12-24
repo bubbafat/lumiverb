@@ -63,6 +63,17 @@ async function typeNote(text: string) {
 }
 
 describe("Lightbox notes", () => {
+  it("shows one description, the open clip's, after moving between clips", async () => {
+    const { moveTo } = show();
+    await screen.findByText("about ast_a");
+    for (const clip of [b, a, b]) {
+      moveTo(clip);
+      await screen.findByText(`about ${clip.asset_id}`);
+      expect(screen.getAllByText(/^about /).map((d) => d.textContent)).toEqual([`about ${clip.asset_id}`]);
+      expect(screen.getAllByText("Description")).toHaveLength(1);
+    }
+  });
+
   it("keeps the note typed and says why when saving it is refused, until the note changes", async () => {
     vi.mocked(updateNote).mockRejectedValueOnce(new ApiError(500, "The database didn't answer"));
     show();
