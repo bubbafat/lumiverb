@@ -19,7 +19,7 @@ afterEach(() => {
 
 function Where() {
   const location = useLocation();
-  return <p>at {location.pathname}{location.search}</p>;
+  return <p>at {location.pathname}{location.search}{location.hash}</p>;
 }
 
 function ask(email: string) {
@@ -37,9 +37,9 @@ function ask(email: string) {
 
 describe("ForgotPasswordPage", () => {
   it("on the Mac goes straight to setting a new password", async () => {
-    answer = () => new Response(JSON.stringify({ reset_url: "/reset-password?token=t0k" }), { status: 200 });
+    answer = () => new Response(JSON.stringify({ reset_url: "/reset-password#token=t0k" }), { status: 200 });
     ask("robert@example.com");
-    expect(await screen.findByText("at /reset-password?token=t0k")).toBeTruthy();
+    expect(await screen.findByText("at /reset-password#token=t0k")).toBeTruthy();
   });
 
   it("elsewhere, with email set up, says a link is on its way", async () => {

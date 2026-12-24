@@ -19,7 +19,7 @@ PASSWORD = "a password of ana's own"
 
 
 def _join(client, url: str) -> dict:
-    r = client.post("/v1/auth/join", json={"token": url.split("token=", 1)[1], "password": PASSWORD},
+    r = client.post("/v1/auth/join", json={"token": url.split("#token=", 1)[1], "password": PASSWORD},
                     headers={"Authorization": ""})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}

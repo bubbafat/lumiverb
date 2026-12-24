@@ -328,7 +328,7 @@ def forgot_password(
                 raise ApiError(404, "no_such_account", "There's no account with that email here.")
             plaintext_token = secrets.token_urlsafe(32)
             PasswordResetTokenRepository(session).create(user.user_id, plaintext_token, utcnow() + timedelta(hours=1))
-        return JSONResponse({"reset_url": f"/reset-password?token={plaintext_token}"})
+        return JSONResponse({"reset_url": f"/reset-password#token={plaintext_token}"})
 
     smtp_ready = all(
         [
@@ -360,7 +360,8 @@ def _send_reset_email(email: str) -> None:
         plaintext_token = secrets.token_urlsafe(32)
         PasswordResetTokenRepository(session).create(user_id, plaintext_token, utcnow() + timedelta(hours=1))
 
-    reset_url = f"{settings.app_host.rstrip('/')}/reset-password?token={plaintext_token}"
+    # The token after "#", which a browser never sends: it reaches no log or Referer (pages/ResetPasswordPage.tsx).
+    reset_url = f"{settings.app_host.rstrip('/')}/reset-password#token={plaintext_token}"
     msg = MIMEText(f"Click the link to reset your password (expires in 1 hour):\n\n{reset_url}")
     msg["Subject"] = "Reset your Lumiverb password"
     msg["From"] = settings.smtp_from

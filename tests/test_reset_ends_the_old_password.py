@@ -84,7 +84,7 @@ def _works(client: TestClient, key: str) -> int:
 def _reset_link(client: TestClient, email: str) -> str:
     asked = client.post("/v1/auth/forgot-password", json={"email": email})
     assert asked.status_code == 200, asked.text
-    return asked.json()["reset_url"].split("token=", 1)[1]
+    return asked.json()["reset_url"].split("#token=", 1)[1]
 
 
 def _reset(client: TestClient, link: str, password: str = NEW):
@@ -94,7 +94,7 @@ def _reset(client: TestClient, link: str, password: str = NEW):
 def _invite(client: TestClient, robert: str, email: str = "carol@example.com") -> str:
     made = client.post("/v1/users", json={"email": email, "role": "viewer"}, headers=_bearer(robert))
     assert made.status_code == 201, made.text
-    return made.json()["invite_urls"][0].split("token=", 1)[1]
+    return made.json()["invite_urls"][0].split("#token=", 1)[1]
 
 
 def _join(client: TestClient, link: str):

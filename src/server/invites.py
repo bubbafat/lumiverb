@@ -66,4 +66,5 @@ def new_invite(session: Session, user_id: str) -> Invite:
     plaintext = secrets.token_urlsafe(32)
     expires_at = utcnow() + INVITE_FOR
     tokens.create(user_id, plaintext, expires_at)
-    return Invite(tuple(f"{base}/join?token={plaintext}" for base in where_people_open_it()), expires_at)
+    # After "#": a browser never sends that part, so the token reaches no log or Referer (pages/JoinPage.tsx reads it).
+    return Invite(tuple(f"{base}/join#token={plaintext}" for base in where_people_open_it()), expires_at)

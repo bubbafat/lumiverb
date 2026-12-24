@@ -54,7 +54,8 @@ def _login(client: TestClient, email: str, password: str):
 
 
 def _join(client: TestClient, url: str, password: str = THEIRS):
-    token = url.split("token=", 1)[1]
+    assert "?" not in url, "the token after #, which a browser never sends: so it's in no log"
+    token = url.split("#token=", 1)[1]
     return client.post("/v1/auth/join", json={"token": token, "password": password}, headers={"Authorization": ""})
 
 
@@ -103,18 +104,18 @@ def test_on_a_mac_open_to_other_devices_the_link_is_its_network_address(admin, t
     get_settings.cache_clear()
 
     assert _invite(admin, "mac-only@example.com")["invite_urls"][0].startswith(
-        "http://localhost:6464/join?token="), "this Mac only: its own address, until Settings › Network says"
+        "http://localhost:6464/join#token="), "this Mac only: its own address, until Settings › Network says"
     network.set_choice(tmp_path, network.Choice(other_devices=True, https=True))
     first, by_address = _invite(admin)["invite_urls"]
-    assert first.startswith("http://macstudio.local:6464/join?token="), "its name first (Apple devices), plain HTTP: any device opens it at once"
+    assert first.startswith("http://macstudio.local:6464/join#token="), "its name first (Apple devices), plain HTTP: any device opens it at once"
     assert by_address == first.replace("macstudio.local", "192.168.86.55"), "the same link by address: any device"
     network.set_choice(tmp_path, network.Choice(other_devices=True, https=True, plain_http=False))
     assert _invite(admin, "https@example.com")["invite_urls"][0].startswith(
-        "https://macstudio.local:6465/join?token="), "HTTPS alone"
+        "https://macstudio.local:6465/join#token="), "HTTPS alone"
     network.set_choice(tmp_path, network.Choice())
     network.set_ports(tmp_path, network.Ports(18080, 6465))
     assert _invite(admin, "moved@example.com")["invite_urls"][0].startswith(
-        "http://localhost:18080/join?token="), "this Mac only, on the port Settings › Network chose"
+        "http://localhost:18080/join#token="), "this Mac only, on the port Settings › Network chose"
 
 
 def test_an_address_is_one_persons_whatever_its_case(admin):
