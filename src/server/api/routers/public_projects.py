@@ -38,6 +38,7 @@ class PublicProjectAssetItem(BaseModel):
 class PublicProjectAssetsResponse(BaseModel):
     items: list[PublicProjectAssetItem]
     next_cursor: str | None = None
+    sort_order: str  # the sort these clips come in, which the page groups them by
 
 
 def _get_public_project(session: Session, project_id: str):
@@ -98,4 +99,4 @@ def list_public_project_assets(
         for a in assets
     ]
 
-    return PublicProjectAssetsResponse(items=items, next_cursor=next_cursor)
+    return PublicProjectAssetsResponse(items=items, next_cursor=next_cursor, sort_order=col.sort_order)

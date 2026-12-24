@@ -8,8 +8,8 @@ import { ApiError } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 import { apiPath } from "../api/paths";
 import { cameFromQuery } from "../lib/cameFrom";
-import { groupAssetsByDate } from "../lib/groupByDate";
-import { buildVirtualRows, buildFixedGridRows } from "../lib/virtualRows";
+import { groupProjectAssets } from "../lib/groupByDate";
+import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import type { VirtualRowKind } from "../lib/virtualRows";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -40,6 +40,8 @@ interface PublicAssetItem {
 interface PublicAssetsResponse {
   items: PublicAssetItem[];
   next_cursor: string | null;
+  /** The sort these clips come in, its owner's choice: manual, added_at or taken_at. */
+  sort_order: string;
 }
 
 async function fetchPublicProject(projectId: string): Promise<PublicProjectDetail> {
@@ -128,10 +130,15 @@ export default function PublicProjectPage() {
     );
   }, [data]);
 
+  // As their sort shows them: by day taken, or one flat grid. The sort they came in, not the project's, which may
+  // have changed before they came again.
+  const clipsSort = data?.pages[0]?.sort_order;
   const groups = useMemo(
-    () => groupAssetsByDate(orderedAssets),
-    [orderedAssets],
+    () => groupProjectAssets(orderedAssets, clipsSort),
+    [orderedAssets, clipsSort],
   );
+  // The clips in the order the grid shows them, for the lightbox's next and back.
+  const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
 
   useLayoutEffect(() => {
     if (!gridEl) return;
@@ -148,15 +155,19 @@ export default function PublicProjectPage() {
       const columns = Math.max(2, Math.floor(containerWidth / FIXED_CELL_WIDTH));
       const cellWidth = Math.floor((containerWidth - ROW_GAP * (columns - 1)) / columns);
       const rowHeight = Math.round(cellWidth * CELL_ASPECT_RATIO);
-      return buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP);
+      return withoutEmptyHeaders(buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP));
     }
-    return buildVirtualRows(groups, containerWidth, TARGET_ROW_HEIGHT, ROW_GAP);
+    return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, TARGET_ROW_HEIGHT, ROW_GAP));
   }, [groups, containerWidth]);
 
+  // A new key function for every new set of rows: the virtualizer only re-reads row heights when its count or key
+  // function changes, so a new sort that keeps the row count would otherwise keep the old heights.
+  const rowKey = useCallback((index: number) => index, [virtualRows]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowVirtualizer = useVirtualizer({
     count: virtualRows.length,
     getScrollElement: () => scrollEl,
     estimateSize: (i) => virtualRows[i]?.height ?? TARGET_ROW_HEIGHT,
+    getItemKey: rowKey,
     overscan: 3,
     gap: ROW_GAP,
   });
@@ -186,13 +197,13 @@ export default function PublicProjectPage() {
 
   const handleLightboxNavigate = useCallback(
     (index: number) => {
-      const asset = orderedAssets[index];
+      const asset = shownAssets[index];
       if (asset) setLightboxAsset(asset);
-      if (hasNextPage && !isFetchingNextPage && index >= orderedAssets.length - 20) {
+      if (hasNextPage && !isFetchingNextPage && index >= shownAssets.length - 20) {
         fetchNextPage();
       }
     },
-    [orderedAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
+    [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
 
   usePageTitle(project?.name);
@@ -353,7 +364,7 @@ export default function PublicProjectPage() {
       {lightboxAsset && (
         <Lightbox
           asset={lightboxAsset}
-          assets={orderedAssets}
+          assets={shownAssets}
           hasMore={hasNextPage}
           onClose={() => setLightboxAsset(null)}
           onNavigate={handleLightboxNavigate}

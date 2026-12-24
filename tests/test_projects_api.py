@@ -663,6 +663,26 @@ def test_public_project_readable_without_auth(projects_env, prefix):
     assert [a["asset_id"] for a in assets.json()["items"]] == [asset_id]
 
 
+def test_a_projects_clips_say_the_sort_they_come_in_so_its_page_groups_them_by_it(projects_env):
+    client, api_key, library_id = projects_env
+    asset_id = _ingest_asset(client, api_key, library_id, "public/sorted.jpg")
+    r = client.post("/v1/projects", json={"name": "Sorted", "asset_ids": [asset_id]}, headers=_headers(api_key))
+    project_id = r.json()["project_id"]
+    r = client.patch(f"/v1/projects/{project_id}", json={"visibility": "public"}, headers=_headers(api_key))
+    assert r.status_code == 200, r.text
+
+    def sorts():
+        signed_in = client.get(f"/v1/projects/{project_id}/assets", headers=_headers(api_key))
+        public = client.get(f"/v1/public/projects/{project_id}/assets")
+        assert signed_in.status_code == 200 and public.status_code == 200, (signed_in.text, public.text)
+        return signed_in.json()["sort_order"], public.json()["sort_order"]
+
+    assert sorts() == ("manual", "manual")
+    r = client.patch(f"/v1/projects/{project_id}", json={"sort_order": "taken_at"}, headers=_headers(api_key))
+    assert r.status_code == 200, r.text
+    assert sorts() == ("taken_at", "taken_at")
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle: active -> archived -> active
 # ---------------------------------------------------------------------------
@@ -729,8 +749,8 @@ def test_invalid_status_rejected(projects_env):
 # ---------------------------------------------------------------------------
 
 
-def _ingest_taken(client, api_key, library_id, rel_path, taken_at) -> str:
-    """Ingest an image with an EXIF capture time (None = no capture time)."""
+def _ingest_taken(client, api_key, library_id, rel_path, taken_at, file_mtime=None) -> str:
+    """Ingest an image with an EXIF capture time (None = no capture time), and a file time if given."""
     from PIL import Image as PILImage
 
     buf = io.BytesIO()
@@ -740,6 +760,8 @@ def _ingest_taken(client, api_key, library_id, rel_path, taken_at) -> str:
             "media_type": "image", "lineage": ingest_made()}
     if taken_at:
         data["exif"] = json.dumps({"taken_at": taken_at})
+    if file_mtime:
+        data["file_mtime"] = file_mtime
     r = client.post(
         "/v1/ingest", data=data, files={"lumiverb.preview": ("p.jpg", buf, "image/jpeg")},
         headers=_headers(api_key),
@@ -778,8 +800,29 @@ def test_static_project_pages_by_capture_time(projects_env):
 
     ids = _all_pages(client, api_key, project_id, limit=1)
 
-    assert sorted(ids) == sorted([late, early, undated])
-    assert ids.index(early) < ids.index(late)
+    # Oldest first, and the undated one last, as a browse sorts them: pages only add at the end.
+    assert ids == [early, late, undated]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_a_project_by_date_taken_pages_its_undated_clips_last_once_each(projects_env, limit):
+    client, api_key, library_id = projects_env
+    # The undated ones first, so their ids (ULIDs, in the order made) come before the dated ones', and with files older
+    # than any date taken here: neither an id nor a file's time puts them last, only having no date taken.
+    undated = [_ingest_taken(client, api_key, library_id, f"undated-last-{limit}/u{i}.jpg", None,
+                             file_mtime="2020-01-01T10:00:00+00:00") for i in range(3)]
+    dated = [_ingest_taken(client, api_key, library_id, f"undated-last-{limit}/d{i}.jpg",
+                           f"2024-0{i + 1}-01T10:00:00+00:00") for i in range(2)]
+    project_id = client.post(
+        "/v1/projects",
+        json={"name": f"Undated last {limit}", "sort_order": "taken_at", "asset_ids": undated[:2] + dated + undated[2:]},
+        headers=_headers(api_key),
+    ).json()["project_id"]
+
+    ids = _all_pages(client, api_key, project_id, limit=limit)
+
+    assert ids == dated + sorted(undated)
 
 
 @pytest.mark.slow

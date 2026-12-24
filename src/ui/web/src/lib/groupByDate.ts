@@ -67,3 +67,12 @@ export function groupAssetsByDate(assets: AssetPageItem[], sortedBy?: string): D
   }
   return groups.map(({ label, dateIso, assets: inIt }) => ({ label, dateIso, assets: inIt }));
 }
+
+/** A project's clips as their sort shows them (the sort the server says they came in), in the order they came: oldest
+ * first. Manual and Date added: one group with no header's words (the page draws no header for it). Date taken: a
+ * header for each day, and the clips with no date taken last, under Unknown date, as the server sends them last; so a
+ * new page only adds at the end. */
+export function groupProjectAssets(assets: AssetPageItem[], sortOrder: string | undefined): DateGroup[] {
+  if (sortOrder !== "taken_at") return assets.length ? [{ label: "", dateIso: null, assets }] : [];
+  return groupAssetsByDate(assets, "taken_at");
+}

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useMutationState, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   getProject,
@@ -19,11 +19,11 @@ import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
-import type { AssetPageItem } from "../api/types";
+import type { AssetPageItem, ProjectAssetsResponse, ProjectItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
-import { groupAssetsByDate } from "../lib/groupByDate";
+import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
-import { buildVirtualRows, buildFixedGridRows } from "../lib/virtualRows";
+import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
@@ -79,6 +79,23 @@ export default function ProjectDetailPage() {
   const [editVisibility, setEditVisibility] = useState("private");
   const [visitsOpen, setVisitsOpen] = useState(false);
   const [settingsError, setSettingsError] = useState("");
+  // The page can move to another project (Back, Forward) while it stays on screen: settings opened for the one before
+  // close then, or a Save would put its name and sort on this one.
+  const [settingsFor, setSettingsFor] = useState(projectId);
+  if (settingsFor !== projectId) {
+    setSettingsFor(projectId);
+    setSettingsOpen(false);
+    setSettingsError("");
+  }
+  // The project on screen, for a save or trash that comes back after the page has moved to another: set as soon as
+  // React has put a new one on screen, before any answer can be read, and none once the page has gone.
+  const shownProjectId = useRef(projectId);
+  useLayoutEffect(() => {
+    shownProjectId.current = projectId;
+    return () => {
+      shownProjectId.current = undefined;
+    };
+  }, [projectId]);
 
 
   // Grid state
@@ -128,15 +145,19 @@ export default function ProjectDetailPage() {
     );
   }, [data]);
 
-  // Group by date
+  // As their sort shows them: by day taken, or one flat grid. The sort they came in, not the project's, which may
+  // have changed before they came again.
+  const clipsSort = data?.pages[0]?.sort_order;
   const groups = useMemo(
-    () => groupAssetsByDate(orderedAssets),
-    [orderedAssets],
+    () => groupProjectAssets(orderedAssets, clipsSort),
+    [orderedAssets, clipsSort],
   );
+  // The clips in the order the grid shows them, for the lightbox's next and back (and a range's select).
+  const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
 
   const orderedAssetIds = useMemo(
-    () => orderedAssets.map((a) => a.asset_id),
-    [orderedAssets],
+    () => shownAssets.map((a) => a.asset_id),
+    [shownAssets],
   );
   const selection = useSelection(orderedAssetIds);
   const [pickerAssetIds, setPickerAssetIds] = useState<string[] | null>(null);
@@ -161,15 +182,19 @@ export default function ProjectDetailPage() {
         (containerWidth - ROW_GAP * (columns - 1)) / columns,
       );
       const rowHeight = Math.round(cellWidth * CELL_ASPECT_RATIO);
-      return buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP);
+      return withoutEmptyHeaders(buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP));
     }
-    return buildVirtualRows(groups, containerWidth, zoom.justifiedHeight, ROW_GAP);
+    return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, zoom.justifiedHeight, ROW_GAP));
   }, [groups, containerWidth, zoom]);
 
+  // A new key function for every new set of rows: the virtualizer only re-reads row heights when its count or key
+  // function changes, so a new sort that keeps the row count would otherwise keep the old heights.
+  const rowKey = useCallback((index: number) => index, [virtualRows]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowVirtualizer = useVirtualizer({
     count: virtualRows.length,
     getScrollElement: () => parentEl,
     estimateSize: (i) => virtualRows[i]?.height ?? zoom.justifiedHeight,
+    getItemKey: rowKey,
     overscan: 3,
     gap: ROW_GAP,
   });
@@ -207,56 +232,87 @@ export default function ProjectDetailPage() {
 
   const handleLightboxNavigate = useCallback(
     (index: number) => {
-      const asset = orderedAssets[index];
+      const asset = shownAssets[index];
       if (asset) setLightboxAsset(asset);
-      if (hasNextPage && !isFetchingNextPage && index >= orderedAssets.length - 20) {
+      if (hasNextPage && !isFetchingNextPage && index >= shownAssets.length - 20) {
         fetchNextPage();
       }
     },
-    [orderedAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
+    [shownAssets, hasNextPage, isFetchingNextPage, fetchNextPage],
   );
 
-  // The project, its clips and the list, as they are now: after a change, or one that may have happened.
-  const refreshProject = () => {
-    queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-    queryClient.invalidateQueries({ queryKey: ["project-assets", projectId] });
+  // The project (this page's, unless another is named), its clips and the list, as they are now: after a change, or
+  // one that may have happened.
+  const refreshProject = (id = projectId) => {
+    queryClient.invalidateQueries({ queryKey: ["project", id] });
+    queryClient.invalidateQueries({ queryKey: ["project-assets", id] });
     queryClient.invalidateQueries({ queryKey: ["projects"] });
   };
 
   // Settings mutations
   const updateMutation = useMutation({
-    mutationFn: (body: Parameters<typeof updateProject>[1]) =>
-      updateProject(projectId!, body),
+    mutationKey: ["project-save"],
+    // To the project it was started for, which the page may have left by the time it comes back.
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof updateProject>[1] }) => updateProject(id, body),
     onMutate: () => setSettingsError(""),
-    onSuccess: () => {
-      setSettingsOpen(false);
-      setSettingsError("");
-      queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+    onSuccess: async (saved) => {
+      // The saved project is the project now: kept at once, so settings opened again straight after show it, and
+      // not fetched again, which could bring back the one before. A read still on its way may have started before
+      // the save: called off first, or it would put the old one back. By the saved one's id: the page may show
+      // another.
+      await queryClient.cancelQueries({ queryKey: ["project", saved.project_id] });
+      queryClient.setQueryData(["project", saved.project_id], saved);
+      // Its settings close once that's kept, unless the page has moved to another project since: those open now
+      // are that one's.
+      if (saved.project_id === shownProjectId.current) {
+        setSettingsOpen(false);
+        setSettingsError("");
+      }
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      // The clips come in the project's sort: fetched again unless those here came in the saved one and none are on
+      // their way (they may come in another).
+      const clips = ["project-assets", saved.project_id];
+      const cameIn = queryClient.getQueryData<InfiniteData<ProjectAssetsResponse>>(clips)?.pages[0]?.sort_order;
+      if (cameIn !== saved.sort_order || queryClient.isFetching({ queryKey: clips }) > 0) {
+        queryClient.invalidateQueries({ queryKey: clips });
+      }
     },
-    onError: (err: unknown) => {
-      setSettingsError(actionFailure("save the settings", err));
-      refreshProject();
+    // It may have been saved all the same (the answer lost on the way), so its project is read again: if the page
+    // has moved on, when it's shown again. Its words go only to its own project's settings.
+    onError: (err: unknown, { id }) => {
+      refreshProject(id);
+      if (id === shownProjectId.current) setSettingsError(actionFailure("save the settings", err));
     },
   });
 
   // To the trash, then to the list, which offers an undo. A failure is said in the settings, where it was asked.
+  // A project now in the trash. Shown: the page goes to the list, which offers an undo. Not shown (the page has moved
+  // on): what's kept of it goes, as nothing on screen reads it, so going back to it reads it afresh and finds it gone
+  // rather than showing it as it was.
+  const trashDone = (trashed: ProjectItem) => {
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
+    if (trashed.project_id === shownProjectId.current) {
+      navigate("/projects", { state: { justTrashed: trashed } });
+    } else {
+      queryClient.removeQueries({ queryKey: ["project", trashed.project_id] });
+      queryClient.removeQueries({ queryKey: ["project-assets", trashed.project_id] });
+    }
+  };
+
   const trashMutation = useMutation({
-    mutationFn: () => trashProject(projectId!),
+    mutationKey: ["project-trash"],
+    // The project it was started for, as the save: the page goes to the list after it only if it still shows it.
+    mutationFn: (trashed: ProjectItem) => trashProject(trashed.project_id),
     onMutate: () => setSettingsError(""),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      navigate("/projects", { state: { justTrashed: project } });
-    },
-    onError: (err: unknown) => {
+    onSuccess: (_answer, trashed) => trashDone(trashed),
+    onError: (err: unknown, trashed) => {
       // Not there any more: an earlier try went through after all (or another tab did it), so it's in the trash.
       if (err instanceof ApiError && err.status === 404 && err.code === "not_found") {
-        queryClient.invalidateQueries({ queryKey: ["projects"] });
-        navigate("/projects", { state: { justTrashed: project } });
+        trashDone(trashed);
         return;
       }
-      setSettingsError(actionFailure("move it to the trash", err));
-      refreshProject();
+      refreshProject(trashed.project_id);
+      if (trashed.project_id === shownProjectId.current) setSettingsError(actionFailure("move it to the trash", err));
     },
   });
 
@@ -283,8 +339,20 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     if (removeMutation.isError && !removeFailed) resetRemove();
   }, [removeMutation.isError, removeFailed, resetRemove]);
-  // A change to the settings or the trash is on its way: the dialog stays, to say how it went.
-  const settingsBusy = updateMutation.isPending || trashMutation.isPending;
+  // A change to this project's settings or its trash is on its way: the dialog stays, to say how it went. Another
+  // project's, from before the page moved, doesn't hold this one's. Every one on its way counts, not only the last
+  // started: one from here may still be out after one started on another project.
+  const savingIds = useMutationState({
+    filters: { mutationKey: ["project-save"], status: "pending" },
+    select: (mutation) => (mutation.state.variables as { id: string } | undefined)?.id,
+  });
+  const trashingIds = useMutationState({
+    filters: { mutationKey: ["project-trash"], status: "pending" },
+    select: (mutation) => (mutation.state.variables as ProjectItem | undefined)?.project_id,
+  });
+  const savingHere = savingIds.includes(projectId);
+  const trashingHere = trashingIds.includes(projectId);
+  const settingsBusy = savingHere || trashingHere;
 
   const openSettings = () => {
     if (project) {
@@ -300,11 +368,14 @@ export default function ProjectDetailPage() {
   const handleSettingsSave = (e: React.FormEvent) => {
     e.preventDefault();
     updateMutation.mutate({
-      name: editName.trim(),
-      description: editDesc.trim() || null,
-      sort_order: editSort,
-      // Only when changed: "public" is an admin's to send, even unchanged.
-      ...(editVisibility !== project?.visibility ? { visibility: editVisibility } : {}),
+      id: projectId!,
+      body: {
+        name: editName.trim(),
+        description: editDesc.trim() || null,
+        sort_order: editSort,
+        // Only when changed: "public" is an admin's to send, even unchanged.
+        ...(editVisibility !== project?.visibility ? { visibility: editVisibility } : {}),
+      },
     });
   };
 
@@ -547,7 +618,7 @@ export default function ProjectDetailPage() {
       {lightboxAsset && (
         <Lightbox
           asset={lightboxAsset}
-          assets={orderedAssets}
+          assets={shownAssets}
           hasMore={hasNextPage}
           onClose={handleLightboxClose}
           onNavigate={handleLightboxNavigate}
@@ -685,7 +756,7 @@ export default function ProjectDetailPage() {
                 {isOwner ? (
                   <button
                     type="button"
-                    onClick={() => trashMutation.mutate()}
+                    onClick={() => project && trashMutation.mutate(project)}
                     disabled={settingsBusy}
                     className="text-sm text-red-400 hover:text-red-300 disabled:opacity-50"
                   >
@@ -708,7 +779,7 @@ export default function ProjectDetailPage() {
                     disabled={settingsBusy || !editName.trim()}
                     className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
                   >
-                    {updateMutation.isPending ? "Saving..." : "Save"}
+                    {savingHere ? "Saving..." : "Save"}
                   </button>
                 </div>
               </div>

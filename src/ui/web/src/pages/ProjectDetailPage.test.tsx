@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import { ApiError } from "../api/client";
 import ProjectDetailPage from "./ProjectDetailPage";
@@ -41,11 +41,14 @@ const baseProject = {
   status: "active",
   };
 
+/** The grid's width the observer reports: wider than 700 lays rows out by their pictures' shapes, narrower in fixed
+ * columns. */
+let gridWidth = 800;
 class FakeResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
   observe(target: Element) {
     this.cb(
-      [{ target, contentRect: { width: 800, height: 800 } } as unknown as ResizeObserverEntry],
+      [{ target, contentRect: { width: gridWidth, height: 800 } } as unknown as ResizeObserverEntry],
       this as unknown as ResizeObserver,
     );
   }
@@ -54,6 +57,7 @@ class FakeResizeObserver {
 }
 
 beforeEach(() => {
+  gridWidth = 800;
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
@@ -78,6 +82,7 @@ beforeEach(() => {
       camera_model: null,
     })),
     next_cursor: null,
+    sort_order: "manual",
   });
 });
 
@@ -254,6 +259,433 @@ describe("ProjectDetailPage visibility", () => {
     const body = api.updateProject.mock.calls[0][1];
     expect(body).toMatchObject({ name: "Renamed" });
     expect(body).not.toHaveProperty("visibility");
+  });
+});
+
+/** Two clips taken on different days, as the server sends them in the sort it says: oldest first. */
+function clipsOnTwoDays(sort = "manual") {
+  api.listProjectAssets.mockResolvedValue({
+    items: [["camA.mov", "2026-04-09T12:00:00Z"], ["camB.mov", "2026-05-01T12:00:00Z"]].map(([name, taken], i) => ({
+      asset_id: `ast_${i}`, rel_path: `videos/${name}`, file_size: 1000, media_type: "video", width: 1920, height: 1080,
+      taken_at: taken, status: "described", duration_sec: 8, camera_make: null, camera_model: null,
+    })),
+    next_cursor: null,
+    sort_order: sort,
+  });
+}
+
+const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+/** The grid's top row (the one placed at 0): pictures, or a header. */
+const topRow = (root: HTMLElement) => root.querySelector('[style*="translateY(0px)"]');
+
+/** The page on prj_1, with buttons that move it to prj_2 ("Second") and back while it stays on screen, as Back or
+ * Forward does, and one that leaves it for another page. */
+function renderTwoProjects() {
+  api.getProject.mockImplementation(async (id: string) => ({ ...baseProject, project_id: id, name: id === "prj_2" ? "Second" : "Test" }));
+  function Other() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button onClick={() => navigate("/projects/prj_2")}>Other project</button>
+        <button onClick={() => navigate("/projects/prj_1")}>First project</button>
+        <button onClick={() => navigate("/libraries")}>Libraries</button>
+      </>
+    );
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ScrollContainerContext.Provider value={document.createElement("div")}>
+        <MemoryRouter initialEntries={["/projects/prj_1"]}>
+          <Routes>
+            <Route path="/projects/:projectId" element={<><ProjectDetailPage /><Other /></>} />
+            <Route path="/projects" element={<LocationProbe />} />
+            <Route path="/libraries" element={<p>Libraries page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </ScrollContainerContext.Provider>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+/** On the second project, the settings it opens can be used: nothing from the first project's holds them. */
+function secondsSettingsAreFree() {
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second");
+  for (const name of ["Save", "Cancel", "Move to trash"]) {
+    expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
+  }
+}
+
+describe("ProjectDetailPage's grid follows its sort", () => {
+  it("shows a manual project as one grid in the order it came, with no day headers", async () => {
+    clipsOnTwoDays();
+    const { container } = renderPage();
+    const [a, b] = [await screen.findByAltText("camA.mov"), await screen.findByAltText("camB.mov")];
+    expect(before(a, b)).toBe(true);
+    expect(topRow(container)?.querySelector("img")).toBeTruthy();  // no blank header above the first row
+    expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
+    expect(screen.queryByText("Friday, May 1, 2026")).toBeNull();
+  });
+
+  it("shows a manual project with no blank header on a narrow screen too", async () => {
+    gridWidth = 390; // a phone's: fixed columns
+    clipsOnTwoDays();
+    const { container } = renderPage();
+    await screen.findByAltText("camB.mov");
+    expect(topRow(container)?.querySelector("img")).toBeTruthy();
+  });
+
+  it("shows a project added to over time as one grid too", async () => {
+    clipsOnTwoDays("added_at");
+    withProject({ sort_order: "added_at" });
+    renderPage();
+    await screen.findByAltText("camB.mov");
+    expect(screen.queryByText("Friday, May 1, 2026")).toBeNull();
+  });
+
+  it("shows a project sorted by date taken by day, oldest day first", async () => {
+    clipsOnTwoDays("taken_at");
+    withProject({ sort_order: "taken_at" });
+    const { container } = renderPage();
+    const april = await screen.findByText("Thursday, April 9, 2026");
+    const may = screen.getByText("Friday, May 1, 2026");
+    expect(before(april, may)).toBe(true);
+    expect(topRow(container)?.textContent).toBe("Thursday, April 9, 2026");
+  });
+
+  it("groups the clips by the sort they came in, not a newer one of the project's they haven't come in yet", async () => {
+    clipsOnTwoDays("manual");
+    withProject({ sort_order: "taken_at" });
+    const { container } = renderPage();
+    await screen.findByAltText("camB.mov");
+    expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
+    expect(topRow(container)?.querySelector("img")).toBeTruthy();
+  });
+
+  it("keeps a save's result to its own project when the page has moved to another meanwhile", async () => {
+    const start = api.listProjectAssets.mock.calls.length; // calls from tests before this one stay
+    let finish: (saved: unknown) => void = () => {};
+    api.updateProject.mockImplementation(() => new Promise((r) => { finish = r; }));
+    const client = renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" })); // the second project's own
+    secondsSettingsAreFree();
+    finish({ ...baseProject, sort_order: "taken_at" });
+    await waitFor(() => expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at"));
+    expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true); // read again when shown
+    await new Promise((r) => setTimeout(r, 20)); // a refetch would have started by now
+    expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1);
+    expect(client.getQueryData<{ name: string }>(["project", "prj_2"])?.name).toBe("Second");
+    secondsSettingsAreFree(); // still open, and this one's
+    expect(api.updateProject).toHaveBeenCalledWith("prj_1", expect.anything());
+  });
+
+  it("keeps a failed save's words to its own project when the page has moved to another meanwhile", async () => {
+    const start = api.listProjectAssets.mock.calls.length; // calls from tests before this one stay
+    let fail: (err: unknown) => void = () => {};
+    api.updateProject.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
+    const client = renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" })); // the second project's own: where words would show
+    secondsSettingsAreFree();
+    fail(new TypeError("Failed to fetch"));
+    // Its own project is read again when shown, for the save may have landed; the one shown now is left alone.
+    await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
+    expect(client.getQueryState(["project-assets", "prj_1"])?.isInvalidated).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Couldn't/)).toBeNull(); // "Couldn't reach Lumiverb", had it shown
+    expect(client.getQueryState(["project", "prj_2"])?.isInvalidated).toBe(false);
+    expect(api.listProjectAssets.mock.calls.slice(start).filter(([id]) => id === "prj_2")).toHaveLength(1);
+    secondsSettingsAreFree();
+  });
+
+  it("closes the settings opened for one project when the page moves to another", async () => {
+    renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    expect(screen.queryByLabelText("Name")).toBeNull(); // a Save there would have put "Test" on this one
+    expect(api.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("closes the settings of the project the page moved to once they're saved", async () => {
+    api.updateProject.mockImplementation(async (id: string, body: Record<string, unknown>) => ({ ...baseProject, project_id: id, ...body }));
+    renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Second, renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
+    expect(api.updateProject).toHaveBeenCalledWith("prj_2", expect.objectContaining({ name: "Second, renamed" }));
+  });
+
+  it("says why a save failed on the project the page moved to", async () => {
+    api.updateProject.mockRejectedValue(new ApiError(500, "The database didn't answer"));
+    renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't save the settings: The database didn't answer");
+  });
+
+  it("keeps a project's settings busy while its save is out, after one started on another project too", async () => {
+    api.updateProject.mockImplementation(() => new Promise(() => {})); // neither comes back
+    renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateProject).toHaveBeenCalledWith("prj_2", expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "First project" }));
+    await screen.findByText("Test");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    for (const name of ["Saving...", "Cancel", "Move to trash"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it("keeps a project's settings busy while its trash is out, after one started on another project too", async () => {
+    api.trashProject.mockImplementation(() => new Promise(() => {})); // neither comes back
+    renderTwoProjects();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByText("Second");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+    await waitFor(() => expect(api.trashProject).toHaveBeenCalledWith("prj_2"));
+    fireEvent.click(screen.getByRole("button", { name: "First project" }));
+    await screen.findByText("Test");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    for (const name of ["Save", "Cancel", "Move to trash"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  describe("a trash started on one project that comes back after the page has moved to another", () => {
+    async function trashFirstThenMove() {
+      const client = renderTwoProjects();
+      await screen.findByText("camA.mov");
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+      await waitFor(() => expect(api.trashProject).toHaveBeenCalledWith("prj_1"));
+      fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+      await screen.findByText("Second");
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      secondsSettingsAreFree();
+      return client;
+    }
+
+    for (const [how, answer] of [
+      ["is done", () => Promise.resolve()],
+      ["finds it already gone", () => Promise.reject(new ApiError(404, "Project not found", "not_found"))],
+    ] as const) {
+      it(`stays on the project it moved to when it ${how}`, async () => {
+        let settle: () => void = () => {};
+        api.trashProject.mockImplementation(() => new Promise<void>((resolve, reject) => {
+          settle = () => answer().then(resolve, reject);
+        }));
+        const client = await trashFirstThenMove();
+        settle();
+        // Answered: what was kept of the first project goes; the one shown is left alone.
+        await waitFor(() => expect(client.getQueryState(["project", "prj_1"])).toBeUndefined());
+        expect(client.getQueryState(["project-assets", "prj_1"])).toBeUndefined();
+        await new Promise((r) => setTimeout(r, 20));
+        expect(screen.queryByText(/Projects list/)).toBeNull();
+        expect(screen.queryByText(/Couldn't/)).toBeNull();
+        expect(client.getQueryState(["project", "prj_2"])?.isInvalidated).toBe(false);
+        secondsSettingsAreFree();
+        // Going back to it finds it gone, not the project as it was.
+        api.getProject.mockImplementation(async (id: string) => {
+          if (id === "prj_1") throw new ApiError(404, "Project not found", "not_found");
+          return { ...baseProject, project_id: id, name: "Second" };
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        fireEvent.click(screen.getByRole("button", { name: "First project" }));
+        expect(await screen.findByText("Project not found")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+      });
+    }
+
+    it("leaves the page where it went when the project page has gone", async () => {
+      let settle: () => void = () => {};
+      api.trashProject.mockImplementation(() => new Promise<void>((resolve) => { settle = resolve; }));
+      renderTwoProjects();
+      await screen.findByText("camA.mov");
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
+      await waitFor(() => expect(api.trashProject).toHaveBeenCalledWith("prj_1"));
+      fireEvent.click(screen.getByRole("button", { name: "Libraries" }));
+      await screen.findByText("Libraries page");
+      settle();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByText("Libraries page")).toBeTruthy();
+      expect(screen.queryByText(/Projects list/)).toBeNull();
+    });
+
+    it("keeps its words to its own project when it fails", async () => {
+      let fail: (err: unknown) => void = () => {};
+      api.trashProject.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
+      const client = await trashFirstThenMove();
+      fail(new ApiError(500, "The database didn't answer"));
+      await waitFor(() => expect(client.getQueryState(["project", "prj_1"])?.isInvalidated).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByText(/Couldn't/)).toBeNull();
+      expect(client.getQueryState(["project", "prj_2"])?.isInvalidated).toBe(false);
+      secondsSettingsAreFree();
+    });
+  });
+
+  it("keeps the saved project when a read of it that started before the save comes back after", async () => {
+    let late: (project: unknown) => void = () => {};
+    let reads = 0;
+    api.getProject.mockImplementation(() => (++reads === 1
+      ? Promise.resolve(baseProject)
+      : new Promise((r) => { late = r; })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ScrollContainerContext.Provider value={document.createElement("div")}>
+          <MemoryRouter initialEntries={["/projects/prj_1"]}>
+            <Routes>
+              <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ScrollContainerContext.Provider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("camA.mov");
+    void client.refetchQueries({ queryKey: ["project", "prj_1"] }); // a read on its way, from before the save
+    await waitFor(() => expect(reads).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at"));
+    late(baseProject); // it read the project before the save: the old sort
+    await new Promise((r) => setTimeout(r, 20));
+    expect(client.getQueryData<{ sort_order: string }>(["project", "prj_1"])?.sort_order).toBe("taken_at");
+  });
+});
+
+describe("ProjectDetailPage's sort", () => {
+  // The project's sort as the server holds it: a save changes it, and its clips come in it.
+  let held = "manual";
+  beforeEach(() => {
+    held = "manual";
+    api.getProject.mockImplementation(async () => ({ ...baseProject, sort_order: held }));
+    api.updateProject.mockImplementation(async (_id: string, body: Record<string, unknown>) => {
+      if (typeof body.sort_order === "string") held = body.sort_order;
+      return { ...baseProject, ...body, sort_order: held };
+    });
+    const clips = api.listProjectAssets.getMockImplementation() as (...a: unknown[]) => Promise<object>;
+    clipsIn = async (sort: string) => ({ ...(await clips("prj_1")), sort_order: sort });
+    api.listProjectAssets.mockImplementation(async () => clipsIn(held));
+  });
+  /** The clips as the server sends them in a sort. */
+  let clipsIn: (sort: string) => Promise<object>;
+
+  async function saveSettings(change: () => void) {
+    renderPage();
+    await screen.findByText("camA.mov");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    change();
+    const asked = api.listProjectAssets.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByLabelText("Sort order")).toBeNull()); // closed: saved
+    return asked;
+  }
+
+  it("fetches the clips again in the new sort", async () => {
+    const asked = await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
+    expect(api.updateProject.mock.calls[0][1]).toMatchObject({ sort_order: "taken_at" });
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.length).toBeGreaterThan(asked));
+  });
+
+  it("shows the new sort once its clips come in it, without fetching the saved project again", async () => {
+    const projectAsked = api.getProject.mock.calls.length;
+    await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
+    expect(await screen.findByText("Thursday, April 9, 2026")).toBeTruthy();
+    expect(api.getProject.mock.calls.length).toBe(projectAsked + 1); // the page's first load only
+  });
+
+  it("shows the saved settings when they're opened again straight after", async () => {
+    await saveSettings(() => {
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+      api.getProject.mockImplementation(() => new Promise(() => {})); // a read from the save on never comes back
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect((screen.getByLabelText("Sort order") as HTMLSelectElement).value).toBe("taken_at");
+  });
+
+  it("fetches the clips again on a rename when they came in an older sort than the project's", async () => {
+    held = "taken_at"; // changed elsewhere: the project is read in it, its clips came before
+    api.listProjectAssets.mockImplementationOnce(async () => clipsIn("manual"));
+    const asked = await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } }));
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.length).toBe(asked + 1));
+    expect(await screen.findByText("Thursday, April 9, 2026")).toBeTruthy();
+  });
+
+  it("fetches the clips again when a save lands while they're on their way, in a sort they may not come in", async () => {
+    // Save Date taken; while its clips are on their way, save Manual: they may come in Date taken.
+    let release: (clips: object) => void = () => {};
+    let calls = 0;
+    api.listProjectAssets.mockImplementation(() => (++calls === 2
+      ? new Promise((r) => { release = r; })
+      : clipsIn(held)));
+    await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
+    await waitFor(() => expect(calls).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "manual" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls).toBe(3));
+    release(await clipsIn("taken_at")); // read before the second save
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
+    expect(screen.getByAltText("camA.mov")).toBeTruthy();
+  });
+
+  it("fetches the clips again when a second save straight after puts the sort back", async () => {
+    const asked = await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } }));
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.length).toBe(asked + 1));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "manual" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.listProjectAssets.mock.calls.length).toBe(asked + 2));
+  });
+
+  it("leaves the clips as they are when the sort didn't change", async () => {
+    const asked = await saveSettings(() =>
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } }));
+    expect(api.updateProject).toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 20)); // a refetch would have started by now
+    expect(api.listProjectAssets.mock.calls.length).toBe(asked);
   });
 });
 

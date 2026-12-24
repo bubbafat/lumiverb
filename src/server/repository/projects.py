@@ -382,10 +382,11 @@ class ProjectRepository:
         if sort_order == "added_at":
             order_col = ProjectAsset.added_at
         elif sort_order == "taken_at":
-            # Capture time, never NULL so the cursor can compare it: assets
-            # without EXIF fall back to file mtime, then to when they were
-            # added (the same rule as the date filter).
-            order_col = func.coalesce(Asset.taken_at, Asset.file_mtime, Asset.created_at)
+            # Date taken, oldest first, and the clips with none last (by id), as
+            # a browse sorts them (repository/browse.py): each page only adds
+            # after the one before, so a grid of days never has one put in above
+            # what it shows, and its Unknown date comes at the end.
+            order_col = Asset.taken_at
         else:  # manual
             order_col = ProjectAsset.position
 
@@ -397,20 +398,26 @@ class ProjectRepository:
                 Asset.deleted_at.is_(None),  # type: ignore[union-attr]
             )
         )
-        query = query.order_by(order_col.asc(), Asset.asset_id.asc())  # type: ignore[union-attr]
+        undated_last = sort_order == "taken_at"
+        first = order_col.asc().nulls_last() if undated_last else order_col.asc()  # type: ignore[union-attr]
+        query = query.order_by(first, Asset.asset_id.asc())  # type: ignore[union-attr]
 
         if after_cursor:
-            # The last row's sort value (a time, or a manual position) and id; anything else is a 400
-            # (src/server/cursors.py).
-            decoded = cursors.unpacked(after_cursor, id=cursors.text,
-                                       v=cursors.time if sort_order in ("added_at", "taken_at") else cursors.whole)
+            # The last row's sort value (a time, null for an undated clip, or a manual position) and id; anything
+            # else is a 400 (src/server/cursors.py).
+            read = {"added_at": cursors.time, "taken_at": cursors.or_none(cursors.time)}.get(sort_order, cursors.whole)
+            decoded = cursors.unpacked(after_cursor, id=cursors.text, v=read)
             cursor_val, cursor_id = decoded["v"], decoded["id"]
-            query = query.where(
-                or_(
+            if cursor_val is None:
+                # After an undated clip, only undated ones follow.
+                query = query.where(order_col.is_(None), Asset.asset_id > cursor_id)  # type: ignore[union-attr,operator]
+            else:
+                later = or_(
                     order_col > cursor_val,  # type: ignore[operator]
                     and_(order_col == cursor_val, Asset.asset_id > cursor_id),  # type: ignore[operator]
                 )
-            )
+                # After a dated one, the later dated ones and every undated one.
+                query = query.where(or_(later, order_col.is_(None)) if undated_last else later)  # type: ignore[union-attr]
 
         rows = self._session.execute(query.limit(limit + 1)).all()
 

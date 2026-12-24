@@ -14,11 +14,14 @@ vi.mock("../api/useAuthenticatedImage", () => ({
 
 // jsdom has no layout: give every element a size and a ResizeObserver that
 // reports it, so the grid can measure itself the way a browser would.
+/** The grid's width the observer reports: wider than 700 lays rows out by their pictures' shapes, narrower in fixed
+ * columns. */
+let gridWidth = 800;
 class FakeResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
   observe(target: Element) {
     this.cb(
-      [{ target, contentRect: { width: 800, height: 800 } } as unknown as ResizeObserverEntry],
+      [{ target, contentRect: { width: gridWidth, height: 800 } } as unknown as ResizeObserverEntry],
       this as unknown as ResizeObserver,
     );
   }
@@ -33,6 +36,7 @@ function asset(id: string) {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  gridWidth = 800;
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
@@ -40,8 +44,8 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string) => {
     const body = url.includes("/assets")
       ? url.includes("after=c1")
-        ? { items: [asset("ast_3")], next_cursor: null }
-        : { items: [asset("ast_1"), asset("ast_2")], next_cursor: "c1" }
+        ? { items: [asset("ast_3")], next_cursor: null, sort_order: "manual" }
+        : { items: [asset("ast_1"), asset("ast_2")], next_cursor: "c1", sort_order: "manual" }
       : { project_id: "prj_1", name: "Shared", description: null, asset_count: 3 };
     return new Response(JSON.stringify(body), { status: 200 });
   });
@@ -235,5 +239,41 @@ describe("PublicProjectPage when something doesn't load", () => {
     renderPage();
     expect(await screen.findByText("This project is empty.")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("PublicProjectPage's grid follows its clips' sort", () => {
+  function sortedBy(sort: string) {
+    fetchMock.mockImplementation(async (url: string) => {
+      const body = url.includes("/assets")
+        ? { items: [{ ...asset("ast_1"), taken_at: "2026-04-09T12:00:00Z" }, { ...asset("ast_2"), taken_at: "2026-05-01T12:00:00Z" }], next_cursor: null, sort_order: sort }
+        : { project_id: "prj_1", name: "Shared", description: null, asset_count: 2 };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+  }
+
+  it("shows a manual project as one grid, with no day headers", async () => {
+    sortedBy("manual");
+    const { container } = renderPage();
+    await waitFor(() => expect(thumbs(container)).toHaveLength(2));
+    expect(container.querySelector('[style*="translateY(0px)"]')?.querySelector("img")).toBeTruthy();  // no blank header
+    expect(screen.queryByText("Thursday, April 9, 2026")).toBeNull();
+    expect(screen.queryByText("Friday, May 1, 2026")).toBeNull();
+  });
+
+  it("shows a manual project with no blank header on a narrow screen too", async () => {
+    gridWidth = 390; // a phone's: fixed columns
+    sortedBy("manual");
+    const { container } = renderPage();
+    await waitFor(() => expect(thumbs(container)).toHaveLength(2));
+    expect(container.querySelector('[style*="translateY(0px)"]')?.querySelector("img")).toBeTruthy();
+  });
+
+  it("shows a project sorted by date taken by day, oldest day first", async () => {
+    sortedBy("taken_at");
+    renderPage();
+    const april = await screen.findByText("Thursday, April 9, 2026");
+    const may = screen.getByText("Friday, May 1, 2026");
+    expect(april.compareDocumentPosition(may) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
