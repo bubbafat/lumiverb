@@ -12,8 +12,8 @@ import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
 import { clipToOpen } from "../lib/clipToOpen";
-import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { usePeopleChanges, type MadeChange } from "../lib/usePeopleChanges";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 /** The photo a person is shown by, as the viewer takes it. */
@@ -29,7 +29,7 @@ function DismissedPersonCard({
   person: PersonItem;
   /** Opens the photo they're shown by. */
   onOpen: () => void;
-  onRestored: () => void;
+  onRestored: (made: MadeChange) => void;
 }) {
   const [mode, setMode] = useState<"idle" | "naming">("idle");
   const [newName, setNewName] = useState("");
@@ -75,15 +75,14 @@ function DismissedPersonCard({
   // Restore as new name (no existing person to merge into)
   const restoreMutation = useMutation({
     mutationFn: (displayName: string) => undismissPerson(person.person_id, displayName),
-    onSuccess: onRestored,
+    onSuccess: (r) => onRestored({ text: `Named the group ${r.display_name}.`, changeId: null }),
   });
 
   // Their faces given to someone already named: one request, so it's done whole or not at all.
   const mergeIntoMutation = useMutation({
     mutationFn: (targetPersonId: string) => mergePerson(targetPersonId, person.person_id),
-    onSuccess: onRestored,
+    onSuccess: (into) => onRestored({ text: `Added the group to ${into.display_name}.`, changeId: into.change_id }),
   });
-
 
   return (
     <div className="flex items-center gap-4 rounded-xl border border-gray-700 bg-gray-800/30 p-4">
@@ -251,19 +250,20 @@ export default function DismissedPeoplePage() {
 
   const people = dismissedQuery.data?.pages.flatMap((p) => p.items) ?? [];
 
-  const handleRestored = () => {
+  const changes = usePeopleChanges();
+  const handleRestored = (made: MadeChange) => {
+    changes.made(made);
     queryClient.invalidateQueries({ queryKey: ["dismissed-people"] });
     queryClient.invalidateQueries({ queryKey: ["people"] });
     queryClient.invalidateQueries({ queryKey: ["face-clusters"] });
   };
 
   // The open photo, in the address (lib/useOpenPhoto): on its own, about the person it was opened from.
-  const notice = useNotice();
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
   const [opened, setOpened] = useState<PersonItem | null>(null);
   const photos = useMemo(() => (opened ? [photoOf(opened)] : []), [opened]);
   const openPhoto = useOpenPhoto({
-    address: useSearchParamsBatched(), photos, hasMore: false, gridEl: listEl, say: notice.say,
+    address: useSearchParamsBatched(), photos, hasMore: false, gridEl: listEl, say: changes.say,
   });
   const about = opened?.representative_asset_id === openPhoto.photo?.asset_id ? opened?.representative_face_id : null;
 
@@ -326,7 +326,7 @@ export default function DismissedPeoplePage() {
           highlightFaceId={about ?? undefined}
         />
       )}
-      {notice.ui}
+      {changes.ui}
     </div>
   );
 }

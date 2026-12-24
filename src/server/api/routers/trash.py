@@ -321,7 +321,8 @@ def _clear_cuts(tenant_id: str, asset_ids: list[str]) -> None:
 def purge_expired_trash(session: Session, tenant_id: str, *, limit: int = 500) -> dict[str, int]:
     """Delete for good what has been in the trash longer than the account's
     trash days: clips a person trashed, libraries, projects. Nothing when an
-    admin turned that off. Trashing is the consent (trashing what projects
+    admin turned that off. What was done to people can be undone as long
+    (people_changes.py), and goes here too. Trashing is the consent (trashing what projects
     use asks first), so clips leave their projects without asking again.
     At most `limit` clips a run, so a run stays short; the next run takes more.
     """
@@ -329,6 +330,7 @@ def purge_expired_trash(session: Session, tenant_id: str, *, limit: int = 500) -
 
     from src.server.api.routers.libraries import delete_libraries_for_good
     from src.server.api.routers.projects import delete_projects_for_good
+    from src.server.repository import people_changes
     from src.server.repository.projects import ProjectRepository
     from src.server.tenant_settings import get_trash_days
 
@@ -336,6 +338,7 @@ def purge_expired_trash(session: Session, tenant_id: str, *, limit: int = 500) -
     if days is None:
         return {"clips": 0, "libraries": 0, "projects": 0}
     cutoff = utcnow() - timedelta(days=days)
+    people_changes.expire(session, before=cutoff)
     clips = AssetRepository(session).list_trashed(trashed_before=cutoff, limit=limit)
     n_clips = purge_assets(session, tenant_id, clips, "", remove_from_projects=True, before=cutoff) if clips else 0
     expired_libraries = [lib for lib in LibraryRepository(session).get_trashed()

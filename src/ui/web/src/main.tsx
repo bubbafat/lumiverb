@@ -22,6 +22,7 @@ import JoinPage from "./pages/JoinPage";
 import SetupPage from "./pages/SetupPage";
 import WelcomePage from "./pages/WelcomePage";
 import DismissedPeoplePage from "./pages/DismissedPeoplePage";
+import PeopleChangesPage from "./pages/PeopleChangesPage";
 import PeoplePage from "./pages/PeoplePage";
 import PersonDetailPage from "./pages/PersonDetailPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -156,6 +157,14 @@ createRoot(document.getElementById("root")!).render(
                 element={
                   <RequireAuth>
                     {<DismissedPeoplePage />}
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="people/changes"
+                element={
+                  <RequireAuth>
+                    {<PeopleChangesPage />}
                   </RequireAuth>
                 }
               />

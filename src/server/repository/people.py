@@ -13,6 +13,7 @@ from src.server.models.tenant import (
     Person,
 )
 from ulid import ULID
+from src.server.repository import people_changes
 from src.server.repository.faces import _lock_faces, _lock_faces_of_people, _mark_clusters_dirty, current_face_model
 
 
@@ -30,10 +31,15 @@ class PersonRepository:
     within: the libraries the caller can see (ADR-018 decision 8, roles per
     library; None: every library). A person is shown when they have a face
     in one of those (shows), and with only those faces: counts, faces, the
-    picture they're shown by."""
+    picture they're shown by.
 
-    def __init__(self, session: Session, within: list[str] | None = None) -> None:
+    by: who's asking (a user's id, "key:<id>"), kept with what can be undone.
+    change_id: the change last recorded (people_changes.py), to undo it by."""
+
+    def __init__(self, session: Session, within: list[str] | None = None, by: str | None = None) -> None:
         self._session = session
+        self._by = by
+        self.change_id: str | None = None
         self.within = None if within is None else list(within)
 
     def shows(self, person: Person) -> bool:
@@ -45,7 +51,7 @@ class PersonRepository:
                                      {"pid": person.person_id, "within": self.within}).scalar() is True
 
     def create(self, display_name: str, *, face_ids: list[str] | None = None) -> Person:
-        """Create a new person. Optionally assign faces."""
+        """Create a new person. Optionally assign faces: a group of them can be undone."""
         person_id = "person_" + str(ULID())
         person = Person(
             person_id=person_id,
@@ -56,7 +62,9 @@ class PersonRepository:
         self._session.flush()
 
         if face_ids:
-            self._assign_faces(person_id, face_ids)
+            given = self._assign_faces(person_id, face_ids)
+            if len(given) > 1:  # one face is put right by naming it again, as assign_face's is
+                self.change_id = people_changes.record(self._session, "name", by=self._by, into=person, face_ids=given)
             self._recompute_centroid(person_id)
             # Set representative face = highest confidence
             rep = self._session.execute(
@@ -92,7 +100,8 @@ class PersonRepository:
         self._session.flush()
 
         if face_ids:
-            self._assign_faces(person_id, face_ids)
+            given = self._assign_faces(person_id, face_ids)
+            self.change_id = people_changes.record(self._session, "dismiss", by=self._by, into=person, face_ids=given)
             self._recompute_centroid(person_id)
             # Pick highest-confidence face as representative
             rep = self._session.execute(
@@ -319,6 +328,7 @@ class PersonRepository:
         if not person.representative_face_id and (face_id := self.best_face(person.person_id)):
             person.representative_face_id = face_id
         self._session.add(person)
+        people_changes.settle_dismissal(self._session, person.person_id)
         _mark_clusters_dirty(self._session)
         self._session.commit()
         self._session.refresh(person)
@@ -326,7 +336,10 @@ class PersonRepository:
     def assign_to(self, person_id: str, face_ids: list[str]) -> None:
         """Faces a person named (a cluster's) given to someone already named,
         their centroid made again; commits."""
-        self._assign_faces(person_id, face_ids)
+        given = self._assign_faces(person_id, face_ids)
+        if given:  # none, where each is one someone said isn't them
+            self.change_id = people_changes.record(self._session, "assign", by=self._by,
+                                                   into=self.get_by_id(person_id), face_ids=given)
         self._recompute_centroid(person_id)
         _mark_clusters_dirty(self._session)
         self._session.commit()
@@ -392,11 +405,16 @@ class PersonRepository:
         return person
 
     def delete(self, person_id: str) -> bool:
-        """Delete a person and all their face matches."""
+        """Delete a person and all their face matches. It can be undone; a
+        dismissed one's deleting is itself the undoing of the dismissal."""
         person = self.get_by_id(person_id)
         if person is None:
             return False
         _lock_faces_of_people(self._session, [person_id])
+        if person.dismissed:
+            people_changes.settle_dismissal(self._session, person_id)
+        else:
+            self.change_id = people_changes.record(self._session, "delete", by=self._by, gone=person)
         # Clear denormalized faces.person_id
         self._session.execute(
             text("UPDATE faces SET person_id = NULL WHERE person_id = :pid"),
@@ -470,6 +488,7 @@ class PersonRepository:
             confirmed_at=utcnow() if confirmed else None,
         )
         self._session.add(match)
+        self._session.flush()  # or their centroid is made again without this face
         # Sync denormalized faces.person_id
         self._session.execute(
             text("UPDATE faces SET person_id = :pid WHERE face_id = :fid"),
@@ -541,8 +560,8 @@ class PersonRepository:
             {"fid": best, "pid": person_id},
         )
 
-    def _assign_faces(self, person_id: str, face_ids: list[str]) -> None:
-        """Batch assign faces to a person (no commit).
+    def _assign_faces(self, person_id: str, face_ids: list[str]) -> list[str]:
+        """Batch assign faces to a person (no commit); the ones given them.
 
         These come from a person's action (naming, dismissing or assigning a
         cluster), so they're confirmed and survive re-detection. Faces the
@@ -579,6 +598,22 @@ class PersonRepository:
                 {"pid": person_id, "fids": face_ids},
             )
             _mark_clusters_dirty(self._session)
+        return face_ids
+
+    def recompute(self, person_id: str, *, shown_by: str | None = None) -> None:
+        """Their centroid, and the face they're shown by when it isn't one of
+        theirs (shown_by, when that is; else their best), after an undo moved
+        faces (no commit)."""
+        self._recompute_centroid(person_id)
+        if shown_by:
+            self._session.execute(text("UPDATE people SET representative_face_id = f.face_id FROM faces f"
+                                       " WHERE people.person_id = :pid AND f.face_id = :fid"),
+                                  {"pid": person_id, "fid": shown_by})
+        theirs = self._session.execute(text(
+            "SELECT 1 FROM people p JOIN face_person_matches m ON m.face_id = p.representative_face_id"
+            " AND m.person_id = p.person_id WHERE p.person_id = :pid"), {"pid": person_id}).first()
+        if theirs is None:
+            self._repick_representative(person_id)
 
     def _recompute_centroid(self, person_id: str) -> None:
         """Recompute centroid_vector as mean of all matched *visible* face embeddings.
@@ -623,21 +658,20 @@ class PersonRepository:
         """Merge source person into target. Returns updated target, or None if either not found.
 
         Atomic: reassign all matches from source to target, update faces.person_id,
-        recompute centroid, pick best representative, delete source.
+        recompute centroid, pick best representative, delete source. What the
+        faces had is recorded first, so it can be undone.
         Uses SELECT ... FOR UPDATE on source to serialize concurrent merges.
         """
         _lock_faces_of_people(self._session, [target_person_id, source_person_id])
         # Lock source to serialize concurrent merges
-        source = self._session.execute(
-            text("SELECT person_id FROM people WHERE person_id = :pid FOR UPDATE"),
-            {"pid": source_person_id},
-        ).first()
+        source = self._session.get(Person, source_person_id, with_for_update=True)
         if source is None:
             return None
 
         target = self.get_by_id(target_person_id)
         if target is None:
             return None
+        self.change_id = people_changes.record(self._session, "merge", by=self._by, gone=source, into=target)
 
         # S and T are one person, so "not S" means "not T". When both people
         # carry a rejection for a face, keep the later one.

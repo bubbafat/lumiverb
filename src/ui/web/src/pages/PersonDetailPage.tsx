@@ -14,6 +14,7 @@ import { isGone } from "../lib/loadFailure";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
+import { peopleChangeState } from "../lib/usePeopleChanges";
 import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
@@ -135,6 +136,8 @@ export default function PersonDetailPage() {
     enabled: !!personId,
   });
 
+  const person = personQuery.data;
+
   const facesQuery = useInfiniteQuery({
     queryKey: ["person-faces", personId],
     queryFn: ({ pageParam }) => listPersonFaces(personId!, pageParam, 50),
@@ -154,9 +157,10 @@ export default function PersonDetailPage() {
 
   const deleteMutation = useMutation({
     mutationFn: () => deletePerson(personId!),
-    onSuccess: () => {
+    onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
-      navigate("/people");
+      const text = `Deleted ${person?.display_name}.`;
+      navigate("/people", { state: peopleChangeState({ text, changeId: r.change_id }) });
     },
   });
 
@@ -169,9 +173,10 @@ export default function PersonDetailPage() {
 
   const mergeIntoMutation = useMutation({
     mutationFn: (targetPersonId: string) => mergePerson(targetPersonId, personId!),
-    onSuccess: () => {
+    onSuccess: (into) => {
       queryClient.invalidateQueries({ queryKey: ["people"] });
-      navigate("/people");
+      const text = `Merged ${person?.display_name} into ${into.display_name}.`;
+      navigate("/people", { state: peopleChangeState({ text, changeId: into.change_id }) });
     },
   });
 
@@ -200,7 +205,6 @@ export default function PersonDetailPage() {
     }
   }, [personQuery.data]);
 
-  const person = personQuery.data;
   const faces = useMemo(() => facesQuery.data?.pages.flatMap((p) => p.items) ?? [], [facesQuery.data]);
   // One tile a clip: a video they're seen in many times is one video.
   const clips = useMemo(() => personClips(faces), [faces]);
@@ -321,7 +325,7 @@ export default function PersonDetailPage() {
                       key={np.person_id}
                       type="button"
                       onClick={() => {
-                        if (window.confirm(`Merge "${person.display_name}" into "${np.display_name}"? All faces will be moved.`)) {
+                        if (window.confirm(`Merge "${person.display_name}" into "${np.display_name}"? All their faces move. You can undo it.`)) {
                           mergeIntoMutation.mutate(np.person_id);
                         }
                       }}
@@ -349,7 +353,7 @@ export default function PersonDetailPage() {
                         key={p.person_id}
                         type="button"
                         onClick={() => {
-                          if (window.confirm(`Merge "${person.display_name}" into "${p.display_name}"? All faces will be moved.`)) {
+                          if (window.confirm(`Merge "${person.display_name}" into "${p.display_name}"? All their faces move. You can undo it.`)) {
                             mergeIntoMutation.mutate(p.person_id);
                           }
                         }}
@@ -387,7 +391,7 @@ export default function PersonDetailPage() {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm(`Delete "${person.display_name}"? This will remove all face assignments.`)) {
+              if (window.confirm(`Delete "${person.display_name}"? Their faces go back to unnamed. You can undo it.`)) {
                 deleteMutation.mutate();
               }
             }}

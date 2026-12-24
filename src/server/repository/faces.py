@@ -809,12 +809,13 @@ class FaceRepository:
                 )
         self._session.flush()
 
-    def propagate_assignments(self, batch_size: int = 5000) -> dict:
+    def propagate_assignments(self, batch_size: int | None = 5000, face_ids: list[str] | None = None) -> dict:
         """Scan unassigned faces and auto-assign to known people by centroid proximity.
 
         Returns {"assigned": N, "scanned": N}.
         Called by the upkeep timer to continuously improve tagging as users
-        manually assign faces and centroids shift.
+        manually assign faces and centroids shift; with face_ids, for those
+        only, all of them (an undo that took their guesses back).
         """
         import numpy as np
 
@@ -853,10 +854,11 @@ class FaceRepository:
                   AND f.embedding_vector IS NOT NULL
                   AND f.embedding_model = :model
                   AND a.deleted_at IS NULL
+                  AND (CAST(:only AS text[]) IS NULL OR f.face_id = ANY(CAST(:only AS text[])))
                 ORDER BY f.detection_confidence DESC NULLS LAST
                 LIMIT :limit
             """),
-            {"limit": batch_size, "model": model},
+            {"limit": batch_size if face_ids is None else None, "model": model, "only": face_ids},
         ).all()
 
         if not rows:

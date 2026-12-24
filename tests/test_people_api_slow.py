@@ -248,7 +248,7 @@ def test_delete_person(people_client: Tuple[_AuthClient, str, str]) -> None:
         f"/v1/people/{pid}",
         headers=auth_client._headers,
     )
-    assert r.status_code == 204
+    assert r.status_code == 200
 
     # Verify gone
     r = auth_client.get(f"/v1/people/{pid}")
@@ -351,6 +351,21 @@ def test_assign_face_new_person(people_client: Tuple[_AuthClient, str, str]) -> 
     data = r.json()
     assert data["display_name"] == "NewPerson"
     assert data["person_id"].startswith("person_")
+
+
+@pytest.mark.slow
+def test_a_face_named_counts_in_their_average(people_client: Tuple[_AuthClient, str, str]) -> None:
+    """Naming one face teaches Lumiverb what they look like: it's in the average new faces are compared with."""
+    auth_client, library_id, tenant_url = people_client
+    person_id = auth_client.post("/v1/people", json={"display_name": "Learned"}).json()["person_id"]
+    _, [face_id] = _create_asset_with_faces(auth_client, tenant_url, library_id, "learned", n_faces=1)
+    r = auth_client.post(f"/v1/faces/{face_id}/assign", json={"person_id": person_id})
+    assert r.status_code == 200, r.text
+    with create_engine(tenant_url).connect() as conn:
+        same, confirmed = conn.execute(text(
+            "SELECT p.centroid_vector::text = f.embedding_vector::text, p.confirmation_count FROM people p, faces f"
+            " WHERE p.person_id = :p AND f.face_id = :f"), {"p": person_id, "f": face_id}).one()
+    assert (same, confirmed) == (True, 1)
 
 
 @pytest.mark.slow
