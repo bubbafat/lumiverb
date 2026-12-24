@@ -27,7 +27,7 @@ Editors and admins name a group from its card:
 - **All … are...** (with the count) adds them to someone already named: pick from the people they look most like, or type to search by name.
 - **Dismiss** hides the group for good, for faces you don't want to name (strangers, posters). **Undo** appears for a few seconds.
 
-A group can mix two people. Click a single face to open its photo or video with **Who is this?** already open for that face (in a photo, its box is red). Once you name it, the viewer moves on to the next face in the group.
+A group can mix two people. Click a single face to open its photo or video; for editors and admins, **Who is this?** is already open for that face (in a photo, its box is red). Once you name it, the viewer moves on to the next face in the group.
 
 Above the cards, sort the groups (**Largest first**, **Smallest first** or **Newest**) and use **Min faces** to hide small ones. Groups are worked out again within a few minutes of faces changing, and the heading says **Updating** meanwhile. After naming several, click **Refresh clusters** to see the new groups. **Merge close groups**, in the Faces row of Settings › Processing, joins groups close enough to be one person; it's on unless an admin turns it off.
 

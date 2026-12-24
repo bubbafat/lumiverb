@@ -230,6 +230,45 @@ describe("a group of faces", () => {
   });
 });
 
+describe("someone who can't name the face", () => {
+  const asks = () => within(viewer()!).queryByText("Who is this?") !== null;
+
+  it("isn't asked who it is, in a group or among the dismissed", async () => {
+    api.getCurrentUser.mockResolvedValue({ role: "viewer" });
+    api.listLibraries.mockResolvedValue([{ library_id: "lib_1", name: "Footage", role: "viewer" }]);
+    api.listDismissedPeople.mockResolvedValue({ items: [{ person_id: "per_x", display_name: "", face_count: 1,
+      representative_face_id: "face_5a", representative_asset_id: "ast_5", confirmation_count: 0 }], next_cursor: null });
+    const page = await visit("/people");
+    expect(screen.queryByText(/Click a face to tag it/)).toBeNull();
+    await openFace("trip/1.jpg");
+    expect([shown(), asks()]).toEqual(["ast_1", false]);
+    await next();
+    expect([shown(), asks()]).toEqual(["ast_2", false]);
+    page.unmount();
+    await visit("/people/dismissed");
+    fireEvent.click(document.querySelector('[data-asset-id="ast_5"]')!);
+    await settle();
+    await wait(50);
+    expect([shown(), asks()]).toEqual(["ast_5", false]);
+    expect(api.getNearestPeopleForFace).not.toHaveBeenCalled();
+  });
+
+  it("goes by the photo's own library, not the account", async () => {
+    api.listLibraries.mockResolvedValue([{ library_id: "lib_1", name: "Footage", role: "editor" },
+      { library_id: "lib_2", name: "Family", role: "viewer" }]);
+    const clip = api.getAsset.getMockImplementation()!;
+    api.getAsset.mockImplementation(async (id: string) => ({ ...(await clip(id)), library_id: id === "ast_2" ? "lib_2" : "lib_1" }));
+    await visit("/people");
+    screen.getAllByText(/Click a face to tag it/);
+    await openFace("trip/1.jpg");
+    expect([shown(), asks()]).toEqual(["ast_1", true]);
+    await next();
+    expect([shown(), asks()]).toEqual(["ast_2", false]);
+    await next();
+    expect([shown(), asks()]).toEqual(["ast_3", true]);
+  });
+});
+
 it.each(["/people", "/people/dismissed"])("%s says a linked photo isn't available", async (at) => {
   api.listDismissedPeople.mockResolvedValue({ items: [], next_cursor: null });
   api.getAsset.mockRejectedValue(new ApiError(404, "Asset not found"));

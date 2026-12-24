@@ -41,7 +41,7 @@ afterEach(() => {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <PeoplePage />
@@ -144,12 +144,12 @@ describe("PeoplePage cluster order", () => {
 });
 
 describe("PeoplePage cluster actions", () => {
-  function as(role: string) {
+  function as(role: string, found: object = clusters) {
     fetchMock.mockImplementation(async (url: string) => {
       const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
       if (path === "/me") return new Response(JSON.stringify({ user_id: "u", email: "e", role }));
       if (path === "/people") return new Response(JSON.stringify({ items: [], next_cursor: null }));
-      if (path === "/faces/clusters") return new Response(JSON.stringify(clusters));
+      if (path === "/faces/clusters") return new Response(JSON.stringify(found));
       return new Response("{}", { status: 404 });
     });
   }
@@ -168,5 +168,22 @@ describe("PeoplePage cluster actions", () => {
     await new Promise((r) => setTimeout(r, 50)); // the role has arrived by now
     expect(screen.queryByText("Name all 5")).toBeNull();
     expect(screen.queryByText("Dismiss")).toBeNull();
+  });
+
+  it("asks an editor to name people, and only tells a viewer what's there", async () => {
+    for (const role of ["editor", "viewer"]) {
+      as(role, { ...clusters, truncated: true });
+      const page = renderPage();
+      await screen.findByText(/Showing top clusters\./);
+      await new Promise((r) => setTimeout(r, 50)); // the role has arrived by now
+      expect(screen.queryByText(/Name the largest clusters first/) !== null).toBe(role === "editor");
+      page.unmount();
+      as(role, { ...clusters, clusters: [] });
+      const empty = renderPage();
+      await screen.findByText(/No named people yet\./);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByText(/Use face clustering below/) !== null).toBe(role === "editor");
+      empty.unmount();
+    }
   });
 });

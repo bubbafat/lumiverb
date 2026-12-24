@@ -557,7 +557,9 @@ export function Lightbox({
   });
 
   // Face assignment popover state
-  const [assignFaceId, setAssignFaceId] = useState<string | null>(null);
+  const [askedFaceId, setAssignFaceId] = useState<string | null>(null);
+  // Nobody is asked who it is where they can't say (the clip's library decides, as on the server).
+  const assignFaceId = canCorrect ? askedFaceId : null;
   const faceBoxRef = useRef<HTMLDivElement>(null);  // while it's on screen: hiding the faces takes it away too
   const [assignMode, setAssignMode] = useState<"pick" | "name">("pick");
   const [newPersonName, setNewPersonName] = useState("");
