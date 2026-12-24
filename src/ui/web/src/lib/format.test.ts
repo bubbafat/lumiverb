@@ -95,6 +95,11 @@ describe("mediaCount", () => {
   it("shows how many of the folder", () => {
     expect(mediaCount(3, "video", 10)).toBe("3 of 10 videos");
   });
+  it("says there are more when it isn't all of them, unless it says how many", () => {
+    expect(mediaCount(100, "image", null, true)).toBe("100+ photos");
+    expect(mediaCount(1000, null, undefined, true)).toBe("1,000+ items");
+    expect(mediaCount(100, "image", 340, true)).toBe("100 of 340 photos");
+  });
 });
 
 describe("formatTakenAt", () => {

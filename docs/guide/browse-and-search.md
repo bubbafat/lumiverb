@@ -93,7 +93,7 @@ To keep the clips a search finds today as a fixed list, [save it as a project](r
 
 ## The viewer
 
-Click a clip to open it. The panel beside it shows the file name and its folders, **Description**, **Text in Image**, **Tags**, a video's **Transcript** and **People**, your **Rating**, **Notes**, and **Details**: when it was taken, camera, lens, exposure, size and **Location**. Below them, as your role allows: **Add to project**, **Archive**, **Move to trash**, **Show faces** and, on a library's page, **Find similar**.
+Click a clip to open it. The panel beside it shows the file name and its folders, **Description**, **Text in Image**, **Tags**, a video's **Transcript** and **People**, your **Rating**, **Notes**, and **Details**: when it was taken, camera, lens, exposure, size and **Location**. Below them, as your role allows: **Add to project**, **Archive**, **Move to trash**, **Show faces** and, except on a person's page, **Find similar**.
 
 Close it with ×, the browser's Back (on a phone, a swipe back) or Esc. The page's address holds the open clip: a reload keeps it open, and you can send the address to someone who can see that clip. For anyone else, and for a clip that's gone, the page says "That photo isn't available". On a project's page or a person's page the address doesn't hold the clip yet: close it with × or Esc.
 
@@ -121,7 +121,7 @@ Hover over a thumbnail and tick the box in its corner. While anything is selecte
 
 ## Similar photos and search by picture
 
-Open a photo or a video from a library's page and click **Find similar** for up to 20 photos and videos in that library that look like it; those with the same named people rank higher. A video is compared by its scenes' pictures, so a video found opens at the scene most like what you started from, and a video finds what looks like any of its scenes. A video's scenes are compared once **Visual search in videos** has run on it (Settings › Processing).
+Open a photo or a video in **All photos**, a library or a project and click **Find similar** for up to 20 photos and videos in its library that look like it; those with the same named people rank higher. A video is compared by its scenes' pictures, so a video found opens at the scene most like what you started from, and a video finds what looks like any of its scenes. A video's scenes are compared once **Visual search in videos** has run on it (Settings › Processing).
 
 The web app has no search by a picture of your own; the [command line](command-line.md) does:
 
