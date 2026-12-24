@@ -1410,7 +1410,7 @@ export function Lightbox({
                 </div>
               ) : (
                 <CorrectableText
-                  key={asset.asset_id}
+                  key={`${asset.asset_id}-description`}
                   label="Description"
                   value={detail?.ai_description}
                   corrected={corrected.includes("description")}
@@ -1629,7 +1629,7 @@ export function Lightbox({
               {/* Section: Notes (a visitor sees one only if there's one to show) */}
               {(!isPublic || !!detail?.note) && (
               <NoteSection
-                key={asset.asset_id}
+                key={`${asset.asset_id}-note`}
                 readOnly={!canCorrect}
                 asset={asset}
                 note={detail?.note ?? null}
