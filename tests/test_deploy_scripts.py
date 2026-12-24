@@ -3104,10 +3104,10 @@ def test_a_bad_uv_pin_stops_before_any_download(tmp_path, pin):
 
 def test_a_uv_pin_without_a_sha256_stops_before_any_download(tmp_path):
     # Moving the pin by hand, without scripts/uv_pin.py bump: the old version's sums don't name the new one's files.
-    bin_ = _uv_checkout(tmp_path, pin="0.14.0\n")
+    bin_ = _uv_checkout(tmp_path, pin="9999.0.0\n")  # a version the pin will never be
     out = _install_uv(tmp_path)
     assert out.returncode != 0
-    assert f"has no sha256 for 0.14.0/{UV_X86}.tar.gz: the pin is moved with scripts/uv_pin.py bump" in out.stderr
+    assert f"has no sha256 for 9999.0.0/{UV_X86}.tar.gz: the pin is moved with scripts/uv_pin.py bump" in out.stderr
     assert _downloads(tmp_path) == [] and not bin_.exists()
 
 
