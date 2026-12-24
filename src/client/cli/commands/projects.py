@@ -64,7 +64,7 @@ def project_create(
     name: Annotated[str, typer.Option("--name", "-n", help="Project name.")],
     description: Annotated[str | None, typer.Option("--description", "-d", help="Optional description.")] = None,
     visibility: Annotated[
-        str, typer.Option("--visibility", help="private, shared, or public (public: admins only).")
+        str, typer.Option("--visibility", help="private or shared. A project is made public in the web app, signed in.")
     ] = "private",
 ) -> None:
     """Create a new project."""

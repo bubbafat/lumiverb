@@ -333,7 +333,8 @@ def library_role(
         "--role", help="admin (the library's admin), editor, viewer, none (they don't see it), "
                        "or default (their account role again).")],
 ) -> None:
-    """Set someone's role on one library. Needs the library's admin, or an account admin."""
+    """Set someone's role on one library. Needs the library's admin, or an account admin.
+    A higher role than they have is given in the web app: the library's settings, signed in and with your password."""
     if role not in LIBRARY_ROLES:
         console.print(f"[red]Error: role must be one of: {', '.join(LIBRARY_ROLES)}[/red]")
         raise typer.Exit(1)
@@ -360,7 +361,8 @@ def library_private(
         "--on/--off", help="On: only account admins and the people given a role on it see it.")],
 ) -> None:
     """Make a library private, or open to everyone in the account at their role.
-    Needs the library's admin, or an account admin."""
+    Needs the library's admin, or an account admin. It's opened (--off) in the web app: the library's settings,
+    signed in and with your password."""
     client = LumiverbClient()
     library = _library_named(client, name, trashed=False)
     client.patch(f"/v1/libraries/{library['library_id']}", json={"private": private})

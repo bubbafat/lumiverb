@@ -137,11 +137,11 @@ Through the tunnel, **Settings › AI › Add machine**: a name (OpenAI), the
 URL `https://api.openai.com/v1` (or Anthropic's, `https://api.anthropic.com/v1`, for Claude), your API key (typed there, never sent
 anywhere else: Lumiverb keeps it sealed with the install's own key),
 **Connect**, a vision model it lists (gpt-4.1-mini, say), tick
-**Descriptions & text**, 4 at once, **Add**. Or, in your SSH session, as
-the service user (it asks for the key, and never shows it):
+**Descriptions & text**, 4 at once, **Add**, with your password. (A machine
+is sent pictures, so it's added signed in only, never with the command
+line's key.) Then the model, there too (**Models**) or in your SSH session:
 
 ```bash
-sudo -u lumiverb -H /opt/lumiverb/.venv/bin/lumiverb ai machines add OpenAI --url https://api.openai.com/v1 --jobs vision --at-once 4 --key
 sudo -u lumiverb -H /opt/lumiverb/.venv/bin/lumiverb ai machines models OpenAI
 sudo -u lumiverb -H /opt/lumiverb/.venv/bin/lumiverb ai model vision gpt-4.1-mini
 ```
@@ -166,14 +166,11 @@ request: not supported).
 - **A public project**: the project's Edit, visibility **Public (anyone
   with link)**: `https://try.lumiverb.io/public/projects/<project id>`.
 - **Try it as a viewer**: one viewer, made once, whom every visitor is
-  signed in as (not someone invited per visitor). On the droplet, as the
-  service user, whose command line the install set up for the account:
+  signed in as (not someone invited per visitor). Through the tunnel,
+  **Admin › Manage users**, **Invite someone**: `demo@lumiverb.io`, role
+  **Viewer**, **Make invite link**, with your password.
 
-  ```bash
-  sudo -u lumiverb -H /opt/lumiverb/.venv/bin/lumiverb user create --email demo@lumiverb.io --role viewer > /dev/null
-  ```
-
-  Its invite link is thrown away unseen, so the viewer's password stays one
+  Don't open or keep the link it makes, so the viewer's password stays one
   nobody knows. Then, in `/etc/lumiverb/env`:
 
   ```

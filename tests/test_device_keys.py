@@ -24,7 +24,7 @@ from src.server.api import devices
 from src.server.api.main import app
 from src.server.api.middleware import _skip_tenant_middleware
 from tests.machine_lineage import made, made_json
-from tests.made_keys import PASSWORD, new_device, new_person
+from tests.made_keys import PASSWORD, new_device, new_person, unasked
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
     File,
     _error,
@@ -271,7 +271,7 @@ def test_the_keys_a_person_made_end_with_their_access(env):
     email = "device-admin@example.com"
     for who in ("keeper@example.com", email):  # never the account's last admin
         r = env.client.post("/v1/users", json={"email": who, "password": "correct horse battery", "role": "admin"},
-                            headers=env.admin)
+                            headers=unasked(env.admin))
         assert r.status_code == 201, r.text
     login_limiter._hits.clear()
     token = _ok(env.client.post("/v1/auth/login", json={"email": email, "password": "correct horse battery"}))

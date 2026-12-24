@@ -212,18 +212,14 @@ Then, as an admin, in Lumiverb:
 2. Under **Does**, tick **Descriptions & text**, then **Add**.
 3. **Settings › AI › Models**, Descriptions & text: `qwen3-vl:8b-instruct`.
 
-Or on the command line, on a server with no screen:
-
-```bash
-lumiverb ai machines add Ollama --url http://localhost:11434/v1 --jobs vision
-```
+Adding a machine asks for your password, as it's sent your pictures from then
+on. On a server with no screen, open the web app through an SSH tunnel. The
+model can be chosen on the command line too (`lumiverb ai list` shows what's
+set):
 
 ```bash
 lumiverb ai model vision qwen3-vl:8b-instruct
 ```
-
-(`--key` asks for a machine's key, for one that needs it; `lumiverb ai list`
-shows what's set.)
 
 The URL is `http://localhost:11434/v1` when Ollama runs on the same computer
 as Lumiverb. On another computer it's that computer's address, such as

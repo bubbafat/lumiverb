@@ -10,11 +10,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from src.server.api.dependencies import require_tenant_admin
+from src.server.api.dependencies import require_tenant_admin, signed_in_only
 from src.server.api.errors import ApiError, ConflictError
 from src.server.api.middleware import _error_response
 from src.server.database import get_control_session, get_engine_for_url
-from src.server.api.routers.auth import MAX_PASSWORD_BYTES
+from src.server.api.routers.auth import MAX_PASSWORD_BYTES, person_confirms
 from src.server.api.routers.keys import _ROLE_RANK as ROLE_RANK
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 from src.server.repository.library_roles import LibraryRoleRepository
@@ -50,6 +50,11 @@ class CreateUserRequest(BaseModel):
     password: str | None = None  # none: an invite, so they choose their own
     role: str = "viewer"
     every_library: bool = True
+    current_password: str | None = None  # the asker's own (auth.py person_confirms), as in every body below
+
+
+class InviteRequest(BaseModel):
+    current_password: str | None = None
 
 
 class InviteResponse(BaseModel):
@@ -61,6 +66,7 @@ class UpdateRoleRequest(BaseModel):
     # Either or both; one left out stays as it is.
     role: str | None = None
     every_library: bool | None = None
+    current_password: str | None = None  # asked for when this gives them more than they had
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -108,14 +114,18 @@ def list_users(
     return [_user_item(u) for u in users]
 
 
-@router.post("", response_model=UserItem, status_code=201)
+_ADDING = signed_in_only("Adding a person is done signed in, not with an API key: in the web app, Admin › Users.")
+
+
+@router.post("", response_model=UserItem, status_code=201, dependencies=[Depends(_ADDING)])
 def create_user(
     request: Request,
     body: CreateUserRequest,
     _: Annotated[None, Depends(require_tenant_admin)],
 ) -> UserItem:
     """Create a new user for the current tenant: without a password, an
-    invite (the link to send them comes back); with one, ready to sign in."""
+    invite (the link to send them comes back); with one, ready to sign in.
+    Asks for the asker's own password (person_confirms)."""
     tenant_id = getattr(request.state, "tenant_id", None)
     if not tenant_id:
         raise HTTPException(status_code=500, detail="Tenant context missing")
@@ -123,20 +133,22 @@ def create_user(
     if body.role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail=f"Invalid role; must be one of: {', '.join(sorted(VALID_ROLES))}")
 
-    if body.password is None:
-        password_hash = unusable_password_hash()
-    else:
+    if body.password is not None:
         if len(body.password) < MIN_PASSWORD_LENGTH:
             raise HTTPException(status_code=400, detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
         if len(body.password.encode()) > MAX_PASSWORD_BYTES:
             raise HTTPException(status_code=400, detail=f"Password must be at most {MAX_PASSWORD_BYTES} bytes")
-        password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt(rounds=12)).decode()
 
     with get_control_session() as session:
         repo = UserRepository(session)
         existing = repo.get_by_email(body.email)
         if existing is not None:
             return _error_response(409, "email_conflict", "Email already registered")
+        person_confirms(request, body.current_password)
+        if body.password is None:
+            password_hash = unusable_password_hash()
+        else:
+            password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt(rounds=12)).decode()
         user = repo.create(
             tenant_id=tenant_id,
             email=body.email,
@@ -148,14 +160,16 @@ def create_user(
         return _user_item(user, invite)  # in the session: the invite's commit expired the user's fields
 
 
-@router.post("/{user_id}/invite", response_model=InviteResponse)
+@router.post("/{user_id}/invite", response_model=InviteResponse, dependencies=[Depends(_ADDING)])
 def new_invite_link(
     user_id: str,
     request: Request,
     _: Annotated[None, Depends(require_tenant_admin)],
+    body: InviteRequest | None = None,
 ) -> InviteResponse:
     """A new link for someone who hasn't signed in yet; their old one stops
-    working. A server admin's only by another (403 server_admin_user)."""
+    working. A server admin's only by another (403 server_admin_user). Asks
+    for the asker's own password (person_confirms)."""
     tenant_id = getattr(request.state, "tenant_id", None)
     if not tenant_id:
         raise HTTPException(status_code=500, detail="Tenant context missing")
@@ -169,6 +183,7 @@ def new_invite_link(
             raise ApiError(409, "already_joined",
                            f"{user.email} has signed in already. If they've forgotten their password, "
                            "they can use Forgot password.")
+        person_confirms(request, body.current_password if body else None)
         invite = new_invite(session, user_id)
 
     return InviteResponse(invite_urls=list(invite.urls), invite_expires_at=_iso(invite.expires_at) or "")
@@ -183,7 +198,9 @@ def update_user_role(
 ) -> UserItem:
     """Update a user's role, and whether they see every library or only the
     ones they're given (every_library). Enforces the last-admin invariant. A
-    server admin's only by another (403 server_admin_user)."""
+    server admin's only by another (403 server_admin_user). A higher role, or
+    every library, asks for the asker's own password (person_confirms); less
+    never does."""
     tenant_id = getattr(request.state, "tenant_id", None)
     if not tenant_id:
         raise HTTPException(status_code=500, detail="Tenant context missing")
@@ -198,6 +215,11 @@ def update_user_role(
             raise HTTPException(status_code=404, detail="User not found")
         _within_reach(request, user)
         updated = user
+        if (body.role is not None and ROLE_RANK[body.role] > ROLE_RANK[user.role]) or (
+                body.every_library and not user.every_library):
+            person_confirms(request, body.current_password,
+                            "Giving someone a higher role, or every library, is done signed in, not with an API key: "
+                            "in the web app, Admin › Users.")
 
         if body.role is not None:
             if user.role == "admin" and body.role != "admin":

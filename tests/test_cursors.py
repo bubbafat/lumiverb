@@ -24,6 +24,7 @@ from sqlalchemy import text
 
 from src.server import cursors
 from tests.clips import make_clip
+from tests.made_keys import unasked
 from tests.test_library_access import _key, _person
 from tests.test_scans_api import _library, env  # noqa: F401 — the shared fixture
 
@@ -137,7 +138,7 @@ def test_a_public_pages_search_with_a_bad_cursor_is_a_400(env) -> None:
     library_id = _library(env)
     make_clip(env.tenant_url, library_id, "p/one.jpg")
     assert env.client.patch(f"/v1/libraries/{library_id}", json={"is_public": True},
-                            headers=env.admin).status_code == 200
+                            headers=unasked(env.admin)).status_code == 200
     seen = env.client.get("/v1/query", params={"f": f"library:{library_id}"})
     assert seen.status_code == 200 and len(seen.json()["items"]) == 1, seen.text
     for cursor in BAD:

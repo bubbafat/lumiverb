@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import text
 
 from src.shared.utils import utcnow
+from tests.made_keys import unasked
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db
 
@@ -50,7 +51,7 @@ def test_a_machine_can_share_the_gpu_and_the_built_in_one_always_does(env):
     try:
         with fake:
             r = client.post("/v1/ai/machines", json={"name": "GPU box", "api_url": GAMING_PC, "jobs": ["vision"],
-                                                     "at_once": 2, "shares_gpu": True}, headers=headers)
+                                                     "at_once": 2, "shares_gpu": True}, headers=unasked(headers))
             assert r.status_code == 201, r.text
             machines = {m["name"]: m for m in r.json()["machines"]}
             assert machines["GPU box"]["shares_gpu"] is True

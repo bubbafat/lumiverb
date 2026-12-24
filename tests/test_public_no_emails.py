@@ -23,6 +23,7 @@ from src.server.api.main import app
 from src.server.api.middleware import _PUBLIC_ELIGIBLE_PATH
 from tests.app_routes import api_routes
 from tests.machine_lineage import ingest_made
+from tests.made_keys import unasked
 from tests.test_public_library_middleware import public_lib_client  # noqa: F401 — the shared server fixture
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
@@ -64,7 +65,7 @@ def seeded(public_lib_client):
 
     def signed_in(email: str, role: str) -> dict:
         r = client.post("/v1/users", json={"email": email, "password": "correct-horse-battery-staple", "role": role},
-                        headers=admin)
+                        headers=unasked(admin))
         assert r.status_code == 201, r.text
         r = client.post("/v1/auth/login", json={"email": email, "password": "correct-horse-battery-staple"})
         assert r.status_code == 200, r.text
@@ -88,7 +89,7 @@ def seeded(public_lib_client):
     assert client.post(f"/v1/assets/{clip}/transcript", json={"source": "manual", "srt": srt, "language": "en"},
                        headers=editor).status_code == 200
     r = client.post("/v1/projects", json={"name": "Reel", "asset_ids": [shared, photo], "visibility": "public"},
-                    headers=owner)
+                    headers=unasked(owner))
     assert r.status_code == 201, r.text
     # Signed in, the email is there to find (the test would prove nothing otherwise).
     detail = client.get(f"/v1/assets/{photo}", headers=editor).json()

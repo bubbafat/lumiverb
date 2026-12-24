@@ -122,12 +122,11 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
                     logger.debug("JWT decode failed for %s %s — %s: %s — falling through to API key", request.method, request.url.path, type(exc).__name__, exc)
                 else:
                     # JWT decoded successfully — resolve tenant and dispatch
-                    from src.server.api.routers.auth import token_user_is_current
+                    from src.server.api.routers.auth import token_ids, token_user_is_current
 
                     with get_control_session() as session:
                         # Check token revocation
-                        jti = claims.get("jti")
-                        if not jti or RevokedTokenRepository(session).is_revoked(jti):
+                        if not claims.get("jti") or RevokedTokenRepository(session).any_revoked(token_ids(claims)):
                             return _error_response(401, "token_revoked", "Token has been revoked")
                         # The user as they are now: deleted, another role or a
                         # reset password since (token_version moved on) revokes it.
@@ -160,6 +159,9 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
                     request.state.token_version = user.token_version  # a playback link made now is theirs as now
                     request.state.is_public_request = False
                     request.state.demo = demo
+                    request.state.claims = claims
+                    # "Don't ask again until I sign out" (routers/auth.py check_password).
+                    request.state.password_remembered = claims.get("pw") is True
                     return await call_next(request)
 
             with get_control_session() as session:

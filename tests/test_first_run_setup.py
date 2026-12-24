@@ -147,14 +147,19 @@ def test_several_accounts_and_nobody_to_log_in_points_to_the_command_line(contro
     engine = create_engine(control)
     with Session(engine) as session:
         TenantRepository(session).create(name="One")
-        TenantRepository(session).create(name="Two")
+        two = TenantRepository(session).create(name="Two").tenant_id
     engine.dispose()
     with _client() as client:
         refused = client.post("/v1/setup", json={"email": "a@example.com", "password": PASSWORD})
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "several_accounts"
-    assert "lumiverb user create" in refused.json()["error"]["message"]
+    assert "lumiverb-server setup --account-id" in refused.json()["error"]["message"]
+    assert f"{two} (Two)" in refused.json()["error"]["message"], "and which there are"
     assert _rows(control, User) == []
+    with pytest.raises(SetupError):
+        create_first_admin("a@example.com", PASSWORD, account_id="ten_nope")
+    create_first_admin("a@example.com", PASSWORD, account_id=two)
+    assert [(u.tenant_id, u.role, u.server_admin) for u in _rows(control, User)] == [(two, "admin", True)]
 
 
 @pytest.mark.parametrize(("email", "password", "code"), [
@@ -285,7 +290,8 @@ def test_a_first_admin_who_hasnt_signed_in_is_no_key_s_to_invite(control, tmp_pa
                                    ("PATCH", f"/v1/users/{user.user_id}", {"role": "viewer"}),
                                    ("DELETE", f"/v1/users/{user.user_id}", None)):
             r = client.request(method, path, json=body, headers=first_key)
-            assert (r.status_code, r.json()["error"]["code"]) == (403, "server_admin_user"), (method, r.text)
+            refused = "signed_in_only" if method == "POST" else "server_admin_user"  # a key makes no invite at all
+            assert (r.status_code, r.json()["error"]["code"]) == (403, refused), (method, r.text)
         assert client.post("/v1/auth/login", json={"email": "robert@example.com", "password": PASSWORD}
                            ).status_code == 200, "their password as they set it"
     assert [(u.role, u.password_hash) for u in _rows(control, User)] == [("admin", user.password_hash)]

@@ -22,6 +22,7 @@ from src.server.models.tenant import VideoScene
 from tests.clips import make_clip
 from tests.derived import describer
 from tests.machine_lineage import made
+from tests.made_keys import unasked
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 
 pytestmark = pytest.mark.slow
@@ -144,7 +145,7 @@ def test_a_search_of_up_to_its_words_and_searches_runs_and_a_bigger_one_is_refus
     assert refused(*words[:MAX_TERMS + 1])["message"] == (
         f"At most {MAX_TERMS} searches can be combined; this has {MAX_TERMS + 1}.")
     # A public page's searches are held to the same.
-    assert client.patch(f"/v1/libraries/{lib}", json={"is_public": True}, headers=headers).status_code == 200
+    assert client.patch(f"/v1/libraries/{lib}", json={"is_public": True}, headers=unasked(headers)).status_code == 200
     refused(" ".join(words + ["x"]), public=True)
     # Saved as a project, the same search is refused the same way.
     r = client.post("/v1/projects", headers=headers, json={"name": f"too long {uuid.uuid4().hex[:6]}", "from_search": {

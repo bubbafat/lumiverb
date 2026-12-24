@@ -22,6 +22,7 @@ from src.server.api.dependencies import (
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError
 from src.server.api.limits import MAX_IDS, require_scope
 from src.server.api.library_access import in_sight, names, roles_in_sight
+from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
 from src.server.repository import lineage
 from src.server.repository.control_plane import PublicLibraryRepository
@@ -46,6 +47,7 @@ class CreateLibraryRequest(BaseModel):
     private: bool = False
     # Its clips without a location are placed from those taken around the same time (ADR-017).
     infer_location: bool = False
+    current_password: str | None = None  # the asker's own, asked for when it's public (opens_up)
 
 
 class ReaderChoice(BaseModel):
@@ -60,6 +62,18 @@ class ReaderChoice(BaseModel):
 # sees it, whether its locations are guessed: ADR-018 decision 8).
 ACCOUNT_ADMINS_FIELDS = {"is_public", "root_path"}
 LIBRARY_ADMINS_FIELDS = {"private", "infer_location"}
+
+
+def opens_up(request: Request, password: str | None, library=None, *, is_public: bool | None,
+             private: bool | None = None) -> None:
+    """Making a library public, or a private one everyone's in the account, asks for the asker's own password
+    (person_confirms): more people see it from then on. Closing one never does."""
+    if is_public and not (library is not None and library.is_public):
+        person_confirms(request, password, "Making a library public is done signed in, not with an API key: in the web "
+                                           "app, Library settings.")
+    elif private is False and library is not None and library.private:
+        person_confirms(request, password, "Opening a private library to the account is done signed in, not with an "
+                                           "API key: in the web app, Library settings.")
 
 
 def require_admin_for(request: Request, body: BaseModel) -> None:
@@ -81,6 +95,7 @@ class LibraryUpdateRequest(BaseModel):
     # (409 guesses_exist) unless remove_guesses says so.
     infer_location: bool | None = None
     remove_guesses: bool = False
+    current_password: str | None = None  # the asker's own, asked for when more people would see it (opens_up)
 
 
 class LibraryResponse(BaseModel):
@@ -243,6 +258,7 @@ def create_library(
     existing = repo.get_by_name(body.name)
     if existing is not None:
         raise HTTPException(status_code=409, detail="A library with this name already exists")
+    opens_up(request, body.current_password, is_public=body.is_public)
     with account_folders.choosing(request, root_path if body.reader == SERVER else None):
         library = repo.create(name=body.name, root_path=root_path, reader=body.reader, private=body.private,
                               infer_location=body.infer_location)
@@ -505,7 +521,8 @@ def update_library(
     (403 outside_account_folders).
     Turning Infer location off removes the library's location guesses (a
     person's location stays): 409 guesses_exist with how many clips have one,
-    unless remove_guesses says so."""
+    unless remove_guesses says so. Making it public, or not private any more,
+    asks for the asker's own password (opens_up)."""
     from src.server.repository import locations
 
     require_admin_for(request, body)
@@ -518,7 +535,8 @@ def update_library(
     if body.root_path is not None and read_by_server(library):
         require_folder_chosen_here(request)
     moved_here = body.root_path if read_by_server(library) else None
-    if body.infer_location is False and library.infer_location:
+    stop_guessing = body.infer_location is False and library.infer_location
+    if stop_guessing:
         guessed = locations.guesses_in(session, library_id)
         if guessed and not body.remove_guesses:
             one = guessed == 1
@@ -528,6 +546,8 @@ def update_library(
                 "in this library. A location a person set stays.",
                 {"clips": guessed},
             )
+    opens_up(request, body.current_password, library, is_public=body.is_public, private=body.private)
+    if stop_guessing:
         locations.stop_inferring(session, library_id)  # committed with the setting
     with account_folders.choosing(request, moved_here):
         repo.update(library, name=body.name, root_path=body.root_path, is_public=body.is_public,

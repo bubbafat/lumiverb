@@ -4,7 +4,7 @@
                          [--local-roots] [--reset-on-this-machine]
     lumiverb-server migrate --env FILE
     lumiverb-server run --env FILE
-    lumiverb-server setup --env FILE [--email EMAIL] [--account-name NAME]
+    lumiverb-server setup --env FILE [--email EMAIL] [--account-name NAME] [--account-id ID]
     lumiverb-server reset-password --env FILE [--email EMAIL]
     lumiverb-server backup --env FILE [--before-upgrade]
     lumiverb-server restore --env FILE BACKUP [--yes]
@@ -637,7 +637,7 @@ def _setup(args: argparse.Namespace) -> int:
         password = _new_password("Password")
         if password is None:
             return 1
-        user = create_first_admin(email, password, account_name=args.account_name)
+        user = create_first_admin(email, password, account_name=args.account_name, account_id=args.account_id)
     except (SetupError, AccountError) as exc:
         print(f"✗ {exc}", file=sys.stderr)
         return 1
@@ -1119,6 +1119,7 @@ def main(argv: list[str] | None = None) -> int:
     _env_option(setup_command, argparse.SUPPRESS)
     setup_command.add_argument("--email", help="the admin's email (asked if not given)")
     setup_command.add_argument("--account-name", help="a new account's name (\"Lumiverb\" if not given)")
+    setup_command.add_argument("--account-id", metavar="ID", help="which account, when there are several already")
     reset_command = commands.add_parser(
         "reset-password",
         help="set someone's new password, signing them out everywhere and revoking their API keys (no email needed)")

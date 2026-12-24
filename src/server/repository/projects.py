@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from datetime import datetime
 
 from sqlalchemy import and_, false, func, or_, text
@@ -48,11 +49,11 @@ class ProjectRepository:
         params["within"] = self.within
         return f"(CAST(:within AS text[]) IS NULL OR {alias}.library_id = ANY(CAST(:within AS text[])))"
 
-    def shows(self, project: Project, user_id: str) -> bool:
+    def shows(self, project: Project, mine: Collection[str]) -> bool:
         """Whether the caller sees the project for its clips: they made it, or
         one of its clips is in a library they can see (every one does when
         within is None)."""
-        if self.within is None or (project.owner_user_id is not None and project.owner_user_id == user_id):
+        if self.within is None or project.owner_user_id in mine:
             return True
         params = {"pid": project.project_id}
         return self._session.execute(text(
@@ -90,18 +91,19 @@ class ProjectRepository:
             stmt = stmt.where(Project.deleted_at.is_(None))  # type: ignore[union-attr]
         return self._session.exec(stmt).first()
 
-    def list_for_user(self, user_id: str, *, statuses: tuple[str, ...] = ("active",)) -> list[Project]:
-        """Return projects owned by user + shared projects, in the given
-        lifecycle states: those the caller sees for their clips (shows)."""
-        return [p for p in self._listed_for_user(user_id, statuses) if self.shows(p, user_id)]
+    def list_for_user(self, mine: Collection[str], *, statuses: tuple[str, ...] = ("active",)) -> list[Project]:
+        """Return the caller's own projects (mine: the owners who are them,
+        projects.py my_ids) + shared projects, in the given lifecycle states:
+        those the caller sees for their clips (shows)."""
+        return [p for p in self._listed_for_user(mine, statuses) if self.shows(p, mine)]
 
-    def _listed_for_user(self, user_id: str, statuses: tuple[str, ...]) -> list[Project]:
+    def _listed_for_user(self, mine: Collection[str], statuses: tuple[str, ...]) -> list[Project]:
         return list(
             self._session.exec(
                 select(Project)
                 .where(
                     or_(
-                        Project.owner_user_id == user_id,
+                        Project.owner_user_id.in_(mine),  # type: ignore[union-attr]
                         Project.owner_user_id.is_(None),  # type: ignore[union-attr]
                         Project.visibility.in_(["shared", "public"]),  # type: ignore[union-attr]
                     ),
@@ -117,7 +119,7 @@ class ProjectRepository:
         stmt = select(Project).where(Project.deleted_at.is_not(None), Project.deleted_at < cutoff)  # type: ignore[union-attr]
         return list(self._session.exec(stmt).all())
 
-    def list_trashed(self, user_id: str, *, nobodys: bool = False) -> list[Project]:
+    def list_trashed(self, mine: Collection[str], *, nobodys: bool = False) -> list[Project]:
         """The user's trash: projects they own that were deleted, and with
         nobodys (an account admin's) those nobody owns, most recently deleted
         first."""
@@ -126,7 +128,7 @@ class ProjectRepository:
                 select(Project)
                 .where(
                     or_(
-                        Project.owner_user_id == user_id,
+                        Project.owner_user_id.in_(mine),  # type: ignore[union-attr]
                         Project.owner_user_id.is_(None) if nobodys else false(),  # type: ignore[union-attr]
                     ),
                     Project.deleted_at.is_not(None),  # type: ignore[union-attr]

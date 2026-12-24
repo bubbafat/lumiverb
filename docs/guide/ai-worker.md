@@ -106,7 +106,7 @@ As an admin, in the Lumiverb it should help:
 6. Click **Connect**. It says "Connected: offers ViT-B-32, buffalo_l".
 7. Under **Does**, tick **Visual search (CLIP)** and **Faces**, then **Add**.
 
-From the command line, the same with `lumiverb ai machines add Worker --url https://192.168.1.30:6366/v1 --fingerprint 7F:3A:… --jobs clip,faces --key`.
+Lumiverb asks for your password, as the worker is sent your pictures from then on.
 
 If the worker's certificate is ever not the one it was added with (its data folder made again, say, or another computer at that address), its row says "Its certificate isn't the one it was added with", and nothing is sent to it. **Edit** it and give the fingerprint the worker prints now.
 

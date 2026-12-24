@@ -25,7 +25,7 @@ from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.lifecycle import cli
 from src.server.repository.control_plane import UserRepository
-from tests.made_keys import bearer, new_key
+from tests.made_keys import bearer, new_key, unasked
 from tests.real_account import admin_with_database, drop_databases, someone
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
@@ -113,7 +113,8 @@ def test_naming_and_removing_one_takes_effect_at_once(install):
     editor = someone(client, tenant_id, "editor")  # their role in the account doesn't come into it
     assert client.get("/v1/admin/tenants", headers=editor).status_code == 403
 
-    named = client.post("/v1/admin/server-admins", json={"email": " editor@example.com "}, headers=robert)
+    named = client.post("/v1/admin/server-admins", json={"email": " editor@example.com "},
+                        headers=unasked(robert))
     assert named.status_code == 200, named.text
     assert [(a["email"], a["account"], a["tenant_id"]) for a in named.json()["server_admins"]] == [
         ("editor@example.com", "Lumiverb", tenant_id), ("robert@example.com", "Lumiverb", tenant_id)]
@@ -195,6 +196,9 @@ def test_a_server_admin_is_out_of_an_account_admin_s_reach(install):
                              ("DELETE", None)):
             path = f"/v1/users/{first}/invite" if method == "POST" else f"/v1/users/{first}"
             r = client.request(method, path, json=body, headers=caller)
+            if method == "POST" and caller is not other:  # a key makes no invite links, whoever's
+                assert (r.status_code, r.json()["error"]["code"]) == (403, "signed_in_only"), r.text
+                continue
             assert (r.status_code, r.json()["error"]["code"]) == (403, "server_admin_user"), (method, body, r.text)
             assert "first@example.com is a server admin" in r.json()["error"]["message"]
     with get_control_session() as session:
@@ -202,14 +206,14 @@ def test_a_server_admin_is_out_of_an_account_admin_s_reach(install):
         assert (still.role, still.every_library, still.server_admin) == ("admin", True, True)
 
     # Anyone else is the account admin's as before.
-    invited = client.post("/v1/users", json={"email": "guest@example.com", "role": "viewer"}, headers=other)
+    invited = client.post("/v1/users", json={"email": "guest@example.com", "role": "viewer"}, headers=unasked(other))
     guest = invited.json()["user_id"]
-    assert client.post(f"/v1/users/{guest}/invite", headers=other).status_code == 200
-    assert client.patch(f"/v1/users/{guest}", json={"role": "editor"}, headers=other).status_code == 200
+    assert client.post(f"/v1/users/{guest}/invite", headers=unasked(other)).status_code == 200
+    assert client.patch(f"/v1/users/{guest}", json={"role": "editor"}, headers=unasked(other)).status_code == 200
     assert client.delete(f"/v1/users/{guest}", headers=other).status_code == 204
 
     # Another server admin does all of it.
-    link = client.post(f"/v1/users/{first}/invite", headers=robert)
+    link = client.post(f"/v1/users/{first}/invite", headers=unasked(robert))
     assert link.status_code == 200 and link.json()["invite_urls"], link.text
     changed = client.patch(f"/v1/users/{first}", json={"role": "editor", "every_library": False}, headers=robert)
     assert changed.status_code == 200 and changed.json()["server_admin"] is True, changed.text
@@ -222,7 +226,7 @@ def test_a_server_admin_is_out_of_an_account_admin_s_reach(install):
 
 def _invited(client: TestClient, admin: dict[str, str], email: str) -> tuple[str, str]:
     """Someone an account admin invites: their user id and their link's token."""
-    invited = client.post("/v1/users", json={"email": email, "role": "editor"}, headers=admin)
+    invited = client.post("/v1/users", json={"email": email, "role": "editor"}, headers=unasked(admin))
     assert invited.status_code == 201, invited.text
     return invited.json()["user_id"], invited.json()["invite_urls"][0].split("#token=", 1)[1]
 
@@ -238,12 +242,12 @@ def test_naming_someone_a_server_admin_ends_the_links_they_havent_used(install, 
     client, robert, tenant_id = install
     other = someone(client, tenant_id, "admin")
     newcomer, token = _invited(client, other, "newcomer@example.com")
-    named = client.post("/v1/admin/server-admins", json={"email": "newcomer@example.com"}, headers=robert)
+    named = client.post("/v1/admin/server-admins", json={"email": "newcomer@example.com"}, headers=unasked(robert))
     assert named.status_code == 200 and named.json()["links_ended"] == 1, named.text
     assert _joins(client, token) == (400, "invite_not_valid")
     again = client.post("/v1/admin/server-admins", json={"email": "newcomer@example.com"}, headers=robert)
     assert again.json()["links_ended"] == 0, "one already is: nothing changes"
-    link = client.post(f"/v1/users/{newcomer}/invite", headers=robert)
+    link = client.post(f"/v1/users/{newcomer}/invite", headers=unasked(robert))
     assert link.status_code == 200, link.text
     assert _joins(client, link.json()["invite_urls"][0].split("#token=", 1)[1])[0] == 200, "a server admin's link"
 

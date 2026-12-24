@@ -39,6 +39,7 @@ from src.server.config import get_settings
 from tests.app_routes import api_routes
 from tests.clips import make_clip
 from tests.machine_lineage import made
+from tests.made_keys import unasked
 from tests.test_scans_api import File, _ingest, _library, env  # noqa: F401 — the shared fixture
 from tests.videos import playable
 
@@ -303,7 +304,7 @@ def test_a_public_pages_search_holding_one_is_a_400(env) -> None:
     library_id = _library(env)
     make_clip(env.tenant_url, library_id, "pub/one.jpg")
     assert env.client.patch(f"/v1/libraries/{library_id}", json={"is_public": True},
-                            headers=env.admin).status_code == 200
+                            headers=unasked(env.admin)).status_code == 200
     anyone = {"Authorization": ""}
     seen = env.client.get("/v1/query", params={"f": f"library:{library_id}"}, headers=anyone)
     assert seen.status_code == 200 and len(seen.json()["items"]) == 1, seen.text

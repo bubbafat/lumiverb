@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from src.server.api.main import app
 from src.server.config import get_settings
+from tests.made_keys import unasked
 from tests.ai_machine_server import local_machine
 from tests.real_account import someone
 from tests.test_ai_machines import QWEN, _add, _model
@@ -51,7 +52,7 @@ def test_off_unless_it_names_a_viewer(install, monkeypatch):  # noqa: F811
     assert client.get("/v1/auth/demo", headers=ANON).json() == {"on": True}
 
     # A viewer made a server admin is no demo's.
-    r = client.post("/v1/admin/server-admins", json={"email": "viewer@example.com"}, headers=robert)
+    r = client.post("/v1/admin/server-admins", json={"email": "viewer@example.com"}, headers=unasked(robert))
     assert r.status_code == 200, r.text
     assert client.post("/v1/auth/demo", headers=ANON).status_code == 404
 
@@ -69,7 +70,7 @@ def test_a_demo_session_reads_and_changes_nothing_whatever_its_roles(install, mo
     assert library.status_code == 200, library.text
     library_id = library.json()["library_id"]
     made_admin = client.put(f"/v1/libraries/{library_id}/people/{_user_id(client, typed)}", json={"role": "admin"},
-                            headers=robert)
+                            headers=unasked(robert))
     assert made_admin.status_code == 200, made_admin.text
     assert client.get("/v1/libraries", headers=demo).status_code == 200
     assert client.patch(f"/v1/libraries/{library_id}", json={"name": "Typed"}, headers=typed).status_code == 200, \

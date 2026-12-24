@@ -13,6 +13,7 @@ from sqlmodel import Session
 from src.server.api import account_folders
 from src.server.api.dependencies import get_tenant_session, require_editor, require_tenant_admin
 from src.server.api.errors import DecisionRequiredError
+from src.server.api.routers.auth import person_confirms
 from src.server.tenant_settings import (
     get_assisted_search,
     get_follow_moves,
@@ -80,6 +81,7 @@ class TenantSettingsUpdate(BaseModel):
     # keys already unused for longer: say yes to that.
     confirm_end_keys: StrictBool = False
     assisted_search: StrictBool = False
+    current_password: str | None = None  # the asker's own, asked for when unused keys would live longer
 
 
 class TenantFilterDefaultItem(BaseModel):
@@ -144,7 +146,8 @@ def update_tenant_settings(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
 ) -> TenantSettingsResponse:
-    """Change account-wide settings (admins only). A new cap drops the cuts made for the old one."""
+    """Change account-wide settings (admins only). A new cap drops the cuts made for the old one. More key-idle days,
+    or none, lets a key nobody uses live longer: the asker's own password is asked for first (person_confirms)."""
     from src.server.api.routers.playback import clear_cuts
 
     before = _settings(session, request.state.tenant_id)
@@ -154,6 +157,11 @@ def update_tenant_settings(
     if "key_idle_days" in body.model_fields_set:
         _ask_before_ending_keys(request.state.tenant_id, before.key_idle_days, body.key_idle_days,
                                 body.confirm_end_keys)
+        old, new = before.key_idle_days, body.key_idle_days
+        if old is not None and (new is None or new > old):
+            person_confirms(request, body.current_password,
+                            "Letting unused keys live longer is done signed in, not with an API key: in the web app, "
+                            "Settings › API Keys.")
     if "video_preview_max_seconds" in body.model_fields_set:
         set_video_preview_max_seconds(session, body.video_preview_max_seconds)
     if "public_video_preview_max_seconds" in body.model_fields_set:

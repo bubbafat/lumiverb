@@ -23,7 +23,7 @@ import uuid
 import pytest
 
 from tests.machine_lineage import made
-from tests.made_keys import bearer, new_key
+from tests.made_keys import bearer, new_key, unasked
 from tests.test_analysis_proxy_api import _ingest, env  # noqa: F401 — the shared server fixture
 
 pytestmark = pytest.mark.slow
@@ -123,7 +123,7 @@ def test_a_viewer_meets_the_role_check_first(env, method, path, replaced_by, say
 def _public_library(env) -> str:
     client, headers, *_ = env
     r = client.post("/v1/libraries", json={"name": f"Public {uuid.uuid4().hex[:8]}", "root_path": "/retired-public",
-                                           "is_public": True}, headers=headers)
+                                           "is_public": True}, headers=unasked(headers))
     assert r.status_code == 200, r.text
     library_id = r.json()["library_id"]
     assert client.get(f"/v1/libraries/{library_id}", params={"public_library_id": library_id}).status_code == 200

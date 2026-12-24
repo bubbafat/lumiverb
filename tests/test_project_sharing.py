@@ -23,6 +23,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
+from tests.made_keys import unasked
 
 
 def _ingest_asset(client, api_key, library_id, rel_path) -> str:
@@ -151,23 +152,24 @@ def test_change_visibility_private_to_shared(sharing_env):
 def test_change_visibility_shared_to_public(sharing_env):
     """PATCH visibility from shared to public succeeds."""
     client, api_key, _ = sharing_env
+    headers = unasked(_headers(api_key))  # a person: a key makes nothing public
 
     r = client.post(
         "/v1/projects",
         json={"name": "ToPublic"},
-        headers=_headers(api_key),
+        headers=headers,
     )
     col_id = r.json()["project_id"]
 
     client.patch(
         f"/v1/projects/{col_id}",
         json={"visibility": "shared"},
-        headers=_headers(api_key),
+        headers=headers,
     )
     r2 = client.patch(
         f"/v1/projects/{col_id}",
         json={"visibility": "public"},
-        headers=_headers(api_key),
+        headers=headers,
     )
     assert r2.status_code == 200
     assert r2.json()["visibility"] == "public"
@@ -177,23 +179,24 @@ def test_change_visibility_shared_to_public(sharing_env):
 def test_change_visibility_public_back_to_private(sharing_env):
     """Can demote visibility from public back to private."""
     client, api_key, _ = sharing_env
+    headers = unasked(_headers(api_key))  # a person: a key makes nothing public
 
     r = client.post(
         "/v1/projects",
         json={"name": "Demote"},
-        headers=_headers(api_key),
+        headers=headers,
     )
     col_id = r.json()["project_id"]
 
     client.patch(
         f"/v1/projects/{col_id}",
         json={"visibility": "public"},
-        headers=_headers(api_key),
+        headers=headers,
     )
     r2 = client.patch(
         f"/v1/projects/{col_id}",
         json={"visibility": "private"},
-        headers=_headers(api_key),
+        headers=headers,
     )
     assert r2.status_code == 200
     assert r2.json()["visibility"] == "private"
@@ -323,7 +326,7 @@ def test_create_project_with_visibility(sharing_env):
     r2 = client.post(
         "/v1/projects",
         json={"name": "BornPublic", "visibility": "public"},
-        headers=_headers(api_key),
+        headers=unasked(_headers(api_key)),
     )
     assert r2.status_code == 201
     assert r2.json()["visibility"] == "public"

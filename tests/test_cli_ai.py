@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from src.client.cli.commands import ai
 from src.client.cli.main import app
+from tests.made_keys import unasked
 from tests.derived import saved
 from tests.test_ai_machines import (  # noqa: F401
     GAMING_PC,
@@ -37,13 +38,17 @@ KEY = "sk-never-shown-0123456789"
 
 @pytest.fixture
 def cli(env, monkeypatch):
-    """The CLI, as the account's admin key, talking to the app in-process."""
+    """The CLI, talking to the app in-process, as an admin signed in: it only ever has a key, which adds no machine
+    and moves none (test_a_key_is_told_where_a_machine_is_added), but what it sends and says is the same."""
+    return _cli(monkeypatch, unasked(env[1]))
+
+
+def _cli(monkeypatch, headers: dict[str, str]):
     from fastapi.testclient import TestClient
 
     from src.client.cli.client import LumiverbClient
     from src.server.api.main import app as api
 
-    _, headers, *_ = env
     client = LumiverbClient(base_url="http://testserver", token=headers["Authorization"].removeprefix("Bearer "))
     client._client = TestClient(api, headers=headers)
     monkeypatch.setattr(ai, "LumiverbClient", lambda: client)
@@ -69,6 +74,23 @@ def test_a_machine_is_added_with_its_key_asked_for_and_listed_without_it(env, no
     with fake:
         offers = cli("machines", "models", "gaming pc")  # its saved key, by its name in any case
     assert offers.exit_code == 0 and offers.output.split() == [LLAVA, QWEN]
+
+
+def test_a_key_is_told_where_a_machine_is_added(env, none, cli, monkeypatch):
+    """What the CLI really has is an API key: it lists and renames machines, and says who adds one or moves it."""
+    fake, seen = _machines({GAMING_PC: (QWEN, LLAVA), STUDIO: (QWEN, LLAVA)})
+    with fake:
+        assert cli("machines", "add", "Gaming PC", "--url", GAMING_PC, "--jobs", "vision").exit_code == 0
+        asked = len(seen)
+        key = _cli(monkeypatch, env[1])
+        added = key("machines", "add", "Studio", "--url", STUDIO, "--jobs", "vision")
+        moved = key("machines", "edit", "Gaming PC", "--url", STUDIO)
+        renamed = key("machines", "edit", "Gaming PC", "--name", "Tower")
+    for refused in (added, moved):
+        assert refused.exit_code == 1 and "in the web app, Settings › AI" in " ".join(refused.output.split())
+    assert renamed.exit_code == 0, renamed.output
+    assert len(seen) == asked, "nothing was asked of a machine"
+    assert _machine(_ai(env), "Tower")["api_url"] == GAMING_PC
 
 
 def test_what_goes_wrong_is_said(env, none, cli):

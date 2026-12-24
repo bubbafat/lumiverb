@@ -25,7 +25,7 @@ from src.client.cli.client import LumiverbClient
 from src.client.cli.main import app as cli_app
 from src.server.config import get_settings
 from src.shared.producers import FOREVER
-from tests.made_keys import new_device
+from tests.made_keys import new_device, unasked
 from tests.test_library_access import PASSWORD, _key, _person
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
     File,
@@ -46,7 +46,9 @@ def _people(env, library_id: str, headers: dict) -> dict:
 
 
 def _role(env, library_id: str, user_id: str, role, headers: dict):
-    return env.client.put(f"/v1/libraries/{library_id}/people/{user_id}", json={"role": role}, headers=headers)
+    """Set by whoever the headers are, signed in (a key gives nobody more: tests/test_key_password.py)."""
+    return env.client.put(f"/v1/libraries/{library_id}/people/{user_id}", json={"role": role},
+                          headers=unasked(headers))
 
 
 def _sees(env, headers: dict) -> set[str]:
@@ -115,7 +117,7 @@ def test_a_librarys_admin_runs_their_library_and_nothing_else(env, team):
                             headers=team.member).status_code == 403
     # What's the account's stays an account admin's: making it public, its previews' place, new libraries.
     assert env.client.patch(f"/v1/libraries/{team.a}", json={"is_public": True},
-                            headers=team.lead).status_code == 403
+                            headers=unasked(team.lead)).status_code == 403
     assert env.client.get(f"/v1/libraries/{team.a}/previews", headers=team.lead).status_code == 403
     _error(env.client.get(f"/v1/libraries/{team.a}/people", headers=team.member), 403, "library_admin_required")
     _error(env.client.get(f"/v1/libraries/{team.a}/people", headers=team.lead_key), 403, "library_admin_required")
@@ -175,11 +177,11 @@ def test_a_private_library_and_someone_who_sees_only_what_theyre_given(env, team
     assert member["every_library"] is False and member["role"] == "viewer"
     assert _sees(env, team.member) == {team.b}, "only the library they're given"
     assert _ok(env.client.patch(f"/v1/users/{team.member_id}", json={"every_library": True},
-                                headers=env.admin))["every_library"] is True
+                                headers=unasked(env.admin)))["every_library"] is True
     assert team.a in _sees(env, team.member)
 
     email = f"guest-{uuid.uuid4().hex[:8]}@example.com"
-    guest = _ok(env.client.post("/v1/users", headers=env.admin, json={
+    guest = _ok(env.client.post("/v1/users", headers=unasked(env.admin), json={
         "email": email, "password": PASSWORD, "role": "editor", "every_library": False}), 201)
     assert guest["every_library"] is False
     assert _sees(env, _key(env, guest["user_id"], "editor")) == set()
@@ -260,20 +262,26 @@ def test_the_cli_sets_roles_privacy_and_who_sees_every_library(env, team):
     assert team.a not in _sees(env, team.member)
     r = _cli(env, env.admin, "library", "people", "--name", name)
     assert r.exit_code == 0 and team.member_email in r.output and "set for this library" in r.output, r.output
-    r = _cli(env, env.admin, "library", "role", "--name", name, "--email", team.member_email, "--role", "default")
-    assert r.exit_code == 0 and team.a in _sees(env, team.member), r.output
+    # More than they had is given signed in, with a password (tests/test_admin_password.py): the CLI's key says where.
+    more = _cli(env, env.admin, "library", "role", "--name", name, "--email", team.member_email, "--role", "default")
+    assert more.exit_code == 1 and "done signed in" in more.output and team.a not in _sees(env, team.member)
+    _ok(_role(env, team.a, team.member_id, None, env.admin))
+    assert team.a in _sees(env, team.member)
 
     r = _cli(env, env.admin, "library", "private", "--name", name, "--on")
     assert r.exit_code == 0 and team.a not in _sees(env, team.member), r.output
-    r = _cli(env, env.admin, "library", "private", "--name", name, "--off")
-    assert r.exit_code == 0 and team.a in _sees(env, team.member), r.output
+    opened = _cli(env, env.admin, "library", "private", "--name", name, "--off")
+    assert opened.exit_code == 1 and team.a not in _sees(env, team.member), opened.output
+    assert "is open to the account" not in opened.output
+    _ok(env.client.patch(f"/v1/libraries/{team.a}", json={"private": False}, headers=unasked(env.admin)))
 
     r = _cli(env, env.admin, "user", "libraries", "--email", team.member_email, "--only-given")
     assert r.exit_code == 0 and _sees(env, team.member) == set(), r.output
     r = _cli(env, env.admin, "user", "list")
     assert r.exit_code == 0 and "only given" in r.output, r.output
-    r = _cli(env, env.admin, "user", "libraries", "--email", team.member_email, "--every")
-    assert r.exit_code == 0 and team.a in _sees(env, team.member), r.output
+    every = _cli(env, env.admin, "user", "libraries", "--email", team.member_email, "--every")
+    assert every.exit_code == 1 and _sees(env, team.member) == set(), every.output
+    assert "sees every library" not in every.output
 
     r = _cli(env, team.member, "library", "role", "--name", name, "--email", team.lead_email, "--role", "none")
     assert r.exit_code == 1, "not theirs to set"

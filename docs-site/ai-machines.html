@@ -238,12 +238,11 @@
 <p>A cloud service charges for each request. Each photo is two requests (its description, and its text). Each video is one request per scene, and one for its description. In a big library that adds up: try <strong>Test</strong> first, and watch Settings › Processing, where work can be paused (see <a href="processing.html">Processing</a>).</p>
 <p>An update to Lumiverb never makes your machines redo work on its own. When a new version would make something differently, what was made before is held until an admin chooses <strong>Remake</strong> for it in Settings › Processing.</p>
 <h2 id="from-the-command-line">From the command line<a class="anchor" href="#from-the-command-line" aria-label="Link to this section">#</a></h2>
-<p>On a server with no screen, with an admin's key:</p>
+<p>With an admin's key. A machine is added in the web app, which asks for your password, as it's sent your pictures from then on; the command line does the rest:</p>
 <div class="cmd"><pre><code>lumiverb ai list</code></pre></div>
-<div class="cmd"><pre><code>lumiverb ai machines add Ollama --url http://localhost:11434/v1 --jobs vision</code></pre></div>
 <div class="cmd"><pre><code>lumiverb ai model vision qwen3-vl:8b-instruct</code></pre></div>
 <div class="cmd"><pre><code>lumiverb ai machines test Ollama</code></pre></div>
-<p>The jobs are called <code>vision</code> (descriptions &amp; text), <code>transcripts</code>, <code>clip</code> and <code>faces</code>. <code>--key</code> asks for a machine's key at a prompt, so it never appears on the command line. <code>--fingerprint</code> gives an https machine's certificate fingerprint (on <code>add</code>, <code>edit</code> and <code>models</code>; <code>--fingerprint ''</code> on <code>edit</code> forgets it). More in <a href="command-line.html">The command line</a>.</p>
+<p>The jobs are called <code>vision</code> (descriptions &amp; text), <code>transcripts</code>, <code>clip</code> and <code>faces</code>. <code>lumiverb ai machines edit</code> changes a machine's name, jobs, limit or key, and turns it on or off; a new address or certificate is given in the web app. <code>--key</code> asks for a machine's key at a prompt, so it never appears on the command line. More in <a href="command-line.html">The command line</a>.</p>
 
       </article>
       <nav class="pager" aria-label="Previous and next"><a class="prev" href="libraries.html"><span>Previous</span>Libraries</a><a class="next" href="users-and-roles.html"><span>Next</span>Users and roles</a></nav>

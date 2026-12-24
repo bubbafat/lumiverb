@@ -42,6 +42,7 @@ import ApiKeysSection from "./pages/settings/ApiKeysSection";
 import DevicesSection from "./pages/settings/DevicesSection";
 import PluginsSection from "./pages/settings/PluginsSection";
 import { onSignIn } from "./api/client";
+import PasswordWindow from "./components/PasswordWindow";
 import RequireAuth, { FollowOtherTabs } from "./components/RequireAuth";
 import "./index.css";
 
@@ -242,6 +243,7 @@ createRoot(document.getElementById("root")!).render(
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <PasswordWindow />
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

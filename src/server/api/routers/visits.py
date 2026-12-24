@@ -121,13 +121,14 @@ def project_visits(
 ) -> PlaceVisits:
     """A project's visits: its owner's, and an account admin's (one nobody owns, an account admin's only).
     Its clips are those still in it that the caller sees."""
-    from src.server.api.routers.projects import _account_admin, _can_view
+    from src.server.api.routers.projects import _account_admin, _can_view, my_ids
 
     repo = ProjectRepository(session, within=seen(request, session))
     col = repo.get_by_id(project_id)
-    if col is None or not _can_view(col, user_id, repo):
+    mine = my_ids(request, user_id)
+    if col is None or not _can_view(col, mine, repo):
         raise HTTPException(status_code=404, detail="Project not found")
-    if not _account_admin(request) and (col.owner_user_id is None or col.owner_user_id != user_id):
+    if not _account_admin(request) and col.owner_user_id not in mine:
         raise HTTPException(status_code=403, detail="A project's visits are its owner's and an account admin's")
     since = _since(days)
     report = VisitRepository(session).report(visits.PROJECT, project_id, since)

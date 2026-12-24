@@ -25,6 +25,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.clips import make_clip
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import unasked
 
 ADMIN_KEY = "test-admin-secret"
 NOT_HERE = "postgresql://lumiverb:pw@the-template-is-not-where-this-account-is.invalid:5432/{tenant_id}"
@@ -169,11 +170,11 @@ def test_a_public_link_reaches_the_account_where_its_routing_says(account, kind)
 
     client, headers, *_ = account
     r = client.post("/v1/libraries", json={"name": f"Shared {kind}", "root_path": f"/shared-{kind}",
-                                           "is_public": kind == "library"}, headers=headers)
+                                           "is_public": kind == "library"}, headers=unasked(headers))
     assert r.status_code == 200, r.text
     library_id = r.json()["library_id"]
     if kind == "project":
-        r = client.post("/v1/projects", json={"name": "Shared", "visibility": "public"}, headers=headers)
+        r = client.post("/v1/projects", json={"name": "Shared", "visibility": "public"}, headers=unasked(headers))
         assert r.status_code in (200, 201), r.text
         link_id = r.json()["project_id"]
         url = f"/v1/public/projects/{link_id}"

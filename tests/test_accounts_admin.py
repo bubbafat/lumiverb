@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from src.server.repository.control_plane import TenantRepository
-from tests.made_keys import bearer, new_key
+from tests.made_keys import bearer, new_key, unasked
 from tests.test_first_run_setup import control  # noqa: F401 (a fixture)
 from tests.test_server_admins import INSTALL_KEY, install  # noqa: F401 (a fixture)
 
@@ -26,7 +26,7 @@ def _join(client, url: str) -> dict:
 
 
 def _account(client, robert, name: str = "Ana's", email: str = "ana@example.com") -> tuple[str, dict]:
-    r = client.post("/v1/admin/tenants", json={"name": name, "email": email}, headers=robert)
+    r = client.post("/v1/admin/tenants", json={"name": name, "email": email}, headers=unasked(robert))
     assert r.status_code == 200, r.text
     return r.json()["tenant_id"], _join(client, r.json()["invite_urls"][0])
 
@@ -39,7 +39,8 @@ def _listed(client, robert) -> dict[str, dict]:
 
 def test_an_account_made_with_its_first_admins_email_invites_them(install):  # noqa: F811
     client, robert, _ = install
-    r = client.post("/v1/admin/tenants", json={"name": "  Ana's  ", "email": "ana@example.com"}, headers=robert)
+    r = client.post("/v1/admin/tenants", json={"name": "  Ana's  ", "email": "ana@example.com"},
+                    headers=unasked(robert))
     assert r.status_code == 200, r.text
     made = r.json()
     assert made["invite_urls"] and made["invite_expires_at"] and made["api_key"].startswith("lv_")
@@ -140,7 +141,8 @@ def test_a_server_admin_cant_delete_their_own_account_nor_leave_no_server_admin(
 
 def _ana_a_server_admin(client, robert) -> tuple[str, dict]:
     tenant_id, ana = _account(client, robert)
-    named = client.post("/v1/admin/server-admins", json={"email": "ana@example.com"}, headers=robert)
+    named = client.post("/v1/admin/server-admins", json={"email": "ana@example.com"},
+                        headers=unasked(robert))
     assert named.status_code == 200, named.text
     return tenant_id, ana
 

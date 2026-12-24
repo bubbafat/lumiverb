@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 from fastapi import HTTPException, Request
 from sqlmodel import Session
@@ -137,7 +137,8 @@ def _left_outside(tenant_id: str, name: str, folders: list[str]) -> list[dict]:
                        "folders. Try again later.") from None
 
 
-def set_folders(session: Session, tenant_id: str, folders: list[str] | None) -> list[str] | None:
+def set_folders(session: Session, tenant_id: str, folders: list[str] | None, *,
+                before_more: Callable[[], None] = lambda: None) -> list[str] | None:
     """Give the account these folders (None: every folder the server reads),
     on the control database's session, and return them as kept. 422 as
     checked says; 404 for no such account, or a deleted one; 409
@@ -145,7 +146,9 @@ def set_folders(session: Session, tenant_id: str, folders: list[str] | None) -> 
     account's (details: folder, account, tenant_id, theirs); 409
     libraries_outside when a library this server reads for it would be
     outside them (details.libraries: library_id, name, root_path, trashed);
-    503 account_unavailable when its libraries can't be read."""
+    503 account_unavailable when its libraries can't be read. before_more is
+    called, once all of that is fine, when the account could read more than
+    before: a folder outside those it has, or every folder."""
     from src.server.repository.control_plane import DELETED, TenantRepository
 
     kept = None if folders is None else checked(folders)
@@ -174,5 +177,8 @@ def set_folders(session: Session, tenant_id: str, folders: list[str] | None) -> 
                 f"{named} would be outside these folders: move {'it' if one else 'them'} first (Library settings › "
                 f"Who reads it), or include {'its folder' if one else 'their folders'}.",
                 {"libraries": left})
+    had = tenant.folders
+    if had is not None and (kept is None or any(not in_them(f, had) for f in kept)):
+        before_more()
     repo.set_folders(tenant, kept)
     return kept

@@ -22,6 +22,7 @@ from src.server.scheduler.kinds import KINDS
 from src.server.scheduler.queue import candidates
 from src.server.scheduler.service import _job_models
 from src.shared.producers import FOREVER
+from tests.made_keys import unasked
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha, _want
 from tests.test_reconciler import _counts, _library
@@ -366,7 +367,7 @@ def test_a_new_model_asks_with_the_count_then_redoes_and_resumes(env):
     try:
         with fake:
             r = client.post("/v1/ai/machines", json={"name": "Gaming PC", "api_url": GAMING_PC, "jobs": ["vision"],
-                                                     "at_once": 2}, headers=headers)
+                                                     "at_once": 2}, headers=unasked(headers))
             assert r.status_code == 201, r.text
             assert client.put("/v1/ai/jobs/vision", json={"model": "m1", "redo": True}, headers=headers).status_code == 200
             _stale_clip(lib, "a.jpg")

@@ -134,14 +134,10 @@ An update to Lumiverb never makes your machines redo work on its own. When a new
 
 ## From the command line
 
-On a server with no screen, with an admin's key:
+With an admin's key. A machine is added in the web app, which asks for your password, as it's sent your pictures from then on; the command line does the rest:
 
 ```bash
 lumiverb ai list
-```
-
-```bash
-lumiverb ai machines add Ollama --url http://localhost:11434/v1 --jobs vision
 ```
 
 ```bash
@@ -152,4 +148,4 @@ lumiverb ai model vision qwen3-vl:8b-instruct
 lumiverb ai machines test Ollama
 ```
 
-The jobs are called `vision` (descriptions & text), `transcripts`, `clip` and `faces`. `--key` asks for a machine's key at a prompt, so it never appears on the command line. `--fingerprint` gives an https machine's certificate fingerprint (on `add`, `edit` and `models`; `--fingerprint ''` on `edit` forgets it). More in [The command line](command-line.md).
+The jobs are called `vision` (descriptions & text), `transcripts`, `clip` and `faces`. `lumiverb ai machines edit` changes a machine's name, jobs, limit or key, and turns it on or off; a new address or certificate is given in the web app. `--key` asks for a machine's key at a prompt, so it never appears on the command line. More in [The command line](command-line.md).

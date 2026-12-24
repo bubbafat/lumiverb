@@ -80,8 +80,9 @@ http://localhost:8080). Both are the same step (`src/server/setup.py`), and
 closed for good once there's a user. Finish it before putting a tunnel or
 proxy on the box in front of Lumiverb (`tailscale serve`, cloudflared,
 ngrok): its requests arrive from the box itself, so until then they could
-set it up too. Later users: `lumiverb user create`,
-or the web app's Admin › Users.
+set it up too. Later users: the web app's Admin › Users. (With several
+accounts and still nobody to log in, `setup` lists them: add
+`--account-id ID` to say which is yours.)
 
 ### 5. Create libraries with the Mac's paths
 

@@ -134,7 +134,7 @@
 <div class="cmd"><pre><code>lumiverb config show</code></pre></div>
 <p>A device uses its device key the same way (<a href="devices.html">Libraries on another computer</a>).</p>
 <h2 id="useful-lumiverb-commands">Useful lumiverb commands<a class="anchor" href="#useful-lumiverb-commands" aria-label="Link to this section">#</a></h2>
-<p>What a command can do is what the key's role can do in the web app.</p>
+<p>What a command can do is what the key's role can do in the web app, less one thing: a key can't give anyone or anything more access than it had. Adding a person, raising a role, opening a private library, making a project public, and adding an AI machine or moving it to a new address are done in the web app, signed in, with your password (see <a href="users-and-roles.html#when-lumiverb-asks-for-your-password">When Lumiverb asks for your password</a>). The command says so and changes nothing. What takes access away works from here.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -161,7 +161,7 @@
 </tr>
 <tr>
 <td><code>lumiverb library role --name NAME --email EMAIL --role editor</code></td>
-<td>Someone's role on one library (<code>default</code> puts their account role back)</td>
+<td>Someone's role on one library, the same or lower than they have (<code>default</code> puts their account role back)</td>
 </tr>
 <tr>
 <td><code>lumiverb scan --library NAME --explain</code></td>
@@ -184,8 +184,8 @@
 <td>The account's people and roles</td>
 </tr>
 <tr>
-<td><code>lumiverb user create --email EMAIL --role viewer</code></td>
-<td>Invite someone: prints the link they set their password at</td>
+<td><code>lumiverb user set-role --email EMAIL --role viewer</code></td>
+<td>Give someone a lower role (admins)</td>
 </tr>
 <tr>
 <td><code>lumiverb producers</code></td>
@@ -216,8 +216,8 @@
 <td>AI machines and each job's model, as Settings › AI shows them</td>
 </tr>
 <tr>
-<td><code>lumiverb ai machines add Ollama --url http://localhost:11434/v1 --jobs vision</code></td>
-<td>Add an AI machine (admins); <code>--key</code> asks for its key</td>
+<td><code>lumiverb ai machines edit Ollama --off</code></td>
+<td>Change an AI machine: its name, jobs, limit, key, on or off (admins)</td>
 </tr>
 <tr>
 <td><code>lumiverb ai machines test Ollama</code></td>

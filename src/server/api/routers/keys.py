@@ -134,7 +134,7 @@ def create_key(
         return _error_response(403, "role_escalation", "Cannot create a key with higher privileges than your own")
 
     with get_control_session() as session:
-        maker = check_password(request, session, body.current_password)
+        maker = check_password(request, session, body.current_password, allow_remembered=True)
         api_key, plaintext = ApiKeyRepository(session).create(
             tenant_id=tenant_id,
             label=body.label,

@@ -31,7 +31,7 @@ from src.server.api.rate_limit import (
 )
 from src.server.api.routers import auth
 from src.server.config import get_settings
-from tests.made_keys import new_key
+from tests.made_keys import new_key, unasked
 from tests.test_public_library_middleware import _ingest, located, public_lib_client  # noqa: F401
 
 _PASSWORD = "correct horse battery"
@@ -51,7 +51,7 @@ def _login(client: TestClient, email: str, password: str = _PASSWORD):
 
 
 def _user(client: TestClient, admin: dict, email: str, role: str) -> tuple[str, dict]:
-    r = client.post("/v1/users", json={"email": email, "password": _PASSWORD, "role": role}, headers=admin)
+    r = client.post("/v1/users", json={"email": email, "password": _PASSWORD, "role": role}, headers=unasked(admin))
     assert r.status_code == 201, r.text
     token = _login(client, email).json()["access_token"]
     return r.json()["user_id"], _bearer(token)
@@ -374,7 +374,7 @@ def test_long_password_reset_is_a_400(no_db):
 def test_long_password_new_user_is_a_400(public_lib_client):
     client, api_key, _, _ = public_lib_client
     r = client.post("/v1/users", json={"email": "long@example.com", "password": "a" * 73, "role": "viewer"},
-                    headers=_bearer(api_key))
+                    headers=unasked(_bearer(api_key)))
     assert r.status_code == 400 and "72" in r.text
 
 
@@ -402,7 +402,7 @@ def test_a_trashed_library_isnt_public(public_lib_client):
     client, api_key, _, _ = public_lib_client
     admin = _bearer(api_key)
     lib = client.post("/v1/libraries", json={"name": "Gone", "root_path": "/gone"}, headers=admin).json()["library_id"]
-    assert client.patch(f"/v1/libraries/{lib}", json={"is_public": True}, headers=admin).status_code == 200
+    assert client.patch(f"/v1/libraries/{lib}", json={"is_public": True}, headers=unasked(admin)).status_code == 200
     assert client.delete(f"/v1/libraries/{lib}", headers=admin).status_code == 204
     assert client.post(f"/v1/libraries/{lib}/restore", headers=admin).status_code == 200
     assert client.get(f"/v1/libraries/{lib}", headers=admin).json()["is_public"] is False
@@ -428,7 +428,7 @@ def test_only_admins_make_a_library_public_or_move_its_root(public_lib_client):
     r = client.patch(f"/v1/libraries/{lib}", json={"name": "EdLib2"}, headers=ed)
     assert r.status_code == 200 and r.json()["is_public"] is False and r.json()["root_path"] == "/ed"
 
-    r = client.patch(f"/v1/libraries/{lib}", json={"is_public": True, "root_path": "/elsewhere"}, headers=admin)
+    r = client.patch(f"/v1/libraries/{lib}", json={"is_public": True, "root_path": "/elsewhere"}, headers=unasked(admin))
     assert r.status_code == 200 and r.json()["is_public"] is True and r.json()["root_path"] == "/elsewhere"
     assert client.get(f"/v1/libraries/{lib}").status_code == 200  # public now
 
@@ -469,7 +469,7 @@ def test_an_admin_chooses_a_library_folder(public_lib_client):
     assert r.status_code == 200, r.text
     assert r.json()["root_path"] == "/adlib" and r.json()["is_public"] is False
 
-    r = client.post("/v1/libraries", json={"name": "AdPub", "root_path": "/adpub", "is_public": True}, headers=admin)
+    r = client.post("/v1/libraries", json={"name": "AdPub", "root_path": "/adpub", "is_public": True}, headers=unasked(admin))
     assert r.status_code == 200 and r.json()["is_public"] is True
     assert client.get(f"/v1/libraries/{r.json()['library_id']}").status_code == 200  # public, signed out
 
@@ -518,7 +518,7 @@ def test_an_editor_cannot_create_a_public_project(public_lib_client):
     admin = _bearer(api_key)
     _, ed = _user(client, admin, "prj-creator@example.com", "editor")
     for who in (ed, _editor_key(client, ed)):
-        r = client.post("/v1/projects", json={"name": "EdPublic", "visibility": "public"}, headers=who)
+        r = client.post("/v1/projects", json={"name": "EdPublic", "visibility": "public"}, headers=unasked(who))
         assert _refused_for_not_admin(r), r.text
     names = {p["name"] for p in client.get("/v1/projects", headers=ed).json()["items"]}
     assert "EdPublic" not in names  # refused before anything was made
@@ -552,7 +552,7 @@ def test_an_admin_makes_a_project_public(public_lib_client):
     client, api_key, _, _ = public_lib_client
     admin = _bearer(api_key)
     _, signed_in_admin = _user(client, admin, "prj-admin@example.com", "admin")
-    for who in (admin, signed_in_admin):
+    for who in (unasked(admin), unasked(signed_in_admin)):
         r = client.post("/v1/projects", json={"name": "BornPublic", "visibility": "public"}, headers=who)
         assert r.status_code == 201 and r.json()["visibility"] == "public"
         assert _public_link_works(client, r.json()["project_id"])
@@ -572,7 +572,7 @@ def test_an_editor_can_take_their_public_project_down(public_lib_client):
     admin = _bearer(api_key)
     uid, was_admin = _user(client, admin, "prj-demoted@example.com", "admin")
     _user(client, admin, "prj-other-admin@example.com", "admin")  # so they aren't the last admin
-    project = client.post("/v1/projects", json={"name": "Up", "visibility": "public"}, headers=was_admin)
+    project = client.post("/v1/projects", json={"name": "Up", "visibility": "public"}, headers=unasked(was_admin))
     project = project.json()["project_id"]
     assert client.patch(f"/v1/users/{uid}", json={"role": "editor"}, headers=admin).status_code == 200
     ed = _bearer(_login(client, "prj-demoted@example.com").json()["access_token"])

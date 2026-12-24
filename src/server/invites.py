@@ -1,5 +1,5 @@
-"""Invites: an admin adds someone by email and role (routers/users.py, `lumiverb
-user create`) and gets a link to send them, instead of choosing their
+"""Invites: an admin adds someone by email and role (routers/users.py, the web
+app's Admin › Users) and gets a link to send them, instead of choosing their
 password. Opening it, they choose their own and are signed in
 (routers/auth.py join). Until then their password is one nobody knows.
 

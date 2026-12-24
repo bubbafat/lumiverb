@@ -19,6 +19,7 @@ from testcontainers.postgres import PostgresContainer
 
 from src.server.repository.library_roles import LibraryRoleRepository, Person
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db
+from tests.made_keys import unasked
 from tests.test_scans_api import _library, _ok, env  # noqa: F401 — the shared fixture
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -116,7 +117,7 @@ def test_only_the_four_roles_and_they_go_with_their_library(account):
 
 @pytest.mark.slow
 def test_a_persons_roles_go_when_they_do(env):
-    person = _ok(env.client.post("/v1/users", headers=env.admin, json={
+    person = _ok(env.client.post("/v1/users", headers=unasked(env.admin), json={
         "email": "leaving@example.com", "password": "a long enough password", "role": "viewer"}), 201)
     library_id = _library(env)
     with Session(env.db) as session:

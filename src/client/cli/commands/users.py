@@ -1,6 +1,8 @@
-"""User management CLI commands: user create (an invite), user invite (a new
-link), user list, user set-role, user libraries (every one or only those
-they're given), user remove."""
+"""User management CLI commands: user list, user set-role, user libraries
+(every one or only those they're given), user remove. What gives someone more
+is done in the web app, signed in: user create (an invite) and user invite (a
+new link) say so, as set-role and libraries do for a higher role and for every
+library."""
 
 from __future__ import annotations
 
@@ -50,7 +52,8 @@ def create_user(
         "--only-given-libraries",
         help="They see only the libraries they're given a role on (lumiverb library role).")] = False,
 ) -> None:
-    """Invite someone: they get a link to choose their own password."""
+    """People are added in the web app: Admin › Users, signed in and with your
+    password. A key can't add one, so this says so and exits 1."""
     if not _EMAIL_RE.fullmatch(email):
         console.print("[red]Error: invalid email address.[/red]")
         raise typer.Exit(1)
@@ -77,7 +80,8 @@ def create_user(
 def invite_again(
     email: Annotated[str, typer.Option("--email", help="Email of someone who hasn't signed in yet.")],
 ) -> None:
-    """A new invite link for someone who hasn't signed in yet; their old one stops working."""
+    """A new invite link is made in the web app: Admin › Users, signed in and
+    with your password. A key can't make one, so this says so and exits 1."""
     client = LumiverbClient()
     user = _find_user_by_email(client, email)
     resp = client.raw("POST", f"/v1/users/{user['user_id']}/invite")
@@ -117,7 +121,8 @@ def set_user_role(
     email: Annotated[str, typer.Option("--email", help="Email of the user to update.")],
     role: Annotated[str, typer.Option("--role", help="New role: admin, editor, or viewer.")],
 ) -> None:
-    """Change a user's role."""
+    """Change a user's role to a lower one. A higher one is given in the web
+    app: Admin › Users, signed in and with your password."""
     if role not in VALID_ROLES:
         console.print(f"[red]Error: role must be one of: {', '.join(VALID_ROLES)}[/red]")
         raise typer.Exit(1)
@@ -146,7 +151,9 @@ def set_user_libraries(
         "--every/--only-given",
         help="Every library at their role (but those set otherwise), or only those they're given a role on.")],
 ) -> None:
-    """Whether someone sees every library, or only the ones they're given a role on."""
+    """Whether someone sees every library, or only the ones they're given a role
+    on. Every library is given in the web app: Admin › Users, signed in and
+    with your password."""
     client = LumiverbClient()
     user = _find_user_by_email(client, email)
     resp = client.patch(f"/v1/users/{user['user_id']}", json={"every_library": every})

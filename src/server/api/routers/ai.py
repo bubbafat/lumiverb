@@ -41,6 +41,7 @@ from src.server.api.dependencies import (
     require_editor,
     require_signed_in,
     require_tenant_admin,
+    signed_in_only,
 )
 from src.server.api.errors import (
     ConflictError,
@@ -48,6 +49,7 @@ from src.server.api.errors import (
     InvalidChoiceError,
     UpstreamError,
 )
+from src.server.api.routers.auth import person_confirms
 from src.server.models.control_plane import AiMachine, Tenant
 from src.server.repository.ai_machines import (
     address_for,
@@ -144,6 +146,7 @@ class MachineIn(BaseModel):
     at_once: int = Field(default=2, ge=1, le=32)
     enabled: bool = True
     shares_gpu: bool = False
+    current_password: str | None = None  # the asker's own (auth.py person_confirms)
 
     _jobs = field_validator("jobs")(_clean_jobs)
     _name = field_validator("name")(_clean_name)
@@ -160,6 +163,7 @@ class MachinePatch(BaseModel):
     at_once: int | None = Field(default=None, ge=1, le=32)
     enabled: bool | None = None
     shares_gpu: bool | None = None
+    current_password: str | None = None  # the asker's own, asked for when its address or certificate changes
 
     @field_validator("jobs")
     @classmethod
@@ -415,11 +419,15 @@ def connect(body: ConnectIn, request: Request) -> Models:
     return Models(models=_models_or_502(api_url, key, request, fingerprint=_pin(api_url, fingerprint or "")))
 
 
-@router.post("/machines", response_model=AiSettings, status_code=201, dependencies=[Depends(require_tenant_admin)])
+@router.post("/machines", response_model=AiSettings, status_code=201, dependencies=[
+    Depends(signed_in_only("Adding an AI machine is done signed in, not with an API key: in the web app, Settings › AI.")),
+    Depends(require_tenant_admin)])
 def add_machine(body: MachineIn, request: Request) -> AiSettings:
     """Add a machine. It's asked for its models: 502 machine_unreachable when
     it can't say, 409 model_not_offered when it lacks a job's model, 409
-    name_taken when another machine has the name."""
+    name_taken when another machine has the name. It's sent the account's
+    pictures from then on, so the asker's own password is asked for first
+    (person_confirms), before the machine is."""
     from ulid import ULID
 
     tenant_id = request.state.tenant_id
@@ -427,6 +435,7 @@ def add_machine(body: MachineIn, request: Request) -> AiSettings:
     fingerprint = _pin(api_url, body.fingerprint)
     with _control() as ctrl:
         _name_free(ctrl, tenant_id, body.name)
+        person_confirms(request, body.current_password)
         models = _models_or_502(api_url, body.api_key, request, fingerprint=fingerprint)
         _check_jobs(ctrl.get(Tenant, tenant_id), body.jobs, models)
         machine = AiMachine(machine_id=f"aim_{ULID()}", tenant_id=tenant_id, name=body.name, api_url=api_url,
@@ -454,7 +463,9 @@ def update_machine(machine_id: str, body: MachinePatch, request: Request) -> AiS
     certificate or jobs change, or it's turned back on, it's asked again (502,
     409 as when added). Turning off the last machine doing a job, or taking the
     job from it, just does it (Robert, Oct 9: never ask): the job's work waits,
-    and Settings → Processing says why."""
+    and Settings → Processing says why. Another address or certificate sends
+    the account's pictures somewhere else: the asker's own password is asked
+    for first (person_confirms)."""
     tenant_id = request.state.tenant_id
     with _control() as ctrl:
         machine = _machine(ctrl, request, machine_id)
@@ -491,6 +502,10 @@ def update_machine(machine_id: str, body: MachinePatch, request: Request) -> AiS
         # certificate changed, a job it hadn't, or turned back on. A rename or
         # a new limit doesn't.
         moved = (machine.api_url, key_of(machine), machine.fingerprint) != was[:3]
+        if (machine.api_url, machine.fingerprint) != (was[0], was[2]):
+            person_confirms(request, body.current_password,
+                            "Changing an AI machine's address or certificate is done signed in, not with an API key: "
+                            "in the web app, Settings › AI.")
         if machine.built_in:
             # Nothing to ask: the worker checks it. A new job's model must be one it knows.
             for added in sorted(set(machine.jobs) - was[3]):

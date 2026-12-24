@@ -357,13 +357,73 @@ async function toApiError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, message, code, details);
 }
 
-type ApiFetchOptions = Omit<AuthFetchInit, "body"> & { body?: unknown };
+type ApiFetchOptions = Omit<AuthFetchInit, "body"> & {
+  body?: unknown;
+  /** false: a 400 password_needed is the caller's to show, not PasswordWindow's to ask (the password's own page). */
+  askPassword?: boolean;
+};
 
-async function apiFetch<T>(
-  path: string,
-  options?: ApiFetchOptions,
-): Promise<T> {
-  const { body, headers, ...rest } = options ?? {};
+/** Sends the request again with this password; remember: "don't ask again until I sign out", ticked. */
+export type SendWithPassword = (password: string, remember: boolean) => Promise<unknown>;
+
+/** Asks for the person's password and calls send with it, until it isn't the password that's refused. Comes back as
+ * send did, or rejects with passwordNotGiven() when they'd rather not. */
+type PasswordAsker = (send: SendWithPassword) => Promise<unknown>;
+
+let passwordAsker: PasswordAsker | null = null;
+
+/** PasswordWindow's, while it's there: whatever the server wants a password for (routers/auth.py person_confirms),
+ * it asks, so no form has to. */
+export function onPasswordNeeded(asker: PasswordAsker): () => void {
+  passwordAsker = asker;
+  return () => {
+    if (passwordAsker === asker) passwordAsker = null;
+  };
+}
+
+/** They closed the window without giving it. Said by the form as any refusal is, in the server's place: a 403. */
+export function passwordNotGiven(): ApiError {
+  return new ApiError(403, "It needed your password, so nothing changed.", "password_not_given");
+}
+
+/** Whether a body can take current_password beside what it holds. */
+const takesPassword = (body: unknown): body is Record<string, unknown> | undefined =>
+  body === undefined || (typeof body === "object" && body !== null && !Array.isArray(body));
+
+/** "Don't ask again until I sign out": this browser's session goes on with a token that isn't asked. */
+async function rememberPassword(password: string): Promise<void> {
+  const who = personOf(getStoredApiKey());
+  const { access_token } = await requestJson<{ access_token: string }>("/me/password/remember", {
+    method: "POST",
+    body: { current_password: password },
+  });
+  keepSession(access_token, who);
+}
+
+/** Store the token this person's session goes on with. Signed out (or someone else signed in) while it was out: don't
+ * sign back in, and end the session it made. */
+function keepSession(token: string, who: string): void {
+  const stored = getStoredApiKey();
+  if (stored && personOf(stored) === who) setApiKey(token);
+  else endSession(token);
+}
+
+async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  const { askPassword = true, body, ...rest } = options;
+  try {
+    return await requestJson<T>(path, { ...rest, body });
+  } catch (err) {
+    const needed = err instanceof ApiError && err.code === "password_needed";
+    if (!needed || !askPassword || !passwordAsker || !takesPassword(body)) throw err;
+    return (await passwordAsker(async (password, remember) => {
+      if (remember) await rememberPassword(password);
+      return requestJson<T>(path, { ...rest, body: { ...body, current_password: password } });
+    })) as T;
+  }
+}
+
+async function requestJson<T>(path: string, options: Omit<ApiFetchOptions, "askPassword">): Promise<T> {
+  const { body, headers, ...rest } = options;
   const res = await authFetch(path, {
     ...rest,
     headers: { "Content-Type": "application/json", ...headers },
@@ -430,21 +490,17 @@ export async function listDevices(): Promise<Device[]> {
   return (await apiFetch<{ devices: Device[] }>("/devices")).devices;
 }
 
-/** With your own password: 400 password_needed or wrong_password, as for any key (createApiKey). */
-export async function registerDevice(name: string, password: string): Promise<DeviceWithKey> {
-  return apiFetch<DeviceWithKey>("/devices", { method: "POST", body: { name, current_password: password } });
+export async function registerDevice(name: string): Promise<DeviceWithKey> {
+  return apiFetch<DeviceWithKey>("/devices", { method: "POST", body: { name } });
 }
 
 export async function renameDevice(deviceId: string, name: string): Promise<Device> {
   return apiFetch<Device>(apiPath`/devices/${deviceId}`, { method: "PATCH", body: { name } });
 }
 
-/** A new key, with your own password, shown this once: the old one stops at once. */
-export async function newDeviceKey(deviceId: string, password: string): Promise<DeviceWithKey> {
-  return apiFetch<DeviceWithKey>(apiPath`/devices/${deviceId}/key`, {
-    method: "POST",
-    body: { current_password: password },
-  });
+/** A new key, shown this once: the old one stops at once. */
+export async function newDeviceKey(deviceId: string): Promise<DeviceWithKey> {
+  return apiFetch<DeviceWithKey>(apiPath`/devices/${deviceId}/key`, { method: "POST" });
 }
 
 export async function endDeviceKey(deviceId: string): Promise<void> {
@@ -2136,11 +2192,9 @@ export async function changePassword(
   const changed = await apiFetch<{ access_token: string; api_keys_revoked: number }>("/me/password", {
     method: "POST",
     body: { current_password: current, new_password: next, ...(endApiKeys ? { end_api_keys: true } : {}) },
+    askPassword: false,
   });
-  const stored = getStoredApiKey();
-  if (stored && personOf(stored) === who) setApiKey(changed.access_token);
-  // Signed out (or someone else signed in) while it was out: don't sign back in, and end the session it made.
-  else endSession(changed.access_token);
+  keepSession(changed.access_token, who);
   return { api_keys_revoked: changed.api_keys_revoked };
 }
 
@@ -2149,10 +2203,9 @@ export async function listApiKeys(): Promise<ApiKeyItem[]> {
   return res.keys;
 }
 
-/** With your own password, as a key works after you sign out: 400 password_needed or wrong_password (not a 401: you
- * stay signed in), 429 after too many tries. */
-export async function createApiKey(label: string, password: string, role?: string): Promise<ApiKeyCreateResponse> {
-  const body: Record<string, string> = { label, current_password: password };
+/** A key works after you sign out, so it takes your password (PasswordWindow asks). */
+export async function createApiKey(label: string, role?: string): Promise<ApiKeyCreateResponse> {
+  const body: Record<string, string> = { label };
   if (role) body.role = role;
   return apiFetch<ApiKeyCreateResponse>("/keys", {
     method: "POST",

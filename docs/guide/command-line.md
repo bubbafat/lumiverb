@@ -38,7 +38,7 @@ A device uses its device key the same way ([Libraries on another computer](devic
 
 ## Useful lumiverb commands
 
-What a command can do is what the key's role can do in the web app.
+What a command can do is what the key's role can do in the web app, less one thing: a key can't give anyone or anything more access than it had. Adding a person, raising a role, opening a private library, making a project public, and adding an AI machine or moving it to a new address are done in the web app, signed in, with your password (see [When Lumiverb asks for your password](users-and-roles.md#when-lumiverb-asks-for-your-password)). The command says so and changes nothing. What takes access away works from here.
 
 | Command | What it does |
 |---|---|
@@ -46,13 +46,13 @@ What a command can do is what the key's role can do in the web app.
 | `lumiverb library create --name NAME --path FOLDER` | A new library (admins) |
 | `lumiverb library report-changes PATH` | Tell the server files changed, so it scans them now rather than at the next full scan |
 | `lumiverb library people --name NAME` | Who can see and edit a library, and their role on it |
-| `lumiverb library role --name NAME --email EMAIL --role editor` | Someone's role on one library (`default` puts their account role back) |
+| `lumiverb library role --name NAME --email EMAIL --role editor` | Someone's role on one library, the same or lower than they have (`default` puts their account role back) |
 | `lumiverb scan --library NAME --explain` | For a library the server reads, on a computer that sees its folder: every difference between the disk and Lumiverb, and why. Changes nothing |
 | `lumiverb search --library NAME --query "beach at sunset"` | Search a library |
 | `lumiverb similar --library NAME --image photo.jpg` | Clips that look like a picture |
 | `lumiverb download --library NAME --path PATH --output FILE` | A clip's preview (`--size preview.thumbnail` for its thumbnail) |
 | `lumiverb user list` | The account's people and roles |
-| `lumiverb user create --email EMAIL --role viewer` | Invite someone: prints the link they set their password at |
+| `lumiverb user set-role --email EMAIL --role viewer` | Give someone a lower role (admins) |
 | `lumiverb producers` | What's made, missing and failing, as Settings › Processing shows it |
 | `lumiverb producers failures` | Failing clips, their errors and next tries |
 | `lumiverb producers retry image.faces --all` | Try failing clips again now (editors and admins) |
@@ -60,7 +60,7 @@ What a command can do is what the key's role can do in the web app.
 | `lumiverb pause image.description` | Pause a kind of work, `scans`, `upkeep` or `all` (admins); `resume` undoes it |
 | `lumiverb enrich image.faces --library NAME` | Ask for that work in a library now; `--redo` makes it again (admins) |
 | `lumiverb ai list` | AI machines and each job's model, as Settings › AI shows them |
-| `lumiverb ai machines add Ollama --url http://localhost:11434/v1 --jobs vision` | Add an AI machine (admins); `--key` asks for its key |
+| `lumiverb ai machines edit Ollama --off` | Change an AI machine: its name, jobs, limit, key, on or off (admins) |
 | `lumiverb ai machines test Ollama` | Send a machine a test picture and video scenes, and show its answers |
 | `lumiverb ai model vision qwen3-vl:8b-instruct` | Choose a job's model (admins) |
 | `lumiverb plugins list` | Plug-ins, and whether each is on here; `enable ID`, `disable ID` (admins) |
