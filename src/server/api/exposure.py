@@ -21,7 +21,7 @@ from fastapi.routing import iter_route_contexts
 from starlette.requests import Request
 from starlette.routing import Match
 
-from src.server.api.client_address import client_address, on_this_machine
+from src.server.api.client_address import on_this_machine
 from src.server.api.errors import envelope
 from src.server.config import get_settings
 
@@ -90,8 +90,9 @@ class ExposureGate:
             route = route_of(scope["app"], scope)
             if (scope["method"], route) not in listed:
                 if route is not None:
-                    logger.info("%s %s from %s: not exposed here (LUMIVERB_EXPOSURE=%s), 404",
-                                scope["method"], route, client_address(request), get_settings().lumiverb_exposure)
+                    # Not whose request it was: the system's log is kept for months (site/privacy/index.html).
+                    logger.info("%s %s: not exposed here (LUMIVERB_EXPOSURE=%s), 404",
+                                scope["method"], route, get_settings().lumiverb_exposure)
                 await envelope(404, "not_found", "Not Found", headers=self.headers)(scope, receive, send)
                 return
         await self.app(scope, receive, send)

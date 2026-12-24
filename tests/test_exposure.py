@@ -91,6 +91,7 @@ def test_from_elsewhere_only_the_listed_routes_are_reached(exposure, caplog):
         listed = (method, route) in DEMO
         assert _reaches(client, method, path, THROUGH_NGINX) is listed, (method, route)
         assert ("not exposed here" in caplog.text) is not listed, (method, route, caplog.text)
+        assert THROUGH_NGINX["X-Forwarded-For"] not in caplog.text, "a visitor's address isn't logged"
     assert client.head("/v1/libraries/x", headers=THROUGH_NGINX).status_code == 404, "no route takes HEAD"
     assert _reaches(client, "GET", "/wp-login.php", THROUGH_NGINX) is False, "no route: 404, as ever"
 
