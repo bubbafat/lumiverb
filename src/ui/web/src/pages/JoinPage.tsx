@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
+import { useLinkToken } from "../lib/linkToken";
 
 /** As for any user (the server checks it too). */
 const MIN_PASSWORD_LENGTH = 12;
@@ -14,15 +15,23 @@ const inputClass =
  * password, and is signed in. The link works once, for 7 days.
  */
 export default function JoinPage() {
-  const [params] = useSearchParams();
-  // Taken once, then out of the address bar: not left in history or a Referer.
-  const token = useRef(params.get("token") ?? "").current;
-  if (params.has("token")) {
-    window.history.replaceState(null, "", "/join");
-  }
+  // Out of the address bar once read; a link pasted in later replaces it (lib/linkToken).
+  const token = useLinkToken();
+  // The link on the page now: an answer for one it no longer shows says nothing about this one. Set as the page
+  // changes, before anything else can run.
+  const tokenNow = useRef(token);
+  useLayoutEffect(() => {
+    tokenNow.current = token;
+  }, [token]);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // What a link pasted in since was told (it was used, or expired) isn't the new one's.
+  const [errorFor, setErrorFor] = useState(token);
+  if (errorFor !== token) {
+    setErrorFor(token);
+    setError(null);
+  }
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -38,6 +47,12 @@ export default function JoinPage() {
     }
     setLoading(true);
     setError(null);
+    const sent = token;
+    // An old link's failure isn't the new one's. Its success still stands: that person did join, which ended their
+    // other unused links.
+    const fail = (message: string) => {
+      if (tokenNow.current === sent) setError(message);
+    };
     try {
       const res = await fetch("/v1/auth/join", {
         method: "POST",
@@ -51,9 +66,9 @@ export default function JoinPage() {
         return;
       }
       const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-      setError(body?.error?.message ?? "Something went wrong. Try again.");
+      fail(body?.error?.message ?? "Something went wrong. Try again.");
     } catch {
-      setError("Couldn't reach Lumiverb. Try again.");
+      fail("Couldn't reach Lumiverb. Try again.");
     } finally {
       setLoading(false);
     }

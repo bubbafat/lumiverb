@@ -1,16 +1,17 @@
-import { useState, useRef } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { FormEvent } from "react";
+import { useLinkToken } from "../lib/linkToken";
 
 export default function ResetPasswordPage() {
-  const [searchParams] = useSearchParams();
-  // Capture the token once, then strip it from the URL to avoid leaking
-  // in browser history, referer headers, or shoulder-surfing.
-  const tokenRef = useRef(searchParams.get("token") ?? "");
-  const token = tokenRef.current;
-  if (searchParams.has("token")) {
-    window.history.replaceState(null, "", "/reset-password");
-  }
+  // Out of the address bar once read; a link pasted in later replaces it (lib/linkToken).
+  const token = useLinkToken();
+  // The link on the page now: an answer for one it no longer shows says nothing about this one. Set as the page
+  // changes, before anything else can run.
+  const tokenNow = useRef(token);
+  useLayoutEffect(() => {
+    tokenNow.current = token;
+  }, [token]);
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -19,6 +20,13 @@ export default function ResetPasswordPage() {
   const [keysRevoked, setKeysRevoked] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What a link pasted in since was told (done, or used, or expired) isn't the new one's.
+  const [errorFor, setErrorFor] = useState(token);
+  if (errorFor !== token) {
+    setErrorFor(token);
+    setError(null);
+    setDone(false);
+  }
 
   const MIN_PASSWORD_LENGTH = 12;
 
@@ -32,6 +40,12 @@ export default function ResetPasswordPage() {
 
     setLoading(true);
     setError(null);
+    const sent = token;
+    // An old link's failure isn't the new one's. Its success still stands: that password was set, and it ended that
+    // person's other unused links, so a second link of theirs pasted in since no longer works anyway.
+    const fail = (message: string) => {
+      if (tokenNow.current === sent) setError(message);
+    };
 
     try {
       const res = await fetch("/v1/auth/reset-password", {
@@ -44,12 +58,12 @@ export default function ResetPasswordPage() {
         setKeysRevoked(typeof data.api_keys_revoked === "number" ? data.api_keys_revoked : 0);
         setDone(true);
       } else if (res.status === 400) {
-        setError("This reset link is invalid, expired, or already used.");
+        fail("This reset link is invalid, expired, or already used.");
       } else {
-        setError("Could not reach server");
+        fail("Could not reach server");
       }
     } catch {
-      setError("Could not reach server");
+      fail("Could not reach server");
     } finally {
       setLoading(false);
     }
@@ -59,7 +73,9 @@ export default function ResetPasswordPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-950">
         <div className="w-full max-w-sm rounded-xl border border-gray-800 bg-gray-900 p-8 shadow-xl text-center">
-          <p className="text-sm text-red-400">Missing reset token.</p>
+          <p className="text-sm text-gray-300">
+            This link is missing its last part. Copy the whole link from the email, or ask for a new one.
+          </p>
           <Link to="/forgot-password" className="mt-4 block text-sm text-indigo-400 hover:text-indigo-300">
             Request a new link
           </Link>
