@@ -9,8 +9,8 @@ final class TrashAndAddTests: XCTestCase {
     private final class Context: BrowseAppContext {
         let client: APIClient?
         var libraries: [Library] = []
-        var embeddingModelId = "clip"
-        var embeddingModelVersion = "ViT-B-32-openai"
+        var embeddingModelId = "a-model"
+        var embeddingModelVersion = "1"
         var readsOnly = false
         var accountRole: String? = "admin"
         init(client: APIClient) { self.client = client }
