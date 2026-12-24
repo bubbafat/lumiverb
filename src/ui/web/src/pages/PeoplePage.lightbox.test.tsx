@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
-// The lightbox a cluster opens: which clip, and its Next and Previous (onNavigate).
-const shown: { asset_id?: string; onNavigate?: (index: number) => void; hasMore?: boolean } = {};
+// The lightbox a cluster opens: which clip, where a video starts, and its Next and Previous (onNavigate).
+const shown: { asset_id?: string; startAt?: number; onNavigate?: (index: number) => void; hasMore?: boolean } = {};
 vi.mock("../components/Lightbox", () => ({
-  Lightbox: (props: { asset: { asset_id: string }; onNavigate: (index: number) => void; hasMore?: boolean }) => {
+  Lightbox: (props: { asset: { asset_id: string }; startAt?: number; onNavigate: (index: number) => void; hasMore?: boolean }) => {
     shown.asset_id = props.asset.asset_id;
+    shown.startAt = props.startAt;
     shown.onNavigate = props.onNavigate;
     shown.hasMore = props.hasMore;
     return <div data-testid="lightbox" />;
@@ -29,6 +30,8 @@ function face(i: number) {
   return { face_id: `face_${i}`, asset_id: `ast_${i}`, bounding_box: null, detection_confidence: 0.9, rel_path: `${i}.jpg` };
 }
 
+const IN_VIDEO = { ...face(9), rel_path: "party.mov", media_type: "video", frame_ms: 8000 };
+
 beforeEach(() => {
   asked = [];
   hold = null;
@@ -42,9 +45,10 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string) => {
     const u = new URL(url, "http://x");
     const path = u.pathname.replace(/^\/v1/, "");
+    if (path.startsWith("/assets/")) return new Response(JSON.stringify({ asset_id: path.slice(8), rel_path: "", media_type: "image" }));
     if (path === "/people") return new Response(JSON.stringify({ items: [], next_cursor: null }));
     if (path === "/faces/clusters") {
-      return new Response(JSON.stringify({ clusters: [{ cluster_id: "fc_a", size: 3, faces: [face(1)] }], truncated: false,
+      return new Response(JSON.stringify({ clusters: [{ cluster_id: "fc_a", size: 3, faces: [face(1), IN_VIDEO] }], truncated: false,
         max_cluster_size: 3, computed_at: "2026-10-09T12:00:00+00:00", pending: false }));
     }
     if (path === "/faces/clusters/fc_a/faces") {
@@ -64,7 +68,7 @@ afterEach(() => {
   fetchMock.mockReset();
 });
 
-async function openFace(name: string) {
+async function openPage() {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -72,9 +76,22 @@ async function openFace(name: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+async function openFace(name: string) {
+  await openPage();
   fireEvent.click(await screen.findByRole("button", { name: /click to see all/ }));
   fireEvent.click(await screen.findByRole("button", { name }));
+  await screen.findByTestId("lightbox");
 }
+
+it("opens a face's video at the moment the face is from", async () => {
+  await openPage();
+  fireEvent.click(await screen.findByRole("button", { name: /party\.mov/ }));
+  await screen.findByTestId("lightbox");
+  expect([shown.asset_id, shown.startAt]).toEqual(["ast_9", 8]);
+  act(() => shown.onNavigate!(0));
+  expect([shown.asset_id, shown.startAt]).toEqual(["ast_1", undefined]);
+});
 
 describe("PeoplePage's lightbox on a cluster's faces, more than one page", () => {
   it("asks for the next page on Next past the last face loaded, and stays open until it's in", async () => {

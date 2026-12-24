@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { listDismissedPeople, undismissPerson, getNearestPeopleForPerson, searchPeople, mergePerson } from "../api/client";
 import type { PersonItem } from "../api/client";
-import type { AssetPageItem } from "../api/types";
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { useFaceCrop } from "../api/useFaceCrop";
 import { Lightbox } from "../components/Lightbox";
@@ -11,12 +10,24 @@ import { clipCount } from "../components/ProjectUsageList";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
+import { clipToOpen } from "../lib/clipToOpen";
+import { useNotice } from "../lib/useNotice";
+import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
+
+/** The photo a person is shown by, as the viewer takes it. */
+const photoOf = (person: PersonItem) => ({
+  ...clipToOpen({ asset_id: person.representative_asset_id ?? "", rel_path: "", media_type: "image" }), face_count: 1,
+});
 
 function DismissedPersonCard({
   person,
+  onOpen,
   onRestored,
 }: {
   person: PersonItem;
+  /** Opens the photo they're shown by. */
+  onOpen: () => void;
   onRestored: () => void;
 }) {
   const [mode, setMode] = useState<"idle" | "naming">("idle");
@@ -24,7 +35,6 @@ function DismissedPersonCard({
   const [assignSearch, setAssignSearch] = useState("");
   const [searchResults, setSearchResults] = useState<PersonItem[]>([]);
   const [searching, setSearching] = useState(false);
-  const [showLightbox, setShowLightbox] = useState(false);
   const crop = useFaceCrop(person.representative_face_id ?? "");
   const hasCrop = !!crop.url;
   const fallback = useAuthenticatedImage(
@@ -34,35 +44,6 @@ function DismissedPersonCard({
   );
   const imgUrl = crop.url ?? fallback.url;
   const imgLoading = crop.isLoading || (!hasCrop && fallback.isLoading);
-
-  const lightboxAsset: AssetPageItem | null = useMemo(() => {
-    if (!person.representative_asset_id) return null;
-    return {
-      asset_id: person.representative_asset_id,
-      rel_path: "",
-      file_size: 0,
-      file_mtime: null,
-      content_hash: null,
-      media_type: "image",
-      width: null,
-      height: null,
-      taken_at: null,
-      status: "active",
-      duration_sec: null,
-      camera_make: null,
-      camera_model: null,
-      iso: null,
-      aperture: null,
-      focal_length: null,
-      focal_length_35mm: null,
-      lens_model: null,
-      flash_fired: null,
-      gps_lat: null,
-      gps_lon: null,
-      face_count: 1,
-      created_at: null,
-    };
-  }, [person.representative_asset_id]);
 
   const nearestQuery = useQuery({
     queryKey: ["nearest-people-person", person.person_id],
@@ -111,7 +92,8 @@ function DismissedPersonCard({
     <div className="flex items-center gap-4 rounded-xl border border-gray-700 bg-gray-800/30 p-4">
       <button
         type="button"
-        onClick={() => lightboxAsset && setShowLightbox(true)}
+        data-asset-id={person.representative_asset_id}
+        onClick={() => person.representative_asset_id && onOpen()}
         className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-gray-700 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
       >
         {imgLoading ? (
@@ -122,16 +104,6 @@ function DismissedPersonCard({
           <div className="flex h-full w-full items-center justify-center text-lg text-gray-500">?</div>
         )}
       </button>
-
-      {showLightbox && lightboxAsset && (
-        <Lightbox
-          asset={lightboxAsset}
-          assets={[lightboxAsset]}
-          onClose={() => setShowLightbox(false)}
-          onNavigate={() => {}}
-          highlightFaceId={person.representative_face_id ?? undefined}
-        />
-      )}
 
       <div className="flex-1 min-w-0">
         <p className="text-sm text-gray-400">
@@ -288,6 +260,16 @@ export default function DismissedPeoplePage() {
     queryClient.invalidateQueries({ queryKey: ["face-clusters"] });
   };
 
+  // The open photo, in the address (lib/useOpenPhoto): on its own, about the person it was opened from.
+  const notice = useNotice();
+  const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
+  const [opened, setOpened] = useState<PersonItem | null>(null);
+  const photos = useMemo(() => (opened ? [photoOf(opened)] : []), [opened]);
+  const openPhoto = useOpenPhoto({
+    address: useSearchParamsBatched(), photos, hasMore: false, gridEl: listEl, say: notice.say,
+  });
+  const about = opened?.representative_asset_id === openPhoto.photo?.asset_id ? opened?.representative_face_id : null;
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
       <div className="mb-6 flex items-center gap-4">
@@ -307,11 +289,15 @@ export default function DismissedPeoplePage() {
         <p className="text-sm text-gray-500">No dismissed people.</p>
       )}
 
-      <div className="space-y-3">
+      <div ref={setListEl} tabIndex={-1} className="space-y-3 outline-hidden">
         {people.map((person) => (
           <DismissedPersonCard
             key={person.person_id}
             person={person}
+            onOpen={() => {
+              setOpened(person);
+              openPhoto.open(photoOf(person));
+            }}
             onRestored={handleRestored}
           />
         ))}
@@ -330,6 +316,17 @@ export default function DismissedPeoplePage() {
           ))}
         </div>
       )}
+
+      {openPhoto.photo && (
+        <Lightbox
+          asset={openPhoto.photo}
+          assets={openPhoto.photos}
+          onClose={openPhoto.close}
+          onNavigate={() => {}}
+          highlightFaceId={about ?? undefined}
+        />
+      )}
+      {notice.ui}
     </div>
   );
 }

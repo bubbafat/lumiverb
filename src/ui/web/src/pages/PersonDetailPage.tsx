@@ -12,6 +12,9 @@ import { clipOfFace, isVideoFace, momentLabel, personClips, type PersonClip } fr
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
+import { useNotice } from "../lib/useNotice";
+import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 /** One of the person's clips: a photo, or a video with the moments they're seen at (each opens it there). */
 function ClipThumbnail({ clip, onOpen }: { clip: PersonClip; onOpen: (atMs?: number) => void }) {
@@ -23,7 +26,8 @@ function ClipThumbnail({ clip, onOpen }: { clip: PersonClip; onOpen: (atMs?: num
     <div className="space-y-1">
       <button
         type="button"
-        onClick={() => onOpen(video ? clip.face.frame_ms ?? clip.moments[0]?.start : undefined)}
+        data-asset-id={clip.face.asset_id}
+        onClick={() => onOpen()}
         aria-label={video ? `Play ${name}` : `Open ${name}`}
         className="group relative aspect-square w-full overflow-hidden rounded-lg bg-gray-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
       >
@@ -64,6 +68,9 @@ function ClipThumbnail({ clip, onOpen }: { clip: PersonClip; onOpen: (atMs?: num
     </div>
   );
 }
+
+/** Where a video first shows them (ms). */
+const firstSeen = (clip: PersonClip) => (isVideoFace(clip.face) ? clip.face.frame_ms ?? clip.moments[0]?.start : undefined);
 
 // A long video can see someone many times: the first few, then how many more (the video holds them all).
 const MOMENTS_SHOWN = 4;
@@ -112,9 +119,9 @@ export default function PersonDetailPage() {
 
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState("");
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  // Seconds into a video to open it at: the moment picked.
-  const [startAt, setStartAt] = useState<number | undefined>(undefined);
+  const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
+  // The moment picked in a video (ms), to open it at; only while that clip is shown.
+  const [moment, setMoment] = useState<{ assetId: string; ms: number } | null>(null);
   const [mergeMode, setMergeMode] = useState(false);
   const [mergeSearch, setMergeSearch] = useState("");
   const [mergeResults, setMergeResults] = useState<PersonItem[]>([]);
@@ -199,6 +206,19 @@ export default function PersonDetailPage() {
   // Read while drawing, not only in the lightbox's onNavigate: the page then draws again when it changes, so
   // onNavigate sees it as it is.
   const facesFetching = facesQuery.isFetching;
+  // The open clip, in the address (lib/useOpenPhoto).
+  const notice = useNotice();
+  const openPhoto = useOpenPhoto({
+    address: useSearchParamsBatched(),
+    photos: lightboxAssets,
+    hasMore: facesQuery.hasNextPage,
+    gridEl,
+    say: notice.say,
+  });
+  // Where a video opens: at the moment picked, else where they're first shown.
+  const openId = openPhoto.photo?.asset_id;
+  const openClip = clips.find((c) => c.face.asset_id === openId);
+  const startMs = moment?.assetId === openId ? moment?.ms : openClip && firstSeen(openClip);
 
   usePageTitle(person?.display_name);
 
@@ -377,14 +397,14 @@ export default function PersonDetailPage() {
 
       {/* Their photos and videos */}
       {clips.length > 0 && (
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+        <div ref={setGridEl} tabIndex={-1} className="grid grid-cols-3 gap-2 outline-hidden sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
           {clips.map((clip, i) => (
             <ClipThumbnail
               key={clip.face.asset_id}
               clip={clip}
               onOpen={(atMs) => {
-                setStartAt(atMs != null ? atMs / 1000 : undefined);
-                setLightboxIndex(i);
+                setMoment(atMs != null ? { assetId: clip.face.asset_id, ms: atMs } : null);
+                openPhoto.open(lightboxAssets[i]);
               }}
             />
           ))}
@@ -402,28 +422,28 @@ export default function PersonDetailPage() {
         <p className="text-sm text-gray-500">No photos or videos assigned to this person yet.</p>
       )}
 
-      {lightboxIndex !== null && lightboxAssets[lightboxIndex] && (
+      {openPhoto.photo && (
         <Lightbox
-          asset={lightboxAssets[lightboxIndex]}
-          assets={lightboxAssets}
-          hasMore={facesQuery.hasNextPage}
-          onClose={() => setLightboxIndex(null)}
+          asset={openPhoto.photo}
+          assets={openPhoto.photos}
+          hasMore={openPhoto.hasMore}
+          onClose={openPhoto.close}
           onNavigate={(i) => {
             // Near the end of what's loaded, the next page. A clip that isn't loaded yet isn't stepped to: Next
             // waits for it, as on a project's page, instead of closing the lightbox. Not while the faces are being
             // fetched again (after a tag): asking for a page then would cancel that and keep the old list.
-            if (facesQuery.hasNextPage && !facesFetching && i >= lightboxAssets.length - 20) {
+            if (facesQuery.hasNextPage && !facesFetching && i >= openPhoto.photos.length - 20) {
               void facesQuery.fetchNextPage();
             }
-            if (!lightboxAssets[i]) return;
-            // Another clip: a video opens where they're first shown in it.
-            const face = clips[i]?.face;
-            setStartAt(face && isVideoFace(face) && face.frame_ms != null ? face.frame_ms / 1000 : undefined);
-            setLightboxIndex(i);
+            const next = openPhoto.photos[i];
+            if (!next) return;
+            setMoment(null);
+            openPhoto.step(next);
           }}
-          startAt={startAt}
+          startAt={startMs != null ? startMs / 1000 : undefined}
         />
       )}
+      {notice.ui}
     </div>
   );
 }

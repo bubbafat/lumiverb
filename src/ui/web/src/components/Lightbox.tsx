@@ -59,6 +59,8 @@ interface LightboxProps {
   highlightFaceId?: string;
   /** A video: the seconds to open it at (a person's moment). */
   startAt?: number;
+  /** Where in `assets` it is, when a photo can be there more than once (two faces in it, in one group). */
+  at?: number;
 }
 
 function SimilarThumbnail({
@@ -352,6 +354,7 @@ export function Lightbox({
   publicProjectId,
   highlightFaceId,
   startAt,
+  at,
 }: LightboxProps) {
   // A visitor can't rate, collect or edit: those are a signed-in person's.
   const onRatingChange = isPublic ? undefined : onRatingChangeProp;
@@ -359,9 +362,14 @@ export function Lightbox({
   const onArchive = isPublic ? undefined : onArchiveProp;
   const onTrash = isPublic ? undefined : onTrashProp;
   const navigate = useNavigate();
-  const { state: entryState } = useLocation();
+  const { pathname, state: entryState } = useLocation();
   // Takes the open photo's Back entry, so Back from the person goes to the grid. A photo opened by its link keeps its own.
-  const openPerson = (personId: string) => navigate(`/people/${personId}`, { replace: photoOpenedHere(entryState) });
+  // The person whose page this is: that page, behind the viewer.
+  const openPerson = (personId: string) => {
+    const page = `/people/${personId}`;
+    if (page === pathname) onClose();
+    else navigate(page, { replace: photoOpenedHere(entryState) });
+  };
   const [showSimilar, setShowSimilar] = useState(false);
   const [showFaces, setShowFaces] = useLocalStorage("lv_show_faces", false);
   // Details start open, but closed on a phone held sideways, where they'd take
@@ -379,7 +387,7 @@ export function Lightbox({
   const [slideshowHint, setSlideshowHint] = useState(false);
   const slideshowHintRef = useRef<number>();
 
-  const currentIndex = assets.findIndex((a) => a.asset_id === asset.asset_id);
+  const currentIndex = at ?? assets.findIndex((a) => a.asset_id === asset.asset_id);
   const hasPrev = currentIndex > 0;
   const hasNext =
     (currentIndex >= 0 && currentIndex < assets.length - 1) ||
@@ -563,12 +571,14 @@ export function Lightbox({
   >([]);
   const [searching, setSearching] = useState(false);
 
-  // Reset popover when asset changes
+  const autoOpenedRef = useRef<string | null>(null);
+  // Another photo, or another face in it: the popover goes (the effect below opens it for the new face)
   useEffect(() => {
+    autoOpenedRef.current = null;
     setAssignFaceId(null);
     setAssignSearch("");
     setSearchResults([]);
-  }, [asset.asset_id]);
+  }, [asset.asset_id, highlightFaceId]);
 
   // Clear search state when popover closes or switches face
   useEffect(() => {
@@ -614,7 +624,6 @@ export function Lightbox({
   // click red border → wait" down to "click face crop → wait → pick
   // a name". Skips when the highlighted face is already named (no
   // need to nag the user about a face that's already done).
-  const autoOpenedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!highlightFaceId || !facesData?.faces) return;
     const target = facesData.faces.find((f) => f.face_id === highlightFaceId);
@@ -678,7 +687,7 @@ export function Lightbox({
 
   // Tagging the highlighted face moves on after a moment, unless the person did first.
   const movingOn = useRef<number>();
-  useEffect(() => () => clearTimeout(movingOn.current), [asset.asset_id]);
+  useEffect(() => () => clearTimeout(movingOn.current), [asset.asset_id, highlightFaceId]);
 
   const assignMutation = useMutation({
     mutationFn: (opts: { faceId: string } & ({ personId: string } | { newPersonName: string })) => {

@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { AssetPageItem } from "../api/types";
 import { Lightbox } from "../components/Lightbox";
 import { clipCount } from "../components/ProjectUsageList";
 import { clipOfFace, clock, isVideoFace } from "../lib/faceMoments";
@@ -23,6 +22,9 @@ import { useLocalStorage } from "../lib/useLocalStorage";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
+import { useNotice } from "../lib/useNotice";
+import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 const SORT_LABELS: Record<ClusterSort, string> = {
   size_desc: "Largest first",
@@ -124,6 +126,7 @@ function ClusterFaceThumbnail({ face, onClick }: { face: PersonFaceItem; onClick
   return (
     <button
       type="button"
+      data-asset-id={face.asset_id}
       onClick={onClick}
       className={`relative aspect-square overflow-hidden rounded-lg bg-gray-800 w-full focus:outline-hidden focus:ring-2 focus:ring-indigo-500 ${hasCrop ? "ring-2 ring-red-500/60" : ""}`}
     >
@@ -160,10 +163,97 @@ function ClusterFaceThumbnail({ face, onClick }: { face: PersonFaceItem; onClick
   );
 }
 
+/** A group's faces, a page at a time: its card lists them, and the viewer steps through them. */
+function useClusterFaces(clusterId: string | undefined, enabled: boolean, staleTime?: number) {
+  return useInfiniteQuery({
+    queryKey: ["cluster-faces", clusterId],
+    queryFn: ({ pageParam }) => listClusterFaces(clusterId!, pageParam, 50),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    enabled,
+    ...(staleTime !== undefined ? { staleTime } : {}),
+  });
+}
+
+/** A face opened in the viewer, and where it was opened from. */
+interface OpenedFace {
+  face: PersonFaceItem;
+  clusterId: string;
+  /** The faces its card showed. */
+  faces: PersonFaceItem[];
+  /** The card was showing the whole group: there may be more than those. */
+  whole: boolean;
+  card: HTMLElement | null;
+}
+
+/**
+ * The viewer on a group's faces, with its photo in the address (lib/useOpenPhoto). The page's, not the card's: the
+ * server leaves a group out once one of its faces is tagged, until it groups them again, and the viewer goes on through
+ * the rest.
+ */
+function useFaceViewer(pageEl: HTMLElement | null) {
+  const notice = useNotice();
+  const [opened, setOpened] = useState<OpenedFace | null>(null);
+  // What its card has already asked for.
+  const whole = useClusterFaces(opened?.clusterId, !!opened?.whole, Infinity);
+  const facesFetching = whole.isFetching; // read while drawing (see PersonDetailPage)
+  const cardFaces = opened?.faces;
+  const faces = useMemo(
+    () => (opened?.whole && whole.data?.pages.flatMap((p) => p.items)) || cardFaces || [],
+    [opened?.whole, whole.data, cardFaces],
+  );
+  // The clips they're in: a video's face opens it at the moment it's from.
+  const photos = useMemo(() => faces.map(clipOfFace), [faces]);
+  const openPhoto = useOpenPhoto({
+    address: useSearchParamsBatched(),
+    photos,
+    hasMore: !!opened?.whole && whole.hasNextPage,
+    gridEl: opened?.card?.isConnected ? opened.card : pageEl,
+    say: notice.say,
+  });
+  const { photo } = openPhoto;
+  // The face it's about: the one opened or stepped to, while its photo is the one shown.
+  const face = opened && opened.face.asset_id === photo?.asset_id ? opened.face : undefined;
+  const at = face ? faces.findIndex((f) => f.face_id === face.face_id) : -1;
+
+  const openFace = (from: OpenedFace) => {
+    setOpened(from);
+    openPhoto.open(clipOfFace(from.face));
+  };
+
+  const ui = (
+    <>
+      {photo && (
+        <Lightbox
+          asset={photo}
+          assets={openPhoto.photos}
+          at={at >= 0 ? at : undefined}
+          hasMore={openPhoto.hasMore}
+          onClose={openPhoto.close}
+          onNavigate={(i) => {
+            // Near the end of the faces loaded, the next page; Next past them waits for it. Not while they're
+            // fetched again after a tag (see PersonDetailPage).
+            if (openPhoto.hasMore && !facesFetching && i >= faces.length - 20) void whole.fetchNextPage();
+            const next = faces[i];
+            if (!next) return;
+            setOpened((o) => o && { ...o, face: next });
+            openPhoto.step(photos[i]);
+          }}
+          highlightFaceId={face?.face_id}
+          startAt={face && isVideoFace(face) && face.frame_ms != null ? face.frame_ms / 1000 : undefined}
+        />
+      )}
+      {notice.ui}
+    </>
+  );
+  return { openFace, ui };
+}
+
 function ClusterCard({
   cluster,
   people,
   fading,
+  onOpenFace,
   onProcessed,
   onDismissStarted,
   onDismissComplete,
@@ -171,6 +261,7 @@ function ClusterCard({
   cluster: ClusterItem;
   people: PersonItem[];
   fading: false | "locked" | "fading";
+  onOpenFace: (from: OpenedFace) => void;
   onProcessed: (clusterId: string) => void;
   onDismissStarted: (clusterId: string) => void;
   onDismissComplete: (clusterId: string, personId: string) => void;
@@ -207,23 +298,10 @@ function ClusterCard({
     return () => clearTimeout(timer);
   }, [assignSearch, mode]);
 
-  const allFacesQuery = useInfiniteQuery({
-    queryKey: ["cluster-faces", cluster.cluster_id],
-    queryFn: ({ pageParam }) => listClusterFaces(cluster.cluster_id, pageParam, 50),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: expanded,
-  });
-
+  const allFacesQuery = useClusterFaces(cluster.cluster_id, expanded);
   const allFaces = allFacesQuery.data?.pages.flatMap((p) => p.items) ?? [];
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-
   const displayFaces = expanded ? allFaces : cluster.faces;
-
-  // The clips the faces are in, for the lightbox: a video's face opens it at the moment it's from.
-  const lightboxAssets: AssetPageItem[] = useMemo(() => displayFaces.map(clipOfFace), [displayFaces]);
-  const facesFetching = allFacesQuery.isFetching; // read while drawing (see PersonDetailPage)
-  const shown = lightboxIndex !== null ? displayFaces[lightboxIndex] : undefined;
+  const cardRef = useRef<HTMLDivElement>(null);
 
   // Naming, assigning and dismissing clusters need an editor, as on the server.
   const canEdit = useCanEdit();
@@ -256,7 +334,9 @@ function ClusterCard({
 
   return (
     <div
-      className={`rounded-xl border border-gray-700 bg-gray-800/30 p-4 transition-all ${expanded ? "col-span-full" : ""} ${fading === "locked" ? "pointer-events-none grayscale opacity-60 duration-150" : fading === "fading" ? "pointer-events-none scale-95 opacity-0 duration-300" : "opacity-100 duration-300"}`}
+      ref={cardRef}
+      tabIndex={-1}
+      className={`rounded-xl border border-gray-700 bg-gray-800/30 p-4 outline-hidden transition-all ${expanded ? "col-span-full" : ""} ${fading === "locked" ? "pointer-events-none grayscale opacity-60 duration-150" : fading === "fading" ? "pointer-events-none scale-95 opacity-0 duration-300" : "opacity-100 duration-300"}`}
     >
       <div className="mb-3 flex items-center justify-between">
         <button
@@ -286,8 +366,14 @@ function ClusterCard({
 
       {/* Face thumbnails */}
       <div className={`mb-3 grid gap-1.5 ${expanded ? "grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10" : "grid-cols-3"}`}>
-        {displayFaces.map((face, i) => (
-          <ClusterFaceThumbnail key={face.face_id} face={face} onClick={() => setLightboxIndex(i)} />
+        {displayFaces.map((face) => (
+          <ClusterFaceThumbnail
+            key={face.face_id}
+            face={face}
+            onClick={() => onOpenFace({
+              face, clusterId: cluster.cluster_id, faces: displayFaces, whole: expanded, card: cardRef.current,
+            })}
+          />
         ))}
         {expanded && allFacesQuery.isLoading && (
           Array.from({ length: 6 }).map((_, i) => (
@@ -447,26 +533,6 @@ function ClusterCard({
           {(nameMutation.error || assignMutation.error || dismissMutation.error)?.message ?? "Failed"}
         </p>
       )}
-
-      {lightboxIndex !== null && lightboxAssets[lightboxIndex] && (
-        <Lightbox
-          asset={lightboxAssets[lightboxIndex]}
-          assets={lightboxAssets}
-          onClose={() => setLightboxIndex(null)}
-          onNavigate={(i) => {
-            // Near the end of the faces loaded, the next page; Next past them waits for it. Not while they're
-            // fetched again after a tag (see PersonDetailPage).
-            if (expanded && allFacesQuery.hasNextPage && !facesFetching
-                && i >= lightboxAssets.length - 20) {
-              void allFacesQuery.fetchNextPage();
-            }
-            if (lightboxAssets[i]) setLightboxIndex(i);
-          }}
-          hasMore={expanded && allFacesQuery.hasNextPage}
-          highlightFaceId={shown?.face_id}
-          startAt={shown && isVideoFace(shown) && shown.frame_ms != null ? shown.frame_ms / 1000 : undefined}
-        />
-      )}
     </div>
   );
 }
@@ -474,6 +540,8 @@ function ClusterCard({
 export default function PeoplePage() {
   usePageTitle("People");
   const queryClient = useQueryClient();
+  const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
+  const faceViewer = useFaceViewer(pageEl);
   const [clustersExpanded, setClustersExpanded] = useState(true);
   const [minClusterSize, setMinClusterSize] = useState(2);
   // Remembered per viewer; one it doesn't know is the default.
@@ -591,7 +659,7 @@ export default function PeoplePage() {
   }, [queryClient, undoState]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div ref={setPageEl} tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-hidden">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-white">People</h1>
         <Link to="/people/dismissed" className="text-xs text-gray-400 hover:text-gray-200">
@@ -726,6 +794,7 @@ export default function PeoplePage() {
                       cluster={cluster}
                       people={people}
                       fading={fadingIndices.get(cluster.cluster_id) ?? false}
+                      onOpenFace={faceViewer.openFace}
                       onProcessed={handleClusterProcessed}
                       onDismissStarted={handleDismissStarted}
                       onDismissComplete={handleDismissComplete}
@@ -763,6 +832,8 @@ export default function PeoplePage() {
           </button>
         </div>
       )}
+
+      {faceViewer.ui}
     </div>
   );
 }
