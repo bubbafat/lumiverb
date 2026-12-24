@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { authFetch, publicQuery } from "./client";
 import { apiPath } from "./paths";
 import { PREVIEW, THUMBNAIL, VIDEO_PREVIEW } from "../lib/names";
+import { isPictureKept, keepPicture, keptPicture, pictureEra, pictureKey, type PictureScope } from "./pictureMemory";
 
 type MediaType = typeof THUMBNAIL | typeof PREVIEW | typeof VIDEO_PREVIEW;
 
@@ -29,6 +30,7 @@ const PREPARING_TRIES = 15;
  * Pass enabled=false to defer fetching until ready (e.g. on hover).
  * A download no longer wanted (its cell scrolled away, the lightbox moved on, the hover ended) is called off, so
  * it doesn't hold up the ones still on screen.
+ * A thumbnail or preview this tab has shown before comes from its memory (pictureMemory), at once and with no request.
  */
 export function useAuthenticatedImage(
   assetId: string,
@@ -40,8 +42,10 @@ export function useAuthenticatedImage(
     publicProjectId,
   }: { enabled?: boolean; isPublic?: boolean; publicLibraryId?: string; publicProjectId?: string } = {},
 ): { url: string | null; isLoading: boolean; error: Error | null; generating: boolean } {
+  const scope: PictureScope = isPublic ? { publicProjectId, publicLibraryId } : "signed-in";
   const [url, setUrl] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(enabled);
+  // A kept picture is shown without a loading state, even for the first draw.
+  const [isLoading, setIsLoading] = useState(() => enabled && !isPictureKept(pictureKey(assetId, type, scope)));
   const [error, setError] = useState<Error | null>(null);
   const [generating, setGenerating] = useState(false);
 
@@ -50,6 +54,20 @@ export function useAuthenticatedImage(
       setIsLoading(false);
       return;
     }
+    const key = pictureKey(assetId, type, isPublic ? { publicProjectId, publicLibraryId } : "signed-in");
+    const kept = keptPicture(key);
+    if (kept) {
+      const keptUrl = URL.createObjectURL(kept);
+      setUrl(keptUrl);
+      setIsLoading(false);
+      setError(null);
+      setGenerating(false);
+      return () => {
+        URL.revokeObjectURL(keptUrl);
+        setUrl(null);
+      };
+    }
+    const era = pictureEra();
     setIsLoading(true);
     setError(null);
     setGenerating(false);
@@ -83,6 +101,8 @@ export function useAuthenticatedImage(
         setGenerating(false);
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
         const blob = await res.blob();
+        // Only a whole picture gets here: calling a download off fails its read.
+        keepPicture(key, blob, era);
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
         setUrl(objectUrl);

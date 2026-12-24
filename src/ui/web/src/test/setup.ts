@@ -7,3 +7,8 @@ for (const name of ["localStorage", "sessionStorage"] as const) {
     Object.defineProperty(globalThis, name, { value: own[name], configurable: true, writable: true });
   }
 }
+
+// Pictures a test's page kept in memory never reach the next test.
+import { afterEach } from "vitest";
+import { forgetPictures } from "../api/pictureMemory";
+afterEach(() => forgetPictures());
