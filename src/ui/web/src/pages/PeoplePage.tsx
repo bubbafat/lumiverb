@@ -19,7 +19,7 @@ import type { PersonItem, ClusterItem, ClusterSort, PersonFaceItem } from "../ap
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { useFaceCrop } from "../api/useFaceCrop";
 import { useLocalStorage } from "../lib/useLocalStorage";
-import { useCanEdit } from "../lib/useCanEdit";
+import { useCanEdit, useCanEditClips } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
 import { useNotice } from "../lib/useNotice";
@@ -305,6 +305,8 @@ function ClusterCard({
 
   // Naming, assigning and dismissing clusters need an editor, as on the server.
   const canEdit = useCanEdit();
+  // One face goes by its clip's library (Lightbox checks which): here, whether they edit any.
+  const canTag = useCanEditClips();
 
   const nameMutation = useMutation({
     mutationFn: (name: string) =>
@@ -360,9 +362,11 @@ function ClusterCard({
           tag faces individually. Clicking a face crop opens the
           lightbox with the face overlay forced on and the assign
           popover auto-targeted at that exact face. */}
-      <p className="mb-1 text-xs text-gray-500">
-        Click a face to tag it individually.
-      </p>
+      {canTag && (
+        <p className="mb-1 text-xs text-gray-500">
+          Click a face to tag it individually.
+        </p>
+      )}
 
       {/* Face thumbnails */}
       <div className={`mb-3 grid gap-1.5 ${expanded ? "grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10" : "grid-cols-3"}`}>
@@ -539,6 +543,7 @@ function ClusterCard({
 
 export default function PeoplePage() {
   usePageTitle("People");
+  const canEdit = useCanEdit();
   const queryClient = useQueryClient();
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
   const faceViewer = useFaceViewer(pageEl);
@@ -669,7 +674,8 @@ export default function PeoplePage() {
 
       {people.length === 0 && !peopleQuery.isLoading && remaining.length === 0 && (
         <p className="text-sm text-gray-500">
-          No named people yet. Use face clustering below to identify and name people in your photos and videos.
+          No named people yet.
+          {canEdit && " Use face clustering below to identify and name people in your photos and videos."}
         </p>
       )}
 
@@ -773,7 +779,7 @@ export default function PeoplePage() {
               </div>
               {truncated && (
                 <p className="mb-4 text-xs text-yellow-500">
-                  Showing top clusters. Name the largest clusters first to see more.
+                  Showing top clusters.{canEdit && " Name the largest clusters first to see more."}
                 </p>
               )}
               {clustersQuery.isLoading ? (
