@@ -1,7 +1,7 @@
 import SwiftUI
 import LumiverbKit
 
-/// Settings tab: user info, server, cache management, logout.
+/// Settings tab: user info, server, the privacy policy, logout.
 struct iOSSettingsView: View {
     @ObservedObject var appState: iOSAppState
 
@@ -21,10 +21,18 @@ struct iOSSettingsView: View {
                 }
             }
 
-            Section("Storage") {
-                Button("Clear Thumbnail Cache") {
-                    IOSThumbnailDiskCache().removeAll()
+            Section {
+                Button("Clear Downloaded Pictures") {
+                    iOSAppState.clearDownloads()
                 }
+            } header: {
+                Text("Storage")
+            } footer: {
+                Text("Kept on this device so they show faster. Signing out clears them too.")
+            }
+
+            Section("About") {
+                Link("Privacy Policy", destination: privacyPolicyURL)
             }
 
             Section {

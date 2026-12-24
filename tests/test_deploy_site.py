@@ -221,9 +221,9 @@ def test_nginx_takes_the_site_and_serves_the_page_alone(tmp_path):
     )
     try:
 
-        def get(path: str) -> tuple[int, dict[str, str], bytes]:
+        def get(path: str, **headers: str) -> tuple[int, dict[str, str], bytes]:
             req = urllib.request.Request(
-                f"http://127.0.0.1:{port}{path}", headers={"Host": "lumiverb.io"}
+                f"http://127.0.0.1:{port}{path}", headers={"Host": "lumiverb.io", **headers}
             )
             try:
                 with urllib.request.urlopen(req, timeout=5) as r:
@@ -257,8 +257,20 @@ def test_nginx_takes_the_site_and_serves_the_page_alone(tmp_path):
             assert status in (400, 404) and b"Lumiverb" not in body, (
                 f"{outside} reached outside site/"
             )
+        assert b"<h1>Privacy</h1>" in get("/privacy/")[2]
+        get("/?q=red+boat", Referer="https://elsewhere.example/find?q=red+boat")
+        get("/", Referer="https://elsewhere.example/page")
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(b"GET /?q=red boat HTTP/1.1\r\nHost: lumiverb.io\r\n\r\n")  # not a request nginx takes
+            s.recv(1000)
         logged = (tmp_path / "access.log").read_text().splitlines()
-        assert logged and all(line.endswith('"lumiverb.io"') for line in logged), "each line names the site"
+        assert logged and all(line.endswith('"lumiverb.io"') for line in logged[:-1]), "each line names the site"
+        searched, plain, refused = logged[-3:]
+        assert '"GET / HTTP/1.1" 200 ' in searched and '"https://elsewhere.example/find"' in searched
+        assert '"GET / HTTP/1.1" 200 ' in plain and '"https://elsewhere.example/page"' in plain
+        assert '"-"' in logged[0], "no page before it"
+        assert " 400 " in refused and not any("red" in line or "boat" in line for line in logged), (
+            "what follows ? is left out")
     finally:
         server.terminate()
         server.wait(10)

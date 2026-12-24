@@ -147,7 +147,13 @@ class iOSAppState: ObservableObject {
         authManager = nil
         connectionError = message
         // Another person, or another server, may sign in next.
+        Self.clearDownloads()
+    }
+
+    /// Every copy of the server's pictures and answers kept on this device.
+    static func clearDownloads() {
         IOSThumbnailDiskCache().removeAll()
+        KeptDownloads.removeAll()
     }
 
     private static func message(for error: Error, asDemo: Bool) -> String {

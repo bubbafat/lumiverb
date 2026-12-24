@@ -16,8 +16,9 @@ and what was changed by hand there is left too, and said. What a site gains:
   once for them all: the distribution's nginx.conf sets server_tokens itself, and a second is refused).
 
 - on a Linux server, each line of its access log naming the site (nginx's combined format and "$host",
-  `lumiverb_host`, defined in conf.d by `--log-format`), for `lumiverb-server site-visits` (site_visits.py). A Mac's
-  nginx keeps no access log.
+  `lumiverb_host`, defined in conf.d by `--log-format`), for `lumiverb-server site-visits` (site_visits.py), and
+  leaving out what follows "?" in an address: search words, a link's token (what the privacy page says of the
+  sites here). A Mac's nginx keeps no access log.
 
 deploy-site.sh's static sites (lumiverb.io's front page, the docs) get only the last two (`--static`).
 
@@ -58,11 +59,20 @@ HEADERS = (
 # Its access log's lines name the site (nginx's combined format, then "$host"): a format of the http block's,
 # defined in conf.d (the distribution's nginx.conf includes it there), each Lumiverb site logging with it.
 LOG_FORMAT_FILE = "/etc/nginx/conf.d/lumiverb-log.conf"
-LOG_FORMAT = """\
-# Lumiverb's (site_update.py --log-format): its sites' access log lines name the site, for
-# lumiverb-server site-visits. nginx's combined format, then "$host".
-log_format lumiverb_host '$remote_addr - $remote_user [$time_local] "$request" '
-                         '$status $body_bytes_sent "$http_referer" "$http_user_agent" "$host"';
+LOG_FORMAT = r"""# Lumiverb's (site_update.py --log-format): its sites' access log lines name the site, for
+# lumiverb-server site-visits. nginx's combined format, then "$host". What follows "?" is left
+# out of the address asked for and of the page it was asked from: search words, a link's token.
+map $request $lumiverb_request {
+    "~^(?<lumiverb_asked>[^?]*)\?.*?(?<lumiverb_http> HTTP/[0-9.]+)?$" "$lumiverb_asked$lumiverb_http";
+    default $request;
+}
+map $http_referer $lumiverb_referer {
+    "" "-";
+    "~^(?<lumiverb_from>[^?]*)\?" $lumiverb_from;
+    default $http_referer;
+}
+log_format lumiverb_host '$remote_addr - $remote_user [$time_local] "$lumiverb_request" '
+                         '$status $body_bytes_sent "$lumiverb_referer" "$http_user_agent" "$host"';
 """
 ACCESS_LOG = "access_log /var/log/nginx/access.log lumiverb_host;"
 
@@ -273,7 +283,7 @@ def write_log_format(path: Path) -> bool:
 def main(argv: list[str]) -> int:
     if argv[1:2] == ["--log-format"] and len(argv) == 3:
         if write_log_format(Path(argv[2])):
-            print("  ✓ Its sites' access log lines name the site (lumiverb_host)")
+            print("  ✓ Its sites' access log lines name the site and leave out what follows ? (lumiverb_host)")
         return 0
     static = argv[1:2] == ["--static"]
     if len(argv) != 2 + static:

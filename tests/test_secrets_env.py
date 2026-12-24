@@ -239,7 +239,7 @@ def test_the_apis_processes_make_themselves_not_dumpable_first():
                   "print(order)", {**os.environ, **SECRETS})
     assert out.returncode == 0, out.stderr
     assert out.stdout.split("\n")[-2] == (
-        "['not_dumpable', 'tracker without secrets', \"uvicorn ['src.server.api.main:app', '--workers', '2'] 1 c\"]")
+        "['not_dumpable', 'tracker without secrets', \"uvicorn ['src.server.api.main:app', '--workers', '2', '--no-access-log'] 1 c\"]")
 
 
 def test_a_served_api_worker_forgets_its_secrets_once_its_settings_are_read():
