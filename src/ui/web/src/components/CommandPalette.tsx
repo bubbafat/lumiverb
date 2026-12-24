@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { listLibraries } from "../api/client";
+import { loadFailure } from "../lib/loadFailure";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -14,7 +15,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
-  const { data: libraries } = useQuery({
+  const { data: libraries, error } = useQuery({
     queryKey: ["libraries", false],
     queryFn: () => listLibraries(false),
     staleTime: 60_000,
@@ -108,7 +109,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         <ul className="max-h-72 overflow-y-auto py-2" role="listbox">
           {filtered.length === 0 ? (
             <li className="px-4 py-3 text-sm text-gray-500">
-              {query ? `No libraries match "${query}"` : "No libraries yet"}
+              {!libraries
+                ? error ? loadFailure("the libraries", error) : "Loading…"
+                : query ? `No libraries match "${query}"` : "No libraries yet"}
             </li>
           ) : (
             filtered.map((lib, i) => (

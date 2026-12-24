@@ -9,6 +9,7 @@ import type { AssetPageItem } from "../api/types";
 import { apiPath } from "../api/paths";
 import { cameFromQuery } from "../lib/cameFrom";
 import { groupProjectAssets } from "../lib/groupByDate";
+import { isGone } from "../lib/loadFailure";
 import { useLoadMore } from "../lib/useLoadMore";
 import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import type { VirtualRowKind } from "../lib/virtualRows";
@@ -67,9 +68,6 @@ async function fetchPublicAssets(
   if (!res.ok) throw new ApiError(res.status, res.statusText);
   return res.json();
 }
-
-/** The server's answer for a project that's missing, trashed or no longer public. */
-const isGone = (err: unknown) => err instanceof ApiError && err.status === 404;
 
 export default function PublicProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();

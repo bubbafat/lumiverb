@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, getApiKey, listLibraries, listSavedViews, deleteSavedView, updateSavedView, logout } from "../api/client";
 import type { SavedViewItem } from "../api/client";
 import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
+import { loadFailure } from "../lib/loadFailure";
 import { useClipActions } from "../lib/useClipActions";
 import { DirectoryTree } from "./DirectoryTree";
 import { AdminAlertDot } from "./HealthDot";
@@ -204,7 +205,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
     }
   };
 
-  const { data: libraries, isLoading: isLibrariesLoading } = useQuery({
+  const { data: libraries, isLoading: isLibrariesLoading, error: librariesError } = useQuery({
     queryKey: ["libraries", false],
     queryFn: () => listLibraries(false),
     refetchInterval: 10_000,
@@ -378,7 +379,8 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
           ) : items.length === 0 ? (
             showLabels && (
               <div className="px-2 py-2 text-xs text-gray-500">
-                No libraries yet.
+                {/* It asks again by itself, every 10 seconds. */}
+                {libraries ? "No libraries yet." : loadFailure("the libraries", librariesError)}
               </div>
             )
           ) : (

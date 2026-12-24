@@ -21,6 +21,7 @@ import { useClipActions } from "../lib/useClipActions";
 import { useRatings, type RatingUpdate } from "../lib/useRatings";
 import { useRevisionRefresh } from "../lib/useRevisionRefresh";
 import { Lightbox } from "../components/Lightbox";
+import { LoadFailed } from "../components/LoadFailed";
 import { FilterBar, type SearchWrite } from "../components/FilterBar";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { SaveSearchAsProjectModal } from "../components/SaveSearchAsProjectModal";
@@ -541,6 +542,8 @@ export default function UnifiedBrowsePage() {
             />
           ))}
         </div>
+      ) : browseQuery.isError && !browseQuery.data && !searchRefusal(browseQuery.error) ? (
+        <LoadFailed what="the photos" error={browseQuery.error} onRetry={() => void browseQuery.refetch()} />
       ) : flatAssets.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-lg border border-gray-700/50 bg-gray-900/50 py-16 text-center px-6">
           {browseFavorite ? (

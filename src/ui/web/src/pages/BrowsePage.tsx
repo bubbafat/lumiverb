@@ -34,6 +34,7 @@ import { buildSavedQuery, composeDate, composeNear } from "../lib/queryFilter";
 import type { LeafFilter } from "../lib/queryFilter";
 import { useScrollContainer } from "../context/ScrollContainerContext";
 import { groupAssetsByDate } from "../lib/groupByDate";
+import { isGone, loadFailure } from "../lib/loadFailure";
 import { useSelection } from "../lib/useSelection";
 import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
@@ -641,7 +642,7 @@ export default function BrowsePage() {
           <span className="text-gray-300">{libraryId}</span>
         </div>
         <div className="rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-400">
-          <span>{(libraryError as ApiError).message}</span>
+          <span>{isGone(libraryError) ? (libraryError as ApiError).message : loadFailure("this library", libraryError)}</span>
         </div>
       </div>
     );
@@ -661,7 +662,7 @@ export default function BrowsePage() {
           </div>
         )}
         <div className="flex items-center justify-between rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-400">
-          <span>{(error as Error).message}</span>
+          <span>{loadFailure("the clips", error)}</span>
           <button
             type="button"
             onClick={() => setErrorDismissed(true)}

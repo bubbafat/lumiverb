@@ -17,12 +17,14 @@ import { ProjectPicker } from "../components/ProjectPicker";
 import { ExportButton } from "../components/ExportButton";
 import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
+import { LoadFailed } from "../components/LoadFailed";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem, ProjectAssetsResponse, ProjectItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
+import { isGone } from "../lib/loadFailure";
 import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
 import { useLoadMore } from "../lib/useLoadMore";
 import { useLocalStorage } from "../lib/useLocalStorage";
@@ -69,7 +71,7 @@ export default function ProjectDetailPage() {
   const parentEl = useScrollContainer();
 
   // Project metadata
-  const { data: project, isLoading: isProjectLoading } = useQuery({
+  const { data: project, isLoading: isProjectLoading, error: projectError, refetch: refetchProject } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => getProject(projectId!),
     enabled: !!projectId,
@@ -382,7 +384,18 @@ export default function ProjectDetailPage() {
   if (!project) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 text-gray-500">
-        <p>Project not found</p>
+        {projectError && !isGone(projectError) ? (
+          <LoadFailed
+            what="this project"
+            error={projectError}
+            onRetry={() => {
+              void refetchProject();
+              if (clipsQuery.isError) void clipsQuery.refetch();
+            }}
+          />
+        ) : (
+          <p>Project not found</p>
+        )}
         <Link to="/projects" className="text-indigo-400 hover:text-indigo-300">
           Back to projects
         </Link>
@@ -495,6 +508,10 @@ export default function ProjectDetailPage() {
         {isAssetsLoading ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Loading assets...
+          </div>
+        ) : clipsQuery.isError && !data ? (
+          <div className="flex h-32 items-center justify-center">
+            <LoadFailed what="what's in this project" error={clipsQuery.error} onRetry={() => void clipsQuery.refetch()} />
           </div>
         ) : orderedAssets.length === 0 ? (
           <div className="flex h-32 items-center justify-center text-gray-500">

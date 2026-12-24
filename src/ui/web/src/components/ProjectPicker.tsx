@@ -5,6 +5,7 @@ import {
   createProject,
   addAssetsToProject,
 } from "../api/client";
+import { loadFailure } from "../lib/loadFailure";
 import { useFocusBack } from "../lib/useFocusBack";
 
 interface ProjectPickerProps {
@@ -30,7 +31,7 @@ export function ProjectPicker({ assetIds, onClose, onDone }: ProjectPickerProps)
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const { data: projects } = useQuery({
+  const { data: projects, error: loadError } = useQuery({
     queryKey: ["projects"],
     queryFn: () => listProjects(),
   });
@@ -172,7 +173,9 @@ export function ProjectPicker({ assetIds, onClose, onDone }: ProjectPickerProps)
           {/* Existing projects */}
           {filtered.length === 0 && !showCreate ? (
             <div className="px-3 py-4 text-center text-xs text-gray-500">
-              {search ? "No matching projects" : "No projects yet"}
+              {!projects
+                ? loadError ? loadFailure("the projects", loadError) : "Loading…"
+                : search ? "No matching projects" : "No projects yet"}
             </div>
           ) : (
             filtered.map((col) => (

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lightbox } from "../components/Lightbox";
+import { LoadFailed } from "../components/LoadFailed";
 import { clipCount } from "../components/ProjectUsageList";
 import { clipOfFace, clock, isVideoFace } from "../lib/faceMoments";
 import {
@@ -672,7 +673,20 @@ export default function PeoplePage() {
         </Link>
       </div>
 
-      {people.length === 0 && !peopleQuery.isLoading && remaining.length === 0 && (
+      {peopleQuery.isError && !peopleQuery.data ? (
+        <LoadFailed
+          what="the people"
+          error={peopleQuery.error}
+          onRetry={() => {
+            void peopleQuery.refetch();
+            if (clustersQuery.isError) void clustersQuery.refetch();
+          }}
+        />
+      ) : clustersQuery.isError && !clustersQuery.data && (
+        <LoadFailed what="the unnamed faces" error={clustersQuery.error} onRetry={() => void clustersQuery.refetch()} />
+      )}
+
+      {people.length === 0 && peopleQuery.data && remaining.length === 0 && (
         <p className="text-sm text-gray-500">
           No named people yet.
           {canEdit && " Use face clustering below to identify and name people in your photos and videos."}

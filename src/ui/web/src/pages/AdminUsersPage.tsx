@@ -14,6 +14,7 @@ import {
 } from "../api/client";
 import { decodeJwtClaims } from "../api/jwt";
 import type { UserItem } from "../api/types";
+import { LoadFailed } from "../components/LoadFailed";
 import { timeAgo } from "../lib/format";
 import { copyText } from "../lib/copyText";
 import { usePageTitle } from "../lib/pageTitle";
@@ -110,17 +111,6 @@ function UserRow({
       </td>
     </tr>
   );
-}
-
-/** Why a list didn't load, said as a failed save says it (lib/saveFailure in PR 478): the server's reason, what it
- * answered when it gave none (a proxy's page over HTTP/2), or that Lumiverb wasn't reached. */
-function loadFailure(what: string, err: unknown): string {
-  if (err instanceof ApiError) {
-    const reason = err.message.trim();
-    return reason ? `Couldn't load ${what}: ${reason}` : `Couldn't load ${what}: the server answered ${err.status}.`;
-  }
-  if (err instanceof TypeError) return "Couldn't reach Lumiverb.";
-  return `Couldn't load ${what}.`;
 }
 
 export default function AdminUsersPage() {
@@ -249,12 +239,7 @@ export default function AdminUsersPage() {
           <div className="h-24 rounded-lg border border-gray-700/50 bg-gray-900/50 animate-pulse" />
         ) : error && !users ? (
           // Not "No users yet": the list didn't come.
-          <p role="alert" className="text-sm text-red-400">
-            {loadFailure("the users", error)}{" "}
-            <button type="button" onClick={() => void refetch()} className="underline hover:text-red-300">
-              Try again
-            </button>
-          </p>
+          <LoadFailed what="the users" error={error} onRetry={() => void refetch()} />
         ) : users && users.length > 0 ? (
           <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 overflow-hidden">
             <table className="w-full">

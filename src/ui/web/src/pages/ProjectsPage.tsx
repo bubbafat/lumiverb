@@ -15,6 +15,7 @@ import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { Modal } from "../components/Modal";
 import { SkeletonRow } from "../components/SkeletonRow";
 import type { ProjectItem } from "../api/types";
+import { loadFailure } from "../lib/loadFailure";
 import { THUMBNAIL } from "../lib/names";
 import { useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
@@ -354,7 +355,7 @@ export default function ProjectsPage() {
 
         {error && (
           <div className="rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-400">
-            {(error as Error).message}
+            {loadFailure("the projects", error)}
           </div>
         )}
 
