@@ -29,10 +29,11 @@ def _sites(tmp_path: Path) -> Path:
     available = tmp_path / "sites-available"
     available.mkdir(exist_ok=True)
     front, docs = tmp_path / "site", tmp_path / "docs-site"
-    for folder, files in ((front, ("index.html", "style.css", "site.js")),
+    for folder, files in ((front, ("index.html", "style.css", "site.js", "privacy/index.html")),
                           (docs, ("index.html", "docs.css", "docs.js", *(f"page{n}.html" for n in range(1, 21))))):
         folder.mkdir(exist_ok=True)
         for name in files:
+            (folder / name).parent.mkdir(exist_ok=True)
             (folder / name).write_text("x")
     redirect = ("server {{\n    if ($host = {0}) {{\n        return 301 https://$host$request_uri;\n    }}\n"
                 "    listen 80;\n    server_name {0};\n    return 404;\n}}\n")
@@ -137,6 +138,7 @@ def test_the_sites_are_nginx_s_own(tmp_path):
     assert found["try.example.org"].app and not found["example.org"].app
     assert found["example.org"].names == {"example.org", "www.example.org"}
     assert "/page1.html" in found["docs.example.org"].pages and "/index.html" not in found["docs.example.org"].pages
+    assert found["example.org"].pages == {"/privacy/"}
 
 
 def test_a_web_app_answering_any_name_takes_every_name_but_the_others(tmp_path):

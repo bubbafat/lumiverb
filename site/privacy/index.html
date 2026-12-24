@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Privacy: Lumiverb</title>
+  <meta name="description" content="What Lumiverb's iPhone app sends and keeps, and what our demo and web pages write down about a visit.">
+  <link rel="canonical" href="https://lumiverb.io/privacy/">
+  <meta name="theme-color" content="#030712">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="/" aria-label="Lumiverb home">
+        <span class="mark" aria-hidden="true">Lv</span>
+        <span>Lumiverb</span>
+      </a>
+      <nav aria-label="Site">
+        <a href="https://docs.lumiverb.io/">Docs</a>
+        <a class="demo-link" href="https://try.lumiverb.io">Demo</a>
+        <a href="https://github.com/bubbafat/lumiverb">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap text" id="text">
+    <h1>Privacy</h1>
+    <p class="aside">Last changed December 24, 2026</p>
+    <p>
+      Lumiverb is software you run on your own computer. The app talks only to the server you choose.
+      Unless that's our demo, nothing it does reaches us, the people who make Lumiverb.
+    </p>
+
+    <h2>The iPhone app</h2>
+    <h3>What it sends to your server</h3>
+    <ul>
+      <li>Your email address and password, when you sign in.</li>
+      <li>What you do there: the photos you open, what you search for, and the stars, names and projects you change.</li>
+      <li>A photo you pick to find others like it. iOS gives the app that one photo, and a smaller copy goes to your server, which compares it and doesn't keep it.</li>
+    </ul>
+    <p>
+      The app has no ads, trackers or counters, and we add no crash reports. If you share analytics with app
+      developers in your iPhone's settings, Apple may pass a crash report on to us.
+    </p>
+    <h3>What stays on your phone</h3>
+    <ul>
+      <li>The addresses of the servers you've signed in to, and which library you last had open.</li>
+      <li>Your sign-in, in the iPhone's keychain. Your password isn't kept. Signing out removes the sign-in; do that before you delete the app, because iOS can keep it after the app is gone.</li>
+      <li>Copies of photos and other answers from your server, so they show faster. Signing out removes them, and so does “Clear Downloaded Pictures” in Settings.</li>
+    </ul>
+    <p>A photo you share from the app goes to the app or person you pick, and from there on their rules apply.</p>
+
+    <h2>Your own server</h2>
+    <p>
+      Photos, names, faces and places are kept on the server that shows them. Whoever runs it decides who sees
+      what, how long it's kept, what its logs hold and which AI reads the pictures, which can be another
+      company's. Ask them if you want something explained or deleted. We can't see any of it, and the server
+      sends us nothing.
+    </p>
+
+    <h2>Our demo and web pages</h2>
+    <p>
+      We run the demo at <a href="https://try.lumiverb.io">try.lumiverb.io</a>, and the pages at lumiverb.io and
+      docs.lumiverb.io. They set no cookies and load nothing from other companies; the demo keeps its session in
+      your browser's own storage. A visit leaves this behind:
+    </p>
+    <ul>
+      <li><strong>The visitor log:</strong> your internet (IP) address, the time, the page or photo asked for, the page you came from, and the name of your browser or app. What you search for isn't in it. It's deleted after about 15 days.</li>
+      <li><strong>The error log:</strong> when something goes wrong, your address and the whole request, which can include what you searched for. It's deleted after about 15 days too.</li>
+      <li><strong>A count of the demo's visitors:</strong> to count each person once a day, the demo keeps a code made from the address and browser. The codes, and the key they were made with, are deleted when the day is over. Only totals stay: how many people opened what, and which sites they came from. A backup made that day can hold the codes for about a month.</li>
+    </ul>
+    <p>
+      We use this to keep the demo running and to see whether anyone visits. We don't sell it or use it for ads.
+      The server is rented from DigitalOcean, and Claude, an AI assistant made by Anthropic, helps us look after
+      it and can read these logs.
+    </p>
+
+    <h2>Questions</h2>
+    <p>
+      Ask on <a href="https://github.com/bubbafat/lumiverb/issues">GitHub</a>. Everyone can read what's written
+      there, so leave out anything private. If this page changes, its
+      <a href="https://github.com/bubbafat/lumiverb/commits/main/site/privacy/index.html">earlier versions</a>
+      stay there too.
+    </p>
+  </main>
+
+  <footer class="bottom">
+    <div class="wrap bottom-row">
+      <span>Lumiverb · <a href="https://github.com/bubbafat/lumiverb/blob/main/LICENSE">MIT License</a></span>
+      <span><a href="https://docs.lumiverb.io/">Docs</a> · <a href="https://github.com/bubbafat/lumiverb">GitHub</a> · <a href="https://try.lumiverb.io">Demo</a> · <a href="/privacy/">Privacy</a></span>
+    </div>
+  </footer>
+</body>
+</html>

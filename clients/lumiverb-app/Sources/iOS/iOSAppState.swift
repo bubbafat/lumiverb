@@ -118,6 +118,7 @@ class iOSAppState: ObservableObject {
         servers.save(to: .standard)
         if case let (_, auth)? = connection(to: server) {
             await auth.logout()
+            Self.clearDownloads()
         }
     }
 
@@ -147,7 +148,13 @@ class iOSAppState: ObservableObject {
         authManager = nil
         connectionError = message
         // Another person, or another server, may sign in next.
+        Self.clearDownloads()
+    }
+
+    /// Every copy of the server's pictures and answers kept on this device.
+    static func clearDownloads() {
         IOSThumbnailDiskCache().removeAll()
+        KeptDownloads.removeAll()
     }
 
     private static func message(for error: Error, asDemo: Bool) -> String {
@@ -163,6 +170,17 @@ class iOSAppState: ObservableObject {
             return "Connection failed: \(message)"
         default:
             return "Login failed"
+        }
+    }
+
+    /// Signed in, but the server's own answers didn't come (it's off, or this
+    /// phone is on another network).
+    private static func openingMessage(for error: Error) -> String {
+        switch error as? APIError {
+        case .networkError(let message), .serverError(_, let message):
+            return message
+        default:
+            return "The server didn't answer as expected. Try again, or sign in again."
         }
     }
 
@@ -185,10 +203,10 @@ class iOSAppState: ObservableObject {
                     libraries = libs
                     isAuthenticated = true
                 } catch {
-                    connectionError = "After refresh: \(error)"
+                    connectionError = Self.openingMessage(for: error)
                 }
             } else if authManager != nil {
-                connectionError = "First attempt: \(firstError)"
+                connectionError = Self.openingMessage(for: firstError)
             }
             // authManager nil: the session ended, and said so (sessionEnded).
         }

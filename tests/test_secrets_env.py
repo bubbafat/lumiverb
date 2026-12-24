@@ -239,7 +239,16 @@ def test_the_apis_processes_make_themselves_not_dumpable_first():
                   "print(order)", {**os.environ, **SECRETS})
     assert out.returncode == 0, out.stderr
     assert out.stdout.split("\n")[-2] == (
-        "['not_dumpable', 'tracker without secrets', \"uvicorn ['src.server.api.main:app', '--workers', '2'] 1 c\"]")
+        "['not_dumpable', 'tracker without secrets', \"uvicorn ['src.server.api.main:app', '--workers', '2', '--no-access-log'] 1 c\"]")
+
+
+def test_uvicorn_s_own_access_log_is_kept_when_asked_for():
+    out = _python("import runpy, sys\n"
+                  "import uvicorn.main\n"
+                  "uvicorn.main.main = lambda prog_name: print(sys.argv[1:])\n"
+                  "sys.argv = ['x', 'src.server.api.main:app', '--access-log']\n"
+                  "runpy.run_module('src.server.api', run_name='__main__', alter_sys=True)\n", {**os.environ, **SECRETS})
+    assert out.returncode == 0 and "['src.server.api.main:app', '--access-log']" in out.stdout, out.stdout + out.stderr
 
 
 def test_a_served_api_worker_forgets_its_secrets_once_its_settings_are_read():

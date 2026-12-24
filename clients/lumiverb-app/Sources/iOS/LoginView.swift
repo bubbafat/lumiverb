@@ -90,6 +90,11 @@ struct LoginView: View {
                             .foregroundColor(.red)
                     }
                 }
+
+                Section {
+                    Link("Privacy Policy", destination: privacyPolicyURL)
+                        .font(.footnote)
+                }
             }
             .navigationTitle("Lumiverb")
             .onAppear {

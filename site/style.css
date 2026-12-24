@@ -1,4 +1,4 @@
-/* lumiverb.io: one page, no build, nothing from another host. The web app's colours: gray-950 under indigo. */
+/* lumiverb.io: no build, nothing from another host. The web app's colours: gray-950 under indigo. */
 
 :root {
   --bg: #030712;
@@ -656,6 +656,51 @@ section + section {
   color: var(--text-soft);
   margin-top: 14px;
   font-size: 18px;
+}
+
+/* A page of text (privacy/) */
+
+.text {
+  max-width: 768px;
+  padding-top: 64px;
+  padding-bottom: 96px;
+}
+
+.text h1 {
+  font-size: clamp(34px, 5vw, 48px);
+}
+
+.text h2 {
+  font-size: 26px;
+  margin-top: 52px;
+}
+
+.text h3 {
+  margin-top: 28px;
+}
+
+.text p,
+.text li {
+  color: var(--text-soft);
+  margin-top: 14px;
+  text-wrap: pretty;
+}
+
+.text p.aside {
+  color: var(--muted);
+}
+
+.text ul {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.text li {
+  margin-top: 10px;
+}
+
+.text strong {
+  color: var(--text);
 }
 
 /* Footer */
