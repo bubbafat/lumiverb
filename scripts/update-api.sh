@@ -9,7 +9,8 @@
 #
 # What it does:
 #   1. git pull
-#   2. uv sync (if Python changes: built beside the running one, then a short stop to swap)
+#   2. Lumiverb's own uv (install-uv.sh), then uv sync (if Python changes, a patch release too: built beside the
+#      running one, then a short stop to swap)
 #   3. Run migrations (control plane + tenants)
 #   4. Sync data directory
 #   5. Remove Quickwit, if the install has it (search is in PostgreSQL: ADR-019)
@@ -55,15 +56,34 @@ env_append() {
 SVC_ENV=(env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null UV_NO_CONFIG=1)
 as_svc() { sudo -u "$SVC_USER" "${SVC_ENV[@]}" "$@"; }
 
-# The Python the repo pins (.python-version), for every uv from here on, once the code is in place. uv skips that file
-# under UV_NO_CONFIG and would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. Only
-# uv's own build (only-managed), so every machine gets the same one. The file is the service user's: read as it, at
-# most 64 bytes, and only 3.N is taken (no leading zero: 3.012 would never equal the venv's 3.12). A path or a name would have uv run that interpreter, and a patch (3.12.11)
-# would never equal the venv's 3.N, so every update would rebuild it.
+# The Python the repo pins (.python-version), once the code is in place. uv skips that file under UV_NO_CONFIG and
+# would take the machine's own Python (3.14 on Ubuntu 26.04), one the tests don't run on. The file is the service
+# user's: read as it, at most 64 bytes, and only 3.N is taken (no leading zero: 3.012 isn't 3.12). A path or a name
+# would have uv run that interpreter. Which patch release of 3.N is python_patch's to say, not the file's.
 pin_python() {
   PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" 2>/dev/null || true)"
   [[ "$PY_PIN" =~ ^3\.[1-9][0-9]{0,2}$ ]] || fail "${APP_DIR}/.python-version should hold a Python version alone, like 3.12"
-  SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)
+}
+
+# Which patch release of the pinned 3.N: the newest that Lumiverb's own uv offers (scripts/install-uv.sh), from its own
+# list, read without the network (it lists the newest of each, installed or not). So every machine of one kind (x86_64
+# or aarch64, glibc) on one uv gets the same one, and moving uv's pin moves it (scripts/uv_pin.py). Every uv from here
+# on is given it whole: given 3.N alone, uv keeps the patch release a venv already has (uv 0.13.17 kept 0.7.12's
+# 3.12.11). Only uv's own build (only-managed), so every machine gets the same one, and nothing put on the service
+# user's PATH (~/.local/bin). Only CPython's own build (no debug or free-threaded one), and only a version as bash takes
+# it below, so neither can rank one above the other.
+python_patch() {
+  local offered
+  offered="$(as_svc timeout 60 "$UV_BIN" python list "$PY_PIN" --only-downloads --output-format json)" \
+    || fail "uv couldn't list the Python ${PY_PIN} downloads it offers"
+  PY_WANT="$(python3 -I -c 'import json, re, sys
+found = [d.get("version") for d in json.load(sys.stdin) if d.get("implementation") == "cpython"
+         and d.get("variant") == "default"
+         and re.fullmatch(re.escape(sys.argv[1]) + r"\.(0|[1-9][0-9]{0,2})", str(d.get("version")))]
+print(max(found, key=lambda v: int(v.split(".")[2]), default=""))' "$PY_PIN" <<< "$offered" 2>/dev/null || true)"
+  [[ "$PY_WANT" =~ ^3\.[1-9][0-9]{0,2}\.(0|[1-9][0-9]{0,2})$ && "${PY_WANT%.*}" == "$PY_PIN" ]] \
+    || fail "Lumiverb's uv offers no CPython ${PY_PIN}: .python-version or scripts/uv-version needs moving"
+  SVC_ENV+=(UV_PYTHON="$PY_WANT" UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0)
 }
 
 # A folder in DATA_DIR for the service user, made and handed over by root. The service user owns DATA_DIR, so it
@@ -152,12 +172,19 @@ pin_python
 # API unable to start again. So all of it is the service user's first, as in
 # deploy-api.sh.
 chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"
-# A new Python makes uv sync delete the venv and download it all again. So
-# download first, into a side venv, while the API and scheduler run; then stop
-# them only for the swap, which the warm cache makes quick. The venv's
-# pyvenv.cfg is the service user's, read as it.
-HAVE_PY="$(as_svc sed -n 's/^version_info *= *\([0-9]*\.[0-9]*\).*/\1/p' "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null || true)"
-WANT_PY="$PY_PIN"
+# Lumiverb's own uv, replaced when it isn't the pinned version: it says which patch release of 3.N the venv gets.
+bash "$APP_DIR/scripts/install-uv.sh"
+python_patch
+# A new Python (another 3.N, or another patch release of it) makes uv sync
+# delete the venv and download it all again. So download first, into a side
+# venv, while the API and scheduler run; then stop them only for the swap,
+# which the warm cache makes quick. The venv's pyvenv.cfg is the service
+# user's, read as it, and only so much of it (a pipe there would never end):
+# the whole version, letters too (3.14.0rc1), but only what a version is
+# made of, as it's printed.
+HAVE_PY="$(as_svc timeout 10 head -c 65536 -- "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null \
+  | sed -n 's/^version_info *= *\([0-9][0-9a-z.+]*\).*/\1/p' | head -n 1 || true)"
+WANT_PY="$PY_WANT"
 # From here a failure may leave Lumiverb stopped (now, or by an earlier run): say so.
 # The scheduler isn't started for you: the code may be half-deployed.
 stopped_after_failure() {
@@ -182,6 +209,8 @@ if [[ -n "$HAVE_PY" && -n "$WANT_PY" && "$HAVE_PY" != "$WANT_PY" ]]; then
   as_svc "$UV_BIN" python install "$WANT_PY"
   rm -rf "$APP_DIR/.venv-next"  # uv won't build into what an interrupted run left
   as_svc UV_PROJECT_ENVIRONMENT="$APP_DIR/.venv-next" "$UV_BIN" sync "${EXTRAS[@]}"
+  # The swap needs only uv's cache, now warm: without the side venv, the disk holds two at most there too.
+  rm -rf "$APP_DIR/.venv-next"
   # The old worker's stop reaches only its main process (as when the scheduler
   # replaces it below): killed with its ffmpeg, it would save an empty transcript.
   if [[ -f /etc/systemd/system/lumiverb-worker.service ]]; then

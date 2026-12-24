@@ -21,6 +21,9 @@ sudo bash /opt/lumiverb/scripts/update.sh
 It brings the code up to date from GitHub, then installs what's new, backs up the databases when the update
 changes them, updates them, and restarts the services. One update runs at a time.
 
+Now and then an update also brings a newer release of Python, with its fixes. It downloads it, and the few GB
+of packages that go with it, while Lumiverb keeps running, then stops Lumiverb for about a minute to swap them in.
+
 Everything it does is shown and also written to `/var/log/lumiverb/update-latest.log`, which ends with
 `Result: OK` or `Result: FAILED`. It keeps the settings in `/etc/lumiverb/env` and any changes you made to nginx's
 site.

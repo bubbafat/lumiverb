@@ -8,6 +8,7 @@ anything, so these run as an ordinary user. LUMIVERB_CONF_DIR stands in for
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -759,11 +760,12 @@ def test_every_env_file_append_goes_through_the_helper():
 
 
 def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12\n", fail_on: str = "",
-                   ok: bool = True) -> tuple[list[str], str, str]:
-    """Run update-api.sh's dependencies step with systemctl and sudo stubbed.
+                   ok: bool = True, offered: str | None = None) -> tuple[list[str], str, str]:
+    """Run update-api.sh's dependencies step with systemctl, sudo and install-uv.sh stubbed.
 
     Returns the calls in order, stdout and stderr. `fail_on`: a sudo call
-    containing this fails.
+    containing this fails. `offered`: what uv's list of Python downloads
+    says, _offered(PY_WANT) unless given.
     """
     app = tmp_path / "app"
     (app / ".venv").mkdir(parents=True, exist_ok=True)
@@ -778,6 +780,7 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12
     units.mkdir(exist_ok=True)
     env_file = tmp_path / "env"
     env_file.write_text("DATA_DIR=/mnt/ssd2/lumiverb\n")
+    (tmp_path / "offered.json").write_text(_offered(PY_WANT) if offered is None else offered)
     text = UPDATE_API.read_text()
     block = text.split('step "Updating Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
@@ -785,13 +788,17 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12
         'step() { :; }; ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
         # systemctl remembers what it stopped, so is-active can say so.
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; '
-        f'if [[ "$1" == stop ]]; then touch "{tmp_path}/stopped"; fi; '
+        f'if [[ "$1" == stop ]]; then touch "{tmp_path}/stopped"; '
+        f'[[ ! -e "{app}/.venv-next" ]] || echo "stopped with .venv-next there" >> "{calls}"; fi; '
         f'if [[ "$1" == is-active ]]; then [[ ! -e "{tmp_path}/stopped" ]]; fi; }}\n'
         f'chown() {{ echo "chown $*" >> "{calls}"; }}\n'
         # What it reads as the service user (sed, grep) is read, as us; the rest is noted.
         f'sudo() {{ echo "sudo $*" >> "{calls}"; [[ -z "{fail_on}" || "$*" != *"{fail_on}"* ]] || return 1; '
-        'shift 2; if [[ "$1" == env ]]; then shift; while [[ "$1" == *=* ]]; do shift; done; fi; '
-        'case "$1" in sed|grep|timeout) "$@" ;; esac; }\n'
+        'shift 2; if [[ "$1" == env ]]; then shift; while [[ "$1" == *=* ]]; do '
+        '[[ "$1" != UV_PROJECT_ENVIRONMENT=* ]] || mkdir -p "${1#*=}"; shift; done; fi; ' + _UNTIMED +
+        f'case "$1" in sed|grep|timeout) "$@" ;; {_LIST_OFFERED.format(tmp_path)} esac; }}\n'
+        # install-uv.sh is noted, not run: its own tests are below.
+        f'bash() {{ echo "bash $*" >> "{calls}"; }}\n'
         f'APP_DIR="{app}"; SVC_USER=lumiverb; UV_BIN=/usr/local/bin/uv; ENV_FILE="{env_file}"\n'
         # Never this machine's own units (prod's may be here).
         + _update_helpers() + block.replace("/etc/systemd/system/", f"{units}/")
@@ -802,18 +809,43 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12
 
 
 VENV_CFG = "home = /usr/bin\nimplementation = CPython\nuv = 0.7.12\nversion_info = {}\nprompt = lumiverb\n"
-# What every uv after pin_python is run with, and the sync of .venv itself (not the side venv's).
-PINNED_UV = "UV_NO_CONFIG=1 UV_PYTHON=3.12 UV_PYTHON_PREFERENCE=only-managed "
+# The patch release of 3.12 Lumiverb's uv offers here (_offered), what every uv after python_patch is run with, and
+# the sync of .venv itself (not the side venv's). uv's list is asked before: it's how the patch release is known.
+PY_WANT = "3.12.16"
+PINNED_UV = f"UV_NO_CONFIG=1 UV_PYTHON={PY_WANT} UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0 "
 VENV_SYNC = PINNED_UV + "/usr/local/bin/uv sync"
+LIST_UV = "UV_NO_CONFIG=1 timeout 60 /usr/local/bin/uv python list 3.12 --only-downloads --output-format json"
+# The sudo stubs' answer to it, from the test's offered.json (in its tmp_path); _UNTIMED first takes its timeout off.
+_LIST_OFFERED = '/usr/local/bin/uv) [[ "$2 $3" != "python list" ]] || cat "{}/offered.json" ;;'
+_UNTIMED = 'if [[ "$1" == timeout && "$3" == /usr/local/bin/uv ]]; then shift 2; fi; '
 
 
-def test_a_new_python_is_built_beside_the_running_one_then_swapped_in(tmp_path):
+def _offered(*cpython: str) -> str:
+    """What `uv python list 3.12 --only-downloads --output-format json` says, as uv 0.13.17 does: CPython's patch
+    releases given, and builds of 3.12 that aren't Lumiverb's (PyPy's, a debug and a free-threaded CPython)."""
+    def entry(version: str, implementation: str = "cpython", variant: str = "default") -> dict:
+        return {"key": f"{implementation}-{version}-linux-x86_64-gnu", "version": version,
+                "version_parts": dict(zip(("major", "minor", "patch"), map(int, version.split(".")), strict=True)),
+                "path": None, "symlink": None, "url": f"https://releases.astral.sh/{version}.tar.gz", "os": "linux",
+                "variant": variant, "implementation": implementation, "arch": "x86_64", "libc": "gnu"}
+    return json.dumps([*(entry(v) for v in cpython), entry("3.12.99", "pypy"), entry("3.12.98", variant="debug"),
+                       entry("3.12.97", variant="freethreaded")])
+
+
+def _uv_calls(calls: list[str]) -> list[str]:
+    """The calls of uv after its list of Python downloads: each given the patch release."""
+    return [c for c in calls if "/usr/local/bin/uv" in c and LIST_UV not in c]
+
+
+@pytest.mark.parametrize("had", ["3.14.4", "3.12.11"], ids=["another-3.N", "another-patch-release"])
+def test_a_new_python_is_built_beside_the_running_one_then_swapped_in(tmp_path, had):
     # uv sync deletes the 3.14 venv and downloads GBs of 3.12 wheels: do the
     # downloading into a side venv while the API and scheduler run, then stop
-    # them only for the quick swap from the warm cache.
-    calls, out, _ = _update_python(tmp_path, VENV_CFG.format("3.14.4"))
-    assert "Python changes from 3.14 to 3.12" in out
-    install = next(i for i, c in enumerate(calls) if "python install 3.12" in c)
+    # them only for the quick swap from the warm cache. A patch release the
+    # same way (2026-12-23: every install ran 3.12.11, uv 0.7.12's newest; 0.13.17 offers 3.12.16).
+    calls, out, _ = _update_python(tmp_path, VENV_CFG.format(had))
+    assert f"Python changes from {had} to {PY_WANT}" in out
+    install = next(i for i, c in enumerate(calls) if f"python install {PY_WANT}" in c)
     side = next(i for i, c in enumerate(calls) if "UV_PROJECT_ENVIRONMENT=" in c and ".venv-next" in c)
     stop_worker = calls.index("systemctl stop lumiverb-scheduler")
     stop_api = calls.index("systemctl stop lumiverb-api")
@@ -821,14 +853,17 @@ def test_a_new_python_is_built_beside_the_running_one_then_swapped_in(tmp_path):
     stop_plugins = calls.index("systemctl stop lumiverb-plugins")
     swap = max(i for i, c in enumerate(calls) if " sync " in c and "UV_PROJECT_ENVIRONMENT" not in c)
     assert install < side < stop_worker < swap and side < stop_api < swap and side < stop_plugins < swap
+    # The swap needs only uv's cache: without the side venv, the disk holds two at most there too (Gemini).
+    assert "stopped with .venv-next there" not in calls
     # 2026-12-22: under UV_NO_CONFIG, uv skipped .python-version and kept the 3.14 venv, so every update did this again.
-    uv = [c for c in calls if "/usr/local/bin/uv" in c]
+    # 2026-12-23: given 3.12 alone, uv 0.13.17 kept 0.7.12's 3.12.11 venv: every uv is given the patch release.
+    uv = _uv_calls(calls)
     assert uv and all(PINNED_UV in c for c in uv), uv
     assert VENV_SYNC in calls[swap]
     assert not (tmp_path / "app" / ".venv-next").exists()
 
 
-@pytest.mark.parametrize("cfg", [VENV_CFG.format("3.12.11"), None], ids=["same-python", "no-venv-yet"])
+@pytest.mark.parametrize("cfg", [VENV_CFG.format(PY_WANT), None], ids=["same-python", "no-venv-yet"])
 def test_update_on_the_same_python_keeps_the_services_running(tmp_path, cfg):
     calls, out, _ = _update_python(tmp_path, cfg)
     assert not [c for c in calls if c.startswith("systemctl stop")]
@@ -837,7 +872,7 @@ def test_update_on_the_same_python_keeps_the_services_running(tmp_path, cfg):
     assert any(" sync " in c for c in calls)
 
 
-@pytest.mark.parametrize("cfg", [VENV_CFG.format("3.12.11"), VENV_CFG.format("3.14.4")], ids=["same-python", "new-python"])
+@pytest.mark.parametrize("cfg", [VENV_CFG.format(PY_WANT), VENV_CFG.format("3.14.4")], ids=["same-python", "new-python"])
 def test_an_update_takes_back_what_root_left_in_the_checkout_before_uv_changes_it(tmp_path, cfg):
     # try.lumiverb.io, v0.1.167: __pycache__ folders `sudo lumiverb-server setup` had made stopped uv sync with
     # opentelemetry-api half removed, and the API couldn't have started again.
@@ -870,9 +905,9 @@ def test_a_failure_while_stopped_says_how_to_recover(tmp_path):
 
 
 def test_a_rerun_that_fails_while_still_stopped_says_so_too(tmp_path):
-    # Python already swapped (3.12 = 3.12), the API still down from last time.
+    # Python already swapped (3.12.16 = 3.12.16), the API still down from last time.
     (tmp_path / "stopped").write_text("")
-    _, _, err = _update_python(tmp_path, VENV_CFG.format("3.12.15"), fail_on=VENV_SYNC, ok=False)
+    _, _, err = _update_python(tmp_path, VENV_CFG.format(PY_WANT), fail_on=VENV_SYNC, ok=False)
     assert "isn't running" in err
 
 
@@ -2098,31 +2133,6 @@ def test_root_never_marks_the_service_users_checkout_safe_and_unmarks_it():
         assert 'git config --system --fixed-value --unset-all safe.directory "$APP_DIR"' in text, name
 
 
-def test_the_first_installs_downloads_go_in_a_folder_of_roots_own(tmp_path):
-    text = DEPLOY_API.read_text()
-    uv = text.split('step "Installing uv"', 1)[1].split("# ----", 1)[0]
-    assert "/tmp/" not in uv and 'UV_TMP="$(mktemp -d)"' in uv
-    assert "trap 'rm -rf -- \"$UV_TMP\"' EXIT" in uv and 'rm -rf -- "$UV_TMP"\n  trap - EXIT' in uv
-    # Run it, the downloads stubbed: everything lands in the private folder, which is gone after.
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    _fake_bin(tmp_path, "curl", 'out=""; while [[ $# -gt 0 ]]; do [[ "$1" == -o ]] && out="$2"; shift; done\n'
-                                'mkdir -p x/uv-t && printf "uv" > x/uv-t/uv && printf "uvx" > x/uv-t/uvx\n'
-                                'if [[ "$out" == *.sha256 ]]; then (cd "$(dirname "$out")" && sha256sum uv.tar.gz) '
-                                '> "$out"; else tar -czf "$out" -C x uv-t; fi\n')
-    _fake_bin(tmp_path, "install", f'echo "$@" >> {tmp_path}/installed\n')
-    block = uv.split("\n", 1)[1].replace('ok "uv $($UV_BIN --version)"', "")
-    script = ('ok() { :; }; fail() { echo "fail: $1"; exit 1; }\n'
-              f'UV_BIN="{tmp_path}/uv"; RUST_TARGET=t; UV_VERSION=0.7.12\n' + block)
-    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30,
-                         cwd=tmp_path,
-                         env={**os.environ, "TMPDIR": str(temp), "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
-    assert out.returncode == 0, out.stdout + out.stderr
-    installed = (tmp_path / "installed").read_text().splitlines()
-    assert [line.split()[2].startswith(str(temp)) for line in installed] == [True, True], installed
-    assert list(temp.iterdir()) == [], "the folder is gone"
-
-
 def test_root_reads_and_writes_nothing_in_the_service_users_home():
     # Its CLI config: read as it (a link there points where it can read, no further), written with its umask.
     deploy, update = DEPLOY_API.read_text(), UPDATE_API.read_text()
@@ -2138,7 +2148,8 @@ def test_root_reads_and_writes_nothing_in_the_service_users_home():
     assert '\nchmod 600 "$CLI_CONFIG"' not in tenant and 'sudo -u "${SVC_USER}" chmod 600 "$CLI_CONFIG"' in tenant
     assert '(umask 077 && sudo -u "${SVC_USER}" tee "$CLI_CONFIG"' in tenant
     # Its .python-version and venv's pyvenv.cfg, read as it too.
-    assert 'HAVE_PY="$(as_svc sed ' in update and 'WANT_PY="$PY_PIN"' in update
+    have_py = 'HAVE_PY="$(as_svc timeout 10 head -c 65536 -- "$APP_DIR/.venv/pyvenv.cfg" 2>/dev/null \\\n  | sed -n '
+    assert have_py in update and have_py in deploy and 'WANT_PY="$PY_WANT"' in update
     assert 'PY_PIN="$(as_svc timeout 10 head -c 64 -- "$APP_DIR/.python-version" ' in update
 
 
@@ -2382,7 +2393,11 @@ def _pin_python(text: str) -> str:
 def test_deploy_and_update_pin_python_the_same_way():
     deploy, update = DEPLOY_API.read_text(), UPDATE_API.read_text()
     assert _pin_python(deploy) == _pin_python(update)
-    assert 'SVC_ENV+=(UV_PYTHON="$PY_PIN" UV_PYTHON_PREFERENCE=only-managed)' in _pin_python(update)
+    assert _function(deploy, "python_patch") == _function(update, "python_patch")
+    # The patch release, whole, to every uv from here on: given 3.12 alone, uv keeps a venv's (2026-12-23).
+    assert 'SVC_ENV+=(UV_PYTHON="$PY_WANT" UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0)' \
+        in _function(update, "python_patch")
+    assert "SVC_ENV" not in _pin_python(update)
 
 
 def test_the_pin_reaches_uv_only_once_the_code_is_in_place():
@@ -2397,6 +2412,21 @@ def test_the_pin_reaches_uv_only_once_the_code_is_in_place():
     assert deploy.count("\npin_python\n") == 1
     assert deploy.index("# 6. Clone / update application") < call < deploy.index('as_svc "$UV_BIN" sync')
     assert deploy.index('if [[ "$DRY_RUN" == "true" ]]') < call  # a dry run reads no checkout
+    # Lumiverb's own uv once the pin is read (a bad one changes nothing), then which patch release it offers: once
+    # each, before any other uv. The update takes uv's after root's leftovers in the checkout are the service user's.
+    for text in (update, deploy):
+        uv = text.index('\nbash "$APP_DIR/scripts/install-uv.sh"\npython_patch\n')
+        assert text.count('\nbash "$APP_DIR/scripts/install-uv.sh"\n') == 1 and text.count("\npython_patch\n") == 1
+        assert text.index("\npin_python\n") < uv < text.index('"$UV_BIN" sync')
+        assert text.index("\npython_patch() {") < uv
+        # No uv runs before it but the one python_patch asks, after it: uv by any name (Claude), past comments and
+        # the line that says where it is.
+        rest = text.replace(_function(text, "python_patch"), "")
+        code = "\n".join("" if line.lstrip().startswith("#") or line.startswith("UV_BIN=") else line
+                          for line in rest.splitlines())
+        first = re.search(r"\$\{?UV_BIN\b|/usr/local/bin/uvx?\b|(^|[;&|(]\s*)uvx? ", code, re.M)
+        assert first and first.start() > code.index('\nbash "$APP_DIR/scripts/install-uv.sh"\npython_patch\n')
+    assert update.index('chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"\n') < update.index("scripts/install-uv.sh\"")
 
 
 BAD_PINS = {"path": "/usr/bin/python3.12\n", "name": "pypy3.12\n", "major only": "3\n", "patch": "3.12.11\n",
@@ -2411,17 +2441,18 @@ def test_an_update_with_a_bad_pin_stops_before_anything_changes(tmp_path, pin):
     calls, out, err = _update_python(tmp_path, VENV_CFG.format("3.14.4"), pin=pin, ok=False)
     assert ".python-version should hold a Python version alone, like 3.12" in err
     assert "rm -rf" not in out + err and "pypy" not in out + err
-    assert not [c for c in calls if c.startswith(("systemctl stop", "chown")) or "/usr/local/bin/uv" in c], calls
+    assert not [c for c in calls if c.startswith(("systemctl stop", "chown", "bash ")) or "/usr/local/bin/uv" in c], calls
 
 
 @pytest.mark.parametrize("pin", ["3.12\n", "3.12"], ids=["with-line-ending", "without"])
 def test_a_pin_of_3_n_is_taken(tmp_path, pin):
-    calls, out, _ = _update_python(tmp_path, VENV_CFG.format("3.12.11"), pin=pin)
+    calls, out, _ = _update_python(tmp_path, VENV_CFG.format(PY_WANT), pin=pin)
     assert "Python changes" not in out and VENV_SYNC in " ".join(calls)
 
 
 def _deploy_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", ok: bool = True,
-                   units: tuple[str, ...] = (), fail_on: str = "") -> tuple[list[str], str, str]:
+                   units: tuple[str, ...] = (), fail_on: str = "",
+                   uv_installer: bool = True) -> tuple[list[str], str, str]:
     """Run deploy-api.sh's Python step with systemctl and sudo stubbed, `units` installed: calls, stdout, stderr.
     A sudo call holding `fail_on` fails, and no unit is active."""
     unit_dir = tmp_path / "units"
@@ -2431,20 +2462,26 @@ def _deploy_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", ok
     app = tmp_path / "app"
     (app / ".venv").mkdir(parents=True)
     (app / ".python-version").write_text(pin)
+    if uv_installer:
+        (app / "scripts").mkdir()
+        (app / "scripts" / "install-uv.sh").write_text("")  # run by the bash stub, never really
     if venv_cfg is not None:
         (app / ".venv" / "pyvenv.cfg").write_text(venv_cfg)
     calls = tmp_path / "calls"
     calls.write_text("")
     text = DEPLOY_API.read_text()
-    helpers = text[text.index("SVC_ENV=("):text.index("pin_python() {")] + _pin_python(text)
+    helpers = text[text.index("SVC_ENV=("):text.index("pin_python() {")] + _pin_python(text) + _function(text, "python_patch")
+    (tmp_path / "offered.json").write_text(_offered(PY_WANT))
     block = text.split('step "Installing Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
         'RED=""; NC=""; ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; [[ "$1" != is-active ]]; }}\n'
         f'sudo() {{ echo "sudo $*" >> "{calls}"; [[ -z {shlex.quote(fail_on)} || "$*" != *{shlex.quote(fail_on)}* ]] || return 1; '
         'shift 2; if [[ "$1" == env ]]; then shift; '
-        'while [[ "$1" == *=* ]]; do shift; done; fi; case "$1" in sed|timeout) "$@" ;; esac; }\n'
-        f'APP_DIR="{app}"; SVC_USER=lumiverb; UV_BIN=/usr/local/bin/uv; WITH_WORKER=true\n' + helpers
+        f'while [[ "$1" == *=* ]]; do shift; done; fi; {_UNTIMED}'
+        f'case "$1" in sed|timeout) "$@" ;; {_LIST_OFFERED.format(tmp_path)} esac; }}\n'
+        f'bash() {{ echo "bash $*" >> "{calls}"; }}\n'  # install-uv.sh, noted
+        f'APP_DIR="{app}"; SVC_USER=lumiverb; UV_BIN=/usr/local/bin/uv; WITH_WORKER=true; BRANCH=v0.1.170\n' + helpers
         + block.replace("/etc/systemd/system/", f"{unit_dir}/")  # never this machine's own units
     )
     out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
@@ -2455,20 +2492,23 @@ def _deploy_python(tmp_path: Path, venv_cfg: str | None, pin: str = "3.12\n", ok
 ALL_UNITS = ("lumiverb-scheduler", "lumiverb-plugins", "lumiverb-api")
 
 
-@pytest.mark.parametrize("cfg", [None, VENV_CFG.format("3.12.11")], ids=["new-install", "same-python"])
+@pytest.mark.parametrize("cfg", [None, VENV_CFG.format(PY_WANT)], ids=["new-install", "same-python"])
 def test_an_install_builds_on_the_pin_and_stops_nothing(tmp_path, cfg):
     calls, out, _ = _deploy_python(tmp_path, cfg, units=ALL_UNITS if cfg else ())
     assert not [c for c in calls if c.startswith("systemctl")] and "Python changes" not in out
+    svc = "sudo -u lumiverb env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null "
     assert [c for c in calls if "/usr/local/bin/uv" in c] == [
-        f"sudo -u lumiverb env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null {VENV_SYNC} "
-        "--extra cli --extra embeddings --extra face_recognition --extra workers"]
+        svc + LIST_UV,
+        f"{svc}{VENV_SYNC} --extra cli --extra embeddings --extra face_recognition --extra workers"]
+    assert calls.index(f"bash {tmp_path / 'app'}/scripts/install-uv.sh") < calls.index(svc + LIST_UV)
 
 
-def test_an_install_rerun_over_another_python_stops_what_runs_from_the_venv_first(tmp_path):
+@pytest.mark.parametrize("had", ["3.14.4", "3.12.11"], ids=["another-3.N", "another-patch-release"])
+def test_an_install_rerun_over_another_python_stops_what_runs_from_the_venv_first(tmp_path, had):
     # Its uv sync replaces the venv in place: what runs from it stops first, and "Starting services" and "Starting the
     # scheduler" start them again (Gemini).
-    calls, out, _ = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), units=ALL_UNITS)
-    assert "warn: Python changes from 3.14 to 3.12" in out
+    calls, out, _ = _deploy_python(tmp_path, VENV_CFG.format(had), units=ALL_UNITS)
+    assert f"warn: Python changes from {had} to {PY_WANT}" in out
     sync = next(i for i, c in enumerate(calls) if VENV_SYNC in c)
     for unit in ALL_UNITS:
         assert calls.index(f"systemctl stop {unit}") < sync, unit
@@ -2482,7 +2522,7 @@ def test_an_install_rerun_over_another_python_stops_what_runs_from_the_venv_firs
 def test_an_install_with_a_bad_pin_stops_before_uv(tmp_path, pin):
     calls, _, err = _deploy_python(tmp_path, VENV_CFG.format("3.14.4"), pin=pin, ok=False, units=ALL_UNITS)
     assert ".python-version should hold a Python version alone, like 3.12" in err
-    assert not [c for c in calls if c.startswith("systemctl") or "/usr/local/bin/uv" in c], calls
+    assert not [c for c in calls if c.startswith(("systemctl", "bash ")) or "/usr/local/bin/uv" in c], calls
 
 
 def test_an_install_rerun_that_fails_after_the_stop_says_lumiverb_isnt_running(tmp_path):
@@ -2492,7 +2532,7 @@ def test_an_install_rerun_that_fails_after_the_stop_says_lumiverb_isnt_running(t
     assert "Lumiverb isn't running: it was stopped to rebuild its environment" in err and "run this again" in err
 
 
-@pytest.mark.parametrize("cfg", [VENV_CFG.format("3.12.11"), None], ids=["same-python", "new-install"])
+@pytest.mark.parametrize("cfg", [VENV_CFG.format(PY_WANT), None], ids=["same-python", "new-install"])
 def test_an_install_that_fails_without_stopping_anything_doesnt_say_so(tmp_path, cfg):
     calls, _, err = _deploy_python(tmp_path, cfg, units=ALL_UNITS if cfg else (), fail_on="uv sync", ok=False)
     assert not [c for c in calls if c.startswith("systemctl")] and "isn't running" not in err
@@ -2793,3 +2833,391 @@ def test_an_update_gets_the_node_before_the_api_changes():
 def test_a_web_dry_run_says_which_node_without_reading_a_checkout(tmp_path):
     s = _web_settings(tmp_path)
     assert s["NODE"] == "the version main's src/ui/web/.node-version names, Lumiverb's own (scripts/install-node.sh)"
+
+
+# Lumiverb's own uv (scripts/install-uv.sh): the version scripts/uv-version names, the file checked against the sha256
+# scripts/uv-sha256.txt holds for it, and a uv of any other version replaced. It decides which patch release of
+# Python an install runs (python_patch), so every machine on one commit runs the same one.
+
+INSTALL_UV = REPO / "scripts" / "install-uv.sh"
+UV_PIN = (REPO / "scripts" / "uv-version").read_text().strip()
+UV_X86 = "uv-x86_64-unknown-linux-gnu"
+
+
+def _uv_download(tmp_path: Path, answers: str = f"uv {UV_PIN} (0123abcd 2026-12-16)", target: str = UV_X86,
+                 folder: str | None = None, name: str | None = None) -> Path:
+    """A stand-in for uv's release file (in tmp_path/dist/PIN): a uv and a uvx that say their version."""
+    top = tmp_path / "unpack" / (folder or target)
+    _exe(top / "uv", f'[ "$1" = --version ] && echo "{answers}"\n')
+    _exe(top / "uvx", f'[ "$1" = --version ] && echo "{answers.replace("uv", "uvx", 1)}"\n')
+    for path in (top / "uv", top / "uvx"):
+        path.chmod(0o777)
+    download = tmp_path / "dist" / UV_PIN / (name or f"{target}.tar.gz")
+    download.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-czf", str(download), "-C", str(top.parent), top.name], check=True)
+    shutil.rmtree(top.parent)
+    return download
+
+
+def _uv_checkout(tmp_path: Path, pin: str | None = UV_PIN + "\n", sums: str | None = None, **download) -> Path:
+    """A checkout with install-uv.sh, a pin and the sha256 of _uv_download's file; returns the folder uv goes in."""
+    app = tmp_path / "app"
+    (app / "scripts").mkdir(parents=True)
+    shutil.copy(INSTALL_UV, app / "scripts" / "install-uv.sh")
+    if pin is not None:
+        (app / "scripts" / "uv-version").write_text(pin)
+    file = _uv_download(tmp_path, **download)
+    if sums is None:
+        sums = (f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {UV_PIN}/{UV_X86}.tar.gz\n"
+                f"{'b' * 64}  {UV_PIN}/uv-aarch64-unknown-linux-gnu.tar.gz\n")
+    (app / "scripts" / "uv-sha256.txt").write_text(sums)
+    _fake_bin(tmp_path, "id", '[ "$1" = "-u" ] && echo "${FAKE_UID}" || /usr/bin/id "$@"\n')
+    _fake_bin(tmp_path, "uname", '[ "$1" = "-m" ] && echo "${FAKE_ARCH}" || /usr/bin/uname "$@"\n')
+    # The service user can't run the file FAKE_SVC_CANT_RUN names (one only root may run).
+    _fake_bin(tmp_path, "sudo", f'echo "$PWD | $*" >> "{tmp_path}/sudo-calls"\n'
+                                '[ -n "${FAKE_SVC_CANT_RUN:-}" ] && [ "${@: -2:1}" = "$FAKE_SVC_CANT_RUN" ] && exit 126\n'
+                                '[ "$1" = "-u" ] && shift 2\nexec "$@"\n')
+    # GitHub: the file the URL's last two parts (version/file) name, from tmp_path/dist; a 404 for any other.
+    _fake_bin(tmp_path, "curl", f'echo "curl $*" >> "{tmp_path}/calls"\n'
+                                'while [ $# -gt 1 ]; do [ "$1" = -o ] && out="$2"; shift; done\n'
+                                'file="${1#https://github.com/astral-sh/uv/releases/download/}"\n'
+                                f'[ "$file" != "$1" ] && [ -f "{tmp_path}/dist/$file" ] || exit 22\n'
+                                f'cp "{tmp_path}/dist/$file" "$out"\n')
+    return tmp_path / "local-bin"
+
+
+def _install_uv(tmp_path: Path, *args: str, arch: str = "x86_64", uid: str = "0",
+                umask: str | None = None, svc_cant_run: str = "") -> subprocess.CompletedProcess:
+    script = str(tmp_path / "app" / "scripts" / "install-uv.sh")
+    command = ["bash", script, *args] if umask is None else \
+        ["bash", "-c", f'umask {umask}; exec bash "$0" "$@"', script, *args]
+    return subprocess.run(command, capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_ARCH": arch,
+                               "FAKE_UID": uid, "LUMIVERB_UV_DIR": str(tmp_path / "local-bin"),
+                               "LUMIVERB_UV_LOCK": str(tmp_path / "lib" / "uv.lock"),
+                               "FAKE_SVC_CANT_RUN": svc_cant_run})
+
+
+def _says(path: Path) -> str:
+    return subprocess.run([str(path), "--version"], capture_output=True, text=True).stdout
+
+
+def test_the_pinned_uv_is_downloaded_checked_and_installed(tmp_path):
+    bin_ = _uv_checkout(tmp_path)
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"uv {UV_PIN} installed ({bin_}/uv), Lumiverb's own\n" in out.stdout and "in place of" not in out.stdout
+    (call,) = _downloads(tmp_path)
+    assert call.endswith(f" https://github.com/astral-sh/uv/releases/download/{UV_PIN}/{UV_X86}.tar.gz")
+    for flag in ("--fail", "--proto =https", "--proto-redir =https", "--location", "--max-redirs 5", "--tlsv1.2",
+                 "--connect-timeout 30", "--max-time 900", "--retry-max-time 900"):
+        assert f" {flag} " in call, flag
+    assert _says(bin_ / "uv").startswith(f"uv {UV_PIN} ") and _says(bin_ / "uvx").startswith(f"uvx {UV_PIN} ")
+    assert {oct(p.stat().st_mode & 0o777) for p in bin_.iterdir()} == {"0o755"}, "only root may change what it runs"
+    assert sorted(p.name for p in bin_.iterdir()) == ["uv", "uvx"]  # nothing half there, nothing left
+
+
+def test_what_installing_uv_reads_it_reads_as_the_service_user(tmp_path):
+    _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    calls = (tmp_path / "sudo-calls").read_text().splitlines()
+    app = tmp_path / "app"
+    svc = " | -u lumiverb env GIT_CONFIG_GLOBAL=/dev/null npm_config_userconfig=/dev/null UV_NO_CONFIG=1 "
+    assert [call.split(svc)[1] for call in calls if " head -c " in call] == [
+        f"timeout 10 head -c 64 -- {app}/scripts/uv-version", f"timeout 10 head -c 4096 -- {app}/scripts/uv-sha256.txt"]
+    # And each uv it asks the version of runs as the service user too (who runs it), from /.
+    runs = [call for call in calls if " head -c " not in call]
+    assert runs and all(call.startswith("/" + svc) and call.endswith(" --version") for call in runs), runs
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="only root can give a file to another user")
+def test_a_pinned_uv_that_isnt_roots_is_installed_again(tmp_path):
+    # In a /usr/local/bin a group may write to, one of the group's own could answer "uv PIN" (Claude).
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    os.chown(bin_ / "uv", 4321, -1)
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"uv {UV_PIN} installed ({bin_}/uv), Lumiverb's own\n" in out.stdout and len(_downloads(tmp_path)) == 2
+    assert (bin_ / "uv").stat().st_uid == 0
+
+
+def test_a_uv_that_hangs_is_asked_with_a_time_limit():
+    # Every run of a uv to ask its version: one that hangs would hold the lock, and the update (Gemini).
+    text = INSTALL_UV.read_text()
+    assert text.count(" --version") == 2 and text.count('as_svc timeout 30 "') == 2
+
+
+def test_a_uv_download_whose_folder_is_a_link_installs_nothing(tmp_path):
+    # Only if its sha256 were already someone else's: the folder is checked as its files are.
+    bin_ = _uv_checkout(tmp_path)
+    _old_uv(bin_)
+    top = tmp_path / "unpack"
+    _exe(top / "real" / "uv", f'echo "uv {UV_PIN}"\n')
+    _exe(top / "real" / "uvx", f'echo "uvx {UV_PIN}"\n')
+    (top / UV_X86).symlink_to("real")
+    download = tmp_path / "dist" / UV_PIN / f"{UV_X86}.tar.gz"
+    subprocess.run(["tar", "-czf", str(download), "-C", str(top), UV_X86, "real"], check=True)
+    sums = (tmp_path / "app" / "scripts" / "uv-sha256.txt")
+    sums.write_text(f"{hashlib.sha256(download.read_bytes()).hexdigest()}  {UV_PIN}/{UV_X86}.tar.gz\n")
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86} folder: nothing was installed" in out.stderr
+    _kept(bin_)
+
+
+@pytest.mark.parametrize("uv", ["link", "missing"])
+def test_a_uv_download_whose_uv_isnt_a_file_of_its_own_installs_nothing(tmp_path, uv):
+    bin_ = _uv_checkout(tmp_path)
+    _old_uv(bin_)
+    top = tmp_path / "unpack"
+    _exe(top / UV_X86 / "uvx", f'echo "uvx {UV_PIN}"\n')
+    if uv == "link":
+        (top / UV_X86 / "uv").symlink_to("uvx")
+    download = tmp_path / "dist" / UV_PIN / f"{UV_X86}.tar.gz"
+    subprocess.run(["tar", "-czf", str(download), "-C", str(top), UV_X86], check=True)
+    (tmp_path / "app" / "scripts" / "uv-sha256.txt").write_text(
+        f"{hashlib.sha256(download.read_bytes()).hexdigest()}  {UV_PIN}/{UV_X86}.tar.gz\n")
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86}/uv: nothing was installed" in out.stderr
+    _kept(bin_)
+
+
+@pytest.mark.parametrize("uvx", ["missing", "link"])
+def test_a_pinned_uv_without_its_own_uvx_is_installed_again(tmp_path, uvx):
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    (bin_ / "uvx").unlink()
+    if uvx == "link":
+        (bin_ / "uvx").symlink_to(bin_ / "uv")
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0 and len(_downloads(tmp_path)) == 2, out.stdout + out.stderr
+    assert (bin_ / "uvx").is_file() and not (bin_ / "uvx").is_symlink()
+
+
+def test_a_pinned_uv_the_service_user_cant_run_is_installed_again(tmp_path):
+    # One only root may run (a 0700 one) passes as root's, then python_patch stops the update on it (Gemini).
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    out = _install_uv(tmp_path, svc_cant_run=str(bin_ / "uv"))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"uv {UV_PIN} installed ({bin_}/uv), Lumiverb's own\n" in out.stdout and len(_downloads(tmp_path)) == 2
+
+
+def test_a_uv_thats_there_isnt_downloaded_again(tmp_path):
+    bin_ = _uv_checkout(tmp_path)
+    assert _install_uv(tmp_path).returncode == 0
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0 and f"uv {UV_PIN} ({bin_}/uv)\n" in out.stdout
+    assert len(_downloads(tmp_path)) == 1
+
+
+@pytest.mark.parametrize(("there", "was"), [
+    ('echo "uv 0.7.12"', "0.7.12"),  # what every install had until now
+    (f'echo "uv {UV_PIN}0 (x)"', f"{UV_PIN}0"),  # another version that starts the same
+    ("exit 1", ""), ("", ""), (f'echo "uv {UV_PIN}"; exit 1', ""),  # one that fails, or says nothing
+    (None, "")])  # a link, even to the pinned version: root runs only a file of its own
+def test_a_uv_of_another_version_is_replaced(tmp_path, there, was):
+    bin_ = _uv_checkout(tmp_path)
+    if there is None:
+        _exe(tmp_path / "elsewhere" / "uv", f'echo "uv {UV_PIN}"\n')
+        bin_.mkdir()
+        (bin_ / "uv").symlink_to(tmp_path / "elsewhere" / "uv")
+    else:
+        _exe(bin_ / "uv", there + "\n")
+        _exe(bin_ / "uvx", 'echo "uvx 0.7.12"\n')
+    out = _install_uv(tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.rstrip().endswith(f"Lumiverb's own, in place of {was}" if was else "Lumiverb's own")
+    assert not (bin_ / "uv").is_symlink() and _says(bin_ / "uv").startswith(f"uv {UV_PIN} ")
+    assert _says(bin_ / "uvx").startswith(f"uvx {UV_PIN} ")
+
+
+def _kept(bin_: Path) -> None:
+    """The uv that was there before is still there, and nothing beside it."""
+    assert _says(bin_ / "uv") == "uv 0.7.12\n" and sorted(p.name for p in bin_.iterdir()) == ["uv", "uvx"]
+
+
+def _old_uv(bin_: Path) -> None:
+    _exe(bin_ / "uv", 'echo "uv 0.7.12"\n')
+    _exe(bin_ / "uvx", 'echo "uvx 0.7.12"\n')
+
+
+def test_a_uv_download_that_isnt_the_pinned_one_installs_nothing(tmp_path):
+    bin_ = _uv_checkout(tmp_path, sums=f"{'a' * 64}  {UV_PIN}/{UV_X86}.tar.gz\n")
+    _old_uv(bin_)
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0
+    assert f"{UV_X86}.tar.gz isn't the one scripts/uv-sha256.txt names for {UV_PIN}: nothing was installed" in out.stderr
+    _kept(bin_)
+
+
+def test_a_uv_that_doesnt_run_here_installs_nothing(tmp_path):
+    # As one built for a newer glibc would: its sha256 is right, but it doesn't answer as the pinned version.
+    said = "uv: /lib/x86_64-linux-gnu/libc.so.6: version GLIBC_2.39 not found (required by uv)"
+    bin_ = _uv_checkout(tmp_path, answers=said)
+    _old_uv(bin_)
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and f"uv {UV_PIN} doesn't run here: {said}" in out.stderr
+    _kept(bin_)
+
+
+@pytest.mark.parametrize("folder", ["uv", "uv-aarch64-unknown-linux-gnu"])
+def test_a_uv_download_without_its_folder_installs_nothing(tmp_path, folder):
+    bin_ = _uv_checkout(tmp_path, folder=folder)
+    _old_uv(bin_)
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and f"{UV_X86}.tar.gz held no {UV_X86} folder: nothing was installed" in out.stderr
+    _kept(bin_)
+
+
+def test_root_with_a_tight_umask_still_installs_a_uv_everyone_can_run(tmp_path):
+    # The service user runs it: one only root could run would stop every uv sync.
+    bin_ = _uv_checkout(tmp_path)
+    out = _install_uv(tmp_path, umask="077")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert {oct(p.stat().st_mode & 0o777) for p in [bin_, *bin_.iterdir()]} == {"0o755"}
+
+
+def test_a_killed_runs_leftovers_go_and_an_existing_folder_keeps_its_mode(tmp_path):
+    bin_ = _uv_checkout(tmp_path)
+    bin_.mkdir(mode=0o775)
+    bin_.chmod(0o775)  # as /usr/local/bin is on some machines (group staff)
+    for left in (".uv.new", ".uvx.new"):
+        (bin_ / left).write_text("half")
+    assert _install_uv(tmp_path).returncode == 0
+    assert sorted(p.name for p in bin_.iterdir()) == ["uv", "uvx"] and oct(bin_.stat().st_mode & 0o777) == "0o775"
+
+
+UV_BAD_PINS = {"no patch": "0.13\n", "leading zero": "0.013.17\n", "v": "v0.13.17\n", "two lines": "0.13.17\nrm -rf /\n",
+               "trailing junk": "0.13.17 x\n", "too long": "1.1." + "1" * 70, "path": "/usr/bin/uv\n", "empty": "",
+               "missing": None}
+
+
+@pytest.mark.parametrize("pin", UV_BAD_PINS.values(), ids=UV_BAD_PINS.keys())
+def test_a_bad_uv_pin_stops_before_any_download(tmp_path, pin):
+    bin_ = _uv_checkout(tmp_path, pin=pin)
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0 and "scripts/uv-version should hold a uv version alone, like 0.13.17" in out.stderr
+    assert "rm -rf" not in out.stdout + out.stderr
+    assert _downloads(tmp_path) == [] and not bin_.exists()
+
+
+def test_a_uv_pin_without_a_sha256_stops_before_any_download(tmp_path):
+    # Moving the pin by hand, without scripts/uv_pin.py bump: the old version's sums don't name the new one's files.
+    bin_ = _uv_checkout(tmp_path, pin="0.14.0\n")
+    out = _install_uv(tmp_path)
+    assert out.returncode != 0
+    assert f"has no sha256 for 0.14.0/{UV_X86}.tar.gz: the pin is moved with scripts/uv_pin.py bump" in out.stderr
+    assert _downloads(tmp_path) == [] and not bin_.exists()
+
+
+def test_an_arm_machine_gets_the_arm_uv_and_others_none(tmp_path):
+    _uv_checkout(tmp_path)
+    x86 = tmp_path / "dist" / UV_PIN / f"{UV_X86}.tar.gz"
+    shutil.copy(x86, x86.with_name("uv-aarch64-unknown-linux-gnu.tar.gz"))
+    out = _install_uv(tmp_path, arch="aarch64")
+    # The x86 file under the arm name: x86's sum would pass it, so it was held to the arm line.
+    assert out.returncode != 0
+    assert f"uv-aarch64-unknown-linux-gnu.tar.gz isn't the one scripts/uv-sha256.txt names for {UV_PIN}" in out.stderr
+    assert [c.rsplit(" ", 1)[1] for c in _downloads(tmp_path)] == [
+        f"https://github.com/astral-sh/uv/releases/download/{UV_PIN}/uv-aarch64-unknown-linux-gnu.tar.gz"]
+    out = _install_uv(tmp_path, arch="armv7l")
+    assert out.returncode != 0 and "for x86_64 and aarch64 machines; this one is armv7l" in out.stderr
+    assert len(_downloads(tmp_path)) == 1
+
+
+def test_installing_uv_needs_root_and_takes_no_options(tmp_path):
+    bin_ = _uv_checkout(tmp_path)
+    out = _install_uv(tmp_path, uid="1000")
+    assert out.returncode != 0 and "Run as root" in out.stderr
+    out = _install_uv(tmp_path, "--force")
+    assert out.returncode != 0 and "Not an option: --force (install-uv.sh takes none)" in out.stderr
+    assert _downloads(tmp_path) == [] and not bin_.exists()
+
+
+def test_no_install_gets_uv_any_other_way():
+    # Only install-uv.sh downloads one, and nothing installs uv's own Python links in ~/.local/bin.
+    for path in [*SCRIPTS.values(), INSTALL_UV]:
+        text = path.read_text().replace("\\\n", " ")
+        assert "astral.sh/uv/install" not in text and "UV_VERSION" not in text, path.name
+        assert ("releases/download" in text) == (path == INSTALL_UV), path.name
+        for command in text.splitlines():
+            assert not re.search(r"\b(pip|pipx|snap|brew)\b.*\binstall\b.*\buv\b", command), command
+
+
+def test_an_api_dry_run_says_which_uv_without_reading_a_checkout(tmp_path):
+    s = _settings(tmp_path, "--app-host", "http://192.168.86.166")
+    assert s["UV"] == "the version main's scripts/uv-version names, Lumiverb's own (scripts/install-uv.sh)"
+
+
+def test_lumiverbs_uv_offers_no_python_its_pin_doesnt_name(tmp_path):
+    # uv offers nothing for 3.12, or only what isn't Lumiverb's (PyPy, a debug or free-threaded build): it stops
+    # before anything stops or changes, and says what to move.
+    # 3.12.016: only what a version is made of goes on to uv. One that doesn't say which build it is isn't taken.
+    unnamed = json.dumps([{"implementation": "cpython", "version": "3.12.16"}])
+    for offered in ("[]", _offered(), _offered("3.13.9"), _offered("3.12.016"), unnamed, "not json"):
+        calls, _, err = _update_python(tmp_path, VENV_CFG.format("3.12.11"), offered=offered, ok=False)
+        assert "Lumiverb's uv offers no CPython 3.12: .python-version or scripts/uv-version needs moving" in err
+        assert not [c for c in calls if c.startswith("systemctl stop") or c in _uv_calls(calls)], calls
+
+
+def test_a_venv_with_its_version_twice_isnt_rebuilt(tmp_path):
+    # The first version_info line only: two would read as a Python of two lines, never the one wanted (Gemini).
+    calls, out, _ = _update_python(tmp_path, VENV_CFG.format(PY_WANT) + f"version_info = {PY_WANT}\n")
+    assert "Python changes" not in out and not [c for c in calls if c.startswith("systemctl stop")]
+
+
+def test_uv_is_never_pointed_at_another_list_of_pythons():
+    # python_patch counts on the list built into Lumiverb's uv: uv takes another from UV_PYTHON_DOWNLOADS_JSON_URL
+    # (or a mirror), which sudo leaves out of root's and UV_NO_CONFIG out of a config file. Nothing here sets one
+    # (Claude).
+    for script in (DEPLOY_API, UPDATE_API, INSTALL_UV):
+        text = script.read_text()
+        assert "UV_PYTHON_DOWNLOADS" not in text and "UV_PYTHON_INSTALL_MIRROR" not in text, script.name
+        # A sudo keeping all of root's environment (only named variables, as for UV_BIN, Lumiverb's own).
+        assert not re.search(r"--preserve-env(?!=)", text) and "sudo -E" not in text, script.name
+
+
+def test_the_newest_patch_release_offered_is_the_one(tmp_path):
+    # In any order, by number: 3.12.9 isn't newer than 3.12.16.
+    calls, out, _ = _update_python(tmp_path, VENV_CFG.format("3.12.11"), offered=_offered("3.12.9", "3.12.16", "3.12.2"))
+    assert "Python changes from 3.12.11 to 3.12.16" in out and VENV_SYNC in " ".join(calls)
+
+
+def test_a_version_bash_wouldnt_take_is_passed_over_not_taken(tmp_path):
+    # 3.12.016 reads as 16 and would rank first, then stop the update in bash's check: it's skipped where it's read.
+    _, out, _ = _update_python(tmp_path, VENV_CFG.format("3.12.11"), offered=_offered("3.12.15", "3.12.016"))
+    assert "Python changes from 3.12.11 to 3.12.15" in out
+
+
+def test_a_uv_that_cant_list_its_pythons_stops_the_update_before_anything_changes(tmp_path):
+    calls, _, err = _update_python(tmp_path, VENV_CFG.format("3.12.11"), fail_on="python list", ok=False)
+    assert "uv couldn't list the Python 3.12 downloads it offers" in err
+    assert not [c for c in calls if c.startswith("systemctl stop") or c in _uv_calls(calls)], calls
+
+
+def test_an_install_on_a_branch_from_before_lumiverbs_uv_says_so(tmp_path):
+    # deploy-api.sh --branch with an older tag: its checkout has no install-uv.sh (Gemini).
+    calls, _, err = _deploy_python(tmp_path, None, ok=False, uv_installer=False)
+    assert "v0.1.170 is older than Lumiverb's own uv (scripts/install-uv.sh): install it with that branch's own " \
+        "deploy-api.sh" in err
+    assert not [c for c in calls if c.startswith("bash ") or "/usr/local/bin/uv" in c], calls
+
+
+def test_one_install_of_uv_at_a_time(tmp_path):
+    # One run by hand during an update's: the second waits for the first, then finds its uv (Claude, Gemini).
+    import fcntl
+    import time
+    bin_ = _uv_checkout(tmp_path)
+    (tmp_path / "lib").mkdir()
+    with open(tmp_path / "lib" / "uv.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        script = str(tmp_path / "app" / "scripts" / "install-uv.sh")
+        env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_ARCH": "x86_64", "FAKE_UID": "0",
+               "LUMIVERB_UV_DIR": str(bin_), "LUMIVERB_UV_LOCK": str(tmp_path / "lib" / "uv.lock")}
+        waiting = subprocess.Popen(["bash", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        time.sleep(1.5)
+        assert waiting.poll() is None and _downloads(tmp_path) == [], "it waits, downloading nothing"
+    out, err = waiting.communicate(timeout=60)
+    assert waiting.returncode == 0, out + err
+    assert f"uv {UV_PIN} installed" in out and len(_downloads(tmp_path)) == 1
