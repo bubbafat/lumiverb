@@ -16,6 +16,7 @@ import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { useCanEditClips, useRole } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { shortDate } from "../lib/format";
+import { usePageTitle } from "../lib/pageTitle";
 
 type Kind = "all" | "by_hand" | "missing";
 const KINDS: { value: Kind; label: string }[] = [
@@ -27,6 +28,7 @@ const KINDS: { value: Kind; label: string }[] = [
 /** Clips out of sight, kept forever: archived by a person, or their file went
  * missing (those come back by themselves when the file does). */
 export default function ArchivePage() {
+  usePageTitle("Archive");
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const libraryId = params.get("library") ?? undefined;

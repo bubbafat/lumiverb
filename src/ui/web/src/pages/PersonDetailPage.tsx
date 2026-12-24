@@ -11,6 +11,7 @@ import { clipCount } from "../components/ProjectUsageList";
 import { clipOfFace, isVideoFace, momentLabel, personClips, type PersonClip } from "../lib/faceMoments";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
+import { usePageTitle } from "../lib/pageTitle";
 
 /** One of the person's clips: a photo, or a video with the moments they're seen at (each opens it there). */
 function ClipThumbnail({ clip, onOpen }: { clip: PersonClip; onOpen: (atMs?: number) => void }) {
@@ -198,6 +199,8 @@ export default function PersonDetailPage() {
   // Read while drawing, not only in the lightbox's onNavigate: the page then draws again when it changes, so
   // onNavigate sees it as it is.
   const facesFetching = facesQuery.isFetching;
+
+  usePageTitle(person?.display_name);
 
   if (personQuery.isLoading) {
     return (

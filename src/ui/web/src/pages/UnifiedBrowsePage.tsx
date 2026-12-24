@@ -19,7 +19,7 @@ import { useClipActions } from "../lib/useClipActions";
 import { useRatings, type RatingUpdate } from "../lib/useRatings";
 import { useRevisionRefresh } from "../lib/useRevisionRefresh";
 import { Lightbox } from "../components/Lightbox";
-import { FilterBar } from "../components/FilterBar";
+import { FilterBar, type SearchWrite } from "../components/FilterBar";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { SaveSearchAsProjectModal } from "../components/SaveSearchAsProjectModal";
 import { SaveSearchModal } from "../components/SaveSearchModal";
@@ -35,6 +35,7 @@ import { NewClipsPill } from "../components/NewClipsPill";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import type { VirtualRowKind } from "../lib/virtualRows";
 import { buildSavedQuery, composeDate, composeNear } from "../lib/queryFilter";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PAGE_SIZE = 100;
 const ROW_GAP = 4;
@@ -198,7 +199,7 @@ export default function UnifiedBrowsePage() {
   setSearchParamsRef.current = setSearchParams;
 
   const handleSetFilter = useCallback(
-    (type: string, value: string | null) => {
+    (type: string, value: string | null, how?: SearchWrite) => {
       setSearchParamsRef.current((prev) => {
         const next = new URLSearchParams(prev);
         const existing = next.getAll("f");
@@ -212,7 +213,7 @@ export default function UnifiedBrowsePage() {
           next.append("f", `${type}:${value}`);
         }
         return next;
-      });
+      }, how);
     },
     [],
   );
@@ -496,6 +497,7 @@ export default function UnifiedBrowsePage() {
     if (browseFavorite) return "Favorites";
     return "All Photos";
   }, [browseFavorite]);
+  usePageTitle(pageTitle);
 
   const hasActiveFilters = filters.length > 0;
 

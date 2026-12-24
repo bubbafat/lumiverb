@@ -19,7 +19,7 @@ import { AssetCell } from "../components/AssetCell";
 import { ProjectPicker } from "../components/ProjectPicker";
 import { SetLocationModal } from "../components/SetLocationModal";
 import { Lightbox } from "../components/Lightbox";
-import { FilterBar } from "../components/FilterBar";
+import { FilterBar, type SearchWrite } from "../components/FilterBar";
 import { SaveSearchAsProjectModal } from "../components/SaveSearchAsProjectModal";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
@@ -45,6 +45,7 @@ import { useLocalStorage } from "../lib/useLocalStorage";
 import type { VirtualRowKind } from "../lib/virtualRows";
 import { mediaCount } from "../lib/format";
 import { cameFromQuery } from "../lib/cameFrom";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PAGE_SIZE = 100;
 const ROW_GAP = 4;
@@ -233,7 +234,7 @@ export default function BrowsePage() {
   setSearchParamsRef.current = setSearchParams;
 
   const handleSetFilter = useCallback(
-    (type: string, value: string | null) => {
+    (type: string, value: string | null, how?: SearchWrite) => {
       setSearchParamsRef.current((prev) => {
         const next = new URLSearchParams(prev);
         const existing = next.getAll("f");
@@ -247,7 +248,7 @@ export default function BrowsePage() {
           next.append("f", `${type}:${value}`);
         }
         return next;
-      });
+      }, how);
     },
     [],
   );
@@ -615,6 +616,8 @@ export default function BrowsePage() {
     },
     [lightboxAssets, lightboxFromBest, hasNextPage, isFetchingNextPage],
   );
+
+  usePageTitle(library?.name);
 
   if (!libraryId) {
     return (

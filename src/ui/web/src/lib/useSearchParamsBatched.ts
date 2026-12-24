@@ -6,7 +6,7 @@ import {
   type SetURLSearchParams,
 } from "react-router-dom";
 
-type Batch = { next: URLSearchParams; options: NavigateOptions; replace: boolean; from: string };
+type Batch = { next: URLSearchParams; options: NavigateOptions; replace: boolean; everyState: boolean; from: string };
 
 /**
  * useSearchParams, except that changes made one after another in one click
@@ -18,7 +18,9 @@ type Batch = { next: URLSearchParams; options: NavigateOptions; replace: boolean
  * is kept: setting Camera back to "Any" cleared the model and left the camera
  * on, and "Filter by this camera" kept only the lens. Here every change until
  * the click is over applies to the same copy, and the address is written once,
- * as one history entry: a replace only if every change asked for one.
+ * as one history entry: a replace only if every change asked for one, and with
+ * a history state only if every change gave one (typed search marks its own
+ * entries; a filter changed in the same click makes the entry not only its).
  *
  * A change after that write but before the page draws again starts from what
  * was written, not from the address the last render had. A click that also
@@ -50,19 +52,21 @@ export function useSearchParamsBatched(): [URLSearchParams, SetURLSearchParams] 
     const next = createSearchParams(typeof nextInit === "function" ? nextInit(new URLSearchParams(base)) : nextInit);
     let batch = pending.current;
     if (batch === null) {
-      batch = { next, options: {}, replace: true, from: window.location.href };
+      batch = { next, options: {}, replace: true, everyState: true, from: window.location.href };
       pending.current = batch;
       queueMicrotask(() => {
         const done = pending.current;
         pending.current = null;
         if (!done || window.location.href !== done.from) return;
-        latest.current.setSearchParams(done.next, { ...done.options, replace: done.replace });
+        const { state, ...options } = done.options;
+        latest.current.setSearchParams(done.next, { ...options, ...(done.everyState ? { state } : {}), replace: done.replace });
         written.current = { params: done.next, href: window.location.href };
       });
     } else {
       batch.next = next;
     }
     if (!navigateOptions?.replace) batch.replace = false;
+    if (navigateOptions?.state === undefined || navigateOptions.state === null) batch.everyState = false;
     for (const [key, value] of Object.entries(navigateOptions ?? {})) {
       if (value !== undefined) (batch.options as Record<string, unknown>)[key] = value;
     }

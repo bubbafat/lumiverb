@@ -22,6 +22,7 @@ import { useFaceCrop } from "../api/useFaceCrop";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
+import { usePageTitle } from "../lib/pageTitle";
 
 const SORT_LABELS: Record<ClusterSort, string> = {
   size_desc: "Largest first",
@@ -471,6 +472,7 @@ function ClusterCard({
 }
 
 export default function PeoplePage() {
+  usePageTitle("People");
   const queryClient = useQueryClient();
   const [clustersExpanded, setClustersExpanded] = useState(true);
   const [minClusterSize, setMinClusterSize] = useState(2);

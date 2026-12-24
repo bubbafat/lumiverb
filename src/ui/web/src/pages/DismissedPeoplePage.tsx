@@ -10,6 +10,7 @@ import { Lightbox } from "../components/Lightbox";
 import { clipCount } from "../components/ProjectUsageList";
 import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
+import { usePageTitle } from "../lib/pageTitle";
 
 function DismissedPersonCard({
   person,
@@ -269,6 +270,7 @@ function InfiniteScrollSentinel({
 }
 
 export default function DismissedPeoplePage() {
+  usePageTitle("Dismissed people");
   const queryClient = useQueryClient();
 
   const dismissedQuery = useInfiniteQuery({

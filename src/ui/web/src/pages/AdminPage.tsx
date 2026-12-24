@@ -17,6 +17,7 @@ import { timeAgo } from "../lib/format";
 import { useSystemHealth } from "../lib/useSystemHealth";
 import { SETUP_QUERY_KEY } from "./WelcomePage";
 import { readByDevice, readerLine } from "../lib/readers";
+import { usePageTitle } from "../lib/pageTitle";
 
 const POLL_INTERVAL = 10_000;
 
@@ -107,6 +108,7 @@ function LibraryRow({ lib, reach: seen }: { lib: LibraryListItem; reach: Reach }
 }
 
 export default function AdminPage() {
+  usePageTitle("Admin");
   const health = useSystemHealth(POLL_INTERVAL);
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
   const { data: libraries, isLoading: libsLoading } = useQuery({

@@ -2,6 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, getServiceLog, type LogEntry, type ServiceLog } from "../api/client";
+import { usePageTitle } from "../lib/pageTitle";
 
 const PAGE = 200;
 const FOLLOW_EVERY_MS = 5_000;
@@ -46,6 +47,7 @@ function download(entries: LogEntry[]) {
 }
 
 export default function AdminLogsPage() {
+  usePageTitle("Logs", "Admin");
   const [part, setPart] = useState<string | null>(null);
   const [problems, setProblems] = useState(false);
   const [typed, setTyped] = useState("");

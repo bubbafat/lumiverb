@@ -82,26 +82,39 @@ describe("FilterBar for a public page's visitor", () => {
 });
 
 describe("FilterBar's search box", () => {
-  it("has one clear button, its own, which clears the search", () => {
-    const onSetFilter = vi.fn();
+  function renderSearch(filters: { type: string; value: string }[], onSetFilter: () => void) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <FilterBar filters={[]} sort="taken_at" dir="desc" onSetFilter={onSetFilter} onSetSort={() => {}}
+          <FilterBar filters={filters} sort="taken_at" dir="desc" onSetFilter={onSetFilter} onSetSort={() => {}}
                      onClearAll={() => {}} facets={facets} onSaveAsProject={() => {}} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const box = screen.getAllByRole("searchbox")[0] as HTMLInputElement;
+    return screen.getAllByRole("searchbox")[0] as HTMLInputElement;
+  }
+
+  it("has one clear button, its own, which clears the search", () => {
+    const onSetFilter = vi.fn();
+    const box = renderSearch([{ type: "query", value: "doctor" }], onSetFilter);
     // Robert, Oct 29: a blue × beside ours. A search box gets the browser's own clear button: hidden.
     expect(box.className).toContain("[&::-webkit-search-cancel-button]:appearance-none");
-    fireEvent.change(box, { target: { value: "doctor" } });
+    expect(box.value).toBe("doctor");
     const clear = screen.getAllByRole("button", { name: "Clear search" });
     expect(clear).toHaveLength(1);
     fireEvent.click(clear[0]);
     expect(onSetFilter).toHaveBeenCalledWith("query", null);
     expect(box.value).toBe("");
+  });
+
+  it("clears what's typed without writing the address when it has no search", () => {
+    const onSetFilter = vi.fn();
+    const box = renderSearch([], onSetFilter);
+    fireEvent.change(box, { target: { value: "doc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(box.value).toBe("");
+    expect(onSetFilter).not.toHaveBeenCalled();
   });
 });
 

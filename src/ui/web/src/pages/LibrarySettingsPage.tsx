@@ -20,6 +20,7 @@ import LibraryVisitsSection from "./LibraryVisitsSection";
 import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { editsIt, roleOn } from "../lib/libraryRoles";
 import { useRole } from "../lib/useCanEdit";
+import { usePageTitle } from "../lib/pageTitle";
 
 /* ---------- pattern warning helper ---------- */
 
@@ -303,6 +304,7 @@ export default function LibrarySettingsPage() {
   });
 
   const library = libraries?.find((l) => l.library_id === libraryId);
+  usePageTitle("Library settings", library?.name);
   // Its path filters are its editors' and admins', to see and to change (require_editor): anyone else sees the
   // page without them, never their error (try.lumiverb.io, 10-21).
   const edits = editsIt(roleOn(library, useRole()));

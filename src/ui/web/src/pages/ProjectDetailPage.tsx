@@ -27,6 +27,7 @@ import { buildVirtualRows, buildFixedGridRows } from "../lib/virtualRows";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
+import { usePageTitle } from "../lib/pageTitle";
 
 /** What a failed change to the project says, as a failed save does (lib/saveFailure in PR 478): the server's
  * reason, what it answered when it gave none (a proxy's page over HTTP/2), or that Lumiverb wasn't reached.
@@ -318,6 +319,8 @@ export default function ProjectDetailPage() {
   // Changed by its owner; one from before ownership, which nobody owns, by an account admin (the server's rule).
   const isOwner = project?.owner_user_id == null ? isAdmin : project?.ownership !== "shared";
   const wasPublic = project?.visibility === "public";
+
+  usePageTitle(project?.name);
 
   if (isProjectLoading) {
     return (
