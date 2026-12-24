@@ -43,7 +43,7 @@ ACCOUNT = {"artifact", "artifact_type", "default_id", "device_id", "filter_id", 
 # What spans libraries: a project's clips, a person's faces, a cluster's. Each route shows of it only
 # what the person can see, and one they can't see at all is a 404 (a cluster's, 409 cluster_changed, as
 # for one that isn't there): tests/test_library_sight.py.
-SPANNING = {"project_id", "person_id", "cluster_id"}
+SPANNING = {"project_id", "person_id", "cluster_id", "change_id"}
 # Body, form and query fields naming what spans libraries, checked so by their routes.
 SPANNING_FIELDS = {
     ("POST", "/v1/people/{person_id}/merge"), ("POST", "/v1/faces/clusters/{cluster_id}/name"),
@@ -377,11 +377,67 @@ def test_a_person_with_faces_in_a_library_they_dont_edit_is_an_account_admins_to
     _ok(env.client.patch(f"/v1/people/{only_a}", json={"display_name": "Ada"}, headers=people.key))
     assert name_of(only_a) == "Ada"
     _ok(env.client.post(f"/v1/people/{only_a}/merge", json={"source_person_id": also_a}, headers=people.key))
-    assert env.client.delete(f"/v1/people/{only_a}", headers=people.key).status_code == 204
+    assert env.client.delete(f"/v1/people/{only_a}", headers=people.key).status_code == 200
 
     # An account admin does it all.
     _ok(env.client.patch(f"/v1/people/{both}", json={"display_name": "Someone else"}, headers=env.admin))
     assert name_of(both) == "Someone else"
     _ok(env.client.post(f"/v1/people/{dismissed}/undismiss", json={"display_name": "Them"}, headers=env.admin))
-    assert env.client.delete(f"/v1/people/{both}", headers=env.admin).status_code == 204
+    assert env.client.delete(f"/v1/people/{both}", headers=env.admin).status_code == 200
     assert _named(env, [a1, a2, a3, b1]) == set()
+
+
+@pytest.mark.slow
+def test_what_was_done_to_people_is_undone_by_who_edits_every_library_it_touched(env, people):
+    """The list of changes says names: only those whose every face is in libraries they edit, the person who stayed's
+    too for a merge. One whose faces have all gone says nothing of where they were: an account admin's."""
+    from src.server.repository.people import PersonRepository
+
+    clip_a, clip_b = people.a["asset_id"], people.b["asset_id"]
+    faces = {name: [_new_face(env, clip) for _ in range(2)]
+             for name, clip in (("In A", clip_a), ("In B", clip_b), ("Kept in A", clip_a), ("Kept in B", clip_b),
+                                ("All gone", clip_a))}
+    with Session(env.db) as session:
+        repo = PersonRepository(session)
+        who = {name: repo.create(name, face_ids=ids).person_id for name, ids in faces.items()}
+        session.execute(text("DELETE FROM people_changes"))  # the naming: not what this is about
+        session.commit()
+
+    def shown(headers) -> set:
+        return {c["name"] for c in _ok(env.client.get("/v1/people/changes", headers=headers))["items"]}
+
+    def undo(change_id: str, headers):
+        return env.client.post(f"/v1/people/changes/{change_id}/undo", headers=headers)
+
+    in_a = _ok(env.client.post(f"/v1/people/{who['Kept in A']}/merge", json={"source_person_id": who["In A"]},
+                               headers=people.key))["change_id"]
+    in_b = _ok(env.client.post(f"/v1/people/{who['Kept in B']}/merge", json={"source_person_id": who["In B"]},
+                               headers=env.admin))["change_id"]
+    gone = _ok(env.client.delete(f"/v1/people/{who['All gone']}", headers=people.key))["change_id"]
+    assert shown(people.key) == {"In A", "All gone"} and shown(env.admin) == {"In A", "In B", "All gone"}
+    assert undo(in_b, people.key).status_code == 404
+    with env.db.begin() as conn:
+        conn.execute(text("DELETE FROM faces WHERE face_id = ANY(:f)"), {"f": faces["All gone"]})
+    assert shown(people.key) == {"In A"} and undo(gone, people.key).status_code == 404
+
+    # The person who stayed is then seen in B too: an account admin's to undo, as their merge would be.
+    later = _ok(env.client.post(f"/v1/people/{who['Kept in B']}/merge", json={"source_person_id": who["Kept in A"]},
+                                headers=env.admin))["change_id"]
+    refused = undo(in_a, people.key)
+    assert refused.status_code == 409 and "Kept in B" not in refused.text, "a name in a library they don't edit"
+    assert refused.json()["error"]["message"].startswith("Kept in A has since been merged or deleted")
+    assert undo(in_a, env.admin).json()["error"]["details"] == {"change_id": later}
+    _ok(undo(later, env.admin))
+    assert _ok(undo(in_a, people.key))["returned"] == 2
+    assert _named(env, faces["In A"]) == {(f, who["In A"]) for f in faces["In A"]}
+
+    # Naming a group in A can be undone though the machine has since guessed a face in B is them: that one is left.
+    mine, guess = _new_face(env, clip_a), _new_face(env, clip_b)
+    with Session(env.db) as session:
+        new = PersonRepository(session).create("New in A", face_ids=[mine]).person_id
+        with_two = [mine, _new_face(env, clip_a)]
+        PersonRepository(session).assign_to(new, with_two[1:])
+        PersonRepository(session).assign_face(guess, new, confidence=0.7)
+        change = session.execute(text("SELECT change_id FROM people_changes WHERE into_id = :p"), {"p": new}).scalar_one()
+    _ok(undo(change, people.key))
+    assert _named(env, [*with_two, guess]) == {(mine, new), (guess, new)}

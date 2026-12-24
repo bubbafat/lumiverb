@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from src.server.api.dependencies import get_tenant_session, require_editor
+from src.server.api.dependencies import get_current_user_id, get_tenant_session, require_editor
 from src.server.api.errors import ApiError, ConflictError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS
@@ -37,6 +37,40 @@ class PersonItem(BaseModel):
 class PersonListResponse(BaseModel):
     items: list[PersonItem]
     next_cursor: str | None = None
+
+
+class ChangedPersonItem(PersonItem):
+    # The change that was made, to undo it by (POST /v1/people/changes/{change_id}/undo).
+    change_id: str | None = None
+
+
+class ChangeResult(BaseModel):
+    change_id: str | None = None
+
+
+class PeopleChangeItem(BaseModel):
+    """Something done to people that can be undone."""
+    change_id: str
+    action: Literal["merge", "delete", "assign", "name", "dismiss"]
+    # Who went (merge, delete); dismissed: a dismissed group, which had no name.
+    person_id: str | None = None
+    name: str | None = None
+    dismissed: bool = False
+    # Who the faces went to (every action but delete), as they were called.
+    into_person_id: str | None = None
+    into_name: str | None = None
+    faces: int
+    made_at: datetime
+
+
+class PeopleChangesResponse(BaseModel):
+    items: list[PeopleChangeItem]
+    next_cursor: str | None = None
+
+
+class UndoneResult(PeopleChangeItem):
+    returned: int  # faces back as they were
+    stayed: int  # faces left as someone has set them since
 
 
 class PersonCreateRequest(BaseModel):
@@ -105,7 +139,7 @@ def _people(request: Request, session: Session):
     library they can see, and only those faces."""
     from src.server.repository.people import PersonRepository
 
-    return PersonRepository(session, within=seen(request, session))
+    return PersonRepository(session, within=seen(request, session), by=get_current_user_id(request))
 
 
 def _person_or_404(repo, person_id: str | None, detail: str = "Person not found"):
@@ -311,6 +345,62 @@ def undismiss_person(
     return _person_item(repo, person, repo.get_face_count(person_id))
 
 
+# ---------- Undoing (people_changes.py) ----------
+
+
+def _change_item(change) -> dict:
+    return {"change_id": change.change_id, "action": change.action, "person_id": change.person_id,
+            "name": None if change.person_dismissed else change.person_name, "dismissed": change.person_dismissed,
+            "into_person_id": change.into_id, "into_name": change.into_name, "faces": change.faces,
+            "made_at": change.made_at}
+
+
+@router.get("/changes", response_model=PeopleChangesResponse, dependencies=[Depends(require_editor)])
+def list_people_changes(
+    request: Request,
+    session: Annotated[Session, Depends(get_tenant_session)],
+    after: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+) -> PeopleChangesResponse:
+    """What was done to people and can be undone, the latest first: merging,
+    deleting, and naming, adding to someone or dismissing a group. An account
+    admin's: all of it, whoever did it; anyone else's: what's all in
+    libraries they edit. Kept as long as the trash."""
+    from src.server.repository.people_changes import PeopleChangeRepository
+
+    changes = PeopleChangeRepository(session, edited(request, session)).undoable(after=after, limit=limit)
+    return PeopleChangesResponse(items=[PeopleChangeItem(**_change_item(c)) for c in changes],
+                                 next_cursor=changes[-1].change_id if len(changes) == limit else None)
+
+
+@router.post("/changes/{change_id}/undo", response_model=UndoneResult, dependencies=[Depends(require_editor)])
+def undo_people_change(
+    change_id: str,
+    request: Request,
+    session: Annotated[Session, Depends(get_tenant_session)],
+) -> UndoneResult:
+    """Undo a change: each face goes back as it was, but for those someone has
+    named, or taken a name off, since. 404 unless it's one the list shows
+    them; 409 already_undone, or undo_later_first while the person the faces
+    went to has since been merged or deleted (details.change_id: that change,
+    when they can undo it)."""
+    from src.server.repository.people_changes import AlreadyUndoneError, LaterChangeError, PeopleChangeRepository
+
+    try:
+        undone = PeopleChangeRepository(session, edited(request, session)).undo(change_id)
+    except AlreadyUndoneError:
+        raise ConflictError("already_undone", "This was undone already.") from None
+    except LaterChangeError as e:
+        if e.later is None:
+            raise ConflictError("undo_later_first", f"{e.change.into_name} has since been merged or deleted, with "
+                                "faces in libraries you don't edit: ask an account admin to undo that first.") from None
+        raise ConflictError("undo_later_first", f"Undo the later change first: {e.later}.",
+                            {"change_id": e.later.change_id}) from None
+    if undone is None:
+        raise HTTPException(status_code=404, detail="Change not found")
+    return UndoneResult(**_change_item(undone.change), returned=undone.returned, stayed=undone.stayed)
+
+
 @router.get("/{person_id}", response_model=PersonItem)
 def get_person(
     person_id: str,
@@ -355,20 +445,22 @@ def update_person(
     )
 
 
-@router.delete("/{person_id}", status_code=204, dependencies=[Depends(require_editor)])
+@router.delete("/{person_id}", response_model=ChangeResult, dependencies=[Depends(require_editor)])
 def delete_person(
     person_id: str,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> None:
-    """Delete a person and all their face matches. 403
-    faces_in_other_libraries when some of their faces are in libraries the
-    caller doesn't edit."""
+) -> ChangeResult:
+    """Delete a person and all their face matches; it can be undone
+    (change_id; none for a dismissed one, whose deleting undoes the
+    dismissal). 403 faces_in_other_libraries when some of their faces are in
+    libraries the caller doesn't edit."""
     repo = _people(request, session)
     _person_or_404(repo, person_id)
     _edits_every_face(request, session, repo, [person_id], "delete them")
     if not repo.delete(person_id):
         raise HTTPException(status_code=404, detail="Person not found")
+    return ChangeResult(change_id=repo.change_id)
 
 
 @router.get("/{person_id}/faces", response_model=PersonFacesResponse)
@@ -414,28 +506,36 @@ def _face_items(session: Session, faces: list) -> list[PersonFaceItem]:
     return items
 
 
-@router.post("/{person_id}/merge", response_model=PersonItem, dependencies=[Depends(require_editor)])
+@router.post("/{person_id}/merge", response_model=ChangedPersonItem, dependencies=[Depends(require_editor)])
 def merge_person(
     person_id: str,
     body: MergeRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> PersonItem:
-    """Merge source person into target (person_id). Source is deleted. 403
+) -> ChangedPersonItem:
+    """Merge source person into target (person_id). Source is deleted; it can
+    be undone (change_id). 403
     faces_in_other_libraries when some of either's faces are in libraries
     the caller doesn't edit."""
     if body.source_person_id == person_id:
         raise HTTPException(status_code=400, detail="Cannot merge a person into themselves")
 
     repo = _people(request, session)
-    _person_or_404(repo, person_id)
+    if _person_or_404(repo, person_id).dismissed:
+        raise HTTPException(status_code=400, detail="Name the dismissed group first: nobody is merged into one")
     _person_or_404(repo, body.source_person_id)
     _edits_every_face(request, session, repo, [person_id, body.source_person_id], "merge them")
     target = repo.merge(person_id, body.source_person_id)
     if target is None:
         raise HTTPException(status_code=404, detail="Person not found")
 
-    return _person_item(repo, target, repo.get_face_count(person_id))
+    return _changed(repo, target)
+
+
+def _changed(repo, person) -> ChangedPersonItem:
+    """The person as they are now, and the change that made them so."""
+    return ChangedPersonItem(**_person_item(repo, person, repo.get_face_count(person.person_id)).model_dump(),
+                             change_id=repo.change_id)
 
 
 # ---------- Clusters endpoint (on /v1/faces prefix) ----------
@@ -452,15 +552,15 @@ class ClusterNameRequest(BaseModel):
     person_id: str | None = None  # assign to existing person instead of creating new
 
 
-@faces_router.post("/clusters/{cluster_id}/name", response_model=PersonItem, status_code=201, dependencies=[Depends(require_editor)])
+@faces_router.post("/clusters/{cluster_id}/name", response_model=ChangedPersonItem, status_code=201, dependencies=[Depends(require_editor)])
 def name_cluster(
     cluster_id: str,
     body: ClusterNameRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> PersonItem:
+) -> ChangedPersonItem:
     """Name all faces in a cluster (those in libraries the caller edits).
-    Creates a new person or assigns to existing.
+    Creates a new person or assigns to existing. It can be undone (change_id).
 
     409 cluster_changed when no cluster has this id any more, or some of its
     faces were named or dismissed since: load the clusters again.
@@ -487,11 +587,12 @@ def name_cluster(
         assert body.display_name is not None
         person = person_repo.create(body.display_name.strip(), face_ids=face_ids)
 
-    return _person_item(person_repo, person, person_repo.get_face_count(person.person_id))
+    return _changed(person_repo, person)
 
 
 class DismissResult(BaseModel):
     person_id: str
+    change_id: str | None = None  # to undo it by
 
 
 @faces_router.post("/clusters/{cluster_id}/dismiss", response_model=DismissResult, dependencies=[Depends(require_editor)])
@@ -504,18 +605,17 @@ def dismiss_cluster(
 
     All faces are assigned to the dismissed person. Future similar faces
     will be auto-absorbed by the upkeep propagation job, preventing the
-    cluster from reforming. Returns the person_id for undo support.
+    cluster from reforming. It can be undone (change_id).
     409 cluster_changed as for naming.
     """
     from src.server.repository.faces import _mark_clusters_dirty
-    from src.server.repository.people import PersonRepository
 
     face_ids = _unassigned_cluster_faces(session, cluster_id, request)
-    person_repo = PersonRepository(session)
+    person_repo = _people(request, session)
     person = person_repo.create_dismissed(face_ids=face_ids)
     _mark_clusters_dirty(session)
     session.commit()
-    return DismissResult(person_id=person.person_id)
+    return DismissResult(person_id=person.person_id, change_id=person_repo.change_id)
 
 
 @faces_router.get("/clusters/{cluster_id}/nearest-people", response_model=list[NearestPersonItem])

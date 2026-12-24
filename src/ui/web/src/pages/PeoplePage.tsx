@@ -11,7 +11,6 @@ import {
   listClusterFaces,
   nameCluster,
   dismissCluster,
-  deletePerson,
   getNearestPeople,
   searchPeople,
   CLUSTER_SORTS,
@@ -23,8 +22,8 @@ import { useLocalStorage } from "../lib/useLocalStorage";
 import { useCanEdit, useCanEditClips } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
-import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useArrivedChange, usePeopleChanges, type MadeChange } from "../lib/usePeopleChanges";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 const SORT_LABELS: Record<ClusterSort, string> = {
@@ -192,8 +191,7 @@ interface OpenedFace {
  * server leaves a group out once one of its faces is tagged, until it groups them again, and the viewer goes on through
  * the rest.
  */
-function useFaceViewer(pageEl: HTMLElement | null) {
-  const notice = useNotice();
+function useFaceViewer(pageEl: HTMLElement | null, say: (text: string) => void) {
   const [opened, setOpened] = useState<OpenedFace | null>(null);
   // What its card has already asked for.
   const whole = useClusterFaces(opened?.clusterId, !!opened?.whole, Infinity);
@@ -210,7 +208,7 @@ function useFaceViewer(pageEl: HTMLElement | null) {
     photos,
     hasMore: !!opened?.whole && whole.hasNextPage,
     gridEl: opened?.card?.isConnected ? opened.card : pageEl,
-    say: notice.say,
+    say,
   });
   const { photo } = openPhoto;
   // The face it's about: the one opened or stepped to, while its photo is the one shown.
@@ -222,30 +220,25 @@ function useFaceViewer(pageEl: HTMLElement | null) {
     openPhoto.open(clipOfFace(from.face));
   };
 
-  const ui = (
-    <>
-      {photo && (
-        <Lightbox
-          asset={photo}
-          assets={openPhoto.photos}
-          at={at >= 0 ? at : undefined}
-          hasMore={openPhoto.hasMore}
-          onClose={openPhoto.close}
-          onNavigate={(i) => {
-            // Near the end of the faces loaded, the next page; Next past them waits for it. Not while they're
-            // fetched again after a tag (see PersonDetailPage).
-            if (openPhoto.hasMore && !facesFetching && i >= faces.length - 20) void whole.fetchNextPage();
-            const next = faces[i];
-            if (!next) return;
-            setOpened((o) => o && { ...o, face: next });
-            openPhoto.step(photos[i]);
-          }}
-          highlightFaceId={face?.face_id}
-          startAt={face && isVideoFace(face) && face.frame_ms != null ? face.frame_ms / 1000 : undefined}
-        />
-      )}
-      {notice.ui}
-    </>
+  const ui = photo && (
+    <Lightbox
+      asset={photo}
+      assets={openPhoto.photos}
+      at={at >= 0 ? at : undefined}
+      hasMore={openPhoto.hasMore}
+      onClose={openPhoto.close}
+      onNavigate={(i) => {
+        // Near the end of the faces loaded, the next page; Next past them waits for it. Not while they're
+        // fetched again after a tag (see PersonDetailPage).
+        if (openPhoto.hasMore && !facesFetching && i >= faces.length - 20) void whole.fetchNextPage();
+        const next = faces[i];
+        if (!next) return;
+        setOpened((o) => o && { ...o, face: next });
+        openPhoto.step(photos[i]);
+      }}
+      highlightFaceId={face?.face_id}
+      startAt={face && isVideoFace(face) && face.frame_ms != null ? face.frame_ms / 1000 : undefined}
+    />
   );
   return { openFace, ui };
 }
@@ -256,16 +249,12 @@ function ClusterCard({
   fading,
   onOpenFace,
   onProcessed,
-  onDismissStarted,
-  onDismissComplete,
 }: {
   cluster: ClusterItem;
   people: PersonItem[];
   fading: false | "locked" | "fading";
   onOpenFace: (from: OpenedFace) => void;
-  onProcessed: (clusterId: string) => void;
-  onDismissStarted: (clusterId: string) => void;
-  onDismissComplete: (clusterId: string, personId: string) => void;
+  onProcessed: (clusterId: string, made: MadeChange) => void;
 }) {
   const [mode, setMode] = useState<"idle" | "name" | "assign">("idle");
   const [expanded, setExpanded] = useState(false);
@@ -312,26 +301,23 @@ function ClusterCard({
   const nameMutation = useMutation({
     mutationFn: (name: string) =>
       nameCluster(cluster.cluster_id, { displayName: name }),
-    onSuccess: () => {
-      onProcessed(cluster.cluster_id);
+    onSuccess: (r) => {
+      onProcessed(cluster.cluster_id, { text: `Named the group ${r.display_name}.`, changeId: r.change_id });
     },
   });
 
   const assignMutation = useMutation({
     mutationFn: (personId: string) =>
       nameCluster(cluster.cluster_id, { personId, displayName: "" }),
-    onSuccess: () => {
-      onProcessed(cluster.cluster_id);
+    onSuccess: (r) => {
+      onProcessed(cluster.cluster_id, { text: `Added the group to ${r.display_name}.`, changeId: r.change_id });
     },
   });
 
   const dismissMutation = useMutation({
-    mutationFn: () => {
-      onDismissStarted(cluster.cluster_id);
-      return dismissCluster(cluster.cluster_id);
-    },
-    onSuccess: (data) => {
-      onDismissComplete(cluster.cluster_id, data.person_id);
+    mutationFn: () => dismissCluster(cluster.cluster_id),
+    onSuccess: (r) => {
+      onProcessed(cluster.cluster_id, { text: "Dismissed the group.", changeId: r.change_id });
     },
   });
 
@@ -399,7 +385,7 @@ function ClusterCard({
           per-face path is the face-crop click handler above; these
           buttons are for clusters that really are one person. */}
       {mode === "idle" && canEdit && (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setMode("name")}
@@ -547,7 +533,6 @@ export default function PeoplePage() {
   const canEdit = useCanEdit();
   const queryClient = useQueryClient();
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
-  const faceViewer = useFaceViewer(pageEl);
   const [clustersExpanded, setClustersExpanded] = useState(true);
   const [minClusterSize, setMinClusterSize] = useState(2);
   // Remembered per viewer; one it doesn't know is the default.
@@ -558,8 +543,21 @@ export default function PeoplePage() {
   const [removedIndices, setRemovedIndices] = useState<Set<string>>(new Set());
   // Track clusters currently fading out: "locked" (desaturated) → "fading" (fade out) → removed
   const [fadingIndices, setFadingIndices] = useState<Map<string, "locked" | "fading">>(new Map());
-  // Undo state for dismissed clusters — personId is null until API responds
-  const [undoState, setUndoState] = useState<{ clusterId: string; personId: string | null; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // Which card each change took off the page: undoing it puts the card back.
+  const cardOf = useRef(new Map<string, string>());
+  // The timer of each card on its way out: undone before it has gone, it stays, as new (its key changes).
+  const fadeTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [returned, setReturned] = useState<Map<string, string>>(new Map());
+  const changes = usePeopleChanges((changeId) => {
+    const clusterId = cardOf.current.get(changeId);
+    if (!clusterId) return;
+    clearTimeout(fadeTimers.current.get(clusterId));
+    setReturned((prev) => new Map(prev).set(clusterId, changeId));
+    setFadingIndices((prev) => { const next = new Map(prev); next.delete(clusterId); return next; });
+    setRemovedIndices((prev) => { const next = new Set(prev); next.delete(clusterId); return next; });
+  });
+  useArrivedChange(changes.made);
+  const faceViewer = useFaceViewer(pageEl, changes.say);
 
   const peopleQuery = useInfiniteQuery({
     queryKey: ["people"],
@@ -604,73 +602,55 @@ export default function PeoplePage() {
   const startFadeSequence = useCallback((clusterId: string) => {
     // Phase 1: lock (desaturated, disabled) for 400ms
     setFadingIndices((prev) => new Map(prev).set(clusterId, "locked"));
-    setTimeout(() => {
+    fadeTimers.current.set(clusterId, setTimeout(() => {
       // Phase 2: fade out over 300ms
       setFadingIndices((prev) => new Map(prev).set(clusterId, "fading"));
-      setTimeout(() => {
+      fadeTimers.current.set(clusterId, setTimeout(() => {
         // Phase 3: remove from DOM
         setFadingIndices((prev) => { const next = new Map(prev); next.delete(clusterId); return next; });
         setRemovedIndices((prev) => new Set(prev).add(clusterId));
-      }, 300);
-    }, 400);
+      }, 300));
+    }, 400));
   }, []);
 
-  const handleClusterProcessed = useCallback((clusterId: string) => {
+  const handleClusterProcessed = (clusterId: string, made: MadeChange) => {
     startFadeSequence(clusterId);
+    if (made.changeId) cardOf.current.set(made.changeId, clusterId);
+    changes.made(made);
     queryClient.invalidateQueries({ queryKey: ["people"] });
-  }, [queryClient, startFadeSequence]);
-
-  const handleDismissStarted = useCallback((clusterId: string) => {
-    startFadeSequence(clusterId);
-    if (undoState) clearTimeout(undoState.timer);
-    const timer = setTimeout(() => setUndoState(null), 5000);
-    setUndoState({ clusterId, personId: null, timer });
-  }, [startFadeSequence, undoState]);
-
-  const handleDismissComplete = useCallback((clusterId: string, personId: string) => {
-    // Fill in the personId so undo becomes available
-    setUndoState((prev) => prev && prev.clusterId === clusterId ? { ...prev, personId } : prev);
-    queryClient.invalidateQueries({ queryKey: ["people"] });
-  }, [queryClient]);
-
-  const handleUndo = useCallback(async () => {
-    if (!undoState || !undoState.personId) return;
-    clearTimeout(undoState.timer);
-    try {
-      await deletePerson(undoState.personId);
-      // Re-add the cluster to view and mark clusters dirty for next refresh
-      setRemovedIndices((prev) => { const next = new Set(prev); next.delete(undoState.clusterId); return next; });
-      queryClient.invalidateQueries({ queryKey: ["people"] });
-    } catch { /* ignore */ }
-    setUndoState(null);
-  }, [undoState, queryClient]);
+  };
 
   // Another order is another load: nothing kept from this one (removed,
-  // fading, undo, a card's faces or nearest people) carries over.
+  // fading, a card's faces or nearest people) carries over.
   const handleSortChange = useCallback((next: ClusterSort) => {
-    if (undoState) { clearTimeout(undoState.timer); setUndoState(null); }
     queryClient.removeQueries({ queryKey: ["face-clusters"] });
     queryClient.removeQueries({ queryKey: ["cluster-faces"] });
     queryClient.removeQueries({ queryKey: ["nearest-people"] });
     setRemovedIndices(new Set());
     setFadingIndices(new Map());
     setStoredSort(next);
-  }, [queryClient, undoState, setStoredSort]);
+  }, [queryClient, setStoredSort]);
 
   const handleRefreshClusters = useCallback(async () => {
-    if (undoState) { clearTimeout(undoState.timer); setUndoState(null); }
     await queryClient.refetchQueries({ queryKey: ["face-clusters"] });
     setRemovedIndices(new Set());
     setFadingIndices(new Map());
-  }, [queryClient, undoState]);
+  }, [queryClient]);
 
   return (
     <div ref={setPageEl} tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-hidden">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-white">People</h1>
-        <Link to="/people/dismissed" className="text-xs text-gray-400 hover:text-gray-200">
-          Dismissed
-        </Link>
+        <div className="flex gap-4">
+          {canEdit && (
+            <Link to="/people/changes" className="text-xs text-gray-400 hover:text-gray-200">
+              Recent changes
+            </Link>
+          )}
+          <Link to="/people/dismissed" className="text-xs text-gray-400 hover:text-gray-200">
+            Dismissed
+          </Link>
+        </div>
       </div>
 
       {peopleQuery.isError && !peopleQuery.data ? (
@@ -810,14 +790,12 @@ export default function PeoplePage() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                   {clusters.map((cluster) => (
                     <ClusterCard
-                      key={cluster.cluster_id}
+                      key={`${cluster.cluster_id} ${returned.get(cluster.cluster_id) ?? ""}`}
                       cluster={cluster}
                       people={people}
                       fading={fadingIndices.get(cluster.cluster_id) ?? false}
                       onOpenFace={faceViewer.openFace}
                       onProcessed={handleClusterProcessed}
-                      onDismissStarted={handleDismissStarted}
-                      onDismissComplete={handleDismissComplete}
                     />
                   ))}
                 </div>
@@ -838,22 +816,8 @@ export default function PeoplePage() {
         </div>
       )}
 
-      {/* Undo dismiss toast */}
-      {undoState && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 animate-fade-in rounded-lg border border-gray-600 bg-gray-800 px-4 py-2.5 shadow-lg">
-          <span className="text-sm text-gray-200">Cluster dismissed.</span>
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={!undoState.personId}
-            className="ml-3 text-sm font-medium text-indigo-400 hover:text-indigo-300 disabled:text-gray-500"
-          >
-            Undo
-          </button>
-        </div>
-      )}
-
       {faceViewer.ui}
+      {changes.ui}
     </div>
   );
 }

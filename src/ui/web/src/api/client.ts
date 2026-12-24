@@ -850,6 +850,32 @@ export interface PersonItem {
   confirmation_count: number;
 }
 
+/** The change a request made to people, to undo it by (undoPeopleChange). */
+export interface ChangeMade {
+  change_id: string | null;
+}
+
+/** Something done to people that can be undone. */
+export interface PeopleChange {
+  change_id: string;
+  action: "merge" | "delete" | "assign" | "name" | "dismiss";
+  /** Who went (merge, delete); a dismissed group had no name. */
+  person_id: string | null;
+  name: string | null;
+  dismissed: boolean;
+  /** Who the faces went to, as they were called then. */
+  into_person_id: string | null;
+  into_name: string | null;
+  faces: number;
+  made_at: string;
+}
+
+/** An undo: faces back as they were, and those left as someone has set them since. */
+export interface UndonePeopleChange extends PeopleChange {
+  returned: number;
+  stayed: number;
+}
+
 export interface PersonListResponse {
   items: PersonItem[];
   next_cursor: string | null;
@@ -945,8 +971,23 @@ export async function undismissPerson(personId: string, displayName: string): Pr
 }
 
 /** Delete a person and all their face matches. */
-export async function deletePerson(personId: string): Promise<void> {
-  await apiFetch<void>(apiPath`/people/${personId}`, { method: "DELETE" });
+export async function deletePerson(personId: string): Promise<ChangeMade> {
+  return apiFetch<ChangeMade>(apiPath`/people/${personId}`, { method: "DELETE" });
+}
+
+/** What was done to people and can be undone, the latest first (editors). */
+export async function listPeopleChanges(
+  cursor?: string,
+  limit = 50,
+): Promise<{ items: PeopleChange[]; next_cursor: string | null }> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set("after", cursor);
+  return apiFetch(`/people/changes?${params}`);
+}
+
+/** Undo one. Refused (409) once it's undone, or while a later merge or delete rests on it. */
+export async function undoPeopleChange(changeId: string): Promise<UndonePeopleChange> {
+  return apiFetch<UndonePeopleChange>(apiPath`/people/changes/${changeId}/undo`, { method: "POST" });
 }
 
 /** List faces matched to a person, cursor-paginated. */
@@ -977,10 +1018,10 @@ export async function getClusters(
 export async function nameCluster(
   clusterId: string,
   opts: { displayName: string } | { personId: string; displayName: string },
-): Promise<PersonItem> {
+): Promise<PersonItem & ChangeMade> {
   const body: Record<string, unknown> = { display_name: opts.displayName };
   if ("personId" in opts) body.person_id = opts.personId;
-  return apiFetch<PersonItem>(apiPath`/faces/clusters/${clusterId}/name`, {
+  return apiFetch<PersonItem & ChangeMade>(apiPath`/faces/clusters/${clusterId}/name`, {
     method: "POST",
     body,
   });
@@ -1006,9 +1047,9 @@ export async function getNearestPeopleForFace(faceId: string, limit = 5): Promis
   return apiFetch<NearestPersonItem[]>(apiPath`/faces/${faceId}/nearest-people` + `?limit=${limit}`);
 }
 
-/** Dismiss a cluster: creates a dismissed person that absorbs future similar faces. Returns person_id for undo. */
-export async function dismissCluster(clusterId: string): Promise<{ person_id: string }> {
-  return apiFetch<{ person_id: string }>(apiPath`/faces/clusters/${clusterId}/dismiss`, {
+/** Dismiss a cluster: creates a dismissed person that absorbs future similar faces. */
+export async function dismissCluster(clusterId: string): Promise<{ person_id: string } & ChangeMade> {
+  return apiFetch<{ person_id: string } & ChangeMade>(apiPath`/faces/clusters/${clusterId}/dismiss`, {
     method: "POST",
   });
 }
@@ -1045,8 +1086,8 @@ export async function unassignFace(faceId: string): Promise<void> {
 }
 
 /** Merge source person into target person. Source is deleted. */
-export async function mergePerson(targetPersonId: string, sourcePersonId: string): Promise<PersonItem> {
-  return apiFetch<PersonItem>(apiPath`/people/${targetPersonId}/merge`, {
+export async function mergePerson(targetPersonId: string, sourcePersonId: string): Promise<PersonItem & ChangeMade> {
+  return apiFetch<PersonItem & ChangeMade>(apiPath`/people/${targetPersonId}/merge`, {
     method: "POST",
     body: { source_person_id: sourcePersonId },
   });

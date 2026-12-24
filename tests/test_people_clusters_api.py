@@ -565,7 +565,7 @@ def test_an_undone_dismissal_brings_the_cluster_back_usable(clusters_client) -> 
     shown = auth_client.get("/v1/faces/clusters", params=params).json()["clusters"]
     assert cluster_id not in [c["cluster_id"] for c in shown]
 
-    assert auth_client.delete(f"/v1/people/{r.json()['person_id']}").status_code == 204
+    assert auth_client.delete(f"/v1/people/{r.json()['person_id']}").status_code == 200
     shown = auth_client.get("/v1/faces/clusters", params=params).json()["clusters"]
     assert cluster_id in [c["cluster_id"] for c in shown]
     r = auth_client.post(f"/v1/faces/clusters/{cluster_id}/name", json={"display_name": "Undone"})

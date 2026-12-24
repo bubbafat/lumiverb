@@ -25,7 +25,9 @@ Editors and admins name a group from its card:
 
 - **Name all** (with the group's count) names every face in it: type the name and click **Save**.
 - **All … are...** (with the count) adds them to someone already named: pick from the people they look most like, or type to search by name.
-- **Dismiss** hides the group for good, for faces you don't want to name (strangers, posters). **Undo** appears for a few seconds.
+- **Dismiss** hides the group for good, for faces you don't want to name (strangers, posters).
+
+Each says what it did, with an **Undo** for a few seconds. Later, undo it under [Recent changes](#undoing-a-change).
 
 A group can mix two people. Click a single face to open its photo or video; for editors and admins, **Who is this?** is already open for that face (in a photo, its box is red). Once you name it, the viewer moves on to the next face in the group.
 
@@ -58,6 +60,19 @@ Editors and admins can:
 
 Renaming, merging and deleting take every face the person has, in every library: a name is what they're called wherever they're seen. If some of their faces are in libraries you can see but don't edit, the page says how many, and only an account admin can rename, merge or delete them. The same goes for restoring someone dismissed.
 
+## Undoing a change
+
+**Recent changes**, at the top right of the People page, lists what was done to people, the latest first: two people merged, a person deleted, and a group named, added to someone or dismissed. Editors and admins click **Undo** beside one.
+
+- Each face goes back as it was before: whose it was, and any **Remove tag** too. A merged or deleted person comes back with their name.
+- What someone has said about a face since then stays. If you named three of the faces after the merge, those three keep their new names, and the message says how many.
+- Changes that build on each other are undone from the latest back. If Bob was merged into Ada and then Ada into Cy, undo Ada's merge first; Lumiverb says which one.
+- A change can be undone for as long as clips stay in the trash (30 days, unless an admin chose otherwise in Settings).
+
+An admin sees every change, whoever made it. An editor sees those whose faces are all in libraries they edit.
+
+Renaming someone, and naming or untagging a single face, aren't listed: do it again to put it right.
+
 ## Dismissed faces
 
 **Dismissed**, at the top right of the People page, lists the groups dismissed. An editor or admin clicks **Restore & Name**, then types a new name and clicks **Restore**, or picks a person already named to add them to.
@@ -73,5 +88,5 @@ Each adds a filter you can combine with a search or other filters (see [Browse a
 ## Who can do what
 
 - Everyone signed in sees the People page, but only faces in the libraries they can see: someone with no faces there isn't listed (see [Users and roles](users-and-roles.md)).
-- Editors and admins name, change, merge, dismiss and delete. Naming a group names only the faces in libraries they edit; merging, deleting and restoring a dismissed person are an account admin's when the person has faces in libraries they don't edit.
+- Editors and admins name, change, merge, dismiss and delete, and undo it. Naming a group names only the faces in libraries they edit; merging, deleting and restoring a dismissed person are an account admin's when the person has faces in libraries they don't edit.
 - Faces and names never show on public pages.
