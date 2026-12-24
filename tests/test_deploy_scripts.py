@@ -587,6 +587,75 @@ def test_an_update_whose_decoder_wont_install_says_so_and_goes_on(tmp_path):
                    "install -y -qq libheif-plugin-libde265"], "the lists made fresh once, then tried again"
 
 
+# -- PostgreSQL's fixes from its own repository, with automatic updates (tried with 24.04's own unattended-upgrade) --
+
+PGDG_CONF = "apt.conf.d/51lumiverb-pgdg"
+
+
+def _postgres_updates(apt: Path) -> str:
+    """update-api.sh's postgres_updates on this /etc/apt."""
+    script = ('ok() { echo "ok: $1"; }\n' + _function(UPDATE_API.read_text(), "postgres_updates")
+              + f"postgres_updates {shlex.quote(str(apt))}\n")
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def _apt(tmp_path: Path, pgdg: str | None) -> Path:
+    for sub in ("apt.conf.d", "sources.list.d"):
+        (tmp_path / sub).mkdir()
+    if pgdg is not None:
+        (tmp_path / "sources.list.d" / "pgdg.list").write_text(pgdg)
+    return tmp_path
+
+
+def _pgdg_line() -> str:
+    """The repository's line, as deploy-api.sh writes it."""
+    line = re.search(r'echo "(deb \[signed-by=[^"]*)"', DEPLOY_API.read_text()).group(1)
+    return line.replace("$(lsb_release -cs)", "noble") + "\n"
+
+
+def test_install_and_update_let_postgresqls_fixes_in_alike():
+    deploy, update = DEPLOY_API.read_text(), UPDATE_API.read_text()
+    assert _function(deploy, "postgres_updates") == _function(update, "postgres_updates")
+    added = deploy.index("> /etc/apt/sources.list.d/pgdg.list")
+    assert added < deploy.index("\npostgres_updates /etc/apt\n"), "once the repository is there"
+    assert "\npostgres_updates /etc/apt\n" in update
+
+
+def test_postgresqls_fixes_come_with_automatic_updates(tmp_path):
+    apt = _apt(tmp_path, _pgdg_line())
+    assert "with this machine's automatic updates" in _postgres_updates(apt)
+    settings = [line for line in (apt / PGDG_CONF).read_text().splitlines() if not line.startswith("//")]
+    # As docs/linux-server.md shows it; apt fills the release in itself.
+    assert settings == ['Unattended-Upgrade::Origins-Pattern '
+                        '{ "origin=apt.postgresql.org,codename=${distro_codename}-pgdg"; };']
+    assert settings[0] in (REPO / "docs" / "linux-server.md").read_text()
+
+
+def test_postgresql_is_installed_by_version():
+    """So its own repository's updates never bring the next one: a plain "postgresql" would."""
+    named = re.findall(r'"?(postgresql[-\w${}]*)"?(?=[ \\\n])', re.search(
+        r"apt-get install -y[^\n]*\\\n(?:[^\n]*\\\n)*[^\n]*pgvector[^\n]*\n", DEPLOY_API.read_text()).group(0))
+    assert named and all("${PG_VERSION}" in p for p in named), named
+
+
+def test_an_admins_own_choice_stays(tmp_path):
+    apt = _apt(tmp_path, _pgdg_line())
+    (apt / PGDG_CONF).write_text("// off\n")
+    assert "as " in _postgres_updates(apt) and (apt / PGDG_CONF).read_text() == "// off\n"
+
+
+def test_nothing_is_written_where_the_repository_isnt_lumiverbs(tmp_path):
+    for i, theirs in enumerate((None, "# " + _pgdg_line(),  # none, turned off, or set up by the machine's admin
+                                "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] "
+                                "https://apt.postgresql.org/pub/repos/apt noble-pgdg main\n")):
+        (tmp_path / str(i)).mkdir()
+        apt = _apt(tmp_path / str(i), theirs)
+        assert "own packages" in _postgres_updates(apt)
+        assert not (apt / PGDG_CONF).exists()
+
+
 # -- libvips: 8.13 or later (src/processing/libvips.py refuses an older one) -----------------------------------
 
 LIBVIPS_RULE = re.compile(r"^# Photos are read with libvips .*?^libvips_too_old\(\) \{\n.*?^\}\n", re.S | re.M)
