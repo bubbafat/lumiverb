@@ -103,6 +103,38 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
     return PasswordChanged(access_token=token, expires_in=JWT_EXPIRY_SECONDS, api_keys_revoked=revoked)
 
 
+class PasswordRemember(BaseModel):
+    current_password: str | None = None  # 400 password_needed without it
+
+
+class SessionToken(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+@router.post("/password/remember", response_model=SessionToken, dependencies=[
+    Depends(signed_in_only("An API key has no password to ask for."))])
+def remember_password(body: PasswordRemember, request: Request) -> SessionToken:
+    """"Don't ask again until I sign out": with the person's password once more, their session goes on with a new
+    token that isn't asked for it before what gives lasting access (check_password), but for changing the password
+    itself. The old token ends, as a refresh ends it. It ends when the session does: at sign-out, 7 days after
+    signing in, or with a new password or role."""
+    from src.server.api.errors import ApiError
+    from src.server.api.routers.auth import JWT_EXPIRY_SECONDS, _issue_jwt, check_password
+    from src.server.config import get_settings
+    from src.server.repository.control_plane import RevokedTokenRepository
+
+    claims = request.state.claims
+    with get_control_session() as session:
+        user = check_password(request, session, body.current_password)
+        if not RevokedTokenRepository(session).revoke(claims["jti"]):  # refreshed meanwhile, in another tab
+            raise ApiError(401, "token_revoked", "Token has been revoked")
+        token = _issue_jwt(user, get_settings().jwt_secret, refresh_exp=claims["refresh_exp"],
+                           session_id=claims.get("sid"), remembered=True)
+    return SessionToken(access_token=token, expires_in=JWT_EXPIRY_SECONDS)
+
+
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 _SHORT = 200
 

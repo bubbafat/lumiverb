@@ -19,10 +19,11 @@ from sqlmodel import Session
 
 from src.server.api.dependencies import get_tenant_session, require_library_admin
 from src.server.api.errors import ConflictError
+from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
 from src.server.repository.control_plane import UserRepository
 from src.server.repository.libraries import LibraryRepository
-from src.server.repository.library_roles import LibraryRoleRepository, Person
+from src.server.repository.library_roles import RANK, LibraryRoleRepository, Person
 from src.shared.utils import utcnow
 
 router = APIRouter(prefix="/v1/libraries", tags=["libraries"])
@@ -49,6 +50,7 @@ class LibraryPeople(BaseModel):
 class RoleChoice(BaseModel):
     # Their role on the library; null: the rule's again (their account role, or none on a private library).
     role: Literal["admin", "editor", "viewer", "none"] | None
+    current_password: str | None = None  # the asker's own, asked for when this gives them more than they had
 
 
 def _library_or_404(session: Session, library_id: str):
@@ -97,10 +99,12 @@ def set_library_role(
     """Set a person's role on this library (null: the rule's again). 404 for
     someone not in the account; 409 account_admin for an account admin, who
     is every library's admin; 403 server_admin_user for a server admin, unless
-    a server admin asks (as for changing them anywhere else, users.py)."""
+    a server admin asks (as for changing them anywhere else, users.py). A
+    higher role than they have on it now asks for the asker's own password
+    (person_confirms); a lower one never does."""
     from src.server.api.routers.users import _within_reach
 
-    _library_or_404(session, library_id)
+    library = _library_or_404(session, library_id)
     user = next((u for u in _people(request) if u.user_id == user_id), None)
     if user is None:
         raise HTTPException(status_code=404, detail="Person not found")
@@ -110,6 +114,12 @@ def set_library_role(
     _within_reach(request, user)
     by = getattr(request.state, "user_id", None) or getattr(request.state, "key_id", None)
     repo = LibraryRoleRepository(session)
+    now = repo.role_on(Person(user.user_id, user.role, user.every_library), library_id) or "none"
+    by_rule = "none" if library.private or not user.every_library else user.role
+    if RANK[body.role or by_rule] > RANK[now]:
+        person_confirms(request, body.current_password,
+                        "Giving someone a higher role is done signed in, not with an API key: in the web app, "
+                        "Library settings › People.")
     repo.set(library_id, user_id, body.role, by=by, now=utcnow())
     session.commit()
     set_rows = {r["user_id"]: r for r in repo.set_for(library_id)}

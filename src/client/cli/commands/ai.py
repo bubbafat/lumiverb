@@ -197,7 +197,8 @@ def machines_add(
         "--shares-gpu", help="It runs on the GPU this server decodes video on: fewer requests while it does.")] = False,
     off: Annotated[bool, typer.Option("--off", help="Add it turned off.")] = False,
 ) -> None:
-    """Add a machine. It's asked for its models first: it must offer each of its jobs' models. Account admins."""
+    """A machine is added in the web app: Settings › AI, signed in and with your password, as it's sent your
+    pictures. A key can't add one, so this says so and exits 1."""
     client = LumiverbClient()
     body = {"name": name, "api_url": url, "jobs": _jobs(_settings(client), jobs), "at_once": at_once,
             "enabled": not off, "shares_gpu": shares_gpu, "api_key": _key(name) if key else "",
@@ -224,7 +225,8 @@ def machines_edit(
 ) -> None:
     """Change a machine: only what's given. A new URL, key, certificate or job, or turning it on, asks it again.
     Its key never goes along to a new URL (but to the same one over https://): give it again with --key. Its
-    certificate's fingerprint stays until another is given, or its URL is http://. Account admins."""
+    certificate's fingerprint stays until another is given, or its URL is http://. Account admins. A new URL or
+    certificate is given in the web app: Settings › AI, signed in and with your password."""
     if key and no_key:
         console.print("[red]--key or --no-key, not both.[/red]")
         raise typer.Exit(2)

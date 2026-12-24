@@ -18,7 +18,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
-from tests.made_keys import new_key
+from tests.made_keys import new_key, unasked
 
 
 def _ingest_asset(client, api_key, library_id, rel_path, media_type="image") -> str:
@@ -643,6 +643,7 @@ def test_the_pre_rename_collections_paths_are_gone(projects_env):
 @pytest.mark.parametrize("prefix", ["/v1/public/projects"])
 def test_public_project_readable_without_auth(projects_env, prefix):
     client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
     asset_id = _ingest_asset(client, api_key, library_id, f"public/{prefix.rsplit('/', 1)[1]}.jpg")
     r = client.post(
         "/v1/projects",
@@ -665,6 +666,7 @@ def test_public_project_readable_without_auth(projects_env, prefix):
 
 def test_a_projects_clips_say_the_sort_they_come_in_so_its_page_groups_them_by_it(projects_env):
     client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
     asset_id = _ingest_asset(client, api_key, library_id, "public/sorted.jpg")
     r = client.post("/v1/projects", json={"name": "Sorted", "asset_ids": [asset_id]}, headers=_headers(api_key))
     project_id = r.json()["project_id"]
@@ -897,6 +899,7 @@ def test_paging_with_undated_clips_returns_each_clip_once(projects_env, directio
 @pytest.mark.slow
 def test_a_project_created_public_has_a_working_link(projects_env):
     client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
     asset_id = _ingest_asset(client, api_key, library_id, "public/at-create.jpg")
     r = client.post(
         "/v1/projects", json={"name": "Public from the start", "asset_ids": [asset_id], "visibility": "public"},
@@ -909,6 +912,12 @@ def test_a_project_created_public_has_a_working_link(projects_env):
 # ---------------------------------------------------------------------------
 # Trash: delete -> trash -> restore | delete forever (same pattern as assets)
 # ---------------------------------------------------------------------------
+
+
+def _signed_in(api_key: str) -> str:
+    """The token of an admin signed in, in place of a key: only a person makes a project public, and only one of
+    theirs."""
+    return unasked(_headers(api_key))["Authorization"].removeprefix("Bearer ")
 
 
 def _project(client, api_key, name, asset_ids=(), **fields) -> str:
@@ -996,6 +1005,7 @@ def test_a_trashed_project_is_gone_everywhere_else(projects_env):
 @pytest.mark.slow
 def test_a_trashed_public_link_stops_working_until_restored(projects_env):
     client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
     asset_id = _ingest_asset(client, api_key, library_id, "trash/public.jpg")
     project_id = _project(client, api_key, "Public reel", [asset_id])
     client.patch(f"/v1/projects/{project_id}", json={"visibility": "public"}, headers=_headers(api_key))
@@ -1012,6 +1022,7 @@ def test_a_trashed_public_link_stops_working_until_restored(projects_env):
 @pytest.mark.slow
 def test_empty_trash_deletes_only_the_chosen_projects_forever(projects_env):
     client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
     asset_id = _ingest_asset(client, api_key, library_id, "trash/forever.jpg")
     doomed = _project(client, api_key, "Doomed", [asset_id], visibility="public")
     kept = _project(client, api_key, "Kept in trash")
@@ -1598,6 +1609,7 @@ def test_another_editor_can_restore_clips_in_a_shared_project(projects_env):
 @pytest.mark.slow
 def test_a_trashed_public_projects_thumbnails_are_gone_until_restored(projects_env):
     client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
     clip = _ingest_asset(client, api_key, library_id, "public/thumb.jpg")
     project_id = _project(client, api_key, "Public thumbs", [clip], visibility="public")
     url = f"/v1/assets/{clip}/artifacts/lumiverb.preview.thumbnail?public_project_id={project_id}"

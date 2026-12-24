@@ -171,7 +171,7 @@ WantedBy=multi-user.target</code></pre>
 <li>Click <strong>Connect</strong>. It says &quot;Connected: offers ViT-B-32, buffalo_l&quot;.</li>
 <li>Under <strong>Does</strong>, tick <strong>Visual search (CLIP)</strong> and <strong>Faces</strong>, then <strong>Add</strong>.</li>
 </ol>
-<p>From the command line, the same with <code>lumiverb ai machines add Worker --url https://192.168.1.30:6366/v1 --fingerprint 7F:3A:… --jobs clip,faces --key</code>.</p>
+<p>Lumiverb asks for your password, as the worker is sent your pictures from then on.</p>
 <p>If the worker's certificate is ever not the one it was added with (its data folder made again, say, or another computer at that address), its row says &quot;Its certificate isn't the one it was added with&quot;, and nothing is sent to it. <strong>Edit</strong> it and give the fingerprint the worker prints now.</p>
 <p>The machine's row then says &quot;Online · checked …&quot;, or &quot;Offline:&quot; and why. Lumiverb checks every machine every minute.</p>
 <p>The server's own <strong>Built in</strong> machine keeps doing visual search and faces too, and work is spread across both. To leave them to the worker, click <strong>Edit</strong> on Built in and untick them under <strong>Does</strong>.</p>

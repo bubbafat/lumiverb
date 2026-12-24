@@ -156,9 +156,7 @@
 <p>The link works once, for 7 days. Opening it, they choose their own password (at least 12 characters) and are signed in. If the first link doesn't open on their device, send the second one shown: the same link at the computer's network address instead of its name.</p>
 <p>On a Mac, the link opens only on that Mac until Settings › Network lets other devices use Lumiverb. See <a href="network.html">Network, phones and HTTPS</a>.</p>
 <p>Lost the link, or it ran out? In the users list, click <strong>New link</strong> beside them. The old one stops working. Once they've signed in, there's no link to make: they use Forgot password. A server admin's link is made only by another server admin (see <a href="#server-admins">Server admins</a>).</p>
-<p>From the command line, an admin's key can do the same:</p>
-<div class="cmd"><pre><code>lumiverb user create --email them@example.com --role editor</code></pre></div>
-<div class="cmd"><pre><code>lumiverb user invite --email them@example.com</code></pre></div>
+<p>People are added in the web app only: a key for the command line can't add one, or make a link.</p>
 <h2 id="changing-or-removing-someone">Changing or removing someone<a class="anchor" href="#changing-or-removing-someone" aria-label="Link to this section">#</a></h2>
 <p>In <strong>Admin › Manage users</strong>:</p>
 <ul>
@@ -167,6 +165,18 @@
 <li><strong>Remove</strong>: they can no longer sign in. Their ratings, saved searches and API keys go with them. You can't remove yourself or the last admin.</li>
 </ul>
 <p>Someone marked <strong>Server admin</strong> in the list is changed or removed only by another server admin: anyone else sees &quot;Only a server admin changes a server admin.&quot; in place of the controls.</p>
+<h2 id="when-lumiverb-asks-for-your-password">When Lumiverb asks for your password<a class="anchor" href="#when-lumiverb-asks-for-your-password" aria-label="Link to this section">#</a></h2>
+<p>Signed in as you, someone at your screen could do lasting harm in a few seconds: add themselves, make a key, open a library to the world. So whatever gives a person, a key or a machine more than it had asks for your password again first:</p>
+<ul>
+<li>adding a person, a new invite link, a higher role, or every library</li>
+<li>making a library or a project public, or opening a private library to the account</li>
+<li>an API key, a device's key, or letting unused keys live longer</li>
+<li>adding an AI machine, or sending one to a new address or certificate: it's sent your pictures</li>
+<li>for a server admin: an account, more folders for one, and another server admin</li>
+</ul>
+<p>What takes access away never asks: a lower role, removing someone, making something private, ending a key.</p>
+<p>Tick <strong>Don't ask again until I sign out</strong> and this browser goes on without asking. It lasts until you sign out, for 7 days at most, or until your password or role changes. It's for your own computer: until then, whoever uses that browser can do all of the above as you. Changing your password always asks.</p>
+<p>After several wrong passwords, Lumiverb takes no more for up to 15 minutes. An API key has no password, so the command line does none of these (see <a href="command-line.html">The command line</a>).</p>
 <h2 id="roles-on-one-library">Roles on one library<a class="anchor" href="#roles-on-one-library" aria-label="Link to this section">#</a></h2>
 <p>A person's account role holds on every library unless that library says otherwise. Its admin sets that in <strong>Library settings › People</strong>. An account admin is every library's admin.</p>
 <p>Each person has a <strong>Role here</strong>:</p>
@@ -178,8 +188,8 @@
 </ul>
 <p>So an editor on one library can be a viewer everywhere else, or a viewer can be given one library to edit. The <strong>Why</strong> column says where each person's role comes from. A server admin's role on a library is set only by a server admin.</p>
 <p><strong>Private</strong> makes the library visible only to account admins and the people given a role on it. A public link is separate: anyone with it sees the library either way.</p>
-<p>From the command line, with the library's name:</p>
-<div class="cmd"><pre><code>lumiverb library role --name "Family" --email them@example.com --role editor</code></pre></div>
+<p>From the command line, with the library's name, someone's role can be lowered and a library made private. A higher role, or opening it again, is given in the web app:</p>
+<div class="cmd"><pre><code>lumiverb library role --name "Family" --email them@example.com --role viewer</code></pre></div>
 <div class="cmd"><pre><code>lumiverb library private --name "Family" --on</code></pre></div>
 <h2 id="seeing-only-what-theyre-given">Seeing only what they're given<a class="anchor" href="#seeing-only-what-theyre-given" aria-label="Link to this section">#</a></h2>
 <p>Someone set to <strong>Only those given</strong> sees no library until a library's admin gives them a role on it. It suits a client or a relative who should see one library and nothing else. Admins always see every library.</p>
@@ -242,7 +252,7 @@ you registered) needs a new one. <strong>Change it and end them</strong> goes ah
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/users-and-roles.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#roles">Roles</a></li><li><a href="#inviting-someone">Inviting someone</a></li><li><a href="#changing-or-removing-someone">Changing or removing someone</a></li><li><a href="#roles-on-one-library">Roles on one library</a></li><li><a href="#seeing-only-what-theyre-given">Seeing only what they&#x27;re given</a></li><li><a href="#server-admins">Server admins</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#api-keys">API keys</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#roles">Roles</a></li><li><a href="#inviting-someone">Inviting someone</a></li><li><a href="#changing-or-removing-someone">Changing or removing someone</a></li><li><a href="#when-lumiverb-asks-for-your-password">When Lumiverb asks for your password</a></li><li><a href="#roles-on-one-library">Roles on one library</a></li><li><a href="#seeing-only-what-theyre-given">Seeing only what they&#x27;re given</a></li><li><a href="#server-admins">Server admins</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#api-keys">API keys</a></li></ul></nav>
   </div>
 </body>
 </html>

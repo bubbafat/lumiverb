@@ -36,7 +36,7 @@ from src.server.database import _engines
 from src.server.storage.local import LocalStorage
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made, made_json
-from tests.made_keys import bearer, new_key
+from tests.made_keys import bearer, new_key, unasked
 from tests.stored_in import stored_in
 
 
@@ -172,7 +172,7 @@ def _cuts(env) -> list[str]:
 
 def _public(env):
     client, admin, library_id, *_ = env
-    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=admin).status_code == 200
+    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(admin)).status_code == 200
     return {"public_library_id": library_id}
 
 
@@ -401,7 +401,7 @@ def test_a_link_plays_while_whoever_it_was_made_for_can_still_see_the_clip(env, 
     assert client.get(by_key).status_code == 403
 
     email, password = "watcher@example.com", "a long enough password"
-    person = client.post("/v1/users", json={"email": email, "password": password, "role": "viewer"}, headers=admin)
+    person = client.post("/v1/users", json={"email": email, "password": password, "role": "viewer"}, headers=unasked(admin))
     assert person.status_code == 201, person.text
     user_id = person.json()["user_id"]
     token = client.post("/v1/auth/login", json={"email": email, "password": password}).json()["access_token"]
@@ -410,9 +410,10 @@ def test_a_link_plays_while_whoever_it_was_made_for_can_still_see_the_clip(env, 
     people = f"/v1/libraries/{library_id}/people/{user_id}"
     assert client.put(people, json={"role": "none"}, headers=admin).status_code == 200
     assert client.get(signed_in).status_code == 403, "they can't see the library: their link ends"
-    assert client.put(people, json={"role": None}, headers=admin).status_code == 200
+    assert client.put(people, json={"role": None}, headers=unasked(admin)).status_code == 200
     assert _fetch(client, signed_in).status_code == 200, "given back, it plays again"
-    assert client.patch(f"/v1/users/{user_id}", json={"role": "editor"}, headers=admin).status_code == 200
+    assert client.patch(f"/v1/users/{user_id}", json={"role": "editor"},
+                        headers=unasked(admin)).status_code == 200
     assert client.get(signed_in).status_code == 403, "a new role signs them out everywhere"
 
     tenant_id = client.get("/v1/tenant/context", headers=admin).json()["tenant_id"]
@@ -510,7 +511,7 @@ def test_the_cap_applies_to_the_preview_too(env, media, tmp_path):
 def test_public_library_playback_and_its_end(env, media):
     client, admin, library_id, *_ = env
     asset_id = _video(env, media, "public")
-    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=admin).status_code == 200
+    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(admin)).status_code == 200
     try:
         r = client.get(f"/v1/assets/{asset_id}/playback", params={"public_library_id": library_id})
         assert r.status_code == 200, r.text
@@ -790,7 +791,7 @@ def test_public_project_pages_play_hover_and_show_details(env, media, tmp_path):
     asset_id = _video(env, media, "prj_clip", long=True)
     outsider = _video(env, media, "prj_outsider")
     r = client.post("/v1/projects", json={"name": "Public reel", "asset_ids": [asset_id], "visibility": "public"},
-                    headers=admin)
+                    headers=unasked(admin))
     assert r.status_code == 201, r.text
     params = {"public_project_id": r.json()["project_id"]}
 

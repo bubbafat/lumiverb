@@ -14,10 +14,8 @@ import {
   type Device,
   type DeviceWithKey,
 } from "../../api/client";
-import YourPassword from "../../components/YourPassword";
 import { copyText, selectText } from "../../lib/copyText";
 import { timeAgo } from "../../lib/format";
-import { passwordError } from "../../lib/passwordError";
 
 export const DEVICES_QUERY_KEY = ["devices"];
 
@@ -42,15 +40,13 @@ export default function DevicesSection() {
   const { data: libraries } = useQuery({ queryKey: ["libraries", true], queryFn: () => listLibraries(true),
                                          enabled: isAdmin });
   const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
   const [shown, setShown] = useState<DeviceWithKey | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: DEVICES_QUERY_KEY });
   const register = useMutation({
-    mutationFn: () => registerDevice(name.trim(), password),
+    mutationFn: () => registerDevice(name.trim()),
     onSuccess: (device) => {
       setShown(device);
       setName("");
-      setPassword("");
       void refresh();
     },
   });
@@ -87,14 +83,14 @@ export default function DevicesSection() {
         <h3 className="mb-1 text-sm font-semibold text-gray-100">Register a device</h3>
         <p className="mb-4 text-sm text-gray-400">
           A computer with libraries on its drives. It gets a key of its own, which only scans the libraries that
-          choose it, and makes what needs their files. The key keeps working after you sign out, so it takes your
-          password.
+          choose it, and makes what needs their files. The key keeps working after you sign out, so making one asks
+          for your password.
         </p>
         <form
           className="flex flex-wrap items-start gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim() && password) register.mutate();
+            if (name.trim()) register.mutate();
           }}
         >
           <label className="min-w-40 flex-1 text-sm font-medium text-gray-300">
@@ -108,16 +104,15 @@ export default function DevicesSection() {
               className={`w-full font-normal ${inputClass}`}
             />
           </label>
-          <YourPassword className="min-w-40 flex-1" value={password} onChange={setPassword} error={register.error} />
           <button
             type="submit"
-            disabled={register.isPending || !name.trim() || !password}
+            disabled={register.isPending || !name.trim()}
             className="mt-6 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {register.isPending ? "Registering…" : "Register"}
           </button>
         </form>
-        {register.isError && !passwordError(register.error) && <p role="alert" className="mt-3 text-sm text-red-300">{said(register.error)}</p>}
+        {register.isError && <p role="alert" className="mt-3 text-sm text-red-300">{said(register.error)}</p>}
       </div>
     </div>
   );
@@ -148,7 +143,6 @@ function DeviceRow({ device, libraryNames, onKey, onChanged }: {
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState(device.name);
   const [confirming, setConfirming] = useState<"key" | "end" | "remove" | null>(null);
-  const [password, setPassword] = useState("");  // for a new key
   const rename = useMutation({
     mutationFn: () => renameDevice(device.device_id, newName.trim()),
     onSuccess: () => {
@@ -157,10 +151,9 @@ function DeviceRow({ device, libraryNames, onKey, onChanged }: {
     },
   });
   const rekey = useMutation({
-    mutationFn: () => newDeviceKey(device.device_id, password),
+    mutationFn: () => newDeviceKey(device.device_id),
     onSuccess: (d) => {
       setConfirming(null);
-      setPassword("");
       onKey(d);
       onChanged();
     },
@@ -186,7 +179,7 @@ function DeviceRow({ device, libraryNames, onKey, onChanged }: {
     : device.key_last_used_at
       ? `Its key was last used ${timeAgo(device.key_last_used_at)}.`
       : "Its key hasn't been used yet.";
-  const error = rename.error ?? (passwordError(rekey.error) ? null : rekey.error) ?? end.error ?? remove.error;
+  const error = rename.error ?? rekey.error ?? end.error ?? remove.error;
   const blocked = remove.error instanceof ApiError && remove.error.code === "device_reads_libraries";
 
   return (
@@ -220,7 +213,7 @@ function DeviceRow({ device, libraryNames, onKey, onChanged }: {
             e.preventDefault();
             if (confirming === "end") end.mutate();
             else if (confirming === "remove") remove.mutate();
-            else if (password) rekey.mutate();
+            else rekey.mutate();
           }}
         >
           <span>
@@ -228,15 +221,10 @@ function DeviceRow({ device, libraryNames, onKey, onChanged }: {
             {confirming === "end" && "End its key: it does nothing until it gets a new one."}
             {confirming === "remove" && "Remove it, and end its key."}
           </span>
-          {confirming === "key" && (
-            <div className="w-full">
-              <YourPassword className="max-w-xs" value={password} onChange={setPassword} error={rekey.error} />
-            </div>
-          )}
           <button
             type="submit"
             className="rounded-md bg-red-600 px-3 py-1 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
-            disabled={rekey.isPending || end.isPending || remove.isPending || (confirming === "key" && !password)}
+            disabled={rekey.isPending || end.isPending || remove.isPending}
           >
             {confirming === "key" ? "New key" : confirming === "end" ? "End key" : "Remove"}
           </button>
@@ -244,7 +232,6 @@ function DeviceRow({ device, libraryNames, onKey, onChanged }: {
             type="button"
             onClick={() => {
               setConfirming(null);
-              setPassword("");
               rekey.reset();
             }}
             className="text-sm text-gray-400"

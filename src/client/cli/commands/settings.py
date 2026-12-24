@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from src.client.cli.client import LumiverbClient
+from src.client.cli.decisions import api_error
 
 settings_app = typer.Typer(help="Account-wide settings. Anyone can view them; admins change them.")
 console = Console()
@@ -170,6 +171,6 @@ def key_idle_days(
                 raise typer.Exit(0)
             r = client.raw("PATCH", "/v1/tenant/settings", json={**body, "confirm_end_keys": True})
     if r.status_code >= 400:
-        console.print(f"[red]Couldn't change the key-idle days: {escape(r.text)}[/red]")
+        console.print(f"[red]Couldn't change the key-idle days: {escape(api_error(r).get('message') or r.text)}[/red]")
         raise typer.Exit(1)
     console.print(f"Unused keys: {_idle(r.json().get('key_idle_days'))}")

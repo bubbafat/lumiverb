@@ -14,6 +14,7 @@ from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.machine_lineage import ingest_made
+from tests.made_keys import unasked
 
 
 @pytest.fixture(scope="module")
@@ -82,7 +83,7 @@ def public_lib_client():
                 r = client.patch(
                     f"/v1/libraries/{library_id}",
                     json={"is_public": True},
-                    headers=auth,
+                    headers=unasked(auth),
                 )
                 assert r.status_code == 200, r.text
 
@@ -238,7 +239,7 @@ def test_handler_rejects_stale_public_libraries_row(public_lib_client) -> None:
     assert r.status_code == 404
 
     # Cleanup: restore public so other tests aren't affected
-    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth)
+    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth))
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +459,7 @@ def shared_clip(public_lib_client):
     assert r.status_code == 200, r.text
     asset_id = r.json()["asset_id"]
     assert client.put(f"/v1/assets/{asset_id}/note", json={"text": "internal: reshoot"}, headers=auth).status_code == 200
-    r = client.post("/v1/projects", json={"name": "Reel", "asset_ids": [asset_id], "visibility": "public"}, headers=auth)
+    r = client.post("/v1/projects", json={"name": "Reel", "asset_ids": [asset_id], "visibility": "public"}, headers=unasked(auth))
     assert r.status_code == 201, r.text
     return asset_id, r.json()["project_id"]
 

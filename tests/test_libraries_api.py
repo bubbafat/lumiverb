@@ -13,6 +13,7 @@ from src.server.api.main import app
 from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import unasked
 
 
 @pytest.fixture(scope="module")
@@ -267,7 +268,7 @@ def test_patch_is_public_true_inserts_control_plane_row(libraries_client: tuple[
     library_id = r.json()["library_id"]
     assert r.json()["is_public"] is False
 
-    r_patch = client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth)
+    r_patch = client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth))
     assert r_patch.status_code == 200
     assert r_patch.json()["is_public"] is True
 
@@ -283,7 +284,7 @@ def test_patch_is_public_false_removes_control_plane_row(libraries_client: tuple
     r = client.post("/v1/libraries", json={"name": "PubLib2_" + __import__("secrets").token_urlsafe(6), "root_path": "/pub2"}, headers=auth)
     library_id = r.json()["library_id"]
 
-    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth)
+    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth))
     assert _get_public_libraries_row(library_id) is not None
 
     r_patch = client.patch(f"/v1/libraries/{library_id}", json={"is_public": False}, headers=auth)
@@ -301,7 +302,7 @@ def test_patch_toggle_invariant(libraries_client: tuple[TestClient, str]) -> Non
     library_id = r.json()["library_id"]
 
     for is_public in [True, False, True, False]:
-        client.patch(f"/v1/libraries/{library_id}", json={"is_public": is_public}, headers=auth)
+        client.patch(f"/v1/libraries/{library_id}", json={"is_public": is_public}, headers=unasked(auth))
         row = _get_public_libraries_row(library_id)
         if is_public:
             assert row is not None
@@ -317,7 +318,7 @@ def test_patch_no_is_public_does_not_touch_control_plane(libraries_client: tuple
     r = client.post("/v1/libraries", json={"name": "NoIsPub_" + __import__("secrets").token_urlsafe(6), "root_path": "/nip"}, headers=auth)
     library_id = r.json()["library_id"]
 
-    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth)
+    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth))
     assert _get_public_libraries_row(library_id) is not None
 
     client.patch(f"/v1/libraries/{library_id}", json={"name": "RenamedLib"}, headers=auth)
@@ -332,7 +333,7 @@ def test_trash_public_library_removes_control_plane_row(libraries_client: tuple[
     r = client.post("/v1/libraries", json={"name": "TrashPub_" + __import__("secrets").token_urlsafe(6), "root_path": "/tp"}, headers=auth)
     library_id = r.json()["library_id"]
 
-    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth)
+    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth))
     assert _get_public_libraries_row(library_id) is not None
 
     r_del = client.delete(f"/v1/libraries/{library_id}", headers=auth)
@@ -377,7 +378,7 @@ def test_hard_delete_public_library_removes_control_plane_row(libraries_client: 
     r = client.post("/v1/libraries", json={"name": "HardPub_" + __import__("secrets").token_urlsafe(6), "root_path": "/hp"}, headers=auth)
     library_id = r.json()["library_id"]
 
-    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth)
+    client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth))
     assert _get_public_libraries_row(library_id) is not None
 
     # Trash the library WITHOUT using the DELETE endpoint so the CP row is not

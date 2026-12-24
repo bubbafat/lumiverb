@@ -22,7 +22,7 @@ from src.server.lifecycle import cli
 from src.server.repository.control_plane import PasswordResetTokenRepository
 from src.server.scheduler.service import scheduler_key
 from src.server.setup import create_first_admin
-from tests.made_keys import new_key
+from tests.made_keys import new_key, unasked
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
     LOCALHOST,
@@ -56,7 +56,7 @@ def install(control, monkeypatch, tmp_path):  # noqa: F811
     with TestClient(app, client=HERE, base_url=LOCALHOST) as client:
         robert = _login(client, ROBERT, PASSWORD)
         made = client.post("/v1/users", json={"email": ANA, "role": "editor", "password": PASSWORD},
-                           headers=_bearer(robert))
+                           headers=unasked(_bearer(robert)))
         assert made.status_code == 201, made.text
         yield client, tenant_id, robert
     get_settings.cache_clear()
@@ -92,7 +92,7 @@ def _reset(client: TestClient, link: str, password: str = NEW):
 
 
 def _invite(client: TestClient, robert: str, email: str = "carol@example.com") -> str:
-    made = client.post("/v1/users", json={"email": email, "role": "viewer"}, headers=_bearer(robert))
+    made = client.post("/v1/users", json={"email": email, "role": "viewer"}, headers=unasked(_bearer(robert)))
     assert made.status_code == 201, made.text
     return made.json()["invite_urls"][0].split("#token=", 1)[1]
 

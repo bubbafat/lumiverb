@@ -21,7 +21,7 @@ from src.server.accounts import AccountError, create_account, remove_account
 from src.server.api import account_folders
 from src.server.api.dependencies import get_db_session, require_server_admin
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
-from src.server.api.routers.auth import check_password
+from src.server.api.routers.auth import person_confirms
 from src.server.repository.control_plane import (
     DELETED,
     SCHEDULER_LABEL_TAKEN,
@@ -52,6 +52,8 @@ class CreateTenantRequest(BaseModel):
     email: str = Field(default="", max_length=320)
     vision_api_url: str = ""
     vision_api_key: str = ""
+    # The server admin's own (auth.py person_confirms), as in the bodies below; the install's key gives none.
+    current_password: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -82,6 +84,7 @@ class TenantListItem(BaseModel):
 class FoldersChoice(BaseModel):
     # Folders on this server, as library roots are kept, or null for every folder the server reads.
     folders: list[str] | None = Field(max_length=account_folders.MAX_FOLDERS)
+    current_password: str | None = None  # asked for when the account could read more than before
 
 
 class AccountFolders(BaseModel):
@@ -94,6 +97,7 @@ class UpdateTenantRequest(BaseModel):
     vision_api_url: str | None = None
     vision_api_key: str | None = None
     vision_model_id: str | None = None
+    current_password: str | None = None  # asked for when its vision address changes to another
 
     @field_validator("name")
     @classmethod
@@ -110,7 +114,7 @@ class UpdateTenantResponse(BaseModel):
 
 class CreateTenantKeyRequest(BaseModel):
     name: str
-    current_password: str | None = None  # the server admin's own; the install's key gives none
+    current_password: str | None = None
 
 
 class CreateTenantKeyResponse(BaseModel):
@@ -128,17 +132,20 @@ class KeyMetadataItem(BaseModel):
 @router.post("/tenants", response_model=CreateTenantResponse)
 def create_tenant(
     body: CreateTenantRequest,
+    request: Request,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> CreateTenantResponse:
     """
     Create tenant, provision DB, add routing, create default API key; with
     an email, its first admin too, invited (the link comes back, once).
-    409 email_conflict when someone signs in with that email already.
+    409 email_conflict when someone signs in with that email already. A
+    server admin signed in is asked for their password (person_confirms).
     On failure, attempt cleanup and return 500.
     """
     email = body.email.strip()
     if email and UserRepository(session).get_by_email(email) is not None:
         raise ConflictError("email_conflict", "Someone signs in with that email already.", {"email": email})
+    person_confirms(request, body.current_password)
     try:
         tenant_id = create_account(
             session, body.name, plan=body.plan,
@@ -201,18 +208,24 @@ def list_tenants(
 def update_tenant(
     tenant_id: str,
     body: UpdateTenantRequest,
+    request: Request,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> UpdateTenantResponse:
     """Rename an account, or change its vision endpoint and model. Only
     provided fields are changed. The endpoint is its first machine doing
     vision (/v1/ai): an empty URL removes that machine; another makes or
-    moves it."""
-    from src.server.repository.ai_machines import job_model, update_vision
+    moves it, and asks for the server admin's password (person_confirms)."""
+    from src.server.repository.ai_machines import first_vision_machine, job_model, update_vision
 
     tenant_repo = TenantRepository(session)
     tenant = tenant_repo.get_by_id(tenant_id)
     if tenant is None or tenant.status == DELETED:
         raise HTTPException(status_code=404, detail="Tenant not found")
+    url = (body.vision_api_url or "").strip().rstrip("/")
+    if url:
+        machine = first_vision_machine(session, tenant_id)
+        if machine is None or machine.api_url != url:
+            person_confirms(request, body.current_password)
     if body.name is not None:
         tenant_repo.rename(tenant_id, body.name)
         tenant = tenant_repo.get_by_id(tenant_id)
@@ -230,6 +243,7 @@ def update_tenant(
 def set_tenant_folders(
     tenant_id: str,
     body: FoldersChoice,
+    request: Request,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> AccountFolders:
     """The folders on this server an account's libraries may be in, or null
@@ -239,9 +253,12 @@ def set_tenant_folders(
     to, inside or holding another live account's; 409 libraries_outside when
     a library the server reads for it would be outside them; 503
     account_unavailable when its libraries can't be read now; 404 for no
-    such account, or a deleted one (account_folders.set_folders)."""
-    return AccountFolders(tenant_id=tenant_id,
-                          folders=account_folders.set_folders(session, tenant_id, body.folders))
+    such account, or a deleted one (account_folders.set_folders). More than
+    it could read before asks for the server admin's password
+    (person_confirms)."""
+    kept = account_folders.set_folders(session, tenant_id, body.folders,
+                                       before_more=lambda: person_confirms(request, body.current_password))
+    return AccountFolders(tenant_id=tenant_id, folders=kept)
 
 
 @router.post("/tenants/{tenant_id}/keys", response_model=CreateTenantKeyResponse)
@@ -253,7 +270,7 @@ def create_tenant_key(
 ) -> CreateTenantKeyResponse:
     """
     Create a new API key for a tenant. Returns the raw key once; it is never stored.
-    A server admin signed in gives their password again (check_password); the
+    A server admin signed in gives their password again (person_confirms); the
     install's own key, a script's on the machine, has none to give. The key is
     the account's, nobody's: it stays when the server admin who made it gets a
     new password.
@@ -269,8 +286,7 @@ def create_tenant_key(
         raise HTTPException(status_code=404, detail="Tenant not found")
     if scheduler_label(body.name):
         raise ApiError(400, "scheduler_label", SCHEDULER_LABEL_TAKEN)
-    if getattr(request.state, "install_key", False) is not True:
-        check_password(request, session, body.current_password)
+    person_confirms(request, body.current_password)
 
     api_key_row, plaintext_key = key_repo.create(
         tenant_id=tenant_id,
@@ -378,6 +394,7 @@ class ServerAdmins(BaseModel):
 
 class NameServerAdmin(BaseModel):
     email: str  # anyone's with a sign-in here, in any account
+    current_password: str | None = None
 
 
 def _server_admins(session: Session) -> ServerAdmins:
@@ -400,15 +417,19 @@ class ServerAdminNamed(ServerAdmins):
 
 
 @router.post("/server-admins", response_model=ServerAdminNamed)
-def name_server_admin(body: NameServerAdmin,
+def name_server_admin(body: NameServerAdmin, request: Request,
                       session: Annotated[Session, Depends(get_db_session)]) -> ServerAdminNamed:
     """Make someone who signs in here a server admin (one already is: nothing
-    changes); their links not yet used end with it. 404 user_not_found when
+    changes, and nothing is asked); their links not yet used end with it. The
+    server admin who names them is asked for their own password
+    (person_confirms). 404 user_not_found when
     nobody here has that email. Then the server admins, and how many links
     ended."""
     user = UserRepository(session).get_by_email(body.email.strip())
     if user is None:
         raise ApiError(404, "user_not_found", "Nobody signs in here with that email.")
+    if not user.server_admin:
+        person_confirms(request, body.current_password)
     ended = UserRepository(session).name_server_admin(user.user_id)
     return ServerAdminNamed(**_server_admins(session).model_dump(), links_ended=ended)
 

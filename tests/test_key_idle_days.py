@@ -20,7 +20,7 @@ from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.repository.control_plane import ApiKeyRepository
 from src.shared.utils import utcnow
-from tests.made_keys import bearer, new_device, new_key
+from tests.made_keys import bearer, new_device, new_key, unasked
 from tests.real_account import admin_with_database, drop_databases
 from tests.test_first_run_setup import HERE, LOCALHOST, control  # noqa: F401 (control: a fixture)
 
@@ -114,10 +114,10 @@ def test_more_days_or_none_ask_nothing_and_fewer_ask_again(account):
     script, _ = _key(client, robert, "script", "editor")
     _last_used(control_url, script, now - timedelta(days=50), now - timedelta(days=60))
     assert client.patch("/v1/tenant/settings", json={"key_idle_days": 90}, headers=robert).status_code == 200
-    assert client.patch("/v1/tenant/settings", json={"key_idle_days": 365}, headers=robert).status_code == 200
+    assert client.patch("/v1/tenant/settings", json={"key_idle_days": 365}, headers=unasked(robert)).status_code == 200
     fewer = client.patch("/v1/tenant/settings", json={"key_idle_days": 30}, headers=robert)
     assert fewer.status_code == 409 and [k["label"] for k in fewer.json()["error"]["details"]["keys"]] == ["script"]
-    off = client.patch("/v1/tenant/settings", json={"key_idle_days": None}, headers=robert)
+    off = client.patch("/v1/tenant/settings", json={"key_idle_days": None}, headers=unasked(robert))
     assert off.status_code == 200 and off.json()["key_idle_days"] is None
     assert client.patch("/v1/tenant/settings", json={"key_idle_days": 60}, headers=robert).status_code == 200, (
         "none unused for longer: nothing to ask")

@@ -19,8 +19,9 @@ from src.server.api.dependencies import (
 from src.server.api.errors import ApiError, DecisionRequiredError
 from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.library_access import edited, names, seen
+from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
-from src.server.repository.control_plane import PublicProjectRepository
+from src.server.repository.control_plane import ApiKeyRepository, PublicProjectRepository
 from src.server.repository.assets import AssetRepository
 from src.server.repository.libraries import LibraryRepository
 from src.server.repository.projects import ProjectRepository
@@ -52,6 +53,7 @@ class CreateProjectRequest(BaseModel):
     # an explicit list from then on. The query as GET /v1/query takes it, saved
     # as JSON (filter_registry.from_json).
     from_search: dict | None = None
+    current_password: str | None = None  # the asker's own, asked for when it's public (_require_admin_to_publish)
 
 
 class UpdateProjectRequest(BaseModel):
@@ -63,6 +65,7 @@ class UpdateProjectRequest(BaseModel):
     # Lifecycle: archived projects leave the default list (sidebar, pickers)
     # but keep their clips and stay readable and exportable.
     status: Literal["active", "archived"] | None = None
+    current_password: str | None = None  # the asker's own, asked for when this makes it public
 
 
 class ProjectItem(BaseModel):
@@ -169,14 +172,28 @@ class ReorderRequest(BaseModel):
 
 
 
-def _ownership_label(col, user_id: str) -> str:
-    if col.owner_user_id == user_id:
+def my_ids(request: Request, user_id: Annotated[str, Depends(get_current_user_id)]) -> frozenset[str]:
+    """Whose projects are the caller's: a key's, its own (`key:<id>`); a person's, theirs and the ones made with a
+    key of theirs (`lumiverb project create`), and an account admin's, those of keys nobody made (the installer's).
+    A key makes nothing public (_confirm_public), so whoever made it can."""
+    if getattr(request.state, "user_id", None) is None:
+        return frozenset({user_id})
+    with get_control_session() as ctrl:
+        keys = ApiKeyRepository(ctrl).ids_made_by(request.state.tenant_id, user_id, nobodys=_account_admin(request))
+    return frozenset({user_id, *(f"key:{key_id}" for key_id in keys)})
+
+
+Mine = Annotated[frozenset[str], Depends(my_ids)]
+
+
+def _ownership_label(col, mine: frozenset[str]) -> str:
+    if col.owner_user_id in mine:
         return "own"
     return "shared"
 
 
 def _project_to_item(
-    col, repo: ProjectRepository, user_id: str, *, session: Session | None = None
+    col, repo: ProjectRepository, mine: frozenset[str], *, session: Session | None = None
 ) -> ProjectItem:
     count = repo.asset_count(col.project_id)
     hidden = repo.hidden_clip_counts(col.project_id)
@@ -188,7 +205,7 @@ def _project_to_item(
         cover_asset_id=repo.resolve_cover(col),
         owner_user_id=col.owner_user_id,
         visibility=col.visibility,
-        ownership=_ownership_label(col, user_id),
+        ownership=_ownership_label(col, mine),
         sort_order=col.sort_order,
         asset_count=count,
         trashed_asset_count=hidden["trashed"],
@@ -226,6 +243,13 @@ def _require_admin_to_publish(request: Request, visibility: str | None) -> None:
         require_tenant_admin(request)
 
 
+def _confirm_public(request: Request, password: str | None) -> None:
+    """Making a project public asks for the asker's own password (person_confirms); adding clips to one that's
+    public already never does (Robert, Dec 23)."""
+    person_confirms(request, password,
+                    "Making a project public is done signed in, not with an API key: in the web app, on the project.")
+
+
 def _get_project_or_404(repo: ProjectRepository, project_id: str):
     col = repo.get_by_id(project_id)
     if col is None:
@@ -240,7 +264,7 @@ def _account_admin(request: Request) -> bool:
 NOBODYS = "Nobody owns this project (it's from before projects had owners), so only an account admin can change it."
 
 
-def _require_owner(request: Request, col, user_id: str) -> None:
+def _require_owner(request: Request, col, mine: frozenset[str]) -> None:
     """403 unless the caller owns the project. One nobody owns (made before
     projects had owners) is an account admin's to change: 403
     project_without_owner for anyone else (reading it is as for any other)."""
@@ -248,21 +272,21 @@ def _require_owner(request: Request, col, user_id: str) -> None:
         if not _account_admin(request):
             raise ApiError(403, "project_without_owner", NOBODYS)
         return
-    if col.owner_user_id != user_id:
+    if col.owner_user_id not in mine:
         raise HTTPException(status_code=403, detail="Only the project owner can perform this action")
 
 
-def _can_view(col, user_id: str, repo: ProjectRepository) -> bool:
+def _can_view(col, mine: frozenset[str], repo: ProjectRepository) -> bool:
     """Check if user can view this project: theirs, shared, or nobody's, and
     one they see for its clips (made by them, or a clip of it in a library
     they can see: repo.shows)."""
     if col.owner_user_id is None:
         allowed = True  # legacy tenant-wide project
-    elif col.owner_user_id == user_id:
+    elif col.owner_user_id in mine:
         allowed = True
     else:
         allowed = col.visibility in ("shared", "public")
-    return allowed and repo.shows(col, user_id)
+    return allowed and repo.shows(col, mine)
 
 
 def guard_project_filters(request: Request, session: Session, spec) -> None:
@@ -279,11 +303,11 @@ def guard_project_filters(request: Request, session: Session, spec) -> None:
     if getattr(request.state, "is_public_request", False):
         raise HTTPException(status_code=403, detail="Project filters aren't available on public pages")
     require_editor(request)
-    user_id = get_current_user_id(request)
+    mine = my_ids(request, get_current_user_id(request))
     repo = ProjectRepository(session, within=seen(request, session))
     for leaf in leaves:
         project = repo.get_by_id(leaf.project_id) if leaf.project_id else None
-        if project is None or not _can_view(project, user_id, repo):
+        if project is None or not _can_view(project, mine, repo):
             raise HTTPException(status_code=404, detail="Project not found")
 
 
@@ -300,11 +324,12 @@ def create_project(
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
     user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> ProjectItem:
     """Create a project owned by the current user: with asset_ids, or with
     the clips that match a search now (from_search; 422 search_too_big past
     10,000). A project is an explicit list either way (Robert, Oct 9). Only
-    an admin creates one public."""
+    an admin creates one public, and is asked for their password."""
     _require_admin_to_publish(request, body.visibility)
     if body.asset_ids and body.from_search is not None:
         raise HTTPException(status_code=400, detail="Give asset_ids or from_search, not both")
@@ -319,6 +344,8 @@ def create_project(
         if gone is not None:
             raise HTTPException(status_code=404, detail=f"Asset {gone} not found or trashed")
 
+    if body.visibility == "public":
+        _confirm_public(request, body.current_password)
     repo = ProjectRepository(session, within=seen(request, session))
     col = repo.create(
         name=body.name,
@@ -333,7 +360,7 @@ def create_project(
     if asset_ids:
         repo.add_assets(col.project_id, asset_ids)
 
-    return _project_to_item(col, repo, user_id, session=session)
+    return _project_to_item(col, repo, mine, session=session)
 
 
 @router.get("", response_model=ProjectListResponse)
@@ -341,7 +368,7 @@ def list_projects(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
     status: Literal["active", "archived", "all", "trashed"] = "active",
 ) -> ProjectListResponse:
     """List projects owned by user + shared projects, the ones the caller
@@ -351,12 +378,12 @@ def list_projects(
     nowhere else."""
     repo = ProjectRepository(session, within=seen(request, session))
     if status == "trashed":
-        projects = repo.list_trashed(user_id, nobodys=_account_admin(request))
+        projects = repo.list_trashed(mine, nobodys=_account_admin(request))
     else:
         statuses = ("active", "archived") if status == "all" else (status,)
-        projects = repo.list_for_user(user_id, statuses=statuses)
+        projects = repo.list_for_user(mine, statuses=statuses)
     return ProjectListResponse(
-        items=[_project_to_item(c, repo, user_id, session=session) for c in projects]
+        items=[_project_to_item(c, repo, mine, session=session) for c in projects]
     )
 
 
@@ -365,7 +392,7 @@ def empty_project_trash(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
     body: EmptyTrashRequest,
 ) -> EmptyTrashResponse:
     """Delete trashed projects for good: the named ones, or the caller's whole
@@ -374,7 +401,7 @@ def empty_project_trash(
     active projects are never touched. The clips stay in their libraries."""
     require_scope(body.project_ids is not None, body.all, "project_ids")
     repo = ProjectRepository(session)
-    doomed = repo.list_trashed(user_id, nobodys=_account_admin(request))
+    doomed = repo.list_trashed(mine, nobodys=_account_admin(request))
     if body.project_ids is not None:
         wanted = set(body.project_ids)
         doomed = [c for c in doomed if c.project_id in wanted]
@@ -406,14 +433,14 @@ def get_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> ProjectItem:
     """Get project detail. Must be owner or project must be shared."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    if not _can_view(col, user_id, repo):
+    if not _can_view(col, mine, repo):
         raise HTTPException(status_code=404, detail="Project not found")
-    return _project_to_item(col, repo, user_id, session=session)
+    return _project_to_item(col, repo, mine, session=session)
 
 
 @router.patch("/{project_id}", response_model=ProjectItem)
@@ -423,16 +450,18 @@ def update_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> ProjectItem:
     """Update project metadata. Only the owner can update, and only an admin
-    makes a project public."""
+    makes a project public, asked for their password."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, user_id)
+    _require_owner(request, col, mine)
     _require_admin_to_publish(request, body.visibility)
 
     old_visibility = col.visibility
+    if body.visibility == "public" and old_visibility != "public":
+        _confirm_public(request, body.current_password)
 
     from src.server.repository.projects import _SENTINEL
 
@@ -460,7 +489,7 @@ def update_project(
     if body.visibility is not None and body.visibility != old_visibility:
         _sync_public_index(request, project_id, public=col.visibility == "public")
 
-    return _project_to_item(col, repo, user_id, session=session)
+    return _project_to_item(col, repo, mine, session=session)
 
 
 @router.delete("/{project_id}", status_code=204)
@@ -469,14 +498,14 @@ def delete_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> None:
     """Move a project to the trash. Only the owner can. It disappears
     everywhere, its public link included, until restored; emptying the trash
     deletes it for good."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, user_id)
+    _require_owner(request, col, mine)
     # The public_projects row stays, so a restored public project's link
     # works again; the public routes treat a trashed project as missing.
     repo.trash(project_id)
@@ -488,7 +517,7 @@ def restore_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
     body: RestoreProjectRequest | None = None,
 ) -> RestoreProjectResponse:
     """Take a project out of the trash, back to active or archived as it
@@ -503,7 +532,7 @@ def restore_project(
     col = repo.get_by_id(project_id, include_trashed=True)
     if col is None or col.deleted_at is None:
         raise HTTPException(status_code=404, detail="Project not in the trash")
-    if col.owner_user_id != user_id and not (col.owner_user_id is None and _account_admin(request)):
+    if col.owner_user_id not in mine and not (col.owner_user_id is None and _account_admin(request)):
         raise HTTPException(status_code=404, detail="Project not in the trash")
     with_clips = body.with_clips if body else None
     hidden = repo.hidden_clip_counts(project_id)
@@ -550,7 +579,7 @@ def restore_project_clips(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> RestoreClipsResponse:
     """Restore the project's clips that a person trashed. They come back
     everywhere: the library, search, and every other project holding them.
@@ -558,7 +587,7 @@ def restore_project_clips(
     they come back when the file does."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    if not _can_view(col, user_id, repo):
+    if not _can_view(col, mine, repo):
         raise HTTPException(status_code=404, detail="Project not found")
     restored, archived = _restore_trashed_clips(request, session, repo, project_id)
     return RestoreClipsResponse(restored=restored, missing=repo.hidden_clip_counts(project_id)["missing"],
@@ -578,12 +607,12 @@ def add_assets_to_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> BatchAddResponse:
     """Add assets to a project. Only the owner can add. Idempotent."""
     repo = ProjectRepository(session)
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, user_id)
+    _require_owner(request, col, mine)
 
     asset_repo = AssetRepository(session)
     for aid in body.asset_ids:
@@ -603,12 +632,12 @@ def remove_assets_from_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> BatchRemoveResponse:
     """Remove assets from a project. Only the owner can remove."""
     repo = ProjectRepository(session)
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, user_id)
+    _require_owner(request, col, mine)
     removed = repo.remove_assets(project_id, body.asset_ids)
     return BatchRemoveResponse(removed=removed)
 
@@ -691,14 +720,14 @@ def list_project_assets(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
     after: str | None = Query(None, description="Pagination cursor"),
     limit: int = Query(200, ge=1, le=MAX_PAGE),
 ) -> ProjectAssetsResponse:
     """List assets in a project. Must be owner or project must be shared."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    if not _can_view(col, user_id, repo):
+    if not _can_view(col, mine, repo):
         raise HTTPException(status_code=404, detail="Project not found")
 
     assets, next_cursor = repo.list_assets(
@@ -738,13 +767,13 @@ def reorder_project(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
-    user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
 ) -> dict:
     """Reorder assets in project. Only the owner can reorder: the clips they
     see; those they can't keep their places."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, user_id)
+    _require_owner(request, col, mine)
 
     try:
         repo.reorder(project_id, body.asset_ids)
@@ -802,6 +831,7 @@ def export_project(
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
     user_id: Annotated[str, Depends(get_current_user_id)],
+    mine: Mine,
     format: str = Query(..., description="Export provider id: fcp7 or fcpxml"),  # noqa: A002
 ) -> Response:
     """Export a project as a bin of master clips for an editor.
@@ -830,7 +860,7 @@ def export_project(
         )
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    if not _can_view(col, user_id, repo):
+    if not _can_view(col, mine, repo):
         raise HTTPException(status_code=404, detail="Project not found")
 
     assets = _all_project_assets(col, request, session, user_id)

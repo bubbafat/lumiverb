@@ -1,19 +1,17 @@
 import { useId } from "react";
 import { passwordError } from "../lib/passwordError";
 
-/** The signed-in person's own password, asked for again before something that keeps working after they sign out (an
- * API key, a device's): whoever is at the screen shows it's them. `error` is the last try's (passwordError picks its
- * own out of it). */
-export default function YourPassword({ value, onChange, error, className = "" }: {
+/** The signed-in person's own password, asked for again (PasswordWindow): whoever is at the screen shows it's them.
+ * `error` is the last try's (passwordError picks its own out of it). */
+export default function YourPassword({ value, onChange, error }: {
   value: string;
   onChange: (password: string) => void;
   error: unknown;
-  className?: string;
 }) {
   const id = useId();
   const said = passwordError(error);
   return (
-    <div className={className}>
+    <div>
       <label htmlFor={id} className="mb-1 block text-sm font-medium text-gray-300">Your password</label>
       <input
         id={id}

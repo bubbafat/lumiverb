@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from src.server import visits
+from tests.made_keys import unasked
 from tests.test_analysis_proxy_api import _ingest, _upload, env  # noqa: F401 — the shared server fixture
 
 pytestmark = pytest.mark.slow
@@ -44,6 +45,7 @@ def clock(monkeypatch):
 def shared(env):
     """A public project of a photo and a video that plays."""
     client, headers, *_ = env
+    headers = unasked(headers)  # a person's: a key makes nothing public
     photo = _ingest(env, "Visits/beach.jpg", "image")
     video = _ingest(env, "Visits/waves.mov", "video")
     assert _upload(env, video).status_code == 200
@@ -133,7 +135,7 @@ def test_where_visitors_came_from_is_a_site_and_nothing_else(env, shared, clock)
 def test_a_public_librarys_views_opens_and_plays(env, clock):
     client, headers, library_id, *_ = env
     photo = _ingest(env, "Visits/lib.jpg", "image")
-    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=headers).status_code == 200
+    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(headers)).status_code == 200
     try:
         assert client.get(f"/v1/libraries/{library_id}", params={"from": "lumiverb.io"},
                           headers=ANNA).status_code == 200
@@ -219,7 +221,7 @@ def test_who_sees_what(env, shared, clock):
 
     def person(email: str, role: str) -> dict:
         r = client.post("/v1/users", json={"email": email, "password": "correct-horse-battery-staple",
-                                           "role": role}, headers=headers)
+                                           "role": role}, headers=unasked(headers))
         assert r.status_code == 201, r.text
         r = client.post("/v1/auth/login", json={"email": email, "password": "correct-horse-battery-staple"})
         return {"Authorization": f"Bearer {r.json()['access_token']}"}
@@ -241,6 +243,7 @@ def test_who_sees_what(env, shared, clock):
 def test_a_project_deleted_for_good_takes_its_visits(env, shared, clock):
     client, headers, *_, tenant_url = env
     project_id, *_ = shared
+    headers = unasked(headers)  # whose it is
     _seen(env, project_id, ANNA)
     assert client.delete(f"/v1/projects/{project_id}", headers=headers).status_code == 204  # the trash: kept
     engine = create_engine(tenant_url)

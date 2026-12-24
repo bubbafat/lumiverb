@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from src.shared import producers as P
 from tests.derived import describer, saved
+from tests.made_keys import unasked
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _row, _sha, _want
 from tests.test_reconciler import _analysis_proxy_made, _due, _library
@@ -178,7 +179,7 @@ def test_a_public_librarys_page_shows_only_what_a_person_sees(env):
     _describe_as(env, vid, "a cat", ["cat"])
     assert _correct(env, vid, description="Mittens", tags=["Mittens"]).status_code == 200
     library_id = lib[2]
-    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=headers).status_code == 200
+    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(headers)).status_code == 200
     try:
         pages = [client.get(f"/v1/assets/{vid}", params={"public_library_id": library_id})]  # by-path isn't public
     finally:

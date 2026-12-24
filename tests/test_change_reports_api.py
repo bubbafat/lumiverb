@@ -23,7 +23,7 @@ from src.server.api.main import app
 from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
-from tests.made_keys import bearer, new_key
+from tests.made_keys import bearer, new_key, unasked
 
 ROOT = "/Volumes/media-01/Footage"
 
@@ -310,7 +310,7 @@ def test_a_viewer_can_read_pending_changes(env, viewer) -> None:
 def test_a_public_library_s_changes_need_signing_in(env) -> None:
     client, headers, _ = env
     public = _library(client, headers, "Public footage", "/Volumes/media-05/Public")
-    r = client.patch(f"/v1/libraries/{public}", json={"is_public": True}, headers=headers)
+    r = client.patch(f"/v1/libraries/{public}", json={"is_public": True}, headers=unasked(headers))
     assert r.status_code == 200, r.text
     _report(env, ["/Volumes/media-05/Public/private-name.mov"])
     assert client.get(f"/v1/libraries/{public}").status_code == 200  # the library itself is public

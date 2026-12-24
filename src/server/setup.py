@@ -55,8 +55,10 @@ def _checked(email: str, password: str) -> str:
     return email
 
 
-def create_first_admin(email: str, password: str, *, account_name: str | None = None) -> User:
-    """The install's first admin, in its one account (made if there's none).
+def create_first_admin(email: str, password: str, *, account_name: str | None = None,
+                       account_id: str | None = None) -> User:
+    """The install's first admin, in its one account (made if there's none), or
+    in the one account_id says when there are several.
     Raises SetupError when it's set up already or the details won't do, and
     AccountError (src/server/accounts.py) when a new account can't be made."""
     email = _checked(email, password)
@@ -70,10 +72,14 @@ def create_first_admin(email: str, password: str, *, account_name: str | None = 
                 if not setup_needed(session):
                     raise SetupError(409, "already_set_up", ALREADY_SET_UP)
                 accounts = [t for t in TenantRepository(session).list_all() if t.status == "active"]
-                if len(accounts) > 1:
-                    raise SetupError(409, "several_accounts",
-                                     "There's more than one account, so setup can't tell which is yours. "
-                                     "Add its admin with `lumiverb user create`.")
+                if account_id or len(accounts) > 1:
+                    theirs = [t for t in accounts if t.tenant_id == account_id]
+                    if not theirs:
+                        there = ", ".join(f"{t.tenant_id} ({t.name})" for t in accounts) or "none yet"
+                        raise SetupError(409, "several_accounts",
+                                         "Say which account is yours, on the command line: `lumiverb-server setup "
+                                         f"--account-id ID`. The accounts here: {there}.")
+                    accounts = theirs
                 tenant_id = accounts[0].tenant_id if accounts else create_account(
                     session, (account_name or "").strip() or DEFAULT_ACCOUNT_NAME)
                 # Who sets up the install is its server admin too (ADR-018 decision 8).

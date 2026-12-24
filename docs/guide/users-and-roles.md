@@ -28,15 +28,7 @@ On a Mac, the link opens only on that Mac until Settings › Network lets other 
 
 Lost the link, or it ran out? In the users list, click **New link** beside them. The old one stops working. Once they've signed in, there's no link to make: they use Forgot password. A server admin's link is made only by another server admin (see [Server admins](#server-admins)).
 
-From the command line, an admin's key can do the same:
-
-```bash
-lumiverb user create --email them@example.com --role editor
-```
-
-```bash
-lumiverb user invite --email them@example.com
-```
+People are added in the web app only: a key for the command line can't add one, or make a link.
 
 ## Changing or removing someone
 
@@ -47,6 +39,22 @@ In **Admin › Manage users**:
 - **Remove**: they can no longer sign in. Their ratings, saved searches and API keys go with them. You can't remove yourself or the last admin.
 
 Someone marked **Server admin** in the list is changed or removed only by another server admin: anyone else sees "Only a server admin changes a server admin." in place of the controls.
+
+## When Lumiverb asks for your password
+
+Signed in as you, someone at your screen could do lasting harm in a few seconds: add themselves, make a key, open a library to the world. So whatever gives a person, a key or a machine more than it had asks for your password again first:
+
+- adding a person, a new invite link, a higher role, or every library
+- making a library or a project public, or opening a private library to the account
+- an API key, a device's key, or letting unused keys live longer
+- adding an AI machine, or sending one to a new address or certificate: it's sent your pictures
+- for a server admin: an account, more folders for one, and another server admin
+
+What takes access away never asks: a lower role, removing someone, making something private, ending a key.
+
+Tick **Don't ask again until I sign out** and this browser goes on without asking. It lasts until you sign out, for 7 days at most, or until your password or role changes. It's for your own computer: until then, whoever uses that browser can do all of the above as you. Changing your password always asks.
+
+After several wrong passwords, Lumiverb takes no more for up to 15 minutes. An API key has no password, so the command line does none of these (see [The command line](command-line.md)).
 
 ## Roles on one library
 
@@ -63,10 +71,10 @@ So an editor on one library can be a viewer everywhere else, or a viewer can be 
 
 **Private** makes the library visible only to account admins and the people given a role on it. A public link is separate: anyone with it sees the library either way.
 
-From the command line, with the library's name:
+From the command line, with the library's name, someone's role can be lowered and a library made private. A higher role, or opening it again, is given in the web app:
 
 ```bash
-lumiverb library role --name "Family" --email them@example.com --role editor
+lumiverb library role --name "Family" --email them@example.com --role viewer
 ```
 
 ```bash

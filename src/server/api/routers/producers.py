@@ -528,12 +528,13 @@ def set_settings(
 
 def _project_clips(request: Request, session: Session, user_id: str, project_id: str) -> list[str]:
     """Every clip in a project the caller can see; 404 otherwise."""
-    from src.server.api.routers.projects import _all_project_assets, _can_view
+    from src.server.api.routers.projects import _all_project_assets, _can_view, my_ids
     from src.server.repository.projects import ProjectRepository
 
     repo = ProjectRepository(session, within=seen(request, session))
     project = repo.get_by_id(project_id)
-    if project is None or getattr(project, "deleted_at", None) is not None or not _can_view(project, user_id, repo):
+    if project is None or getattr(project, "deleted_at", None) is not None or \
+            not _can_view(project, my_ids(request, user_id), repo):
         raise HTTPException(status_code=404, detail="Project not found")
     return [a.asset_id for a in _all_project_assets(project, request, session, user_id)]
 

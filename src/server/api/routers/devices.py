@@ -111,7 +111,7 @@ def register_device(body: NewDevice, request: Request,
     its key comes back this once. It reads no library until one names it as
     its reader."""
     with get_control_session() as ctrl:
-        maker = check_password(request, ctrl, body.current_password).user_id
+        maker = check_password(request, ctrl, body.current_password, allow_remembered=True).user_id
         device_id = DeviceRepository(session).add(body.name, maker, utcnow())
         session.commit()
         return _new_key(ctrl, request, _held(session, device_id), maker)
@@ -134,7 +134,8 @@ def new_device_key(device_id: str, request: Request, session: Annotated[Session,
     when there's no such device."""
     device = _held(session, device_id)
     with get_control_session() as ctrl:
-        maker = check_password(request, ctrl, body.current_password if body else None).user_id
+        maker = check_password(request, ctrl, body.current_password if body else None,
+                               allow_remembered=True).user_id
         return _new_key(ctrl, request, device, maker)
 
 

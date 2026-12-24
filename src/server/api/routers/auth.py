@@ -25,6 +25,7 @@ from src.server.repository.control_plane import (
     TenantRepository,
     UserRepository,
 )
+from src.server.api.dependencies import signed_in_only
 from src.server.api.errors import ApiError
 from src.server.api.rate_limit import (
     RateLimiter,
@@ -92,11 +93,14 @@ class ResetPasswordRequest(BaseModel):
     password: str
 
 
-def _issue_jwt(user, jwt_secret: str, *, refresh_exp: int | None = None, demo: bool = False) -> str:
+def _issue_jwt(user, jwt_secret: str, *, refresh_exp: int | None = None, demo: bool = False,
+               session_id: str | None = None, remembered: bool = False) -> str:
     """A signed JWT for the user as the database has them now: their role and
     token version ("tv"), with a unique jti for revocation. refresh_exp, the
     outer bound after which even refresh is denied, is set at login and kept
-    by every refresh (no sliding). A demo session's says so (src/server/demo.py)."""
+    by every refresh (no sliding), as is the session's id ("sid"), which signing
+    out ends. A demo session's says so (src/server/demo.py), and so does one whose
+    person ticked "don't ask again" ("pw": check_password)."""
     now = utcnow()
     jti = str(ULID())
     payload = {
@@ -106,13 +110,23 @@ def _issue_jwt(user, jwt_secret: str, *, refresh_exp: int | None = None, demo: b
         "email": user.email,
         "tv": user.token_version,
         "jti": jti,
+        "sid": session_id or str(ULID()),
         "iat": int(now.timestamp()),
         "exp": int(now.timestamp()) + JWT_EXPIRY_SECONDS,
         "refresh_exp": refresh_exp if refresh_exp is not None else int(now.timestamp()) + REFRESH_WINDOW_SECONDS,
     }
     if demo:
         payload["demo"] = True
+    if remembered:
+        payload["pw"] = True
     return jwt.encode(payload, jwt_secret, algorithm=JWT_ALGORITHM)
+
+
+def token_ids(claims: dict) -> list[str]:
+    """What ends a token when it's revoked: its session's id (none in one made before sessions had ids), and its own.
+    Signing out revokes both, the session first, so a copy another tab refreshed ends too."""
+    sid = claims.get("sid")
+    return [i for i in (f"sid:{sid}" if sid else None, claims.get("jti")) if i]
 
 
 def _account_live(session: Session, user) -> None:
@@ -133,17 +147,39 @@ def token_user_is_current(user, claims: dict) -> bool:
     )
 
 
+def person_confirms(request: Request, password: str | None, instead: str = "This is done signed in.") -> None:
+    """Before a change that gives more than there was (a role raised, something made public, a machine that gets
+    pictures), and never before one that only takes away: the person is asked for their password (check_password),
+    unless they ticked "don't ask again". Called once the route has seen that this one gives more, after its own
+    refusals and before it changes anything; a route that always gives more lists signed_in_only first too.
+
+    An API key gets 403 signed_in_only with `instead`, where it's done. The install's own key, on /v1/admin alone,
+    goes through: whoever holds it reads the install's env file already, and has no password to give."""
+    if getattr(request.state, "install_key", False) is True:
+        return
+    signed_in_only(instead)(request)
+    with _get_session() as session:
+        check_password(request, session, password, allow_remembered=True)
+
+
 def check_password(request: Request, session: Session, password: str | None,
-                   by_address: RateLimiter = password_check_limiter) -> User:
+                   by_address: RateLimiter = password_check_limiter, *, allow_remembered: bool = False) -> User:
     """The person signed in shows they're there: their password, asked for again before something that gives lasting
     access. Called after the route's own cheap refusals and before it does anything. Returns them.
 
     400 password_needed without one (counted nowhere), 400 wrong_password for a wrong one (not 401: the session is
     good, and a 401 would sign the browser out), 429 once too many were tried (rate_limit.py). 403 signed_in_only
-    for an API key, which the route should have refused first (dependencies.signed_in_only)."""
+    for an API key, which the route should have refused first (dependencies.signed_in_only).
+
+    allow_remembered: not asked in a session whose person ticked "don't ask again until I sign out" (me.py
+    remember_password). Every route but the password's own says so."""
     user_id: str | None = getattr(request.state, "user_id", None)
     if not user_id or getattr(request.state, "key_id", None):
         raise ApiError(403, "signed_in_only", "This is done signed in, not with an API key.")
+    if allow_remembered and getattr(request.state, "password_remembered", False) is True:
+        user = UserRepository(session).get_by_id(user_id)
+        if user is not None:
+            return user
     if not password:
         raise ApiError(400, "password_needed", "Type your password to do this.")
     by_address.check(request)
@@ -275,7 +311,7 @@ def refresh_token(request: Request, session: Annotated[Session, Depends(_get_db)
     if not old_jti:
         raise HTTPException(status_code=401, detail="Invalid token")
     revoked_repo = RevokedTokenRepository(session)
-    if revoked_repo.is_revoked(old_jti):
+    if revoked_repo.any_revoked(token_ids(claims)):
         raise HTTPException(status_code=401, detail="Token has been revoked")
 
     # The user as they are now: gone, or with another role or password since, is no refresh.
@@ -293,7 +329,8 @@ def refresh_token(request: Request, session: Annotated[Session, Depends(_get_db)
     # Revoke the old token so it can't be refreshed again (only one refresh wins).
     if not revoked_repo.revoke(old_jti):
         raise HTTPException(status_code=401, detail="Token has been revoked")
-    new_token = _issue_jwt(user, settings.jwt_secret, refresh_exp=refresh_exp, demo=demo)
+    new_token = _issue_jwt(user, settings.jwt_secret, refresh_exp=refresh_exp, demo=demo,
+                           session_id=claims.get("sid"), remembered=claims.get("pw") is True)
     return RefreshResponse(access_token=new_token)
 
 
@@ -432,7 +469,7 @@ def join(
 
 @router.post("/logout", status_code=204)
 def logout(request: Request, session: Annotated[Session, Depends(_get_db)]) -> None:
-    """Revoke the current JWT so it cannot be used or refreshed."""
+    """End the session: this JWT and every one refreshed from the same sign-in, so none can be used or refreshed."""
     settings = get_settings()
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer ") or not settings.jwt_secret:
@@ -445,9 +482,8 @@ def logout(request: Request, session: Annotated[Session, Depends(_get_db)]) -> N
             algorithms=[JWT_ALGORITHM],
             options={"verify_exp": False},
         )
-        jti = claims.get("jti")
-        if jti:
-            RevokedTokenRepository(session).revoke(jti)
+        for ended in token_ids(claims):
+            RevokedTokenRepository(session).revoke(ended)
     except jwt.PyJWTError:
         pass  # Invalid token — nothing to revoke
 

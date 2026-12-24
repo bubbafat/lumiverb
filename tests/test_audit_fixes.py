@@ -27,6 +27,7 @@ from src.server.database import _engines
 
 from tests.clips import make_clip
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
+from tests.made_keys import unasked
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +165,7 @@ def test_stale_proxy_is_a_404_that_changes_nothing(
     asset_id = _clip(tenant_url, library_id, f"stale_proxy_{public}.jpg")
     _set_proxy_key(tenant_url, asset_id, "nonexistent/fake_proxy.jpg")
     if public:
-        assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=auth).status_code == 200
+        assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(auth)).status_code == 200
     try:
         r = (client.get(f"/v1/assets/{asset_id}/artifacts/lumiverb.preview", params={"public_library_id": library_id})
              if public else client.get(f"/v1/assets/{asset_id}/artifacts/lumiverb.preview", headers=auth))

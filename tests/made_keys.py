@@ -56,6 +56,7 @@ def new_device(headers: dict[str, str], name: str) -> dict[str, str]:
         _, plaintext = ApiKeyRepository(session).new_device_key(tenant_id, device_id, maker)
     return {"device_id": device_id, "key": plaintext}
 
+
 def new_person(headers: dict[str, str], role: str) -> dict[str, str]:
     """Another person in the account the headers are for, with PASSWORD, signed in: their headers."""
     with get_control_session() as session:
@@ -63,3 +64,20 @@ def new_person(headers: dict[str, str], role: str) -> dict[str, str]:
         user = UserRepository(session).create(tenant_id, f"{role}-{uuid.uuid4().hex[:8]}@example.com",
                                               bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(4)).decode(), role=role)
         return {"Authorization": f"Bearer {_issue_jwt(user, get_settings().jwt_secret)}"}
+
+
+def unasked(headers: dict[str, str]) -> dict[str, str]:
+    """Whoever the headers are, signed in and having ticked "don't ask again until I sign out" (me.py
+    remember_password): for tests that make a person, a public library or a machine on the way to something else.
+    For a key nobody made, someone in its account with its role, made once."""
+    with get_control_session() as session:
+        tenant_id, role, user_id = _who(session, headers)
+        users = UserRepository(session)
+        email = f"{role}-asker-{tenant_id}@example.com".lower()
+        user = users.get_by_id(user_id) if user_id else users.get_by_email(email)
+        if user is None:
+            user = users.create(tenant_id, email, bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(4)).decode(),
+                                role=role)
+        elif user_id is None and user.role != role:  # another test changed theirs
+            user = users.update_role(user.user_id, role)
+        return {"Authorization": f"Bearer {_issue_jwt(user, get_settings().jwt_secret, remembered=True)}"}

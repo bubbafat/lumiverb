@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import PasswordWindow from "../../components/PasswordWindow";
 import ApiKeysSection from "./ApiKeysSection";
 
 const fetchMock = vi.fn();
@@ -13,7 +14,6 @@ let endsAt: string | null = null;
 const patches: unknown[] = [];
 const PASSWORD = "correct horse battery";
 const asked: unknown[] = [];
-let held = false;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
@@ -56,12 +56,11 @@ beforeEach(() => {
       const body = JSON.parse(String(init?.body));
       asked.push(body);
       // The server's rule (routers/auth.py check_password).
-      if (held) return json({ error: { code: "error", message: "Too many requests. Please try again later.", details: {} } }, 429);
       if (body.label === "scheduler") {
         return json({ error: { code: "scheduler_label", message: "That label is Lumiverb's own.", details: {} } }, 400);
       }
-      if (body.current_password !== PASSWORD) {
-        return json({ error: { code: "wrong_password", message: "That isn't your current password.", details: {} } }, 400);
+      if (!body.current_password) {
+        return json({ error: { code: "password_needed", message: "Type your password to do this.", details: {} } }, 400);
       }
       return json({ key_id: "k2", label: "cli", role: "admin", last_used_at: null, created_at: minutesAgo(0),
                     plaintext: KEY });
@@ -78,7 +77,6 @@ afterEach(() => {
   endsAt = null;
   patches.length = 0;
   asked.length = 0;
-  held = false;
   cleanup();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
@@ -90,72 +88,51 @@ function renderSection() {
   render(
     <QueryClientProvider client={client}>
       <ApiKeysSection />
+      <PasswordWindow />
     </QueryClientProvider>,
   );
 }
 
-function fill(label: string, password: string) {
-  fireEvent.change(screen.getByLabelText("Label"), { target: { value: label } });
-  fireEvent.change(screen.getByLabelText("Your password"), { target: { value: password } });
-}
-
 const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
 
+/** On the page already shown: a key labelled cli, and the password asked for. */
 async function createKey() {
-  renderSection();
-  fill("cli", PASSWORD);
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "cli" } });
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  fireEvent.change(await screen.findByLabelText("Your password"), { target: { value: PASSWORD } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(KEY)).toBeTruthy();
 }
 
 describe("ApiKeysSection", () => {
-  it("makes a key only with your password, and keeps it nowhere once made", async () => {
+  it("makes a key once you've given your password, which it asks for in its window", async () => {
     renderSection();
     const create = screen.getByRole("button", { name: "Create key" }) as HTMLButtonElement;
-    fill("cli", "");
     expect(create.disabled).toBe(true);
-    expect(screen.getByLabelText("Your password").getAttribute("autocomplete")).toBe("current-password");
-    fill("cli", PASSWORD);
-    fireEvent.click(create);
-    expect(await screen.findByText(KEY)).toBeTruthy();
-    expect(asked).toEqual([{ label: "cli", current_password: PASSWORD }]);
-    expect([value("Label"), value("Your password")]).toEqual(["", ""]);
+    await createKey();
+    expect(asked).toEqual([{ label: "cli" }, { label: "cli", current_password: PASSWORD }]);
+    expect(value("Label")).toBe("");
+    expect(screen.queryByLabelText("Your password")).toBeNull();
   });
 
-  it("says a wrong password under it, clearing nothing and signing nobody out", async () => {
-    const signedOut = vi.spyOn(Storage.prototype, "removeItem");
+  it("keeps what was filled in when the password isn't given, and says why nothing was made", async () => {
     renderSection();
-    fill("cli", "not it");
     await screen.findByRole("option", { name: "Viewer" });  // once it knows your role
+    fireEvent.change(screen.getByLabelText("Label"), { target: { value: "cli" } });
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "viewer" } });
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-    const said = await screen.findByRole("alert");
-    expect(said.textContent).toBe("That isn't your current password.");
-    const field = screen.getByLabelText("Your password");
-    expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(field.getAttribute("aria-describedby")).toBe(said.id);
-    expect([value("Label"), value("Role"), value("Your password")]).toEqual(["cli", "viewer", "not it"]);
-    expect(signedOut).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: PASSWORD } });
-    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-    expect(await screen.findByText(KEY)).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("It needed your password, so nothing changed.");
+    expect([value("Label"), value("Role")]).toEqual(["cli", "viewer"]);
+    expect(asked).toEqual([{ label: "cli", role: "viewer" }]);
   });
 
-  it("says to wait once too many were tried", async () => {
-    held = true;
+  it("says any other refusal itself, with nothing asked", async () => {
     renderSection();
-    fill("cli", PASSWORD);
-    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Wait a while (up to 15 minutes)");
-  });
-
-  it("says any other refusal once, not as the password's", async () => {
-    renderSection();
-    fill("scheduler", PASSWORD);
+    fireEvent.change(screen.getByLabelText("Label"), { target: { value: "scheduler" } });
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
     expect((await screen.findByRole("alert")).textContent).toBe("That label is Lumiverb's own.");
-    expect(screen.getByLabelText("Your password").getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByLabelText("Your password")).toBeNull();
   });
 
   it("spells out when a key was made and last used", async () => {
@@ -207,6 +184,7 @@ describe("ApiKeysSection", () => {
   it("copies a new key with one click, no dialog, where the page can't use the Clipboard API", async () => {
     const prompt = vi.spyOn(window, "prompt");
     const exec = copyCommand(true);
+    renderSection();
     await createKey();
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
@@ -217,6 +195,7 @@ describe("ApiKeysSection", () => {
   it("selects the key to copy by hand, and says so, when the browser won't copy at all", async () => {
     const prompt = vi.spyOn(window, "prompt");
     copyCommand(false);
+    renderSection();
     await createKey();
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(await screen.findByText(/the key is selected, so press ⌘C/)).toBeTruthy();

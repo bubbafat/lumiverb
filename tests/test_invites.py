@@ -21,6 +21,7 @@ from src.server.lifecycle import network
 from src.server.lifecycle.init import nginx_conf, nginx_site
 from src.server.setup import create_first_admin
 from src.shared.utils import utcnow
+from tests.made_keys import unasked
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
     LOCALHOST,
@@ -44,7 +45,7 @@ def admin(control, monkeypatch, tmp_path):  # noqa: F811
     create_first_admin("robert@example.com", PASSWORD)
     with TestClient(app, client=HERE, base_url=LOCALHOST) as client:
         token = _login(client, "robert@example.com", PASSWORD).json()["access_token"]
-        client.headers["Authorization"] = f"Bearer {token}"
+        client.headers.update(unasked({"Authorization": f"Bearer {token}"}))  # their password asked for elsewhere
         yield client
     get_settings.cache_clear()
 

@@ -6,11 +6,11 @@ import hashlib
 import secrets
 from datetime import datetime
 
-from sqlalchemy import func, text
+from sqlalchemy import false, func, or_, text
 from sqlmodel import Session, select
 
 from src.shared.utils import utcnow
-from src.server.models.control_plane import ApiKey, PasswordResetToken, PublicLibrary, RevokedToken, Tenant, TenantDbRouting, User
+from src.server.models.control_plane import ApiKey, PasswordResetToken, PublicLibrary, Tenant, TenantDbRouting, User
 from ulid import ULID
 
 
@@ -282,6 +282,14 @@ class ApiKeyRepository:
             api_key.revoked_at = now
             self._session.add(api_key)
         return len(keys)
+
+    def ids_made_by(self, tenant_id: str, user_id: str, *, nobodys: bool = False) -> list[str]:
+        """The keys a person made in their account, revoked ones too (what was made with one is still theirs);
+        with nobodys, the account's keys nobody made as well (the installer's)."""
+        return list(self._session.exec(select(ApiKey.key_id).where(
+            ApiKey.tenant_id == tenant_id,
+            or_(ApiKey.created_by_user_id == user_id,
+                ApiKey.created_by_user_id.is_(None) if nobodys else false()))).all())  # type: ignore[union-attr]
 
     def new_device_key(self, tenant_id: str, device_id: str, created_by_user_id: str | None) -> tuple[ApiKey, str]:
         """A new key for the device, and its old one (if any) revoked in the
@@ -813,7 +821,12 @@ class RevokedTokenRepository:
         return bool(result.rowcount)
 
     def is_revoked(self, jti: str) -> bool:
-        return self._session.get(RevokedToken, jti) is not None
+        return self.any_revoked([jti])
+
+    def any_revoked(self, ids: list[str]) -> bool:
+        """Whether a token, or the session it's from, has ended (routers/auth.py token_ids)."""
+        return self._session.execute(
+            text("SELECT 1 FROM revoked_tokens WHERE jti = ANY(:ids) LIMIT 1"), {"ids": ids}).first() is not None
 
     def cleanup_expired(self, before: "datetime") -> int:
         """Delete revoked tokens older than the given timestamp (housekeeping)."""

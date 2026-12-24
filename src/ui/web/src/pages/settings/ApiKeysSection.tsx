@@ -11,10 +11,8 @@ import {
   type TenantSettings,
 } from "../../api/client";
 import type { ApiKeyItem } from "../../api/types";
-import YourPassword from "../../components/YourPassword";
 import { copyText, selectText } from "../../lib/copyText";
 import { timeAgo } from "../../lib/format";
-import { passwordError } from "../../lib/passwordError";
 
 function relativeTime(iso: string | null): string {
   return iso ? timeAgo(iso) : "never";
@@ -97,7 +95,6 @@ export default function ApiKeysSection() {
   const qc = useQueryClient();
   const [label, setLabel] = useState("");
   const [role, setRole] = useState("");
-  const [password, setPassword] = useState("");
   const [newPlaintext, setNewPlaintext] = useState<string | null>(null);
   // Whether the key was copied: "copied", "select" (it couldn't be: selected to copy by hand), or not yet.
   const [copied, setCopied] = useState<"copied" | "select" | null>(null);
@@ -116,12 +113,11 @@ export default function ApiKeysSection() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () => createApiKey(label.trim(), password, role || undefined),
+    mutationFn: () => createApiKey(label.trim(), role || undefined),
     onSuccess: (data) => {
       setNewPlaintext(data.plaintext);
       setLabel("");
       setRole("");
-      setPassword("");
       qc.invalidateQueries({ queryKey: ["settings", "apiKeys"] });
     },
   });
@@ -226,7 +222,8 @@ export default function ApiKeysSection() {
       <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6">
         <h3 className="mb-1 text-sm font-semibold text-gray-100">Create key</h3>
         <p className="mb-4 text-sm text-gray-400">
-          For the command line and scripts. A key keeps working after you sign out, so it takes your password.
+          For the command line and scripts. A key keeps working after you sign out, so making one asks for your
+          password.
         </p>
         <form onSubmit={handleCreate} className="flex flex-wrap items-start gap-3">
           <div className="min-w-40 flex-1">
@@ -254,16 +251,15 @@ export default function ApiKeysSection() {
               {callerRole !== "viewer" && <option value="viewer">Viewer</option>}
             </select>
           </div>
-          <YourPassword className="min-w-40 flex-1" value={password} onChange={setPassword} error={createError} />
           <button
             type="submit"
-            disabled={createMutation.isPending || !label.trim() || !password}
+            disabled={createMutation.isPending || !label.trim()}
             className="mt-6 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {createMutation.isPending ? "Creating..." : "Create key"}
           </button>
         </form>
-        {createError && !passwordError(createError) && (
+        {createError && (
           <p role="alert" className="mt-3 text-sm text-red-400">
             {createError instanceof ApiError ? createError.message : "Failed to create key."}
           </p>
@@ -409,7 +405,11 @@ function UnusedKeysForm({ settings, isAdmin }: { settings: TenantSettings; isAdm
             </button>
             <span role="status" className="text-sm">
               {saved && !save.isPending && <span className="text-emerald-300">Saved</span>}
-              {save.isError && !ask && <span className="text-red-300">Couldn&apos;t save. Try again.</span>}
+              {save.isError && !ask && (
+                <span className="text-red-300">
+                  {save.error instanceof ApiError ? save.error.message : "Couldn't save. Try again."}
+                </span>
+              )}
             </span>
           </div>
         </form>

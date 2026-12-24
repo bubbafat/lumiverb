@@ -15,7 +15,7 @@ from src.server.api.main import app
 from src.server.config import get_settings
 from src.server.database import _engines
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
-from tests.made_keys import new_key
+from tests.made_keys import new_key, unasked
 
 
 @pytest.fixture(scope="module")
@@ -167,7 +167,7 @@ def test_create_user_returns_201(users_client: tuple[TestClient, str]) -> None:
     r = client.post(
         "/v1/users",
         json={"email": "newviewer@example.com", "password": "securepassword123", "role": "viewer"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r.status_code == 201
     body = r.json()
@@ -184,10 +184,10 @@ def test_create_user_duplicate_email_returns_409(users_client: tuple[TestClient,
     auth = {"Authorization": f"Bearer {api_key}"}
     payload = {"email": "dup@example.com", "password": "securepassword123", "role": "viewer"}
 
-    r = client.post("/v1/users", json=payload, headers=auth)
+    r = client.post("/v1/users", json=payload, headers=unasked(auth))
     assert r.status_code == 201
 
-    r = client.post("/v1/users", json=payload, headers=auth)
+    r = client.post("/v1/users", json=payload, headers=unasked(auth))
     assert r.status_code == 409
     assert r.json().get("error", {}).get("code") == "email_conflict"
 
@@ -200,7 +200,7 @@ def test_create_user_invalid_role_returns_400(users_client: tuple[TestClient, st
     r = client.post(
         "/v1/users",
         json={"email": "badrole@example.com", "password": "securepassword123", "role": "superuser"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r.status_code == 400
 
@@ -218,12 +218,12 @@ def test_update_user_role(users_client: tuple[TestClient, str]) -> None:
     r = client.post(
         "/v1/users",
         json={"email": "patchme@example.com", "password": "securepassword123", "role": "viewer"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r.status_code == 201
     user_id = r.json()["user_id"]
 
-    r = client.patch(f"/v1/users/{user_id}", json={"role": "editor"}, headers=auth)
+    r = client.patch(f"/v1/users/{user_id}", json={"role": "editor"}, headers=unasked(auth))
     assert r.status_code == 200
     assert r.json()["role"] == "editor"
 
@@ -239,7 +239,7 @@ def test_cannot_demote_last_admin(users_client: tuple[TestClient, str]) -> None:
     r = client.post(
         "/v1/users",
         json={"email": "onlyadmin@example.com", "password": "securepassword123", "role": "admin"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r.status_code == 201
     admin_user_id = r.json()["user_id"]
@@ -260,10 +260,14 @@ def test_cannot_demote_last_admin(users_client: tuple[TestClient, str]) -> None:
     r2 = client.post(
         "/v1/users",
         json={"email": "secondadmin@example.com", "password": "securepassword123", "role": "admin"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r2.status_code == 201
     second_admin_id = r2.json()["user_id"]
+    # Whoever made those two is an admin as well: made a viewer, so they're not one left.
+    for u in client.get("/v1/users", headers=auth).json():
+        if u["role"] == "admin" and u["user_id"] not in (admin_user_id, second_admin_id):
+            assert client.patch(f"/v1/users/{u['user_id']}", json={"role": "viewer"}, headers=auth).status_code == 200
 
     # Demote second admin → leaves only 1 admin user (onlyadmin@example.com). Should succeed.
     r = client.patch(f"/v1/users/{second_admin_id}", json={"role": "viewer"}, headers=auth)
@@ -296,7 +300,7 @@ def test_delete_user_returns_204(users_client: tuple[TestClient, str]) -> None:
     r = client.post(
         "/v1/users",
         json={"email": "deleteme@example.com", "password": "securepassword123", "role": "viewer"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r.status_code == 201
     user_id = r.json()["user_id"]
@@ -315,7 +319,7 @@ def test_cannot_delete_last_admin(users_client: tuple[TestClient, str]) -> None:
     r = client.post(
         "/v1/users",
         json={"email": "lonelyadmin@example.com", "password": "securepassword123", "role": "admin"},
-        headers=auth,
+        headers=unasked(auth),
     )
     assert r.status_code == 201
     admin_user_id = r.json()["user_id"]

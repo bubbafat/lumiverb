@@ -31,6 +31,7 @@ from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 from src.server.repository.library_roles import LibraryRoleRepository
+from tests.made_keys import unasked
 from tests.test_scans_api import File, _library, _ok, _scan, env  # noqa: F401 — the shared fixture
 from tests.videos import playable
 
@@ -63,7 +64,7 @@ def _tenant_of(env) -> str:
 
 
 def _person(env, email: str, role: str, *, every_library: bool = True) -> str:
-    r = env.client.post("/v1/users", headers=env.admin, json={"email": email, "password": PASSWORD, "role": role})
+    r = env.client.post("/v1/users", headers=unasked(env.admin), json={"email": email, "password": PASSWORD, "role": role})
     assert r.status_code == 201, r.text
     user_id = r.json()["user_id"]
     if not every_library:

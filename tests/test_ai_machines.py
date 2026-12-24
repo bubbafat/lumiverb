@@ -23,7 +23,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from tests.made_keys import PASSWORD, bearer, new_key
+from tests.made_keys import PASSWORD, bearer, new_key, unasked
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_archive_trash_safety import _key_with_role
 from tests.test_authz_hardening import _user
@@ -68,7 +68,7 @@ def _ai(env, headers=None) -> dict:
 def _add(env, headers=None, **body):
     client, own, *_ = env
     body = {"name": "Gaming PC", "api_url": GAMING_PC, "jobs": ["vision"], "at_once": 2, **body}
-    return client.post("/v1/ai/machines", json=body, headers=headers or own)
+    return client.post("/v1/ai/machines", json=body, headers=unasked(headers or own))
 
 
 def _model(env, job: str, model: str, headers=None, redo: bool | None = None):
@@ -679,7 +679,8 @@ def test_the_workers_check_shows_per_machine_until_fixed(env, none):
 
     # A machine moved to another URL: what was known of the old one goes, and Connect's answer stands.
     with fake:
-        r = client.patch(f"/v1/ai/machines/{studio}", json={"api_url": GAMING_PC + "/"}, headers=headers)
+        r = client.patch(f"/v1/ai/machines/{studio}", json={"api_url": GAMING_PC + "/"},
+                         headers=unasked(headers))
     assert r.status_code == 200, r.text
     assert _machine(r.json(), "Studio")["status"]["models"] == [QWEN]
 
@@ -828,7 +829,7 @@ def test_a_machine_moved_to_another_url_leaves_its_key_behind(env, none):
     with fake:
         _add(env, name="Box", api_key="sk-gaming-pc")
         box = _machine(_ai(env), "Box")["machine_id"]
-        r = client.patch(f"/v1/ai/machines/{box}", json={"api_url": STUDIO}, headers=headers)
+        r = client.patch(f"/v1/ai/machines/{box}", json={"api_url": STUDIO}, headers=unasked(headers))
     assert r.status_code == 200, r.text
     assert "Authorization" not in seen[-1]["headers"]  # never sent to the new host
     assert _machine(r.json(), "Box")["has_key"] is False
@@ -872,7 +873,8 @@ def test_an_https_machine_is_reached_by_the_certificate_it_was_added_with_alone(
         assert [(m.name, m.fingerprint, m.online) for m in pool.machines] == [("Worker", pinned, True)]
 
         # Given another certificate's, it's asked again, and says so.
-        r = client.patch(f"/v1/ai/machines/{m['machine_id']}", json={"fingerprint": another}, headers=headers)
+        r = client.patch(f"/v1/ai/machines/{m['machine_id']}", json={"fingerprint": another},
+                         headers=unasked(headers))
         assert r.status_code == 502 and r.json()["error"]["message"] == NOT_ITS_CERTIFICATE, r.text
         assert _machine(_ai(env), "Worker")["fingerprint"] == pinned, "nothing changed"
 
@@ -891,11 +893,11 @@ def test_a_fingerprint_is_an_https_machines_certificate_alone(env, none):
         assert seen[-1]["fingerprint"] == PINNED
         worker = _machine(_ai(env), "Worker")["machine_id"]
         # Moved to another address over HTTPS (a new one from the router): the same certificate, asked by it.
-        r = client.patch(f"/v1/ai/machines/{worker}", json={"api_url": moved}, headers=headers)
+        r = client.patch(f"/v1/ai/machines/{worker}", json={"api_url": moved}, headers=unasked(headers))
         assert r.status_code == 200 and _machine(r.json(), "Worker")["fingerprint"] == PINNED
         assert seen[-1] == {"url": moved + "/models", "headers": {}, "fingerprint": PINNED}
         # At an http address, it has none: nothing to compare.
-        r = client.patch(f"/v1/ai/machines/{worker}", json={"api_url": GAMING_PC}, headers=headers)
+        r = client.patch(f"/v1/ai/machines/{worker}", json={"api_url": GAMING_PC}, headers=unasked(headers))
         assert r.status_code == 200 and _machine(r.json(), "Worker")["fingerprint"] == ""
         assert seen[-1] == {"url": GAMING_PC + "/models", "headers": {}, "fingerprint": ""}
         r = client.patch(f"/v1/ai/machines/{worker}", json={"fingerprint": PINNED}, headers=headers)
@@ -920,7 +922,7 @@ def test_an_ai_worker_switched_to_https_keeps_its_key(env, none):
         assert r.status_code == 200 and seen[-1]["headers"]["Authorization"] == "Bearer sk-worker"
         assert seen[-1]["fingerprint"] == PINNED
         r = client.patch(f"/v1/ai/machines/{worker}", json={"api_url": WORKER, "fingerprint": PINNED},
-                         headers=headers)
+                         headers=unasked(headers))
         assert r.status_code == 200, r.text
         m = _machine(r.json(), "Worker")
         assert (m["api_url"], m["has_key"], m["fingerprint"]) == (WORKER, True, PINNED)

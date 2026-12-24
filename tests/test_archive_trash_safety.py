@@ -24,7 +24,7 @@ from sqlalchemy import create_engine, text
 from sqlmodel import Session
 
 from src.shared.utils import utcnow
-from tests.made_keys import new_key
+from tests.made_keys import new_key, unasked
 from tests.test_analysis_proxy_api import _ingest, env  # noqa: F401 — the shared server fixture
 
 
@@ -337,7 +337,7 @@ def test_unarchive_never_brings_a_clip_back_into_a_trashed_library(env):
 def test_a_public_page_never_shows_a_hidden_clips_picture(env):
     client, headers, library_id, *_ = env
     clip = _ingest(env, "pub/hidden.jpg", media_type="image", sha=_sha())
-    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=headers).status_code == 200
+    assert client.patch(f"/v1/libraries/{library_id}", json={"is_public": True}, headers=unasked(headers)).status_code == 200
     try:
         assert client.get(f"/v1/assets/{clip}/artifacts/lumiverb.preview.thumbnail", params={"public_library_id": library_id}).status_code == 200
         client.post("/v1/assets/archive", json={"asset_ids": [clip]}, headers=headers)
