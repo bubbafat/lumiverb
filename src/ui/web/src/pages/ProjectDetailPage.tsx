@@ -29,6 +29,9 @@ import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
 import type { VirtualRowKind } from "../lib/virtualRows";
 import { usePageTitle } from "../lib/pageTitle";
+import { useNotice } from "../lib/useNotice";
+import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 /** What a failed change to the project says, as a failed save does (lib/saveFailure in PR 478): the server's
  * reason, what it answered when it gave none (a proxy's page over HTTP/2), or that Lumiverb wasn't reached.
@@ -105,7 +108,6 @@ export default function ProjectDetailPage() {
   // State, not a ref: the grid mounts only after the project loads, and
   // measuring has to start then.
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
-  const [lightboxAsset, setLightboxAsset] = useState<AssetPageItem | null>(null);
   // A similar video opened at the scene it was found by (seconds); only while that clip is shown.
   const [similarStart, setSimilarStart] = useState<{ assetId: string; startAt: number } | null>(null);
 
@@ -197,22 +199,24 @@ export default function ProjectDetailPage() {
 
   const loadMore = useLoadMore(parentEl, clipsQuery, rowVirtualizer.getTotalSize());
 
-  // Lightbox handlers
-  const handleAssetClick = useCallback((asset: AssetPageItem) => {
-    setLightboxAsset(asset);
-  }, []);
-
-  const handleLightboxClose = useCallback(() => {
-    setLightboxAsset(null);
-  }, []);
+  // The open photo, in the address (lib/useOpenPhoto).
+  const notice = useNotice();
+  const openPhoto = useOpenPhoto({
+    address: useSearchParamsBatched(),
+    photos: shownAssets,
+    hasMore: hasNextPage,
+    gridEl,
+    say: notice.say,
+  });
+  const { photos: lightboxAssets, step: stepInViewer } = openPhoto;
 
   const handleLightboxNavigate = useCallback(
     (index: number) => {
-      const asset = shownAssets[index];
-      if (asset) setLightboxAsset(asset);
-      if (index >= shownAssets.length - 20) loadMore();
+      const asset = lightboxAssets[index];
+      if (asset) stepInViewer(asset);
+      if (index >= lightboxAssets.length - 20) loadMore();
     },
-    [shownAssets, loadMore],
+    [lightboxAssets, stepInViewer, loadMore],
   );
 
   // The project (this page's, unless another is named), its clips and the list, as they are now: after a change, or
@@ -487,7 +491,7 @@ export default function ProjectDetailPage() {
       )}
 
       {/* Grid */}
-      <div ref={setGridEl} className="flex-1 min-h-0 px-2 py-2">
+      <div ref={setGridEl} tabIndex={-1} className="flex-1 min-h-0 px-2 py-2 outline-hidden">
         {isAssetsLoading ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Loading assets...
@@ -571,7 +575,7 @@ export default function ProjectDetailPage() {
                         >
                           <AssetCell
                             asset={asset}
-                            onClick={() => handleAssetClick(asset)}
+                            onClick={() => openPhoto.open(asset)}
                             aspectRatio={aspectRatio}
                             selected={selection.has(asset.asset_id)}
                             selectionActive={selection.isActive}
@@ -589,19 +593,19 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Lightbox */}
-      {lightboxAsset && (
+      {openPhoto.photo && (
         <Lightbox
-          asset={lightboxAsset}
-          assets={shownAssets}
-          hasMore={hasNextPage}
-          onClose={handleLightboxClose}
+          asset={openPhoto.photo}
+          assets={lightboxAssets}
+          hasMore={openPhoto.hasMore}
+          onClose={openPhoto.close}
           onNavigate={handleLightboxNavigate}
           onAddToProject={(assetId) => setPickerAssetIds([assetId])}
           onSimilarClick={(similarAsset, startAt) => {
             setSimilarStart(startAt != null ? { assetId: similarAsset.asset_id, startAt } : null);
-            setLightboxAsset(similarAsset);
+            stepInViewer(similarAsset);
           }}
-          startAt={similarStart?.assetId === lightboxAsset.asset_id ? similarStart.startAt : undefined}
+          startAt={similarStart?.assetId === openPhoto.photo.asset_id ? similarStart.startAt : undefined}
         />
       )}
 
@@ -784,6 +788,7 @@ export default function ProjectDetailPage() {
           </div>
         </div>
       )}
+      {notice.ui}
     </div>
   );
 }
