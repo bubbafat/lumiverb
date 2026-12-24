@@ -294,7 +294,7 @@ struct SearchTab: View {
                         GridItem(.flexible(), spacing: 2),
                     ]
                     LazyVGrid(columns: columns, spacing: 2) {
-                        ForEach(imageSimilarHits) { hit in
+                        ForEach(browseState.inSight(imageSimilarHits, id: \.assetId)) { hit in
                             Color.clear
                                 .aspectRatio(1, contentMode: .fit)
                                 .overlay(
@@ -306,7 +306,8 @@ struct SearchTab: View {
                                 )
                                 .clipped()
                                 .onTapGesture {
-                                    Task { await browseState.loadAssetDetail(assetId: hit.assetId) }
+                                    browseState.displayedAssetIdsOverride = imageSimilarHits.map(\.assetId)
+                                    Task { await browseState.showInLightbox(hit.assetId) }
                                 }
                         }
                     }

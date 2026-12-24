@@ -3,7 +3,7 @@ import SwiftUI
 /// Horizontal bar of filter chiclets shown above the grid when any
 /// browse filter is active. Each chiclet shows the filter label and
 /// an X button to clear it. A "..." menu offers "Clear all" and
-/// "Save Search as Collection".
+/// "Save search as a project".
 public struct FilterChicletBar: View {
     @ObservedObject public var browseState: BrowseState
     public var onSaveSmartCollection: (() -> Void)?
@@ -50,7 +50,7 @@ public struct FilterChicletBar: View {
                             Button {
                                 onSaveSmartCollection?()
                             } label: {
-                                Label("Save Search as Collection", systemImage: "wand.and.stars")
+                                Label("Save search as a project", systemImage: "wand.and.stars")
                             }
                             Divider()
                         }

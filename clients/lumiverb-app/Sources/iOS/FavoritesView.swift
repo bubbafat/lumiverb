@@ -55,6 +55,10 @@ struct FavoritesView: View {
                 Task { await loadFavorites() }
             }
         }
+        .onChange(of: browseState.trashedIds) { before, now in
+            // Back out of the trash after the grid was loaded without it.
+            if !now.isSuperset(of: before) { Task { await loadFavorites() } }
+        }
         .refreshable {
             await loadFavorites()
         }
@@ -86,7 +90,10 @@ struct FavoritesView: View {
                 isVideo: { $0.isVideo },
                 isLoading: isLoading,
                 onTap: { item in
-                    Task { await browseState.loadAssetDetail(assetId: item.assetId) }
+                    // Next and previous walk the favorites.
+                    browseState.displayedAssetIdsOverride = idsAsShownByDate(
+                        items, dateString: \.takenAt, assetId: \.assetId)
+                    Task { await browseState.showInLightbox(item.assetId) }
                 }
             )
         }
@@ -105,6 +112,7 @@ struct FavoritesView: View {
                 ]
             )
             items = response.items
+            browseState.listed(items.map(\.assetId))
             error = nil
         } catch {
             self.error = "Couldn't load favorites: \(error.localizedDescription)"

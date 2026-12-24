@@ -12,17 +12,21 @@ public struct CollectionsListView: View {
     /// macOS sidebar already has its own paths to favorited photos via
     /// the FilterChicletBar.
     public let showFavoritesLink: Bool
+    /// Only an editor or admin of the account can make one.
+    public let canCreate: Bool
 
     @State private var showCreateSheet = false
 
     public init(
         collectionsState: CollectionsState,
         client: APIClient?,
-        showFavoritesLink: Bool = false
+        showFavoritesLink: Bool = false,
+        canCreate: Bool
     ) {
         self.collectionsState = collectionsState
         self.client = client
         self.showFavoritesLink = showFavoritesLink
+        self.canCreate = canCreate
     }
 
     public var body: some View {
@@ -65,7 +69,7 @@ public struct CollectionsListView: View {
             }
 
             if collectionsState.collections.isEmpty && !collectionsState.isLoadingList {
-                Text("No collections yet")
+                Text("No projects yet")
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding()
@@ -77,11 +81,13 @@ public struct CollectionsListView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button {
-                    showCreateSheet = true
-                } label: {
-                    Label("New Collection", systemImage: "plus")
+            if canCreate {
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        showCreateSheet = true
+                    } label: {
+                        Label("New project", systemImage: "plus")
+                    }
                 }
             }
         }
@@ -171,7 +177,7 @@ struct CreateCollectionSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("New Collection")
+            Text("New project")
                 .font(.headline)
 
             TextField("Name", text: $name)

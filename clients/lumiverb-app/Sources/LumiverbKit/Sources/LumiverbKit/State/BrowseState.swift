@@ -209,7 +209,7 @@ public class BrowseState: ObservableObject {
     /// Select all currently displayed assets.
     public func selectAll() {
         isSelecting = true
-        selectedAssetIds = Set(assets.map(\.assetId))
+        selectedAssetIds = Set(inSight(assets, id: \.assetId).map(\.assetId))
     }
 
     /// Exit select mode and clear the selection.
@@ -227,7 +227,7 @@ public class BrowseState: ObservableObject {
             toggleSelection(assetId: targetId)
             return
         }
-        let ids = assets.map(\.assetId)
+        let ids = inSight(assets, id: \.assetId).map(\.assetId)
         guard let fromIdx = ids.firstIndex(of: fromId),
               let toIdx = ids.firstIndex(of: targetId) else {
             toggleSelection(assetId: targetId)
@@ -299,6 +299,21 @@ public class BrowseState: ObservableObject {
         await loadAssetDetail(assetId: assetId)
     }
 
+    // MARK: - Trash (BrowseState+Trash.swift)
+
+    /// Moved to the trash from here and not put back. The lists on screen
+    /// load separately, so each keeps such a clip until its next load:
+    /// they all leave these out (`inSight`), and next and previous do too.
+    @Published public internal(set) var trashedIds: Set<String> = []
+
+    /// The projects the open clip is in, waiting for a yes to trash it.
+    @Published public var trashAsk: ProjectUsage?
+
+    @Published public internal(set) var isTrashing = false
+
+    /// What just happened, until it's dismissed or its time is up.
+    @Published public var notice: Notice?
+
     // MARK: - Mode
 
     @Published public var mode: BrowseMode = .library
@@ -329,15 +344,22 @@ public class BrowseState: ObservableObject {
     /// the person's faces rather than the underlying library mode's
     /// (potentially empty) list.
     var displayedAssetIds: [String] {
-        if let displayedAssetIdsOverride { return displayedAssetIdsOverride }
+        if let displayedAssetIdsOverride { return inSight(displayedAssetIdsOverride, id: { $0 }) }
         switch mode {
         case .library:
-            return assets.map(\.assetId)
+            return inSight(assets, id: \.assetId).map(\.assetId)
         case .search:
-            return searchResults.map(\.assetId)
+            return inSight(searchResults, id: \.assetId).map(\.assetId)
         case .similar:
-            return similarResults.map(\.assetId)
+            return inSight(similarResults, id: \.assetId).map(\.assetId)
         }
+    }
+
+    /// `displayedFaceIdsOverride` without the faces of trashed clips, so
+    /// each still sits beside its clip in `displayedAssetIds`.
+    private var displayedFaceIds: [String]? {
+        guard let faces = displayedFaceIdsOverride, let clips = displayedAssetIdsOverride else { return nil }
+        return inSight(Array(zip(clips, faces)), id: { $0.0 }).map(\.1)
     }
 
     /// Total count of items in current view.
@@ -473,6 +495,7 @@ public class BrowseState: ObservableObject {
             // Atomic swap — never empty the array, so the grid sentinel
             // doesn't re-fire mid-refresh.
             assets = pageItems
+            listed(pageItems.map(\.assetId))
             nextCursor = response.nextCursor
             hasMoreAssets = response.nextCursor != nil
             error = nil
@@ -537,6 +560,7 @@ public class BrowseState: ObservableObject {
 
             let pageItems = response.items.map { $0.toPageItem() }
             assets.append(contentsOf: pageItems)
+            listed(pageItems.map(\.assetId))
             autoSelectNewAssets(pageItems)
             nextCursor = response.nextCursor
             hasMoreAssets = response.nextCursor != nil
@@ -630,6 +654,8 @@ public class BrowseState: ObservableObject {
                 return "Server response wasn't valid: \(message)"
             case .noToken:
                 return "Not signed in."
+            case .inProjects:
+                return api.localizedDescription // only a move to the trash
             }
         }
         if (error as NSError).code == NSURLErrorCancelled {
@@ -875,6 +901,7 @@ public class BrowseState: ObservableObject {
                     language: nil
                 )
             }
+            listed(searchResults.map(\.assetId))
             searchTotal = response.totalEstimate ?? response.items.count
         } catch {
             self.error = "Search failed: \(error)"
@@ -938,6 +965,7 @@ public class BrowseState: ObservableObject {
                 "/v1/similar", query: params
             )
             similarResults = response.hits
+            listed(similarResults.map(\.assetId))
             similarTotal = response.total
         } catch {
             self.error = "Similarity search failed: \(error)"
@@ -1051,6 +1079,17 @@ public class BrowseState: ObservableObject {
         guard let currentIndex = ids.firstIndex(of: currentId) else { return }
         let newIndex = currentIndex + direction
         guard ids.indices.contains(newIndex) else { return }
+        focus(at: newIndex)
+        Task { await loadAssetDetail(assetId: ids[newIndex]) }
+    }
+
+    /// Show another clip in the lightbox: next and previous go on from it.
+    public func showInLightbox(_ assetId: String) async {
+        if let index = displayedAssetIds.firstIndex(of: assetId) { focus(at: index) }
+        await loadAssetDetail(assetId: assetId)
+    }
+
+    private func focus(at newIndex: Int) {
         focusedIndex = newIndex
         // Chain the cluster-review face highlight: if the cluster
         // review installed a parallel face_id list, look up the face
@@ -1058,11 +1097,10 @@ public class BrowseState: ObservableObject {
         // lightbox auto-opens the assign popover on it. Without this,
         // navigation would walk asset-to-asset without surfacing the
         // cluster's actual face on each photo.
-        if let faceIds = displayedFaceIdsOverride,
+        if let faceIds = displayedFaceIds,
            faceIds.indices.contains(newIndex) {
             pendingHighlightFaceId = faceIds[newIndex]
         }
-        Task { await loadAssetDetail(assetId: ids[newIndex]) }
     }
 
     /// Has a next asset to navigate to. Used by the lightbox face

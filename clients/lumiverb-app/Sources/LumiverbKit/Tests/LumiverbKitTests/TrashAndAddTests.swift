@@ -1,0 +1,318 @@
+import XCTest
+@testable import LumiverbKit
+
+/// Moving the open clip to the trash and back, adding clips to projects,
+/// and who is offered either.
+@MainActor
+final class TrashAndAddTests: XCTestCase {
+
+    private final class Context: BrowseAppContext {
+        let client: APIClient?
+        var libraries: [Library] = []
+        var embeddingModelId = "clip"
+        var embeddingModelVersion = "ViT-B-32-openai"
+        var readsOnly = false
+        var accountRole: String? = "admin"
+        init(client: APIClient) { self.client = client }
+    }
+
+    /// Answers by "METHOD /path"; keeps what was asked, with its body.
+    private final class Server: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [(call: String, body: [String: Any])] = []
+        var answers: [String: (Int, String)] = [:]
+
+        var calls: [String] { lock.withLock { asked.map(\.call) } }
+        func bodies(_ call: String) -> [[String: Any]] {
+            lock.withLock { asked.filter { $0.call == call }.map(\.body) }
+        }
+
+        func answer(_ request: URLRequest) -> (HTTPURLResponse, Data) {
+            let path = request.url!.path
+            let call = "\(request.httpMethod!) \(path)"
+            var data = Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { data.append(buffer, count: n) }
+            }
+            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let (status, json): (Int, String) = lock.withLock {
+                asked.append((call, body))
+                if let given = answers[call] { return given }
+                if call == "POST /v1/assets/ratings/lookup" { return (200, #"{"ratings": {}}"#) }
+                if call == "DELETE /v1/assets" {
+                    let ids = (body["asset_ids"] as? [String] ?? []).map { "\"\($0)\"" }.joined(separator: ",")
+                    return (200, #"{"trashed": [\#(ids)], "not_found": [], "handed_over": []}"#)
+                }
+                if path.hasSuffix("/restore") { return (204, "") }
+                let id = path.split(separator: "/").last!
+                return (200, #"{"asset_id": "\#(id)", "library_id": "l1", "rel_path": "\#(id).jpg", "media_type": "image", "status": "described"}"#)
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                    headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
+        }
+    }
+
+    private let server = Server()
+
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        super.tearDown()
+    }
+
+    private func client() -> APIClient {
+        MockURLProtocol.requestHandler = { [server] in server.answer($0) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        return APIClient(baseURL: URL(string: "https://lumiverb.test")!, session: URLSession(configuration: config),
+                         accessToken: "jwt")
+    }
+
+    private func library(_ id: String, _ role: String?) -> Library {
+        let role = role.map { "\"\($0)\"" } ?? "null"
+        return try! JSONDecoder().decode(Library.self, from: Data(
+            #"{"libraryId": "\#(id)", "name": "\#(id)", "rootPath": "/p", "role": \#(role)}"#.utf8))
+    }
+
+    /// The viewer open on `open`, walking `ids`.
+    private func viewing(_ ids: [String], open: String, faces: [String]? = nil) async -> BrowseState {
+        let context = Context(client: client())
+        context.libraries = [library("l1", "admin")]
+        let state = BrowseState(appContext: context)
+        state.displayedAssetIdsOverride = ids
+        state.displayedFaceIdsOverride = faces
+        await state.showInLightbox(open)
+        return state
+    }
+
+    private let inProjects = (409, #"""
+        {"error": {"code": "in_projects", "message": "1 clip is in projects", "details": {"assets_in_projects": 1,
+         "projects": [{"project_id": "p1", "name": "Summer", "status": "active", "in_trash": false, "clips": 1}],
+         "other_projects": 1}}}
+        """#)
+
+    // MARK: - Trash
+
+    func testTrashOpensTheNextAndLeavesTheListsWithoutIt() async {
+        let state = await viewing(["a", "b", "c"], open: "b")
+        state.selectedAssetIds = ["a", "b"]
+        await state.trashOpenClip()
+        XCTAssertEqual(state.selectedAssetId, "c")
+        XCTAssertEqual(state.assetDetail?.assetId, "c")
+        XCTAssertEqual(state.displayedAssetIds, ["a", "c"])
+        XCTAssertEqual(state.focusedIndex, 1)
+        XCTAssertEqual(state.inSight(["a", "b", "c"], id: { $0 }), ["a", "c"])
+        XCTAssertEqual(state.selectedAssetIds, ["a"])
+        XCTAssertEqual(state.notice?.text, "Moved to the trash.")
+        XCTAssertEqual(state.notice?.undoTrashOf, "b")
+        let body = server.bodies("DELETE /v1/assets")[0]
+        XCTAssertEqual(body["asset_ids"] as? [String], ["b"])
+        XCTAssertEqual(body["reason"] as? String, "user")
+        XCTAssertEqual(body["remove_from_projects"] as? Bool, false)
+    }
+
+    func testAfterTheLastComesTheOneBeforeItThenTheViewerCloses() async {
+        let state = await viewing(["a", "b"], open: "b")
+        await state.trashOpenClip()
+        XCTAssertEqual(state.selectedAssetId, "a")
+        XCTAssertEqual(state.focusedIndex, 0)
+        await state.undoTrash(of: "b")
+        XCTAssertEqual(state.selectedAssetId, "b")
+        await state.trashOpenClip()
+        await state.trashOpenClip()
+        XCTAssertNil(state.selectedAssetId)
+        XCTAssertEqual(state.notice?.undoTrashOf, "a")
+    }
+
+    func testNextFollowsTheDatesAGridShowsNotTheProjectsOrder() {
+        let clips = [("old", "2026-05-01T12:00:00Z"), ("undated", nil), ("new", "2026-05-05T12:00:00Z"),
+                     ("old too", "2026-05-01T09:00:00Z")]
+        XCTAssertEqual(idsAsShownByDate(clips, dateString: { $0.1 }, assetId: { $0.0 }),
+                       ["new", "old", "old too", "undated"])
+    }
+
+    func testAPhotoShownForSeveralFacesIsSkippedWhole() async {
+        // One group's faces: two of them are on the same photo.
+        let state = await viewing(["a", "a", "b", "c"], open: "a", faces: ["f1", "f2", "f3", "f4"])
+        await state.trashOpenClip()
+        XCTAssertEqual(state.selectedAssetId, "b")
+        XCTAssertEqual(state.pendingHighlightFaceId, "f3")
+        state.navigateLightbox(direction: 1)
+        XCTAssertEqual(state.pendingHighlightFaceId, "f4")
+    }
+
+    func testAClipInProjectsIsAskedAboutFirst() async {
+        server.answers["DELETE /v1/assets"] = inProjects
+        let state = await viewing(["a", "b"], open: "a")
+        await state.trashOpenClip()
+        XCTAssertEqual(state.selectedAssetId, "a")
+        XCTAssertTrue(state.trashedIds.isEmpty)
+        XCTAssertNil(state.notice)
+        XCTAssertEqual(state.trashAsk?.question,
+                       "It's in Summer and 1 more you can't see. In the trash it's hidden there. "
+                       + "Once it's deleted for good, it leaves those projects.")
+
+        server.answers["DELETE /v1/assets"] = nil
+        await state.trashOpenClip(removeFromProjects: true)
+        XCTAssertNil(state.trashAsk)
+        XCTAssertEqual(state.selectedAssetId, "b")
+        XCTAssertEqual(server.bodies("DELETE /v1/assets").last?["remove_from_projects"] as? Bool, true)
+        XCTAssertEqual(server.bodies("DELETE /v1/assets").last?["reason"] as? String, "user")
+    }
+
+    func testARefusalSaysWhyAndChangesNothing() async {
+        server.answers["DELETE /v1/assets"] = (403, #"{"error": {"code": "forbidden", "message": "Editors only."}}"#)
+        let state = await viewing(["a", "b"], open: "a")
+        await state.trashOpenClip()
+        XCTAssertEqual(state.selectedAssetId, "a")
+        XCTAssertTrue(state.trashedIds.isEmpty)
+        XCTAssertEqual(state.notice?.text, "Couldn't move it to the trash: Editors only.")
+        XCTAssertNil(state.notice?.undoTrashOf)
+        XCTAssertFalse(state.isTrashing)
+    }
+
+    func testUndoPutsItBackInPlaceAndShowsIt() async {
+        let state = await viewing(["a", "b", "c"], open: "b")
+        await state.trashOpenClip()
+        await state.undoTrash(of: "b")
+        XCTAssertTrue(server.calls.contains("POST /v1/assets/b/restore"))
+        XCTAssertEqual(state.selectedAssetId, "b")
+        XCTAssertEqual(state.displayedAssetIds, ["a", "b", "c"])
+        XCTAssertEqual(state.notice?.text, "Back out of the trash.")
+    }
+
+    func testUndoAfterTheViewerClosedLeavesItClosed() async {
+        let state = await viewing(["a"], open: "a")
+        await state.trashOpenClip()
+        await state.undoTrash(of: "a")
+        XCTAssertNil(state.selectedAssetId)
+        XCTAssertTrue(state.trashedIds.isEmpty)
+    }
+
+    func testAnUndoThatFailsCanBeTriedAgain() async {
+        let state = await viewing(["a", "b"], open: "a")
+        await state.trashOpenClip()
+        server.answers["POST /v1/assets/a/restore"] = (500, #"{"error": {"code": "error", "message": "Try later."}}"#)
+        await state.undoTrash(of: "a")
+        XCTAssertEqual(state.trashedIds, ["a"])
+        XCTAssertEqual(state.notice?.text, "Couldn't undo: Try later.")
+        XCTAssertEqual(state.notice?.undoTrashOf, "a")
+        // Another clip took its place: trying again can't help.
+        server.answers["POST /v1/assets/a/restore"] = (409, #"{"error": {"code": "path_taken", "message": "Taken."}}"#)
+        await state.undoTrash(of: "a")
+        XCTAssertEqual(state.notice?.text, "Couldn't undo: Taken.")
+        XCTAssertNil(state.notice?.undoTrashOf)
+    }
+
+    func testOneTheServerListsAgainIsBackInSight() async {
+        let state = await viewing(["a", "b"], open: "a")
+        await state.trashOpenClip()
+        state.listed(["a", "b"])
+        XCTAssertEqual(state.displayedAssetIds, ["a", "b"])
+    }
+
+    func testTheQuestionNamesProjects() throws {
+        func question(_ names: [(String, String, Bool)], other: Int) throws -> String {
+            let projects = names.map { #"{"name": "\#($0.0)", "status": "\#($0.1)", "inTrash": \#($0.2)}"# }
+            return try JSONDecoder().decode(ProjectUsage.self, from: Data(
+                #"{"projects": [\#(projects.joined(separator: ","))], "otherProjects": \#(other)}"#.utf8)).question
+        }
+        let rest = "In the trash it's hidden there. Once it's deleted for good, it leaves "
+        XCTAssertEqual(try question([("Summer", "active", false)], other: 0), "It's in Summer. \(rest)that project.")
+        XCTAssertEqual(try question([], other: 1), "It's in 1 project you can't see. \(rest)that project.")
+        XCTAssertEqual(try question([], other: 2), "It's in 2 projects you can't see. \(rest)those projects.")
+        XCTAssertEqual(try question([("A", "archived", false), ("B", "active", true)], other: 0),
+                       "It's in A (archived) and B (in the trash). \(rest)those projects.")
+        XCTAssertEqual(try question([("A", "active", false), ("B", "active", false), ("C", "active", false),
+                                     ("D", "active", false), ("E", "active", false)], other: 1),
+                       "It's in A, B, C and 3 more, including 1 you can't see. \(rest)those projects.")
+    }
+
+    // MARK: - Who
+
+    func testWhoIsOfferedWhat() async {
+        // account role, role on the clip's library, read-only session -> Add to, Trash
+        let cases: [(String?, String?, Bool, Bool, BrowseState.TrashButton)] = [
+            ("viewer", "viewer", true, false, .hidden),   // the demo
+            ("viewer", "viewer", false, false, .hidden),
+            ("viewer", nil, false, false, .hidden),
+            ("viewer", "admin", false, false, .ready),    // a library's admin
+            ("viewer", "editor", false, false, .ready),
+            ("editor", "editor", false, true, .ready),
+            ("editor", "viewer", false, true, .hidden),   // only looks at this library
+            ("editor", nil, false, true, .ready),
+            ("admin", "admin", false, true, .ready),
+            (nil, nil, false, false, .hidden),
+        ]
+        for (account, role, readsOnly, adds, trash) in cases {
+            let context = Context(client: client())
+            context.accountRole = account
+            context.readsOnly = readsOnly
+            context.libraries = [library("l1", role)]
+            let state = BrowseState(appContext: context)
+            await state.showInLightbox("a")
+            let what = "\(account ?? "-") \(role ?? "-") \(readsOnly)"
+            XCTAssertEqual(state.canAddToProjects, adds, what)
+            XCTAssertEqual(state.trashButton, trash, what)
+        }
+    }
+
+    func testTrashFollowsTheOpenClipsLibraryNotTheOneBrowsed() async {
+        let context = Context(client: client())
+        context.accountRole = "viewer"
+        context.libraries = [library("l1", "viewer"), library("l2", "admin")]
+        let state = BrowseState(appContext: context)
+        state.selectedLibraryId = "l2"
+        await state.showInLightbox("a") // in l1
+        XCTAssertEqual(state.trashButton, .hidden)
+    }
+
+    // MARK: - Add to projects
+
+    private func project(_ id: String, _ name: String, count: Int) -> String {
+        #"{"project_id": "\#(id)", "name": "\#(name)", "visibility": "private", "ownership": "own", "sort_order": "manual", "asset_count": \#(count), "created_at": "2026-01-01", "updated_at": "2026-01-01"}"#
+    }
+
+    private func projects() async -> CollectionsState {
+        let state = CollectionsState(client: client())
+        server.answers["GET /v1/projects"] = (200, #"{"items": [\#(project("p1", "Summer", count: 1)), \#(project("p2", "Prints", count: 4))]}"#)
+        server.answers["GET /v1/projects/p1"] = (200, project("p1", "Summer", count: 2))
+        server.answers["GET /v1/projects/p2"] = (200, project("p2", "Prints", count: 5))
+        server.answers["POST /v1/projects/p1/assets"] = (200, #"{"added": 1}"#)
+        server.answers["POST /v1/projects/p2/assets"] = (200, #"{"added": 1}"#)
+        await state.loadCollections()
+        XCTAssertEqual(state.collections.count, 2)
+        return state
+    }
+
+    func testAddingSaysWhereAndCountsAgain() async {
+        let state = await projects()
+        let result = await state.add(assetIds: ["a"], to: ["p2", "p1"])
+        XCTAssertEqual(result, .init(done: "Added to Summer and Prints."))
+        XCTAssertEqual(state.collections.map(\.assetCount), [2, 5])
+    }
+
+    func testOneThatRefusesIsNamedAndTheOtherIsStillDone() async {
+        let state = await projects()
+        server.answers["POST /v1/projects/p2/assets"] = (404, #"{"error": {"code": "not_found", "message": "Project not found"}}"#)
+        let result = await state.add(assetIds: ["a"], to: ["p1", "p2"])
+        XCTAssertEqual(result, .init(done: "Added to Summer.", problem: "Couldn't add to Prints: Project not found",
+                                     refused: ["p2"]))
+    }
+
+    func testAddedStaysAddedWhenTheCountCantBeRead() async {
+        let state = await projects()
+        server.answers["GET /v1/projects/p1"] = (500, "{}")
+        let result = await state.add(assetIds: ["a"], to: ["p1"])
+        XCTAssertEqual(result, .init(done: "Added to Summer."))
+    }
+
+    func testAlreadyThereSaysSo() async {
+        let state = await projects()
+        server.answers["POST /v1/projects/p1/assets"] = (200, #"{"added": 0}"#)
+        let result = await state.add(assetIds: ["a"], to: ["p1", "p2"])
+        XCTAssertEqual(result.done, "Added to Prints. Already in Summer.")
+        XCTAssertNil(result.problem)
+    }
+}

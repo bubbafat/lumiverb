@@ -21,4 +21,5 @@ final class iOSBrowseAppContext: BrowseAppContext {
     var embeddingModelVersion: String { "ViT-B-32-openai" }
 
     var readsOnly: Bool { appState.isDemo }
+    var accountRole: String? { appState.currentUser?.role }
 }

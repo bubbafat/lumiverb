@@ -388,4 +388,5 @@ extension AppState: BrowseAppContext {
     // `/v1/similar` looks up the vectors the scheduler indexed.
     var embeddingModelId: String { "clip" }
     var embeddingModelVersion: String { "ViT-B-32-openai" }
+    var accountRole: String? { currentUser?.role }
 }

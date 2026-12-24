@@ -54,9 +54,10 @@ struct MainTabView: View {
                     CollectionsListView(
                         collectionsState: collectionsState,
                         client: appState.client,
-                        showFavoritesLink: true
+                        showFavoritesLink: true,
+                        canCreate: browseState.canAddToProjects
                     )
-                    .navigationTitle("Collections")
+                    .navigationTitle("Projects")
                     .navigationDestination(for: FavoritesDestination.self) { _ in
                         FavoritesView(appState: appState, browseState: browseState)
                     }
@@ -70,7 +71,7 @@ struct MainTabView: View {
                     }
                 }
                 .tabItem {
-                    Label("Collections", systemImage: "rectangle.stack.fill")
+                    Label("Projects", systemImage: "rectangle.stack.fill")
                 }
             }
 
@@ -106,19 +107,26 @@ struct MainTabView: View {
                 Label("Settings", systemImage: "gearshape.fill")
             }
         }
+        // What just happened, above the tabs. The lightbox draws its own.
+        .overlay(alignment: .bottom) {
+            if browseState.selectedAssetId == nil {
+                NoticeView(browseState: browseState)
+                    .padding(.bottom, 49) // the tab bar
+            }
+        }
+        // Top-level lightbox so any tab can open it (People tab's
+        // cluster review opens the lightbox to highlight a face for
+        // tagging — without this it'd silently set selectedAssetId
+        // and nothing would happen). Above the environment below, so it
+        // gets it too.
+        .fullScreenCover(isPresented: lightboxBinding) {
+            iOSLightboxView(browseState: browseState, client: appState.client)
+        }
         .preferredColorScheme(.dark)
         .environment(\.readsOnly, appState.isDemo)
         .environment(\.cacheBundle, cacheBundle)
         .environment(\.collectionsState, collectionsState)
         .environmentObject(networkMonitor)
-        // Top-level lightbox so any tab can open it (People tab's
-        // cluster review opens the lightbox to highlight a face for
-        // tagging — without this it'd silently set selectedAssetId
-        // and nothing would happen).
-        .fullScreenCover(isPresented: lightboxBinding) {
-            iOSLightboxView(browseState: browseState, client: appState.client)
-                .environment(\.readsOnly, appState.isDemo)
-        }
     }
 
     private var lightboxBinding: Binding<Bool> {
@@ -162,6 +170,7 @@ private struct CollectionDetailDestinationView: View {
                 where: { $0.projectId == route.collectionId }
             ) {
                 await collectionsState.openCollectionDetail(col)
+                browseState.listed(collectionsState.collectionAssets.map(\.assetId))
             }
         }
         .onChange(of: collectionsState.openCollection?.projectId) { _, newId in

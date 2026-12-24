@@ -12,6 +12,9 @@ public enum APIError: Error, Equatable, LocalizedError {
     case decodingError(String)
     case networkError(String)
     case noToken
+    /// 409 `in_projects`: moving these clips to the trash hides them in
+    /// projects, so the person is asked first.
+    case inProjects(ProjectUsage)
 
     public var errorDescription: String? {
         switch self {
@@ -25,6 +28,19 @@ public enum APIError: Error, Equatable, LocalizedError {
             return "Network error: \(message)"
         case .noToken:
             return "No access token"
+        case .inProjects(let usage):
+            return usage.question
+        }
+    }
+
+    /// An error in the words a person is shown: the server's own, else what
+    /// went wrong, without codes.
+    public static func said(_ error: Error) -> String {
+        switch error as? APIError {
+        case .serverError(_, let message): return message
+        case .networkError: return "Can't reach the server."
+        case .unauthorized, .noToken: return "Sign in again."
+        default: return error.localizedDescription
         }
     }
 }
@@ -35,6 +51,14 @@ struct ErrorEnvelope: Decodable {
     struct Detail: Decodable {
         let code: String
         let message: String
+    }
+    let error: Detail
+}
+
+/// The envelope of a 409 `in_projects`, whose details name the projects.
+private struct InProjectsEnvelope: Decodable {
+    struct Detail: Decodable {
+        let details: ProjectUsage
     }
     let error: Detail
 }
@@ -354,6 +378,10 @@ public actor APIClient {
 
         if http.statusCode >= 400 {
             if let envelope = try? decoder.decode(ErrorEnvelope.self, from: data) {
+                if envelope.error.code == "in_projects",
+                   let asked = try? decoder.decode(InProjectsEnvelope.self, from: data) {
+                    throw APIError.inProjects(asked.error.details)
+                }
                 throw APIError.serverError(
                     statusCode: http.statusCode,
                     message: envelope.error.message
@@ -616,6 +644,29 @@ extension APIClient {
         let _: OkResponse = try await patch(
             "/v1/projects/\(id)/reorder", body: AssetIdsRequest(assetIds: assetIds)
         )
+    }
+}
+
+// MARK: - Trash
+
+extension APIClient {
+    /// `DELETE /v1/assets`: move a clip to the trash. Throws
+    /// `APIError.inProjects` when it's in projects, unless
+    /// `removeFromProjects`.
+    public func trashAsset(id: String, removeFromProjects: Bool = false) async throws {
+        struct Body: Encodable {
+            let assetIds: [String]
+            let reason = "user"
+            let removeFromProjects: Bool
+        }
+        let _: EmptyResponse = try await deleteWithBody(
+            "/v1/assets", body: Body(assetIds: [id], removeFromProjects: removeFromProjects)
+        )
+    }
+
+    /// `POST /v1/assets/{id}/restore`: take a clip back out of the trash.
+    public func restoreAsset(id: String) async throws {
+        let _: EmptyResponse = try await post("/v1/assets/\(id)/restore")
     }
 }
 
