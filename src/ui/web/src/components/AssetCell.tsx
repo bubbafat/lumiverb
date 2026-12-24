@@ -71,6 +71,7 @@ function AssetCellInner({
   return (
     <button
       type="button"
+      data-asset-id={asset.asset_id}
       onClick={(e) => {
         if (selectionActive && onSelect) {
           onSelect(e);
