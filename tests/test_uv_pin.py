@@ -354,9 +354,10 @@ def test_a_gh_that_hangs_is_said_plainly(tmp_path, monkeypatch):
 
 
 def test_the_command_says_what_failed_and_how_its_used(capsys):
-    fetch, _ = _github()
+    # main() reads the repo's own pin, which moves every month: this holds for any.
+    fetch, _ = _github(releases=(("9999.0.0", "2026-12-17"), (uv_pin.read_pin(), "2026-12-16")))
     assert uv_pin.main(["check"], fetch, dt.datetime(2027, 2, 1, tzinfo=dt.UTC)) == 1
-    assert "✗ uv 0.14.0 has been out since 2026-12-17" in capsys.readouterr().err
+    assert "✗ uv 9999.0.0 has been out since 2026-12-17" in capsys.readouterr().err
     assert uv_pin.main([], fetch, NOW) == 2
     assert uv_pin.main(["bump"], fetch, NOW) == 2
     assert "uv_pin.py check | uv_pin.py bump VERSION" in capsys.readouterr().err
