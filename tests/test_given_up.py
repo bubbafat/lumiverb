@@ -13,6 +13,7 @@ import pytest
 from src.processing import given_up, machine
 from src.processing.failures import cause_of, in_words, own_doing
 from src.processing.machine import Machine
+from src.processing.video.analysis_proxy import source_pix_fmt
 from src.processing.video.audio import audio_tracks
 from src.processing.video.clip_extractor import extract_video_frame_detailed
 from src.processing.video.ffmpeg_run import StalledError
@@ -92,12 +93,20 @@ def test_a_reader_a_file_crashes_says_so() -> None:
 def test_every_reader_of_details_is_given_up_on(here, reader, tmp_path) -> None:
     here(computing=1)
     reader(FOR_EVER)
-    video = FIXTURES / "transcribe-english-brownfox-480.mov"
+    video = FIXTURES / "live.mov"
     for read in (probe_video, audio_tracks, lambda path: extract_exif_many([path])):
         with pytest.raises(subprocess.CalledProcessError) as failed:
             read(video)
         assert failed.value.stderr == "reading it never finished"
     assert not extract_video_frame_detailed(video, tmp_path / "frame.jpg").ok
+
+
+def test_a_video_a_reader_of_details_got_stuck_on_is_tried_again(here, reader, tmp_path) -> None:
+    here(stuck=1)
+    reader("exec sleep 60")
+    for read in (probe_video, audio_tracks, source_pix_fmt, lambda path: extract_exif_many([path])):
+        with pytest.raises(StalledError):
+            read(tmp_path / "a.mov")
 
 
 def test_a_photo_exiftool_never_finishes_or_dies_on_comes_in_without_its_details(here, reader, tmp_path) -> None:

@@ -186,13 +186,13 @@ def _audio_args(tracks: list[AudioTrack], settings: AnalysisProxySettings) -> li
 
 def source_pix_fmt(source: Path) -> str | None:
     """The pixel format the CPU decodes the source's video into (None when
-    ffprobe can't say)."""
+    ffprobe can't say, or isn't there)."""
     try:
         result = given_up.run(
             # Values alone: csv adds a field for side data (a rotated phone clip's).
             ["ffprobe", "-v", "error", *ffmpeg_run.input_args(), "-select_streams", "V:0",
              "-show_entries", "stream=pix_fmt", "-of", "default=noprint_wrappers=1:nokey=1", str(source)])
-    except OSError:
+    except FileNotFoundError:
         return None
     found = result.stdout.split()
     if result.returncode != 0 or not found:
