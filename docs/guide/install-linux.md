@@ -33,7 +33,7 @@ With a domain name already pointing at the server (an A record to its address), 
 PostgreSQL 18, nginx with a certificate from Let's Encrypt, the web app and the processing.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/main/scripts/deploy-vps.sh | sudo bash -s -- --domain photos.example.org --email you@example.org --worker --root-map /srv/photos=/srv/photos
+curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/release/scripts/deploy-vps.sh | sudo bash -s -- --domain photos.example.org --email you@example.org --worker --root-map /srv/photos=/srv/photos
 ```
 
 Put your own domain and email in place of the examples. `--worker` makes this machine do the processing: leave
@@ -47,7 +47,7 @@ doesn't. The firewall lets in SSH, HTTP and HTTPS only.
 Without a domain, Lumiverb answers on the server's address over HTTP. Get the scripts:
 
 ```bash
-git clone https://github.com/bubbafat/lumiverb.git
+git clone --branch release https://github.com/bubbafat/lumiverb.git
 ```
 
 Install the API and the processing, with the address people will open (here the server is `192.168.1.50`):
@@ -67,6 +67,15 @@ people reach, add `--no-firewall` to both and keep your own firewall.
 
 Either way, add `--dry-run` to see the settings it will use without changing anything. Running a script again is
 safe: it keeps the settings it was given before.
+
+## Which version it installs
+
+The newest release, and each [update](updating.md) brings the next one. To choose, add one of these to the install
+command (at home, to both):
+
+- `--branch v0.1.189` installs that release and stays on it. An update then changes nothing and says how to follow
+  releases again. The releases are listed on [GitHub](https://github.com/bubbafat/lumiverb/releases).
+- `--branch main` installs the newest code, released or not, and updates follow it.
 
 ## Create your account
 

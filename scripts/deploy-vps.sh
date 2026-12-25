@@ -6,11 +6,15 @@
 # run those scripts individually.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/main/scripts/deploy-vps.sh \
+#   curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/release/scripts/deploy-vps.sh \
 #     | sudo bash -s -- --domain app.example.com --email you@example.com --worker
 #
 # Or from a local checkout:
 #   sudo bash scripts/deploy-vps.sh --domain app.example.com
+#
+# It installs the newest release (the release branch, which scripts/release.sh
+# moves at each one). --branch main takes the newest code instead; --branch
+# v0.1.189 takes that release and stays on it.
 #
 # Idempotent: safe to run again to update an existing install. --dry-run
 # prints the settings both halves would use and changes nothing.
@@ -78,9 +82,11 @@ done
 # ---------------------------------------------------------------------------
 APP_DIR="/opt/lumiverb"
 if [[ -z "$SCRIPT_DIR" ]]; then
-  # Running via curl-pipe — extract --repo and --branch from args if present
+  # Running via curl-pipe — extract --repo and --branch from args if present. Without --branch, what this machine's
+  # install follows already (a rerun on one that stays on a version runs that version's scripts), as deploy-api.sh does.
   REPO_URL="https://github.com/bubbafat/lumiverb.git"
-  BRANCH="main"
+  BRANCH="$({ grep -m1 '^BRANCH=' "${LUMIVERB_CONF_DIR:-/etc/lumiverb}/env" 2>/dev/null || true; } | cut -d= -f2-)"
+  BRANCH="${BRANCH:-release}"
   set -- "${ALL_ARGS[@]}"
   while [[ $# -gt 0 ]]; do
     case "$1" in

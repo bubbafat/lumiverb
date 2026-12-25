@@ -409,6 +409,43 @@ def test_the_first_run_can_come_from_the_new_branch_itself(install):
     assert "Result: OK" in lines
 
 
+def test_an_install_on_releases_gets_the_next_one_and_not_what_main_has(install):
+    seed, origin = install["seed"], str(install["tmp"] / "origin.git")
+    _git(seed, "tag", "-a", "v0.1.1", "-m", "v0.1.1", "main")
+    _git(seed, "push", "-q", origin, "v0.1.1", "v0.1.1^{commit}:refs/heads/release")
+    assert _run(install, "--branch", "release").returncode == 0
+    assert "  Version: v0.1.1" in _lines(install)
+    _push(install, "README", "released\n", branch="main")
+    _git(seed, "tag", "-a", "v0.1.2", "-m", "v0.1.2", "main")
+    _git(seed, "push", "-q", origin, "v0.1.2", "v0.1.2^{commit}:refs/heads/release")
+    _push(install, "README", "not released yet\n", branch="main")
+    out = _run(install)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert (install["app"] / "README").read_text() == "released\n"
+    assert "  Version: v0.1.1 → v0.1.2" in _lines(install)
+    assert "BRANCH=release\n" in (install["conf"] / "env").read_text()
+
+
+def test_an_install_at_an_exact_version_stays_there_and_says_how_to_go_on(install):
+    # As deploy-api.sh --branch v0.1.1 leaves it: at the tag, on no branch.
+    seed, app, origin = install["seed"], install["app"], str(install["tmp"] / "origin.git")
+    _git(seed, "tag", "-a", "v0.1.1", "-m", "v0.1.1", "main")
+    _git(seed, "push", "-q", origin, "v0.1.1")
+    newer = _push(install, "README", "newer\n", branch="main")
+    _git(seed, "push", "-q", origin, "main:refs/heads/release")
+    _git(app, "fetch", "-q", "--tags", "origin")
+    _git(app, "checkout", "-q", "v0.1.1")
+    out = _run(install)
+    assert out.returncode != 0
+    assert "stays on v0.1.1: nothing was changed" in out.stdout + out.stderr
+    assert "scripts/update.sh --branch release" in out.stdout + out.stderr
+    assert "Result: NOT UPDATED (it stays on v0.1.1)" in _lines(install)
+    assert "run the update again" not in _log(install), "it would only stop there again"
+    assert "update-api ran" not in _log(install) and "stop lumiverb-scheduler" not in install["calls"].read_text()
+    assert _run(install, "--branch", "release").returncode == 0, "and what it says to run works"
+    assert _git(app, "rev-parse", "--short", "HEAD") == newer
+
+
 def test_ctrl_c_in_the_terminal_still_logs_that_it_failed(install):
     # A terminal's Ctrl-C reaches every process in the group: the script,
     # update-api.sh and tee alike.

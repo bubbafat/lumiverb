@@ -107,7 +107,7 @@ if [[ -e "$API_ENV" && ! -r "$API_ENV" ]] || [[ -d "$API_CONF_DIR" && ! -x "$API
   fail "Run with sudo to see the settings remembered in ${API_ENV}"
 fi
 _api_val() { grep "^${1}=" "$API_ENV" 2>/dev/null | head -1 | cut -d= -f2- || true; }
-BRANCH="${BRANCH:-$(_api_val BRANCH)}"; BRANCH="${BRANCH:-main}"
+BRANCH="${BRANCH:-$(_api_val BRANCH)}"; BRANCH="${BRANCH:-release}"
 NO_FIREWALL="${NO_FIREWALL:-$(_api_val NO_FIREWALL)}"
 [[ "$NO_FIREWALL" == "true" ]] || NO_FIREWALL=false
 

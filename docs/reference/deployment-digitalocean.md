@@ -19,7 +19,7 @@ The React UI is built to static assets and served directly by nginx.
 From a fresh Ubuntu 24.04+ VPS with DNS already pointed:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/main/scripts/deploy-vps.sh \
+curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/release/scripts/deploy-vps.sh \
   | sudo bash -s -- --domain app.example.com --email you@example.com --worker
 ```
 

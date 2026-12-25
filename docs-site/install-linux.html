@@ -142,14 +142,14 @@ read (the log says it's refused). To add one later, run the install command agai
 <h2 id="on-the-internet-with-a-domain">On the internet, with a domain<a class="anchor" href="#on-the-internet-with-a-domain" aria-label="Link to this section">#</a></h2>
 <p>With a domain name already pointing at the server (an A record to its address), one command installs everything:
 PostgreSQL 18, nginx with a certificate from Let's Encrypt, the web app and the processing.</p>
-<div class="cmd"><pre><code>curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/main/scripts/deploy-vps.sh | sudo bash -s -- --domain photos.example.org --email you@example.org --worker --root-map /srv/photos=/srv/photos</code></pre></div>
+<div class="cmd"><pre><code>curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/release/scripts/deploy-vps.sh | sudo bash -s -- --domain photos.example.org --email you@example.org --worker --root-map /srv/photos=/srv/photos</code></pre></div>
 <p>Put your own domain and email in place of the examples. <code>--worker</code> makes this machine do the processing: leave
 it in. Add <code>--data-dir /mnt/big/lumiverb</code> to keep what Lumiverb makes on another disk.</p>
 <p>It checks that the domain points here before it asks for a certificate, and says which record to add if it
 doesn't. The firewall lets in SSH, HTTP and HTTPS only.</p>
 <h2 id="on-your-home-network">On your home network<a class="anchor" href="#on-your-home-network" aria-label="Link to this section">#</a></h2>
 <p>Without a domain, Lumiverb answers on the server's address over HTTP. Get the scripts:</p>
-<div class="cmd"><pre><code>git clone https://github.com/bubbafat/lumiverb.git</code></pre></div>
+<div class="cmd"><pre><code>git clone --branch release https://github.com/bubbafat/lumiverb.git</code></pre></div>
 <p>Install the API and the processing, with the address people will open (here the server is <code>192.168.1.50</code>):</p>
 <div class="cmd"><pre><code>sudo bash lumiverb/scripts/deploy-api.sh --app-host http://192.168.1.50 --worker --root-map /srv/photos=/srv/photos</code></pre></div>
 <p>Then the web app, answering on any name or address:</p>
@@ -158,6 +158,14 @@ doesn't. The firewall lets in SSH, HTTP and HTTPS only.</p>
 people reach, add <code>--no-firewall</code> to both and keep your own firewall.</p>
 <p>Either way, add <code>--dry-run</code> to see the settings it will use without changing anything. Running a script again is
 safe: it keeps the settings it was given before.</p>
+<h2 id="which-version-it-installs">Which version it installs<a class="anchor" href="#which-version-it-installs" aria-label="Link to this section">#</a></h2>
+<p>The newest release, and each <a href="updating.html">update</a> brings the next one. To choose, add one of these to the install
+command (at home, to both):</p>
+<ul>
+<li><code>--branch v0.1.189</code> installs that release and stays on it. An update then changes nothing and says how to follow
+releases again. The releases are listed on <a href="https://github.com/bubbafat/lumiverb/releases">GitHub</a>.</li>
+<li><code>--branch main</code> installs the newest code, released or not, and updates follow it.</li>
+</ul>
 <h2 id="create-your-account">Create your account<a class="anchor" href="#create-your-account" aria-label="Link to this section">#</a></h2>
 <p>The install has nobody who can sign in yet. Create the first account on the server; it asks for your email and a
 password (12 characters or more):</p>
@@ -206,7 +214,7 @@ Lumiverb send reset links by email, fill in the <code>SMTP_</code> lines in <cod
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/install-linux.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-it-needs">What it needs</a></li><li><a href="#the-folders-it-may-read">The folders it may read</a></li><li><a href="#on-the-internet-with-a-domain">On the internet, with a domain</a></li><li><a href="#on-your-home-network">On your home network</a></li><li><a href="#create-your-account">Create your account</a></li><li><a href="#where-things-are">Where things are</a></li><li><a href="#email-for-password-resets">Email for password resets</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-it-needs">What it needs</a></li><li><a href="#the-folders-it-may-read">The folders it may read</a></li><li><a href="#on-the-internet-with-a-domain">On the internet, with a domain</a></li><li><a href="#on-your-home-network">On your home network</a></li><li><a href="#which-version-it-installs">Which version it installs</a></li><li><a href="#create-your-account">Create your account</a></li><li><a href="#where-things-are">Where things are</a></li><li><a href="#email-for-password-resets">Email for password resets</a></li></ul></nav>
   </div>
 </body>
 </html>

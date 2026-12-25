@@ -46,7 +46,7 @@ clients/resolve/           DaVinci Resolve Studio Workflow Integration (prototyp
 
 tests/        Python tests (pytest)
 migrations/   Alembic — control/ + tenant/ trees
-scripts/      Ops (update.sh = one-command update, logged; release.sh vX.Y.Z = audit what it ships (audit_release.py: the formula's Python extras and npm build; stops at an advisory unless --accept-advisories), tag, GitHub release and the Homebrew tap's PR; deploy-*, update-*, migrate.sh, …)
+scripts/      Ops (update.sh = one-command update, logged; release.sh vX.Y.Z = audit what it ships (audit_release.py: the formula's Python extras and npm build; stops at an advisory unless --accept-advisories), tag, GitHub release, the `release` branch (what Linux installs and updates follow; `--branch main` for the newest code) and the Homebrew tap's PR; deploy-*, update-*, migrate.sh, …)
 docs/         Long-form docs + ADRs
 site/         lumiverb.io's front page: static, no build, nothing loaded from another host; its commands, formats
               and links held to the README and the code by tests/test_site.py; its screenshots are the demo's;

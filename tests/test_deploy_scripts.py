@@ -51,7 +51,7 @@ def test_first_install_without_any_postgres_gets_18(tmp_path):
     s = _settings(tmp_path, "--app-host", "http://192.168.86.166")
     assert s["PG_VERSION"] == "18"
     assert s["DATA_DIR"] == "/var/lib/lumiverb"
-    assert s["BRANCH"] == "main"
+    assert s["BRANCH"] == "release", "the newest release, never main as it happens to be"
     assert s["NO_FIREWALL"] == "false"
 
 
@@ -1076,6 +1076,44 @@ def test_a_dry_run_that_cannot_read_the_settings_says_so(tmp_path, script, locke
     assert "BRANCH=" not in out.stdout
 
 
+@pytest.mark.parametrize(("remembered", "flags", "branch", "ran"), [
+    ("", (), "release", "the release's"), ("", ("--branch", "main"), "main", "main's"),
+    ("", ("--branch", "v0.1.1"), "v0.1.1", "v0.1.1's"),
+    # Run again on an install that stays on a version, with that version's scripts; or to follow releases again.
+    ("v0.1.1", (), "v0.1.1", "v0.1.1's"), ("v0.1.1", ("--branch", "release"), "release", "the release's"),
+])
+def test_the_published_command_installs_a_release(tmp_path, remembered, flags, branch, ran):
+    # curl ... | sudo bash -s -- --domain ...: the script alone, which gets the rest itself.
+    repo = tmp_path / "repo"
+    shutil.copytree(DEPLOY_API.parent, repo / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+
+    def commit(says: str) -> None:
+        api = DEPLOY_API.read_text().replace('echo "BRANCH=${BRANCH}"', f'echo "BRANCH=${{BRANCH}}"; echo "RAN={says}"')
+        assert says in api
+        (repo / "scripts" / "deploy-api.sh").write_text(api)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", says], check=True)
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    commit("v0.1.1's")
+    subprocess.run([*git, "tag", "-a", "v0.1.1", "-m", "v0.1.1"], check=True)
+    commit("the release's")
+    subprocess.run([*git, "branch", "release"], check=True)
+    commit("main's")
+    conf = tmp_path / "conf"
+    conf.mkdir()
+    if remembered:
+        (conf / "env").write_text(f"API_PORT=8100\nBRANCH={remembered}\n")
+    out = subprocess.run(
+        ["bash", "-s", "--", "--domain", "photos.example.org", "--repo", f"file://{repo}", *flags, "--dry-run"],
+        input=(DEPLOY_API.parent / "deploy-vps.sh").read_text(), capture_output=True, text=True, timeout=60,
+        cwd=tmp_path, env={**os.environ, "LUMIVERB_CONF_DIR": str(conf), "GIT_CONFIG_GLOBAL": "/dev/null"})
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.count(f"BRANCH={branch}\n") == 2, "the API's half and the web's"
+    assert f"RAN={ran}\n" in out.stdout
+
+
 @pytest.mark.parametrize(("enabled", "flag", "worker"), [
     ("lumiverb-worker", (), "true"), ("lumiverb-scheduler", (), "true"), ("", (), "false"),
     ("", ("--worker",), "true"),
@@ -1101,7 +1139,7 @@ def test_the_real_run_uses_the_worker_setting_the_dry_run_shows():
 
 
 def test_web_on_its_own_machine_uses_defaults_and_flags(tmp_path):
-    assert _web_settings(tmp_path)["BRANCH"] == "main"
+    assert _web_settings(tmp_path)["BRANCH"] == "release"
     assert _web_settings(tmp_path)["NO_FIREWALL"] == "false"
     s = _web_settings(tmp_path, "--branch", "x", "--no-firewall", env_file=REMEMBERED.replace("BRANCH=feat/other", "BRANCH=y"))
     assert s["BRANCH"] == "x"
@@ -2936,7 +2974,7 @@ def test_an_update_gets_the_node_before_the_api_changes():
 
 def test_a_web_dry_run_says_which_node_without_reading_a_checkout(tmp_path):
     s = _web_settings(tmp_path)
-    assert s["NODE"] == "the version main's src/ui/web/.node-version names, Lumiverb's own (scripts/install-node.sh)"
+    assert s["NODE"] == "the version release's src/ui/web/.node-version names, Lumiverb's own (scripts/install-node.sh)"
 
 
 # Lumiverb's own uv (scripts/install-uv.sh): the version scripts/uv-version names, the file checked against the sha256
@@ -3251,7 +3289,7 @@ def test_no_install_gets_uv_any_other_way():
 
 def test_an_api_dry_run_says_which_uv_without_reading_a_checkout(tmp_path):
     s = _settings(tmp_path, "--app-host", "http://192.168.86.166")
-    assert s["UV"] == "the version main's scripts/uv-version names, Lumiverb's own (scripts/install-uv.sh)"
+    assert s["UV"] == "the version release's scripts/uv-version names, Lumiverb's own (scripts/install-uv.sh)"
 
 
 def test_lumiverbs_uv_offers_no_python_its_pin_doesnt_name(tmp_path):

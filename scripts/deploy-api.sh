@@ -16,6 +16,10 @@
 #     --data-dir /mnt/ssd2/lumiverb --worker \
 #     --root-map /Volumes/media-01=/mnt/media-01
 #
+# A new install takes the newest release (the release branch, which
+# scripts/release.sh moves at each one); --branch main the newest code, and
+# --branch v0.1.189 that release, staying on it.
+#
 # Idempotent: safe to run again to update an existing install. Ports, the
 # app host, the data dir, the branch, the Postgres version and --no-firewall
 # given once are remembered in /etc/lumiverb/env (--firewall undoes
@@ -223,7 +227,7 @@ APP_HOST="${APP_HOST:-https://${DOMAIN}}"
 # every preview and artifact would 404.
 DATA_DIR="${DATA_DIR_OVERRIDE:-$(_existing_val DATA_DIR)}"; DATA_DIR="${DATA_DIR:-/var/lib/lumiverb}"
 data_dir_shape "$DATA_DIR"
-BRANCH="${BRANCH:-$(_existing_val BRANCH)}";             BRANCH="${BRANCH:-main}"
+BRANCH="${BRANCH:-$(_existing_val BRANCH)}";             BRANCH="${BRANCH:-release}"
 NO_FIREWALL="${NO_FIREWALL:-$(_existing_val NO_FIREWALL)}"
 [[ "$NO_FIREWALL" == "true" ]] || NO_FIREWALL=false
 EXPOSURE="${EXPOSURE:-$(_existing_val LUMIVERB_EXPOSURE)}"
