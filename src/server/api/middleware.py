@@ -88,8 +88,9 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
     Unauthenticated GET path: if the request URL or query params supply a library_id
     that exists in the public_libraries control plane table, resolves the tenant from
     that table (its database from the tenant's routing, as above) and sets
-    request.state.is_public_request = True.  All other
-    unauthenticated requests return 401.
+    request.state.is_public_request = True. A public project's address is
+    resolved the same way, from public_projects; 404 when there's none. All
+    other unauthenticated requests return 401.
     """
 
     async def dispatch(self, request: Request, call_next):
@@ -250,5 +251,8 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
                     request.state.is_public_request = True
                     request.state.public_project_id = project_id
                     return await call_next(request)
+                # Signing in wouldn't help: only public projects have these addresses. The same 404 as the route gives
+                # one in the trash, so a private project and one that never existed look alike.
+                return _error_response(404, "not_found", "Project not found")
 
         return _error_response(401, "unauthorized", "Missing or invalid Authorization header")
