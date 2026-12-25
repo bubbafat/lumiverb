@@ -5,6 +5,7 @@ scripts/audit_release.py; and the script refuses what it can't release."""
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import os
 import re
@@ -283,9 +284,15 @@ def test_an_accepted_advisory_counts_only_once_something_fixes_it(monkeypatch, t
 
 
 def test_nothing_uses_what_pillows_accepted_advisory_is_about():
-    # ImageMath: once something does, take it out of ACCEPTED (scripts/audit_release.py).
+    # ImageMath, here or in an installed package that needs Pillow: once something does, take it out of ACCEPTED
+    # (scripts/audit_release.py).
     assert ("pillow", "CVE-2026-137940") in audit.ACCEPTED  # gone from there: this test goes too
-    assert [str(p) for p in (SCRIPTS.parent / "src").rglob("*.py") if "ImageMath" in p.read_text(errors="ignore")] == []
+    ours = list((SCRIPTS.parent / "src").rglob("*.py"))
+    theirs = [Path(file.locate()) for dist in importlib.metadata.distributions()
+              if dist.name != "lumiverb" and any(re.match(r"pillow\b", need, re.I) for need in dist.requires or [])
+              for file in dist.files or [] if file.suffix == ".py"]
+    assert ours and theirs
+    assert [str(p) for p in ours + theirs if p.is_file() and "ImageMath" in p.read_text(errors="ignore")] == []
 
 
 def test_an_audit_that_cant_run_is_never_taken_for_advisories(tmp_path):
