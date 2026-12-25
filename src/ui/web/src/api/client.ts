@@ -1511,13 +1511,15 @@ export interface ProducerWait {
   /** scan_unreadable: the first of the files it isn't allowed to read (clips: how many), and who it reads as. */
   paths?: string[];
   reader?: string;
-  /** scan_files_failed, scan_files_skipped: the first of the files (clips: how many), and how many each cause has. */
+  /** scan_files_failed, scan_files_skipped, scan_names_skipped: the first of the files (clips: how many), and how
+   * many each cause has. */
   files?: FailedFile[];
   causes?: FailedCause[];
 }
 
-/** A file a scan couldn't take in (or a folder it couldn't list): its path in the library, why, its failures in a
- * row through its own doing, and when it's tried again (null: skipped). */
+/** A file a scan couldn't take in (or a folder it couldn't list), or left out for its name: its path in the library,
+ * why, its failures in a row through its own doing, when it last failed (null: its name) and when it's tried again
+ * (null: skipped). */
 export interface FailedFile {
   path: string;
   /** What went wrong in plain words, the same for every file it happened to. */
@@ -1536,12 +1538,13 @@ export interface FailedCause {
   files: number;
 }
 
-/** A library's error log as a spreadsheet (CSV): its skipped files or those tried again, of one cause when given. */
+/** A library's error log as a spreadsheet (CSV): the files skipped after errors, those tried again or those skipped
+ * for their names, of one cause when given. */
 export async function downloadScanErrors(
   libraryId: string,
-  which: { skipped: boolean; cause?: string },
+  which: { kind: "skipped" | "retried" | "name"; cause?: string },
 ): Promise<{ blob: Blob; filename: string }> {
-  const qs = new URLSearchParams({ skipped: String(which.skipped), ...(which.cause ? { cause: which.cause } : {}) });
+  const qs = new URLSearchParams({ kind: which.kind, ...(which.cause ? { cause: which.cause } : {}) });
   const res = await authFetch(apiPath`/libraries/${libraryId}/scan-errors` + `?${qs.toString()}`);
   if (!res.ok) throw new ApiError(res.status, `Couldn't download it (${res.status}).`);
   return { blob: await res.blob(),

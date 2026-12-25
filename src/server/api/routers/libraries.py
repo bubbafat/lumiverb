@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StrictInt, model_validator
@@ -703,12 +703,13 @@ def restore_library(
 def scan_errors(
     library_id: str,
     session: Annotated[Session, Depends(get_tenant_session)],
-    skipped: Annotated[bool | None, Query(description="Only the skipped files (true), or those tried again")] = None,
+    kind: Annotated[Literal["skipped", "retried", "name"] | None, Query(
+        description="Only the files skipped after errors, those tried again, or those skipped for their names")] = None,
     cause: Annotated[str | None, Query(description="Only those with this cause, as the file says it")] = None,
 ) -> Response:
     """The library's error log, as a spreadsheet (CSV): every file its scans couldn't take in, with what went wrong,
-    its reader's own words, its failures in a row, when it last failed and when it's tried again. Only what this
-    server read: a device's own log has its files'."""
+    its reader's own words, its failures in a row, when it last failed and when it's tried again; and every file or
+    folder left out for its name. Only what this server read: a device's own log has its files'."""
     from src.server.api.downloads import as_csv, content_disposition, file_name
     from src.server.scheduler.error_logs import error_log
     from src.shared.utils import utcnow
@@ -720,10 +721,10 @@ def scan_errors(
     def when(iso: str) -> str:
         return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M:%S")
 
-    rows = [(f["path"] or "(the library's folder)", f["cause"], f["error"], f["tries"], when(f["failed_at"]),
-             when(f["next_try"]) if f["next_try"] else "Skipped")
+    rows = [(f["path"] or "(the library's folder)", f["cause"], f["error"], f["tries"],
+             when(f["failed_at"]) if f["failed_at"] else "", when(f["next_try"]) if f["next_try"] else "Skipped")
             for f in error_log(session, library_id)
-            if skipped in (None, f["next_try"] is None) and cause in (None, f["cause"])]
+            if kind in (None, f["kind"]) and cause in (None, f["cause"])]
     which = f", {file_name(cause)}," if cause else ""
     filename = f"{file_name(library.name)} error log{which} {utcnow():%Y-%m-%d}.csv".strip()
     return Response(as_csv(("File", "What went wrong", "Error", "Failures in a row", "Last failed (UTC)",

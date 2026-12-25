@@ -90,7 +90,8 @@ class Originals(Protocol):
         {rel_path, file_size, file_mtime, media_type, ext}, rel_path in NFC.
         Media files the merged filters leave out are skipped (in `filtered`
         when given); a media file or folder whose name has a control
-        character too (in `refused_names`, a folder's ending in "/"). Folders
+        character, or isn't UTF-8, too (in `refused_names` when given, a
+        folder's ending in "/"). Folders
         that can't be listed, or that hold a media file that can't be
         checked, go in `unlisted` ("" is the library), so nothing in them is
         taken for gone."""
@@ -203,7 +204,11 @@ class Folder:
     def walk(self, scope: str | None = None, *, tenant_filters: list[PathFilter] | None = None,
              library_filters: list[PathFilter] | None = None, unlisted: list[str] | None = None,
              filtered: list[str] | None = None, refused_names: list[str] | None = None) -> list[dict]:
-        """Hidden files are listed; links aren't followed, and the server's
+        """A name with a control character (a newline, a tab), or that isn't
+        UTF-8, isn't a failure to try again: whoever asked says so (the scan,
+        Settings → Processing).
+
+        Hidden files are listed; links aren't followed, and the server's
         own folders (its data and previews, which may be on a library's
         drive, even inside its folder) are never gone into."""
         root = self._root
@@ -235,15 +240,22 @@ class Folder:
         for folder, dirs, names in os.walk(walk_root, onerror=unreadable):
             if refused:
                 dirs[:] = [d for d in dirs if not _is_refused(Path(folder, d), refused)]
-            dirs[:] = [d for d in dirs if not _control_named(root, Path(folder, d), refused_names, folder=True)]
+            for d in [d for d in dirs if has_control_character(d)]:
+                dirs.remove(d)
+                inside = unicodedata.normalize("NFC", str(Path(folder, d).relative_to(root))) + "/"
+                # One the filters leave out anyway needn't be renamed.
+                if refused_names is not None and any(
+                        is_path_included_merged(f"{inside}_{ext}", t_filters, l_filters) for ext in SUPPORTED_EXTENSIONS):
+                    refused_names.append(inside)
             found.extend(Path(folder, name) for name in names)
 
         results = []
         for p in sorted(found):
             # Only files the scan would take are stat'ed: one that can't be
             # checked holds back deletions in its folder.
-            ext = p.suffix.lower()
-            if ext not in SUPPORTED_EXTENSIONS or _control_named(root, p, refused_names):
+            # "a.jpg" and a line break is a photo with an odd name too.
+            ext = "".join(c for c in p.suffix if not has_control_character(c)).lower()
+            if ext not in SUPPORTED_EXTENSIONS:
                 continue
 
             # NFC, as the macOS app's scan stored it (before the server scanned
@@ -254,6 +266,10 @@ class Folder:
             if has_filters and not is_path_included_merged(rel_path, t_filters, l_filters):
                 if filtered is not None:
                     filtered.append(rel_path)
+                continue
+            if has_control_character(p.name):
+                if refused_names is not None:
+                    refused_names.append(rel_path)
                 continue
 
             try:
@@ -302,17 +318,3 @@ def _is_refused(path: Path, refused: dict[str, set[tuple[int, int]]]) -> bool:
     except OSError:
         return False
     return (st.st_dev, st.st_ino) in same_name
-
-
-def _control_named(root: Path, path: Path, refused: list[str] | None = None, *, folder: bool = False) -> bool:
-    """A file or folder whose name has a control character (a newline, a
-    tab) or isn't UTF-8: never scanned, nor anything in a folder so named. Said once, as a
-    warning (repr: the name made printable); it isn't a failure to try again.
-    Its rel path goes in `refused` when given (a folder's ends in "/")."""
-    if not has_control_character(path.name):
-        return False
-    rel = unicodedata.normalize("NFC", str(path.relative_to(root)))
-    logger.warning("Not scanning %r: its name has a control character or isn't UTF-8", rel)
-    if refused is not None:
-        refused.append(rel + "/" if folder else rel)
-    return True

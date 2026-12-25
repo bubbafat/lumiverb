@@ -179,19 +179,17 @@ def test_a_folder_scan_says_its_folder(root: Path) -> None:
     assert [f["rel_path"] for f in server.found()] == ["Shoots/Day 1/a.jpg"]
 
 
-def test_a_name_the_server_refuses_is_never_sent(root: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_a_name_the_server_refuses_is_never_sent(root: Path) -> None:
     # A backslash is a name on a Mac or Linux, never a library path: the
     # whole listing would be refused. Skipped, never a failure to retry.
-    import logging
-
     _photo(root, "keep.jpg")
     _photo(root, "back\\slash.jpg")
-    server = FakeScans()
-    with caplog.at_level(logging.WARNING, logger="src.processing.scan"):
-        stats = _scan(server, root)
+    server, console = FakeScans(), Console(record=True, width=200)
+    stats = _scan(server, root, console=console)
     assert [f["rel_path"] for f in server.found()] == ["keep.jpg"]
+    assert "1 file(s) or folder(s) skipped because of their names: back\\slash.jpg" in console.export_text()
     assert (stats.new, stats.failed, stats.failed_paths) == (1, 0, [])
-    assert any("refuses its name" in r.getMessage() for r in caplog.records)
+    assert stats.refused_names == ["back\\slash.jpg"]
 
 
 # ---------------------------------------------------------------------------

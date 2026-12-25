@@ -514,7 +514,8 @@ class Scheduler:
         (unlisted), each library whose scans keep failing (scans_failing:
         tried again later), each with files it isn't allowed to read
         (scans_unreadable: a person's to fix), and each with files that
-        failed (scans_failed_files: tried again later, or skipped)."""
+        failed (scans_failed_files: tried again later, or skipped), or are
+        left out for their names (there too)."""
         from src.server.scheduler.scans import failed_now, failing_now, unreadable_now
 
         return {

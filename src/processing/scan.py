@@ -65,7 +65,7 @@ from rich.progress import (
 
 from src.processing import machine
 from src.processing.api import ApiClient
-from src.processing.failures import FileFailure, in_words, own_doing
+from src.processing.failures import MAX_PATH, FileFailure, in_words, own_doing, readable_name
 from src.processing.ingest import (
     _build_exif_payload,
     _extract_video_poster,
@@ -107,8 +107,6 @@ PLAN_PAGE = 500
 EVERY_ACTION = "upload,hash,skipped,unchanged"
 # What a scan needs when it fills no cache: the unchanged are only counted.
 WORK_ACTIONS = "upload,hash,skipped"
-# A path the server's rule refuses is never sent (as long as Linux's PATH_MAX).
-MAX_PATH = 4096
 # How often hashes are sent again when another clip was just put at a move's path.
 PATH_TAKEN_TRIES = 3
 # The most folders a plan can name as unlisted: beyond, the library's root is named.
@@ -145,6 +143,9 @@ class ScanStats:
     # Files the system wouldn't let this machine read (their permissions): failed too, but said apart, as they're
     # a person's to fix, and tried again at each scan (not left for a retry: trying costs only a refusal).
     unreadable: list[str] = field(default_factory=list)
+    # Media files and folders left out for their names (a folder's ends in "/"): with a character that can't be
+    # shown, not UTF-8, or refused by the server (failures.name_cause). A person's to rename: never a failure.
+    refused_names: list[str] = field(default_factory=list)
     # Clips a person removed, brought back into sight (force_add).
     restored: int = 0
 
@@ -179,15 +180,13 @@ class _Work:
 @dataclass
 class _Differences:
     """What --explain lists besides what a dry run keeps anyway (run_scan's
-    explain): the media files the walk left out, by a path filter
-    (filtered) or for their names (refused; a folder's ends in "/"); then,
+    explain): the media files the walk left out by a path filter; then,
     from the server, the files the scan skips because a person removed
     them, by how ("trash", "archived", "deleted"), the clips it didn't find
     and why they'd be kept (the finish's held_back_reason), and the clips
     archived already because their files went missing."""
 
     filtered: list[str] = field(default_factory=list)
-    refused: list[str] = field(default_factory=list)
     removed: dict[str, list[str]] = field(default_factory=dict)
     gone: list[str] = field(default_factory=list)
     held_back: str | None = None
@@ -572,16 +571,6 @@ def _sendable(rel_path: str, *, allow_root: bool = False) -> bool:
     except UnsafeRelPathError:
         return False
     return len(rel_path) <= MAX_PATH
-
-
-def _refused_name(rel_path: str) -> bool:
-    """A file the server would refuse by its name: never sent, as the walk
-    never takes a name with a control character. Said once, as a warning,
-    never a failure to try again."""
-    if _sendable(rel_path):
-        return False
-    logger.warning("Not scanning %r: the server refuses its name", rel_path[:MAX_PATH])
-    return True
 
 
 def _settling(f: dict, now: datetime) -> bool:
@@ -1001,7 +990,7 @@ def _explain(console: Console, d: _Differences, *, include_trash: bool, media_ty
     more_in_trash = 0 if include_trash else len(trash)
     left = [
         ("Left out by a path filter", [p for p in d.filtered if _of_media_type(p, media_type)], ""),
-        ("Names Lumiverb can't take", [p for p in d.refused if _of_media_type(p, media_type)],
+        ("Names Lumiverb can't take", [p for p in stats.refused_names if _of_media_type(p, media_type)],
          "a control character, a backslash, not UTF-8, or too long"),
         ("Empty files", [f["rel_path"] for f in of_type if f["file_size"] == 0], "0 bytes, never added"),
         ("Still being written", stats.settling_paths, "a later scan takes them"),
@@ -1180,7 +1169,7 @@ def _run(
     console.print("[bold]Discovering files...[/bold]")
     walked = originals.walk(path_prefix, tenant_filters=tenant_filters, library_filters=library_filters,
                         unlisted=stats.unlisted, filtered=d.filtered if d is not None else None,
-                        refused_names=d.refused if d is not None else None)
+                        refused_names=stats.refused_names)
     if stats.unlisted:
         folders = ", ".join(_shown(u) for u in stats.unlisted[:5]) or "/"
         console.print(f"[yellow]Couldn't list {len(stats.unlisted):,} folder(s), so this scan "
@@ -1193,9 +1182,8 @@ def _run(
     for f in walked:
         if f["rel_path"] in on_disk:
             continue
-        if _refused_name(f["rel_path"]):
-            if d is not None:
-                d.refused.append(f["rel_path"])
+        if not _sendable(f["rel_path"]):  # the server would refuse it: never sent
+            stats.refused_names.append(f["rel_path"])
             continue
         on_disk[f["rel_path"]] = f
     of_type = [f for f in on_disk.values() if media_type_filter in ("all", f["media_type"])]
@@ -1377,6 +1365,9 @@ def _run(
                       "allowed to "
                       f"read {escape(some_of(stats.unreadable))}. Make them readable and the next scan takes them in."
                       "[/yellow]")
+    if odd := sorted(readable_name(p) for p in stats.refused_names if _of_media_type(p, media_type_filter)):
+        console.print(f"[yellow]{len(odd):,} file(s) or folder(s) skipped because of their names: "
+                      f"{escape(some_of(odd))}. Rename them and the next scan takes them in.[/yellow]")
     if proxy_cache is not None:
         _populate_cache_for_unchanged(client, work.unchanged, proxy_cache, stats, console)
     return stats

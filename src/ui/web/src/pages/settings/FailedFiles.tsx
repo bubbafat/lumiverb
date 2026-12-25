@@ -9,12 +9,22 @@ import { waitIsLoud, waitSentence, type WaitContext } from "../../lib/waits";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
 
-/** The guide's section on them (docs/guide/troubleshooting.md): tests/test_docs_site.py checks it's there. */
-const HELP = "https://docs.lumiverb.io/troubleshooting.html#skipped-files";
+/** Each kind of file in a library's error log, by its reason (lib/waits.ts): as the API names it, as the page does,
+ * whether trying it again could help (a name must be changed first), and the guide's section on it
+ * (docs/guide/troubleshooting.md: tests/test_docs_site.py checks it's there). */
+const KINDS = {
+  scan_files_skipped: { kind: "skipped", which: "skipped files", retry: true,
+    help: "https://docs.lumiverb.io/troubleshooting.html#skipped-files" },
+  scan_files_failed: { kind: "retried", which: "files with errors", retry: true,
+    help: "https://docs.lumiverb.io/troubleshooting.html#skipped-files" },
+  scan_names_skipped: { kind: "name", which: "files skipped for their names", retry: false,
+    help: "https://docs.lumiverb.io/troubleshooting.html#names-lumiverb-cant-use" },
+} as const;
 
-/** A library's files that failed to scan, skipped or retried later (lib/waits.ts scan_files_skipped,
- * scan_files_failed): how many, Retry for the library's editors, the error log, and help. Retry asks for a scan of
- * the whole library (Scan now), which tries everything that failed in it once. */
+const kindOf = (wait: ProducerWait) => KINDS[wait.reason as keyof typeof KINDS] ?? KINDS.scan_files_failed;
+
+/** A library's files its scans couldn't take in: how many, Retry for the library's editors, the error log, and help.
+ * Retry asks for a scan of the whole library (Scan now), which tries everything that failed in it once. */
 export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContext }) {
   const queryClient = useQueryClient();
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
@@ -35,12 +45,12 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
     mutationFn: () => scanNow(libraryId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["libraries"] }),
   });
-  const which = wait.reason === "scan_files_skipped" ? "skipped files" : "files with errors";
+  const { which, retry, help } = kindOf(wait);
   return (
     <li data-wait={wait.reason} className="space-y-1 text-sm">
       <p className={waitIsLoud(wait) ? "text-amber-300" : "text-gray-400"}>{waitSentence(wait, say)}</p>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {editsIt(roleOn(library, user?.role)) && (
+        {retry && editsIt(roleOn(library, user?.role)) && (
           <button type="button" className={linkClass} disabled={again.isPending || asked}
             aria-label={`Retry: ${which} in ${name}`} onClick={() => again.mutate()}>
             Retry
@@ -50,11 +60,11 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
           aria-label={`${shown ? "Hide" : "View"} error log: ${which} in ${name}`} onClick={() => setShown((v) => !v)}>
           {shown ? "Hide error log" : "View error log"}
         </button>
-        <a href={HELP} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={`Help: ${which}`}>
+        <a href={help} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={`Help: ${which}`}>
           Help
         </a>
       </div>
-      {asked && (
+      {retry && asked && (
         <p role="status" className="text-emerald-300">
           Retrying everything that failed in {name}, starting within a minute.
         </p>
@@ -78,7 +88,7 @@ function ErrorLog({ id, label, wait, when }: {
   const causes = wait.causes ?? [];
   const download = useMutation({
     mutationFn: (cause?: string) =>
-      downloadScanErrors(wait.library_id ?? "", { skipped: wait.reason === "scan_files_skipped", cause }),
+      downloadScanErrors(wait.library_id ?? "", { kind: kindOf(wait).kind, cause }),
     onSuccess: saveFile,
   });
   return (
@@ -124,10 +134,11 @@ function File({ file, when }: { file: FailedFile; when: (iso: string) => string 
       {/* "" is the library's own folder. */}
       <p className="wrap-anywhere text-gray-200">{file.path || "The library's folder"}</p>
       {file.error && <p className="wrap-anywhere text-red-200">{file.error}</p>}
-      <p className="text-xs text-gray-500">
-        {times}
-        {file.failed_at && `, last ${when(file.failed_at)}`}.{file.next_try && ` Next try ${when(file.next_try)}.`}
-      </p>
+      {file.failed_at && (
+        <p className="text-xs text-gray-500">
+          {times}, last {when(file.failed_at)}.{file.next_try && ` Next try ${when(file.next_try)}.`}
+        </p>
+      )}
     </li>
   );
 }

@@ -785,7 +785,8 @@ class ScanUnreadable(BaseModel):
 
 
 class FailedFile(BaseModel):
-    """A file a scan couldn't take in (or a folder it couldn't list), by its path in the library."""
+    """A file a scan couldn't take in (or a folder it couldn't list), or left out for its name, by its path in the
+    library (what can't be shown in a name written out: \\n for a line break)."""
 
     path: str
     cause: str = ""  # in plain words, the same for every file it happened to (src/processing/failures.py CAUSES)
@@ -797,22 +798,21 @@ class FailedFile(BaseModel):
 
 
 class FailedCause(BaseModel):
-    """How many of a library's skipped files, or of those tried again, failed for one cause; "" is every cause past
-    the first few."""
+    """How many of the files have one cause; "" is every cause past the first few."""
 
     cause: str = ""
     files: int = 0
-    skipped: bool = False
 
 
 class ScanFailedFiles(BaseModel):
-    """A library with files its scans couldn't take in: how many, how many of them are skipped (they failed too
-    often through their own doing: not tried again until they change, Lumiverb does, or someone asks), how many of
-    each cause, and the first of the skipped ones and of the rest. All of them: GET /v1/libraries/{id}/scan-errors."""
+    """A library's files its scans couldn't take in, of one kind: "skipped" (they failed too often through their own
+    doing: not tried again until they change, Lumiverb does, or someone asks), "retried" (tried again by themselves)
+    or "name" (never scanned: Lumiverb can't use their names). How many, how many of each cause, and the first of
+    them. All of them: GET /v1/libraries/{id}/scan-errors."""
 
     library_id: str
+    kind: Literal["skipped", "retried", "name"]
     files: int = 0
-    skipped: int = 0
     causes: list[FailedCause] = Field(default_factory=list)
     named: list[FailedFile] = Field(default_factory=list)
 

@@ -270,6 +270,40 @@
 <p>&quot;3 files had errors and will be retried&quot; needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries. An empty file (0 bytes) is never added, and isn't listed as an error.</p>
 <p>A library <a href="devices.html">another computer reads</a> follows the same rule, but that computer's own log names the files, not Settings, and its count starts over when it restarts.</p>
 <p>To change how often Lumiverb tries, set these in the env file and restart it: <code>LUMIVERB_FILE_TRIES</code> (3; 0 never skips a file), <code>LUMIVERB_FILE_RETRY_MIN</code> (5, the first wait in minutes) and <code>LUMIVERB_FILE_RETRY_MAX_MIN</code> (1440, the longest).</p>
+<h2 id="names-lumiverb-cant-use">Names Lumiverb can't use<a class="anchor" href="#names-lumiverb-cant-use" aria-label="Link to this section">#</a></h2>
+<p>Under the library in Settings › Processing › Scans: &quot;2 files or folders skipped because of their names.&quot; Something in these names can't be shown or stored, so Lumiverb leaves them out. A skipped folder leaves out everything in it. Your files are safe: Lumiverb never renames them.</p>
+<p><strong>What to do.</strong> Click <strong>View error log</strong> to see which they are. What can't be shown is written out, such as <code>\n</code> for a line break. Rename them, and the next scan takes them in by itself.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>What went wrong</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Line break or hidden character in the name</td>
+<td>Often from a name that was pasted, or made by a program.</td>
+</tr>
+<tr>
+<td>Name isn't UTF-8 text</td>
+<td>An old disk or archive kept its accented letters another way. On Linux, the <code>convmv</code> tool can rename a whole folder at once.</td>
+</tr>
+<tr>
+<td>Backslash in the name</td>
+<td>Windows puts <code>\</code> between folders, so it can't be part of a name.</td>
+</tr>
+<tr>
+<td>Name looks like a drive letter</td>
+<td>It starts like <code>C:</code>, at the top of the library.</td>
+</tr>
+<tr>
+<td>Path is too long</td>
+<td>The folders and the name together are over 4,096 characters.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A file or folder that one of the library's <a href="libraries.html#path-filters">path filters</a> leaves out isn't listed.</p>
 <h2 id="incomplete-files">Incomplete files<a class="anchor" href="#incomplete-files" aria-label="Link to this section">#</a></h2>
 <p>&quot;This file is incomplete: its end is missing. It may still open.&quot; Usually a copy stopped before it finished. Lumiverb still shows what's there: a photo may be gray from some point down, and a video may stop early. Some files miss so little that they open and play as usual.</p>
 <p><strong>Where to see them.</strong> Settings › Processing, under Scans, says how many there are, and <strong>View</strong> shows them. In All photos or a library, open Filters and tick <strong>Incomplete files</strong>; it's there only when there are some.</p>
@@ -289,7 +323,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/troubleshooting.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-admin-page">The Admin page</a></li><li><a href="#the-log">The log</a></li><li><a href="#restart-lumiverb">Restart Lumiverb</a></li><li><a href="#nothing-is-being-processed">Nothing is being processed</a></li><li><a href="#work-waits">Work waits</a></li><li><a href="#a-forgotten-password">A forgotten password</a></li><li><a href="#a-phone-or-another-computer-cant-reach-lumiverb">A phone or another computer can&#x27;t reach Lumiverb</a></li><li><a href="#a-librarys-drive-is-unplugged">A library&#x27;s drive is unplugged</a></li><li><a href="#files-that-cant-be-read">Files that can&#x27;t be read</a></li><li><a href="#skipped-files">Skipped files</a></li><li><a href="#incomplete-files">Incomplete files</a></li><li><a href="#an-ai-machine-isnt-working">An AI machine isn&#x27;t working</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-admin-page">The Admin page</a></li><li><a href="#the-log">The log</a></li><li><a href="#restart-lumiverb">Restart Lumiverb</a></li><li><a href="#nothing-is-being-processed">Nothing is being processed</a></li><li><a href="#work-waits">Work waits</a></li><li><a href="#a-forgotten-password">A forgotten password</a></li><li><a href="#a-phone-or-another-computer-cant-reach-lumiverb">A phone or another computer can&#x27;t reach Lumiverb</a></li><li><a href="#a-librarys-drive-is-unplugged">A library&#x27;s drive is unplugged</a></li><li><a href="#files-that-cant-be-read">Files that can&#x27;t be read</a></li><li><a href="#skipped-files">Skipped files</a></li><li><a href="#names-lumiverb-cant-use">Names Lumiverb can&#x27;t use</a></li><li><a href="#incomplete-files">Incomplete files</a></li><li><a href="#an-ai-machine-isnt-working">An AI machine isn&#x27;t working</a></li></ul></nav>
   </div>
 </body>
 </html>

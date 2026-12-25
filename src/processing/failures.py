@@ -19,6 +19,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.shared.path_filter import has_control_character
+
 # Less room than this for work files, and what failed for want of it isn't the file's doing.
 ROOM_TO_WORK = 100 * 1024**2
 # The API's answers that are about what was made of the file. (Not 413: a proxy's size limit, set by a person.)
@@ -26,6 +28,10 @@ REFUSED = frozenset({400, 422})
 WORDS_UP_TO = 300
 # ffmpeg's name for the part of it that speaks, with where that is in memory: "[mov,mp4 @ 0x78c2c2c000] ".
 _FFMPEG_PART = re.compile(r"\[[^\]]* @ 0x[0-9a-f]+\]\s*")
+# Half a character: what Python makes of a byte in a name that isn't UTF-8.
+_NOT_UTF8 = re.compile(r"[\ud800-\udfff]")
+# A path the server's rule refuses is never sent (as long as Linux's PATH_MAX).
+MAX_PATH = 4096
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,27 @@ CAUSES: tuple[tuple[str, tuple[str, ...]], ...] = (
                               "unknown format", "invalid data found when processing input")),
 )
 CAUSE_UP_TO = 100
+
+
+def name_cause(rel_path: str) -> str:
+    """Why a file or folder is left out for its name, or the server would refuse it (io_utils.check_rel_path)."""
+    if _NOT_UTF8.search(rel_path):
+        return "Name isn't UTF-8 text"
+    if has_control_character(rel_path):
+        return "Line break or hidden character in the name"
+    if "\\" in rel_path:
+        return "Backslash in the name"
+    if len(rel_path) > MAX_PATH:
+        return "Path is too long"
+    return "Name looks like a drive letter"
+
+
+def readable_name(rel_path: str) -> str:
+    """A path as it can be shown, sent and stored: a line break as \\n, another control character or a byte that
+    isn't UTF-8 as \\x and its number."""
+    return "".join(c if not has_control_character(c)
+                   else f"\\x{ord(c) - 0xDC00:02x}" if "\udc80" <= c <= "\udcff"
+                   else c.encode("unicode_escape").decode() for c in rel_path)
 
 
 def cause_of(error: str, rel_path: str = "") -> str:
