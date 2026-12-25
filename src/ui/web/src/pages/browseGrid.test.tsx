@@ -210,7 +210,7 @@ describe.each([ALL, LIBRARY])("%s, as the other browse page does", (at) => {
     const header = await screen.findByRole("button", { name: /April 9, 2026/ });
     api.queryAssets.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     fireEvent.click(header);
-    expect((await screen.findByRole("alert")).textContent).toContain("The rest of the day didn't load.");
+    expect((await screen.findByRole("alert")).textContent).toContain("The rest didn't load.");
     expect(screen.getByText("1 selected")).toBeTruthy();
     expect(header.querySelector("svg")).toBeNull(); // not ticked
     fireEvent.click(header);
@@ -219,13 +219,16 @@ describe.each([ALL, LIBRARY])("%s, as the other browse page does", (at) => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("loads no more of a day that's let go of while it loads", async () => {
+  it.each([
+    ["its header again", () => screen.getByRole("button", { name: /April 9, 2026/ })],
+    ["the only clip of it there is", () => screen.getByRole("checkbox", { name: "Select" })],
+  ])("loads no more of a day let go of while it loads, by %s", async (_by, again) => {
     visit(at, 5000);
     const header = await screen.findByRole("button", { name: /April 9, 2026/ });
     let second: (page: unknown) => void = () => {};
     api.queryAssets.mockImplementation(() => new Promise((r) => { second = r; }));
     fireEvent.click(header);
-    fireEvent.click(header);
+    fireEvent.click(again());
     const asked = api.queryAssets.mock.calls.length;
     await act(async () => second({ items: [clip(2)], next_cursor: "p3" }));
     await waitFor(() => expect(photos()).toHaveLength(2));

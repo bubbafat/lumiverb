@@ -1,9 +1,10 @@
 import { useState, useCallback, useRef } from "react";
 
-/** A day picked whole, by its header's words, and how many of its clips have been picked so far. */
+/** A day picked whole, by its header's words, and the clips of it that have been picked so far (one of them let go of
+ * since isn't picked again). */
 export interface Picking {
   day: string;
-  had: number;
+  had: Set<string>;
 }
 
 export interface UseSelectionReturn {

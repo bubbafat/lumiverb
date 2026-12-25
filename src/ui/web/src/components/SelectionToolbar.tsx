@@ -28,7 +28,7 @@ export function SelectionToolbar({ selection: { count, clear, picking }, list, c
         </span>
         {failed && (
           <span role="alert" className="flex items-center gap-2 text-xs text-red-400">
-            The rest of the day didn't load.
+            The rest didn't load.
             <button type="button" onClick={() => loadNextPage(list)} className="font-medium text-indigo-300 hover:text-indigo-200">
               Try again
             </button>

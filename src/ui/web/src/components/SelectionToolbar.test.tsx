@@ -45,7 +45,7 @@ describe("SelectionToolbar", () => {
     expect(classes).not.toContain("overflow-x-auto");
   });
 
-  const day = { day: "Friday, May 1, 2026", had: 1 };
+  const day = { day: "Friday, May 1, 2026", had: new Set(["a"]) };
 
   it("does nothing to a part of a day while the rest of it loads, but lets go of it", () => {
     show({ picking: day, loading: true });
@@ -57,7 +57,7 @@ describe("SelectionToolbar", () => {
 
   it("says when the rest of the day didn't load, and tries again", () => {
     show({ picking: day, failed: true });
-    expect(screen.getByRole("alert").textContent).toContain("The rest of the day didn't load.");
+    expect(screen.getByRole("alert").textContent).toContain("The rest didn't load.");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(fetchNextPage).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Remove from project" })); // what it says is what it does it to

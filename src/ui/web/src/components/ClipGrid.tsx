@@ -97,7 +97,7 @@ export function ClipGrid({
   const pickDay = (day: DateGroup, clipIds: string[]) => {
     selection?.pick(clipIds);
     if (!goesOn(day)) return;
-    selection?.setPicking({ day: day.label, had: clipIds.length });
+    selection?.setPicking({ day: day.label, had: new Set(clipIds) });
     loadNextPage(list);
   };
   const unpickDay = (day: DateGroup, clipIds: string[]) => {
@@ -108,10 +108,14 @@ export function ClipGrid({
     if (!selection?.picking) return;
     const { day: label, had } = selection.picking;
     const day = days.find((one) => one.label === label);
-    const came = day?.assets.slice(had).map((clip) => clip.asset_id) ?? [];
+    if (!day || !selection.isActive) { // gone, or every clip of it let go of
+      selection.setPicking(null);
+      return;
+    }
+    const came = day.assets.map((clip) => clip.asset_id).filter((id) => !had.has(id));
     if (came.length) selection.pick(came);
-    if (!day || !goesOn(day)) selection.setPicking(null);
-    else if (came.length) selection.setPicking({ day: label, had: day.assets.length });
+    if (!goesOn(day)) selection.setPicking(null);
+    else if (came.length) selection.setPicking({ day: label, had: new Set([...had, ...came]) });
     else if (!list.isFetching && !list.isFetchNextPageError) loadNextPage(list);
   }); // looked at after every render: it's nothing to do but while a day is being picked
 
