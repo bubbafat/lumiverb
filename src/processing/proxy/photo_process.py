@@ -17,10 +17,11 @@ on.
   (its oom_score_adj), before the scheduler, the API or PostgreSQL. The
   scheduler's unit says OOMPolicy=continue (deploy-api.sh, update-api.sh):
   systemd otherwise stops the whole service for one process killed so.
-- A photo that never finishes: stopped after CPU_SEC of computing, or once
-  its process has computed nothing at all for STALL_SEC (stuck, or its storage
-  is). Never for the time that passes: a busy machine's photos, however slow,
-  aren't given up on (the rule ffmpeg has: src/processing/video/ffmpeg_run.py).
+- A photo that never finishes: stopped after 15 minutes of computing, or once
+  its process has computed nothing at all for 5 (stuck, or its storage is);
+  both are this machine's settings (src/processing/machine.py). Never for the
+  time that passes: a busy machine's photos, however slow, aren't given up on
+  (the rule ffmpeg has: src/processing/video/ffmpeg_run.py).
 - Each has none of the environment's secrets, and closes its memory to its
   user's other processes, as the scheduler does (src/shared/secrets_env.py).
 
@@ -42,13 +43,12 @@ from functools import partial
 from multiprocessing.connection import Connection
 from pathlib import Path
 
+from src.processing.libvips import pyvips
+from src.processing.machine import PHOTO_COMPUTING_MIN, PHOTO_STUCK_MIN
 from src.processing.proxy.proxy_gen import PROXY_JPEG_QUALITY, generate_proxy_bytes
 
-# The most computing one photo may take. A gigapixel, the largest opened, takes seconds to a few minutes.
-CPU_SEC = 900
-# How long a process may go without computing at all, and how many looks at it that takes. Looks, not a clock: a
-# computer that slept meanwhile was only looked at once.
-STALL_SEC = 300.0
+# How many looks at a process that computes nothing before it's stuck. Looks, not a clock: a computer that slept
+# meanwhile was only looked at once.
 STALL_LOOKS = 20
 # A process per this much of the machine's memory, at most: four big photos at once can take several GB each.
 MEMORY_EACH = 2 * 1024**3
@@ -57,7 +57,6 @@ CLOSE_SEC = 5.0
 
 # What makes a preview: (the photo, jpeg_quality=) -> the JPEG, and the photo's width and height.
 Make = Callable[..., tuple[bytes, int, int]]
-
 
 # What a process answers, as bytes (never a pickle: what read a stranger's file isn't trusted with one): MADE, the
 # photo's width and height, and the JPEG; or FAILED and why.
@@ -91,15 +90,16 @@ def _start_child() -> None:
         Path("/proc/self/oom_score_adj").write_text("1000")
     secrets_env.forget()
     secrets_env.not_dumpable()
+    pyvips.cache_set_max(0)  # each photo is opened once: what libvips keeps for a second time only holds memory
 
 
-def _limit_computing(seconds: int) -> None:
+def _limit_computing(seconds: float) -> None:
     """The system stops this process (SIGXCPU) once it has computed for `seconds` more than it has so far."""
     import resource
 
     used = resource.getrusage(resource.RUSAGE_SELF)
     _, hard = resource.getrlimit(resource.RLIMIT_CPU)
-    limit = int(used.ru_utime + used.ru_stime) + 1 + seconds
+    limit = int(used.ru_utime + used.ru_stime + seconds) + 1
     resource.setrlimit(resource.RLIMIT_CPU, (limit if hard == resource.RLIM_INFINITY else min(limit, hard), hard))
 
 
@@ -115,7 +115,7 @@ def _computed(pid: int | None) -> str | None:
         return None
 
 
-def _child(asked: Connection, make: Make, cpu_sec: int) -> None:
+def _child(asked: Connection, make: Make, cpu_sec: float) -> None:
     """In the process: a preview of each photo asked for, until the scan lets go of it or is gone."""
     _start_child()
     try:
@@ -151,7 +151,7 @@ def _how(code: int | None) -> str:
 class _Process:
     """One process, one photo at a time."""
 
-    def __init__(self, make: Make, cpu_sec: int, stall_sec: float) -> None:
+    def __init__(self, make: Make, cpu_sec: float, stall_sec: float) -> None:
         self._stall_sec = stall_sec
         # A fresh process, never a fork: this one runs threads.
         context = mp.get_context("spawn")
@@ -192,7 +192,7 @@ class _Process:
             self._process.kill()
             self.close()
             raise PhotoDiedError("No preview made: reading it got stuck (nothing computed for "
-                                 f"{self._stall_sec / 60:.0f} minutes)") from None
+                                 f"{self._stall_sec / 60:g} minutes)") from None
         except (EOFError, OSError):
             raise PhotoDiedError(f"No preview made: {_how(self.close())}") from None
         if answer[:1] != MADE:
@@ -216,8 +216,8 @@ class PhotoProcesses:
     A context manager: the processes end with it, so the threads must have
     ended before (close waits for every process to be given back)."""
 
-    def __init__(self, most: int, *, make: Make = generate_proxy_bytes, cpu_sec: int = CPU_SEC,
-                 stall_sec: float = STALL_SEC) -> None:
+    def __init__(self, most: int, *, make: Make = generate_proxy_bytes,
+                 cpu_sec: float = PHOTO_COMPUTING_MIN * 60, stall_sec: float = PHOTO_STUCK_MIN * 60) -> None:
         self._start = partial(_Process, make, cpu_sec, stall_sec)
         # A process each, or None: one to start.
         # The last one used is taken first, so none is started while one waits.

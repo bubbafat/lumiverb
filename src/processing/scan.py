@@ -61,6 +61,7 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
+from src.processing import machine
 from src.processing.api import ApiClient
 from src.processing.ingest import (
     _build_exif_payload,
@@ -853,9 +854,11 @@ def _upload(
             to_upload(*left)
 
     progress = _progress(console, "Scanning", eta=True)
-    photos = PhotoProcesses(processes_here(concurrency))
+    here = machine.current()
+    at_once = here.photos_at_once or processes_here(concurrency)
+    photos = PhotoProcesses(at_once, cpu_sec=here.photo_computing_min * 60, stall_sec=here.photo_stuck_min * 60)
     # The threads end before the processes they ask do.
-    with photos, progress, ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="scan") as pool:
+    with photos, progress, ThreadPoolExecutor(max(concurrency, at_once), thread_name_prefix="scan") as pool:
         if any(f["media_type"] != "video" for f in (*work.new, *work.changed)):
             photos.start()  # a machine where none can start: the scan fails, not each of its photos
         tid = progress.add_task("Scanning", total=total)

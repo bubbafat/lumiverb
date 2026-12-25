@@ -23,6 +23,10 @@
     LUMIVERB_FULL_SCAN_EVERY_MIN   each library scanned in full this often, in minutes (15): where nothing
                                    reports changes (a Mac running the server), how new files are found;
                                    a big library on a network share can raise it
+    LUMIVERB_PHOTOS_AT_ONCE        original photos opened at once, each in a process of its own (0: one per 2 GB
+                                   of memory, at most four)
+    LUMIVERB_PHOTO_COMPUTING_MIN   a photo is given up on, until its retry, after this much computing (15 minutes)
+    LUMIVERB_PHOTO_STUCK_MIN       or once its process has computed nothing at all for this long (5 minutes)
     LUMIVERB_API_URL               the API (else the API's API_PORT on API_LISTEN_HOST)
 
 Caches go under XDG_CACHE_HOME (the unit sets it to the data disk). A
@@ -38,7 +42,12 @@ from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings import SettingsError as UnparsedSetting
 
-from src.processing.machine import FULL_SCAN_EVERY_MIN, Machine
+from src.processing.machine import (
+    FULL_SCAN_EVERY_MIN,
+    PHOTO_COMPUTING_MIN,
+    PHOTO_STUCK_MIN,
+    Machine,
+)
 
 
 class SchedulerSettings(BaseSettings):
@@ -53,6 +62,10 @@ class SchedulerSettings(BaseSettings):
     face_batches_per_process: int = Field(default=20, ge=1)
     # Minutes; never infinite ("inf" would mean no full scan after the first).
     full_scan_every_min: float = Field(default=FULL_SCAN_EVERY_MIN, gt=0, allow_inf_nan=False)
+    photos_at_once: int = Field(default=0, ge=0, le=64)
+    # Minutes, a day at most.
+    photo_computing_min: float = Field(default=PHOTO_COMPUTING_MIN, gt=0, le=1440)
+    photo_stuck_min: float = Field(default=PHOTO_STUCK_MIN, gt=0, le=1440)
     api_url: str = ""
 
     model_config = SettingsConfigDict(env_prefix="LUMIVERB_", env_file=(".env", ".env.local"),
@@ -71,7 +84,8 @@ class SchedulerSettings(BaseSettings):
                        render_concurrency=self.render_concurrency, analysis_cache_gb=self.analysis_cache_gb,
                        preview_cache_gb=self.preview_cache_gb,
                        face_batches_per_process=self.face_batches_per_process,
-                       full_scan_every_min=self.full_scan_every_min)
+                       full_scan_every_min=self.full_scan_every_min, photos_at_once=self.photos_at_once,
+                       photo_computing_min=self.photo_computing_min, photo_stuck_min=self.photo_stuck_min)
 
 
 class SettingError(ValueError):

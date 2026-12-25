@@ -20,6 +20,8 @@ from unittest.mock import patch
 
 import pytest
 
+from src.processing import machine
+from src.processing.machine import Machine
 from src.processing.proxy import photo_process
 from src.processing.proxy.photo_process import PhotoDiedError, PhotoError, PhotoProcesses
 from src.processing.proxy.proxy_gen import generate_proxy_bytes
@@ -179,6 +181,19 @@ def test_a_scan_takes_in_every_photo_but_the_one_that_crashes_its_reader(tmp_pat
     assert stats.new == 5
     assert stats.failed_paths == ["crash.jpg"]  # remembered: its retry waits (scheduler/scans.py)
     assert len(server.ingested()) == 5
+
+
+def test_a_scan_opens_photos_as_this_machine_is_set(tmp_path: Path) -> None:
+    root = tmp_path / "lib"
+    root.mkdir()
+    _photo(root / "p.jpg")
+    machine.use(Machine(photos_at_once=6, photo_computing_min=30, photo_stuck_min=0.5))
+    try:
+        with patch("src.processing.scan.PhotoProcesses", wraps=PhotoProcesses) as opened:
+            _scan(FakeScans(), root)
+    finally:
+        machine.use(None)
+    opened.assert_called_once_with(6, cpu_sec=1800, stall_sec=30)
 
 
 def test_originals_are_opened_nowhere_else() -> None:
