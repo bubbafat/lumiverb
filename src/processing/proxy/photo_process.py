@@ -19,9 +19,7 @@ on.
   systemd otherwise stops the whole service for one process killed so.
 - A photo that never finishes: stopped after 15 minutes of computing, or once
   its process has computed nothing at all for 5 (stuck, or its storage is);
-  both are this machine's settings (src/processing/machine.py). Never for the
-  time that passes: a busy machine's photos, however slow, aren't given up on
-  (the rule ffmpeg has: src/processing/video/ffmpeg_run.py).
+  never for the time that passes (src/processing/given_up.py).
 - Each has none of the environment's secrets, and closes its memory to its
   user's other processes, as the scheduler does (src/shared/secrets_env.py).
 
@@ -36,20 +34,16 @@ import os
 import queue
 import signal
 import struct
-import subprocess
-import sys
 from collections.abc import Callable
 from functools import partial
 from multiprocessing.connection import Connection
 from pathlib import Path
 
+from src.processing.given_up import Watch, how_it_ended
 from src.processing.libvips import pyvips
-from src.processing.machine import PHOTO_COMPUTING_MIN, PHOTO_STUCK_MIN
+from src.processing.machine import FILE_COMPUTING_MIN, FILE_STUCK_MIN
 from src.processing.proxy.proxy_gen import PROXY_JPEG_QUALITY, generate_proxy_bytes
 
-# How many looks at a process that computes nothing before it's stuck. Looks, not a clock: a computer that slept
-# meanwhile was only looked at once.
-STALL_LOOKS = 20
 # A process per this much of the machine's memory, at most: four big photos at once can take several GB each.
 MEMORY_EACH = 2 * 1024**3
 # How long a process that's let go of has to end by itself.
@@ -112,18 +106,6 @@ def _limit_computing(seconds: float) -> None:
     resource.setrlimit(resource.RLIMIT_CPU, (limit if hard == resource.RLIM_INFINITY else min(limit, hard), hard))
 
 
-def _computed(pid: int | None) -> str | None:
-    """How much a process has computed, as the system says it: another answer once it has computed more. None when it
-    doesn't say."""
-    try:
-        if sys.platform.startswith("linux"):  # utime and stime: the 12th and 13th after its name, "(...)"
-            return " ".join(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[11:13])
-        return subprocess.run(["/bin/ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True,
-                              timeout=30, check=False).stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
 def _child(asked: Connection, make: Make, cpu_sec: float) -> None:
     """In the process: a preview of each photo asked for, until the scan lets go of it or is gone."""
     _start_child()
@@ -140,23 +122,6 @@ def _child(asked: Connection, make: Make, cpu_sec: float) -> None:
             asked.send_bytes(answer)
     except (EOFError, OSError):
         pass
-
-
-def _how(code: int | None) -> str:
-    """How a process that died with a photo ended, in words for the log."""
-    if code == -signal.SIGKILL:
-        return "the system stopped the process reading it, most likely as the machine ran out of memory"
-    if code == -signal.SIGXCPU:
-        return "reading it never finished"
-    if code == -signal.SIGTERM:
-        return "the process reading it was told to stop"
-    if code is not None and code < 0:
-        try:
-            name = signal.Signals(-code).name
-        except ValueError:
-            name = f"signal {-code}"
-        return f"it crashed the process reading it ({name})"
-    return f"the process reading it ended (exit {code})"
 
 
 class _Process:
@@ -187,12 +152,9 @@ class _Process:
 
     def _answer(self) -> bytes:
         """What it says, however long it takes. EOFError when it's gone; TimeoutError when it's stuck."""
-        before, still = None, 0
-        while not self._photos.poll(self._stall_sec / STALL_LOOKS):
-            now = _computed(self._process.pid)
-            still = still + 1 if now is not None and now == before else 0
-            before = now
-            if still >= STALL_LOOKS:
+        watch = Watch(self._process.pid, self._stall_sec)
+        while not self._photos.poll(watch.every):
+            if watch.stuck():
                 raise TimeoutError
         return self._photos.recv_bytes()
 
@@ -208,7 +170,7 @@ class _Process:
         except (EOFError, OSError):
             code = self.close()
             died = PhotoStoppedError if code == -signal.SIGTERM else PhotoDiedError
-            raise died(f"No preview made: {_how(code)}") from None
+            raise died(f"No preview made: {how_it_ended(code)}") from None
         if answer[:1] != MADE:
             raise PhotoError(answer[1:].decode(errors="replace"))
         return answer[1 + SIZE.size:], *SIZE.unpack_from(answer, 1)
@@ -231,7 +193,7 @@ class PhotoProcesses:
     ended before (close waits for every process to be given back)."""
 
     def __init__(self, most: int, *, make: Make = generate_proxy_bytes,
-                 cpu_sec: float = PHOTO_COMPUTING_MIN * 60, stall_sec: float = PHOTO_STUCK_MIN * 60) -> None:
+                 cpu_sec: float = FILE_COMPUTING_MIN * 60, stall_sec: float = FILE_STUCK_MIN * 60) -> None:
         self._start = partial(_Process, make, cpu_sec, stall_sec)
         # A process each, or None: one to start.
         # The last one used is taken first, so none is started while one waits.

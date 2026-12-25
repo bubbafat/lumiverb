@@ -93,7 +93,6 @@ workers = [
     "pyvips>=3.1.1",
     "imagehash>=4.3.0",
     "opencv-python-headless>=4.8.0",
-    "pyexiftool>=0.5",
     "insightface>=0.7.3",
     "onnxruntime>=1.17.0; sys_platform != 'linux' or platform_machine != 'x86_64'",
     "onnxruntime-gpu>=1.21.0,<1.27; sys_platform == 'linux' and platform_machine == 'x86_64'",

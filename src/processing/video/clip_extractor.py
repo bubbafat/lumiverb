@@ -2,10 +2,10 @@
 
 import logging
 import shlex
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.processing import given_up
 from src.processing.video import ffmpeg_run
 from src.shared.io_utils import file_non_empty
 
@@ -51,16 +51,11 @@ class FFmpegAttempt:
 
 def _run_ffmpeg(cmd: list[str]) -> FFmpegAttempt:
     logger.debug("Running: %s", " ".join(str(a) for a in cmd))
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    result = given_up.run(cmd)
     logger.debug("Exited %d: %s", result.returncode, " ".join(str(a) for a in cmd))
     if result.returncode != 0 and result.stderr:
-        logger.warning(
-            "stderr: %s",
-            result.stderr.decode(errors="replace")
-            if isinstance(result.stderr, bytes)
-            else result.stderr,
-        )
-    return FFmpegAttempt(cmd=cmd, returncode=int(result.returncode), stderr=result.stderr or "")
+        logger.warning("stderr: %s", result.stderr)
+    return FFmpegAttempt(cmd=cmd, returncode=result.returncode, stderr=result.stderr)
 
 
 def extract_video_frame(source: Path, dest: Path, timestamp: float = 0.0) -> bool:

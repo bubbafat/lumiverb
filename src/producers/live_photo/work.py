@@ -4,6 +4,7 @@ saved (PUT /v1/assets/{id}/live-photo), which pairs it."""
 from __future__ import annotations
 
 import logging
+import subprocess
 
 from src.producers.names import LIVE_PHOTO
 from src.producers.runner import Failed, Work
@@ -44,7 +45,10 @@ class LivePhoto(Work):
         with self.inputs.original(clip) as source:  # the storage or the file gone: the inputs' rules
             tags = self._read.pop(clip["asset_id"], None)
             if tags is None:
-                tags = extract_exif_many([source]).get(str(source))  # OSError: this machine's, a crash
+                try:
+                    tags = extract_exif_many([source]).get(str(source))  # OSError: this machine's, a crash
+                except subprocess.CalledProcessError as e:
+                    raise Failed(e.stderr) from e
                 if tags is None:
                     raise Failed("exiftool couldn't read the file")
         return {"live_photo_id": live_photo_id(tags)}

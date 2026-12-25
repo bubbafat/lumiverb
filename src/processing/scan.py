@@ -883,7 +883,7 @@ def _upload(
     progress = _progress(console, "Scanning", eta=True)
     here = machine.current()
     at_once = here.photos_at_once or processes_here(concurrency)
-    photos = PhotoProcesses(at_once, cpu_sec=here.photo_computing_min * 60, stall_sec=here.photo_stuck_min * 60)
+    photos = PhotoProcesses(at_once, cpu_sec=here.file_computing_min * 60, stall_sec=here.file_stuck_min * 60)
     threads = max(concurrency, at_once)
     videos = threading.BoundedSemaphore(concurrency)
 

@@ -61,8 +61,9 @@ def whole(value: object, least: int, most: int, what: str) -> int:
     return value
 
 
-class StalledError(Exception):
-    """ffmpeg made no progress for the time given; it was stopped."""
+class StalledError(TimeoutError):
+    """A program reading a file was stopped through no fault of the file's, most likely: it got nowhere for the time
+    given (its storage hangs), or it was told to end (Lumiverb restarting)."""
 
 
 @dataclass(frozen=True)

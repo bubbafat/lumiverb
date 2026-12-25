@@ -14,6 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.processing import given_up
 from src.processing.video import ffmpeg_run
 
 logger = logging.getLogger(__name__)
@@ -55,13 +56,12 @@ def decodable_audio() -> frozenset[str] | None:
     return frozenset(found) or None
 
 
-def audio_tracks(path: Path, *, timeout: float = 60.0) -> list[AudioTrack]:
+def audio_tracks(path: Path) -> list[AudioTrack]:
     """The audio tracks ffmpeg can decode, in order. Raises if ffprobe can't read the file."""
-    out = subprocess.run(
+    out = given_up.run(
         ["ffprobe", "-v", "error", *ffmpeg_run.input_args(), "-select_streams", "a",
          "-show_entries", "stream=codec_name,channels:stream_tags=handler_name", "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=timeout, check=True,
-    ).stdout
+        check=True).stdout
     decodable = decodable_audio()
     tracks = []
     for i, s in enumerate(json.loads(out or "{}").get("streams", [])):

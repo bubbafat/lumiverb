@@ -1,14 +1,17 @@
-"""EXIF extraction via pyexiftool and SHA256 hashing."""
+"""What a photo or video says about itself, read with exiftool."""
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from src.processing import given_up
+from src.processing.video.ffmpeg_run import StalledError
 from src.shared.location import is_fix
-from src.shared.path_filter import has_control_character
 
 logger = logging.getLogger(__name__)
 
@@ -69,63 +72,46 @@ EXIF_FIELDS = [
 
 
 def extract_exif(source_path: Path) -> dict:
-    """
-    Extract EXIF metadata from file using pyexiftool.
-    Returns dict of field -> value. Returns empty dict on failure.
-    Strips namespace prefixes (e.g. "EXIF:Make" -> "Make").
-    """
-    if not _sendable(source_path):
-        logger.warning("EXIF not read for %r: its path has a control character", str(source_path))
-        return {}
+    """A file's EXIF_FIELDS, as {name: value} without their groups ("Make", not
+    "EXIF:Make"); {} when exiftool can't read it, crashes on it or never
+    finishes. StalledError when it got stuck: nothing is known of the file."""
     try:
-        import exiftool
-
-        with exiftool.ExifToolHelper() as et:
-            results = et.get_tags(str(source_path), tags=EXIF_FIELDS)
-            if not results:
-                return {}
-            raw = results[0]
-            cleaned = {}
-            for k, v in raw.items():
-                key = k.split(":")[-1] if ":" in k else k
-                if key != "SourceFile":
-                    cleaned[key] = v
-            return cleaned
-    except Exception as e:
-        logger.warning("EXIF extraction failed for %s: %s", source_path, e)
-        return {}
-
-
-def _sendable(path: Path) -> bool:
-    """Whether exiftool can be given this path: pyexiftool hands it paths a
-    line each, so a line break (or any control character) in one would be
-    read as more of exiftool's arguments. A library's names never have one
-    (the scan refuses them), but where its root is might."""
-    return not has_control_character(str(path))
-
-
-def _cleaned(raw: dict) -> dict:
-    return {(k.split(":")[-1] if ":" in k else k): v for k, v in raw.items()
-            if (k.split(":")[-1] if ":" in k else k) != "SourceFile"}
+        done = _exiftool([source_path])
+        if done.returncode == 0:
+            return next(iter(_tags(done.stdout).values()), {})
+        why = done.stderr.strip()
+    except StalledError:
+        raise
+    except Exception as e:  # noqa: BLE001 — a photo comes in without its details rather than not at all
+        why = str(e)
+    logger.warning("EXIF extraction failed for %s: %s", source_path, why)
+    return {}
 
 
 def extract_exif_many(paths: list[Path]) -> dict[str, dict]:
     """extract_exif for several files with one exiftool: {str(path): tags}.
     A file exiftool can't read is left out (the caller reads it alone).
-    OSError (no exiftool, the mount's I/O) goes up."""
-    paths = [p for p in paths if _sendable(p)]  # one left out is read alone, and refused there
+    CalledProcessError, its stderr saying how, when it crashed on one or never
+    finished; OSError (no exiftool, stuck, no file could be opened) goes up."""
     if not paths:
         return {}
-    import exiftool
+    done = _exiftool(paths)
+    if done.returncode < 0:
+        raise subprocess.CalledProcessError(done.returncode, done.args, done.stdout, done.stderr)
+    if not done.stdout.strip():
+        raise OSError(f"exiftool opened no file: {done.stderr.strip()[-300:]}")
+    return _tags(done.stdout)
 
-    with exiftool.ExifToolHelper(check_execute=False) as et:
-        results = et.get_tags([str(p) for p in paths], tags=EXIF_FIELDS)
-    out: dict[str, dict] = {}
-    for raw in results or []:
-        source = raw.get("SourceFile")
-        if source is not None:
-            out[str(source)] = _cleaned(raw)
-    return out
+
+def _exiftool(paths: list[Path]) -> subprocess.CompletedProcess[str]:
+    """What exiftool says of these files, as JSON: numbers as numbers, each tag's group before its name."""
+    return given_up.run(["exiftool", "-G", "-n", "-j", *(f"-{name}" for name in EXIF_FIELDS), *map(str, paths)])
+
+
+def _tags(said: str) -> dict[str, dict]:
+    """exiftool's JSON as {path: {name: value}}, the groups taken off the names."""
+    return {str(one.pop("SourceFile", "")): {name.rpartition(":")[2]: value for name, value in one.items()}
+            for one in json.loads(said)}
 
 
 def parse_gps(exif: dict) -> tuple[float | None, float | None]:

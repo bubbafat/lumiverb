@@ -22,11 +22,12 @@ from dataclasses import dataclass, field
 # on the Mac's own disk walk in 0.4 s, and a full scan finding nothing new
 # takes about 3 s.
 FULL_SCAN_EVERY_MIN = 15.0
-# The most computing one photo may take, and the longest its process may go without any, in minutes, before it's given
-# up on (src/processing/proxy/photo_process.py), unless set (LUMIVERB_PHOTO_COMPUTING_MIN, LUMIVERB_PHOTO_STUCK_MIN).
+# The most computing that opening one photo, or reading a file's details, may take, and the longest it may go without
+# any, in minutes, before it's given up on (src/processing/given_up.py), unless set (LUMIVERB_FILE_COMPUTING_MIN,
+# LUMIVERB_FILE_STUCK_MIN).
 # The largest photo opened, a gigapixel, takes seconds.
-PHOTO_COMPUTING_MIN = 15.0
-PHOTO_STUCK_MIN = 5.0
+FILE_COMPUTING_MIN = 15.0
+FILE_STUCK_MIN = 5.0
 # A file that fails to scan is tried again after this many minutes, doubling up to a day, and skipped after this many
 # failures of its own in a row (src/server/scheduler/scans.py), unless set (LUMIVERB_FILE_RETRY_MIN,
 # LUMIVERB_FILE_RETRY_MAX_MIN, LUMIVERB_FILE_TRIES).
@@ -75,10 +76,11 @@ class Machine:
     # library on a network share can take longer to walk: raise it there.
     full_scan_every_min: float = FULL_SCAN_EVERY_MIN
     # Original photos opened at once by a scan, each in a process of its own; 0: one per 2 GB of memory, at most as
-    # many as the scan's threads (photo_process.processes_here). And when one is given up on.
+    # many as the scan's threads (photo_process.processes_here).
     photos_at_once: int = 0
-    photo_computing_min: float = PHOTO_COMPUTING_MIN
-    photo_stuck_min: float = PHOTO_STUCK_MIN
+    # When opening a photo, or reading a file's details, is given up on.
+    file_computing_min: float = FILE_COMPUTING_MIN
+    file_stuck_min: float = FILE_STUCK_MIN
     # Failures of its own after which a file is skipped (0: never), and how soon one that failed is tried again,
     # at first and at most, in minutes: the scheduler's.
     file_tries: int = FILE_TRIES

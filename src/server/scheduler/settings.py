@@ -25,8 +25,9 @@
                                    a big library on a network share can raise it
     LUMIVERB_PHOTOS_AT_ONCE        original photos opened at once, each in a process of its own (0: one per 2 GB
                                    of memory, at most four)
-    LUMIVERB_PHOTO_COMPUTING_MIN   a photo is given up on, until its retry, after this much computing (15 minutes)
-    LUMIVERB_PHOTO_STUCK_MIN       or once its process has computed nothing at all for this long (5 minutes)
+    LUMIVERB_FILE_COMPUTING_MIN    opening a photo, or reading a file's details, is given up on, until its retry,
+                                   after this much computing (15 minutes)
+    LUMIVERB_FILE_STUCK_MIN        or once nothing at all was computed for this long (5 minutes)
     LUMIVERB_FILE_TRIES            a file is skipped after failing this many times in a row through its own doing
                                    (3; 0: never): not tried again until it changes, Lumiverb does, or someone asks
     LUMIVERB_FILE_RETRY_MIN        a file that failed is tried again after this long (5 minutes), then twice as long
@@ -47,12 +48,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings import SettingsError as UnparsedSetting
 
 from src.processing.machine import (
+    FILE_COMPUTING_MIN,
     FILE_RETRY_MAX_MIN,
     FILE_RETRY_MIN,
+    FILE_STUCK_MIN,
     FILE_TRIES,
     FULL_SCAN_EVERY_MIN,
-    PHOTO_COMPUTING_MIN,
-    PHOTO_STUCK_MIN,
     Machine,
 )
 
@@ -71,8 +72,8 @@ class SchedulerSettings(BaseSettings):
     full_scan_every_min: float = Field(default=FULL_SCAN_EVERY_MIN, gt=0, allow_inf_nan=False)
     photos_at_once: int = Field(default=0, ge=0, le=64)
     # Minutes, from half a one (less would give up on a photo whose disk is only slow to answer) to a day.
-    photo_computing_min: float = Field(default=PHOTO_COMPUTING_MIN, ge=0.5, le=1440)
-    photo_stuck_min: float = Field(default=PHOTO_STUCK_MIN, ge=0.5, le=1440)
+    file_computing_min: float = Field(default=FILE_COMPUTING_MIN, ge=0.5, le=1440)
+    file_stuck_min: float = Field(default=FILE_STUCK_MIN, ge=0.5, le=1440)
     file_tries: int = Field(default=FILE_TRIES, ge=0)
     # Minutes, up to a month (the first, when it's the longer of the two, is every wait).
     file_retry_min: float = Field(default=FILE_RETRY_MIN, ge=0.5, le=43200)
@@ -96,7 +97,7 @@ class SchedulerSettings(BaseSettings):
                        preview_cache_gb=self.preview_cache_gb,
                        face_batches_per_process=self.face_batches_per_process,
                        full_scan_every_min=self.full_scan_every_min, photos_at_once=self.photos_at_once,
-                       photo_computing_min=self.photo_computing_min, photo_stuck_min=self.photo_stuck_min,
+                       file_computing_min=self.file_computing_min, file_stuck_min=self.file_stuck_min,
                        file_tries=self.file_tries, file_retry_min=self.file_retry_min,
                        file_retry_max_min=self.file_retry_max_min)
 

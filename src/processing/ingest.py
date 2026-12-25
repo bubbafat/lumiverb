@@ -103,8 +103,7 @@ def _cut_off(source_path: Path) -> dict:
 
 def _probe_video_dimensions(source_path: Path) -> tuple[int, int]:
     """Get the original video dimensions via ffprobe. Returns (width, height)."""
-    import subprocess
-
+    from src.processing import given_up
     from src.processing.video import ffmpeg_run
 
     cmd = [
@@ -115,7 +114,7 @@ def _probe_video_dimensions(source_path: Path) -> tuple[int, int]:
         "-of", "csv=p=0:s=x",
         str(source_path),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    result = given_up.run(cmd, check=True)
     # ffprobe may output multiple lines for multiple streams; take the first valid WxH pair.
     for line in result.stdout.strip().splitlines():
         line = line.strip()

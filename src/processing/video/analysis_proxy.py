@@ -38,6 +38,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
+from src.processing import given_up
 from src.processing.video import ffmpeg_run
 from src.processing.video.audio import MIX_HANDLER, AudioTrack, audio_tracks, mix_and_tracks_filter
 
@@ -187,13 +188,11 @@ def source_pix_fmt(source: Path) -> str | None:
     """The pixel format the CPU decodes the source's video into (None when
     ffprobe can't say)."""
     try:
-        result = subprocess.run(
+        result = given_up.run(
             # Values alone: csv adds a field for side data (a rotated phone clip's).
             ["ffprobe", "-v", "error", *ffmpeg_run.input_args(), "-select_streams", "V:0",
-             "-show_entries", "stream=pix_fmt", "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
-            capture_output=True, text=True, timeout=60, check=False,
-        )
-    except (subprocess.SubprocessError, OSError):
+             "-show_entries", "stream=pix_fmt", "-of", "default=noprint_wrappers=1:nokey=1", str(source)])
+    except OSError:
         return None
     found = result.stdout.split()
     if result.returncode != 0 or not found:
