@@ -22,8 +22,9 @@ another time.
    use it so your phone, other computers and the people you invite can reach it. On a Linux server this was
    decided by the install. More in [Network, phones and HTTPS](network.md).
 3. **What to find.** How hard Lumiverb looks for faces, in photos and in videos: Off, Low, Normal or High. Set this
-   before your first library, since faces are found as it's scanned. Skipped, faces are found at Normal in photos
-   and Low in videos. More in [People and faces](people.md).
+   before your first library, since faces are found as it's scanned. The model that finds them has
+   [a license of its own](people.md#the-face-models-license) to read and accept first: until then no faces are
+   found. Accepted and left as they are, the levels are Normal in photos and Low in videos.
 4. **AI machines.** Most of Lumiverb needs nothing more. Descriptions, tags and the text in photos need an AI
    machine: a computer running Ollama with a vision model, or a provider you have a key for. Skipped, those wait,
    and catch up on everything once a machine is added. More in [AI machines](ai-machines.md).

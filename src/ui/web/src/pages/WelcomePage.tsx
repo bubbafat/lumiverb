@@ -15,6 +15,8 @@ import {
   type Producer,
 } from "../api/client";
 import { AccountFoldersNote } from "../components/AccountFoldersNote";
+import { ModelLicense } from "../components/ModelLicense";
+import { useFacesJob, waitsForLicense } from "../lib/aiSettings";
 import { FACES, VIDEO_FACES } from "../lib/names";
 import AiSection from "./settings/AiSection";
 import { FolderChoice, BACKUPS_QUERY_KEY } from "./settings/BackupsSection";
@@ -67,7 +69,7 @@ const STEPS: Step[] = [
     title: "What to find",
     why: "Faces are found and grouped so you can name people. Set them before your first library: what's found is "
       + "found as it's scanned.",
-    skip: "Faces are found at Normal in photos and Low in videos.",
+    skip: <FindSkip />,
     body: () => <FindStep />,
   },
   {
@@ -220,9 +222,17 @@ function level(p: Producer | undefined): { value: string; choices: string[] } | 
   return field ? { value: String(field.value), choices: field.choices ?? [] } : null;
 }
 
-/** Faces in photos and videos (Off, Low, Normal, High). */
+function FindSkip() {
+  if (waitsForLicense(useFacesJob())) {
+    return <>No faces are found until the license is accepted, here or later in Settings › AI. Everything else works.</>;
+  }
+  return <>Faces are found at Normal in photos and Low in videos.</>;
+}
+
+/** Faces in photos and videos (Off, Low, Normal, High), once the license of the model that finds them is accepted. */
 function FindStep() {
   const queryClient = useQueryClient();
+  const faces = useFacesJob();
   const { data: producers } = useQuery({ queryKey: ["producers", "setup"], queryFn: () => getProducers() });
   const change = useMutation({
     mutationFn: ({ artifact, settings }: { artifact: string; settings: Record<string, unknown> }) =>
@@ -252,13 +262,15 @@ function FindStep() {
     );
   }
 
+  const waits = waitsForLicense(faces);
   return (
     <div className="space-y-4 rounded-lg border border-gray-700/50 bg-gray-900/50 p-6">
-      {photos && (
+      {faces && <ModelLicense job={faces} />}
+      {photos && !waits && (
         <Level label="Faces in photos" artifact={FACES} value={photos}
                hint="Low: clear faces near the camera. High: small faces in crowds too, and more that aren't faces. Off: none found; what's found stays." />
       )}
-      {videos && (
+      {videos && !waits && (
         <Level label="Faces in videos" artifact={VIDEO_FACES} value={videos}
                hint="Low: a frame from each scene. Normal: a few. High: every 3 seconds, slower." />
       )}

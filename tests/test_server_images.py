@@ -211,6 +211,7 @@ def test_face_detection_reads_only_jpeg_png_and_webp(monkeypatch, other_readers)
     handed: list[bytes] = []
     child = SimpleNamespace(detect=lambda image, settings: handed.append(image) or {"faces": []})
     monkeypatch.setattr(server_face_provider, "_the_detector", lambda: child)
+    monkeypatch.setattr("src.server.repository.model_licenses.require_accepted", lambda model: None)
 
     for fmt in NOT_READ:
         with pytest.raises(ValueError, match=REFUSED_FORMAT):

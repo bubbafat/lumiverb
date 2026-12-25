@@ -8,7 +8,7 @@ The thresholds are Proposed (Robert, Oct 9): change them here.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -128,13 +128,14 @@ def processing_row(*, at: datetime | None, now: datetime, pause_state: str = "ru
 
 
 def ai_row(*, machines: Sequence[Mapping[str, Any]], job_models: Mapping[str, str], starved: set[str],
-           now: datetime, scheduler_live: bool = True) -> Row:
+           now: datetime, scheduler_live: bool = True, unlicensed: Collection[str] = ()) -> Row:
     """Over the jobs that are on (a model chosen) and the enabled machines doing them.
 
     machines: {name, jobs, enabled, online (None: never checked), error, checked_at}.
     starved: jobs with work that no machine can do now (the scheduler's
     eta, "no_machine"). Red for those; yellow when a machine is offline,
-    hasn't been checked in MACHINE_STALE or ever, or a job has no machine;
+    hasn't been checked in MACHINE_STALE or ever, a job has no machine, or
+    one has work waiting for its model's license to be accepted (unlicensed);
     green when every one is online. With the scheduler down nothing checks
     them: one line says so rather than one per machine."""
     row = Row("ai", "AI machines", GREEN, "", link="/settings/ai")
@@ -150,8 +151,9 @@ def ai_row(*, machines: Sequence[Mapping[str, Any]], job_models: Mapping[str, st
     doing = [m for m in machines if m.get("enabled") and any(j in on for j in m.get("jobs") or [])]
     checked = [m["checked_at"] for m in doing if m.get("checked_at")]
     row.checked_at = min(checked) if checked else None
-    notes = [f"No machine does {JOBS[job].lower()}." for job in on
-             if not any(job in (m.get("jobs") or []) for m in doing)]
+    notes = [f"{JOBS[job]} wait for a license to be accepted." for job in on if job in unlicensed]
+    notes += [f"No machine does {JOBS[job].lower()}." for job in on
+              if not any(job in (m.get("jobs") or []) for m in doing)]
     stale = []
     for m in doing:
         name = m.get("name") or "A machine"

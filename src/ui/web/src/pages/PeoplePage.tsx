@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lightbox } from "../components/Lightbox";
 import { LoadFailed } from "../components/LoadFailed";
+import { FacesWaitForLicense } from "../components/ModelLicense";
 import { clipCount } from "../components/ProjectUsageList";
 import { clipOfFace, clock, isVideoFace } from "../lib/faceMoments";
 import {
@@ -668,8 +669,12 @@ export default function PeoplePage() {
 
       {people.length === 0 && peopleQuery.data && remaining.length === 0 && (
         <p className="text-sm text-gray-500">
-          No named people yet.
-          {canEdit && " Use face clustering below to identify and name people in your photos and videos."}
+          No named people yet.{" "}
+          {canEdit && (
+            <FacesWaitForLicense>
+              Use face clustering below to identify and name people in your photos and videos.
+            </FacesWaitForLicense>
+          )}
         </p>
       )}
 

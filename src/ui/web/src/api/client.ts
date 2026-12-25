@@ -35,6 +35,7 @@ import type {
   RatingResponse,
   RatingLookupResponse,
   BatchRatingResponse,
+  PluginAcknowledgment,
 } from "./types";
 import { noteFailed, sendFailed } from "./failedRequests";
 import { apiPath } from "./paths";
@@ -1270,6 +1271,17 @@ export interface AiJob {
   built_in: boolean;
   /** Why its model can't be changed (CLIP's: one model for a library's vectors); null when it can. */
   fixed?: string | null;
+  /** Its model's license (faces': InsightFace's), whose work waits until a server admin accepts it; null: none. */
+  license?: ModelLicense | null;
+}
+
+/** A model Lumiverb downloads but doesn't own: what a server admin reads and accepts, once for the server. */
+export interface ModelLicense extends PluginAcknowledgment {
+  model: string;
+  accepted: boolean;
+  accepted_at: string | null;
+  /** Who, for server admins. */
+  accepted_by: string | null;
 }
 
 export interface AiSettings {
@@ -1361,6 +1373,12 @@ export async function setJobModel(job: string, model: string, redo?: boolean): P
     method: "PUT",
     body: redo === undefined ? { model } : { model, redo },
   });
+}
+
+/** Accept the license of a job's model for the whole server (a server admin): `accepted`, the version of the text
+ * shown. 409 acknowledgment_required (details: the text) when it isn't the one there is now. */
+export async function acceptModelLicense(job: string, accepted: string): Promise<AiSettings> {
+  return apiFetch<AiSettings>(apiPath`/ai/jobs/${job}/license`, { method: "PUT", body: { accepted } });
 }
 
 /** A producer's artifacts over the clips in sight (in one library or project when asked). */
@@ -1478,7 +1496,7 @@ export interface ProducerWait {
   remakes_held?: "battery" | "metered" | null;
   /** ai_machines: the job. */
   job?: string;
-  /** ai_machines: "off" | "no_machine" | "offline" | "unusable"; scheduler: "not_running" | "starting" | "cant_list". */
+  /** ai_machines: "off" | "license" | "no_machine" | "offline" | "unusable"; scheduler: "not_running" | "starting" | "cant_list". */
   why?: string;
   /** ai_machines: why, in a sentence; scheduler (cant_list), scan_failing: the error. */
   message?: string;
@@ -1602,7 +1620,7 @@ export interface Eta {
   producers: Record<string, number | null>;
   pools: Record<string, number>;
   caught_up: number | null;
-  not_counted?: { artifact: string; title: string; why: "no_machine" | "not_known_yet" | "paused" }[];
+  not_counted?: { artifact: string; title: string; why: "no_machine" | "license" | "not_known_yet" | "paused" }[];
   /** Jobs running now: their size in their producer's unit, seconds run and left, and whether well past its pace. */
   jobs: { kind: string; artifact: string | null; unit: "second" | "clip"; units: number; elapsed: number;
           left: number | null; late?: boolean }[];

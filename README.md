@@ -652,3 +652,7 @@ For full details on what the script does, directory layout, nginx config, backup
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+Lumiverb's own code is MIT. Finding faces uses InsightFace's `buffalo_l` model, which isn't part of Lumiverb and isn't covered by its license. It's downloaded to your machine from InsightFace, who license it for non-commercial research only. You're responsible for using it within [their license](https://github.com/deepinsight/insightface/tree/master/model_zoo).
+
+No faces are looked for, and the model isn't downloaded, until a server admin accepts that in setup or **Settings › AI**.

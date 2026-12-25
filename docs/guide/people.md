@@ -4,7 +4,7 @@ Lumiverb finds the faces in your photos and videos and groups the ones nobody ha
 
 ## How faces are found
 
-Faces are found on your server after a clip is scanned (or on a [second machine](ai-worker.md), if you set one up), with a face model Lumiverb downloads once. Your photos aren't sent anywhere. A video's faces are found in frames of its analysis copy, after its scenes (see [Videos](videos.md)).
+Faces are found on your server after a clip is scanned (or on a [second machine](ai-worker.md), if you set one up), with a face model Lumiverb downloads once a server admin accepts [its license](#the-face-models-license). Your photos aren't sent anywhere. A video's faces are found in frames of its analysis copy, after its scenes (see [Videos](videos.md)).
 
 How hard Lumiverb looks is a level, one for photos and one for videos. An admin sets them in **Settings › Processing**, in the **Faces** row (**Photos** and **Videos**), or in the setup wizard's **What to find** step.
 
@@ -16,6 +16,14 @@ How hard Lumiverb looks is a level, one for photos and one for videos. An admin 
 | High | Small faces in crowds too, and more things that aren't faces | Each scene's frame and one every 3 seconds; slower |
 
 A new level applies to clips found from then on. After raising one, the Faces row says how many clips were looked at with a lower one, and an admin can click **Redo** to look at them again. Faces someone named, or said aren't a certain person, are kept through a redo.
+
+## The face model's license
+
+The model that finds faces is `buffalo_l`, made by InsightFace. It isn't part of Lumiverb and isn't covered by its license: InsightFace license it for non-commercial research only, and you're responsible for using it within [their license](https://github.com/deepinsight/insightface/tree/master/model_zoo).
+
+So no faces are looked for until a server admin accepts that license, in the setup wizard's **What to find** step or in **Settings › AI**. Click **Accept** there once, for the whole server and any [AI worker](ai-worker.md) it uses. The model (about 330 MB) is downloaded then, and faces start within a minute or so. Settings › AI then says when it was accepted and, to admins, by whom.
+
+Until then everything else works. New photos and videos wait for faces and catch up once it's accepted, and a search by picture goes by how the picture looks, not by who is in it. Faces found before stay, with their names. To have none looked for at all, set both levels to **Off**.
 
 ## Naming groups of faces
 

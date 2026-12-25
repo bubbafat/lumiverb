@@ -90,7 +90,7 @@ def test_the_queue_says_how_long_until_each_producer_and_everything_is_made(env)
     assert eta["producers"]["lumiverb.image.description"] == eta["producers"]["lumiverb.image.text"] == pytest.approx(vision_pool)  # they share it
     assert eta["caught_up"] == pytest.approx(max(eta["pools"].values()))
     # Producers with work and no pace (transcripts, scenes...) are named, not guessed.
-    assert all(n["why"] in ("no_machine", "not_known_yet") for n in eta["not_counted"])
+    assert all(n["why"] in ("no_machine", "license", "not_known_yet") for n in eta["not_counted"])
     [job] = eta["jobs"]
     assert job["artifact"] == "lumiverb.image.description" and job["left"] == pytest.approx(4.0, abs=1.0)
     assert {p["artifact"]: p["unit"] for p in left["producers"]}["lumiverb.video.transcript"] == "second"

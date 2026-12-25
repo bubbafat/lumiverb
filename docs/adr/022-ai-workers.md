@@ -43,6 +43,17 @@ A second machine with a GPU (media's RTX 3080, a second Mac) could take that wor
 
 The producers' work asks the job's machine pool for a slot (`src/processing/ai_pool.py`), as descriptions do: the built-in machine runs today's code; a worker gets the images. The scheduler's GPU pool keeps the built-in machine's turns.
 
+### The face model's license (December 2026)
+
+InsightFace license `buffalo_l` for non-commercial research only. It's no part of Lumiverb: the library fetches it from them the first time a face is looked for. So a server admin accepts that license first, once for the whole server, and who, which text and when is kept (`model_licenses_accepted`, control database, rows only added). The text is `src/shared/model_licenses.py`'s, keyed by model, so another model can ask its own or nothing.
+
+Asked where the server starts the model, and nowhere else, as a worker can't read the server's record:
+
+- **The jobs' work**: `GET /v1/ai/jobs/{job}` says `waits`, and the machine pool gives no slot (`MachinePool.waits`): neither the built-in machine nor a worker is sent a picture, no clip is charged, and Processing says why.
+- **A search by picture**, in the API's own process (`detect_faces_in_image`): it goes by the picture's look alone.
+
+Machines are still checked, as asking one what it offers loads nothing. Found faces and names are never touched. An API key can't accept it, as a key is never a server admin.
+
 ## Found while building
 
 - **Two threads, one model, Apple's GPU (phase 2).** A worker taking two requests at once crashed (a segmentation fault, then the process gone) when both ran the same cold CLIP model on a Mac's GPU together: PyTorch's first use of a model on MPS isn't safe in two threads at once. Once warm it ran in eight threads without trouble, and two processes at once were fine (the API, the scheduler and Ollama share the GPU every day), but threads bought nothing (one thread about 200 images a second, eight about 130). So a process's models take turns, one image at a time (`Models.gpu_turn`), in the worker as in the scheduler; `--at-once` is how many requests it takes, not how many images its GPU works on.

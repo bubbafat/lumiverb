@@ -47,7 +47,7 @@ from src.server.api.limits import MAX_IDS
 from src.server.api.routers.libraries import CheckedIn
 from src.server.reader_work import FROM_ORIGINALS
 from src.server.repository import lineage
-from src.server.repository.ai_machines import unaddressed
+from src.server.repository.ai_machines import said_before_the_yes, unaddressed
 from src.shared.producers import (
     PAUSE_AI_VIDEO,
     PAUSE_ALL,
@@ -859,7 +859,9 @@ class JobLeft(BaseModel):
 class NotCounted(BaseModel):
     artifact: str
     title: str
-    why: str  # "no_machine" (none doing its work now) | "not_known_yet" (no pace yet) | "paused" (an admin paused it)
+    # "no_machine" (none doing its work now) | "license" (its AI job's model has one a server admin hasn't accepted)
+    # | "not_known_yet" (no pace yet) | "paused" (an admin paused it)
+    why: str
 
 
 class Eta(BaseModel):
@@ -930,6 +932,17 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
         try:
             status.eta = Eta(**eta(status.model_dump(), _work_left(request, session, status.storage_waits), now=now,
                                    paused=held_producers))
+            if any(n.why == "no_machine" for n in status.eta.not_counted):
+                waits = tenant_ai(request)[1]
+                for n in status.eta.not_counted:
+                    name = PRODUCERS[n.artifact].job or ""
+                    job = waits.get(name)
+                    if n.why != "no_machine":
+                        continue
+                    if job is not None and job.why == "license":
+                        n.why = job.why
+                    elif job is None and said_before_the_yes(name, status.ai_waits.get(name)):
+                        n.why = "not_known_yet"  # accepted since the scheduler's last check: it starts at its next
         except Exception:  # noqa: BLE001 — the time left is extra; what's running is still said
             logger.exception("producers: working out how long is left failed")
     if not admin:  # a machine's address is an account admin's (ai_machines.unaddressed)

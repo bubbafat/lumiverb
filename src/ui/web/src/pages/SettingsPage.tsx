@@ -1,7 +1,8 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getAiSettings, getBackups, getCurrentUser, getStorageInfo } from "../api/client";
-import { AI_QUERY_KEY, aiHasProblem } from "./settings/AiSection";
+import { AI_QUERY_KEY } from "../lib/aiSettings";
+import { aiHasProblem } from "./settings/AiSection";
 import { BACKUPS_QUERY_KEY, backupsHaveProblem } from "./settings/BackupsSection";
 import { STORAGE_QUERY_KEY, storageHasProblem } from "./settings/StorageSection";
 import { usePageTitle } from "../lib/pageTitle";

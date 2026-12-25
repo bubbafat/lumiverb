@@ -40,6 +40,7 @@ from src.producers.scene_vision import NOT_OFFERED
 from src.server.database import get_tenant_session, tenant_database_url
 from src.shared.producers import settings_hash
 from tests.producer_fakes import due
+from tests.licensed import faces_accepted
 from tests.test_data_names import ADDED_SINCE
 from tests.test_first_run_setup import control  # noqa: F401 (a fixture)
 from tests.test_plugin_runner import data as short_data  # noqa: F401 (a fixture)
@@ -108,6 +109,7 @@ def _as_then(row: dict) -> dict:
 
 def _said(f) -> dict:
     """What clients and the plug-in get, with nothing that differs between runs (an account's ids)."""
+    faces_accepted()
     charged, outcome = _job(f)
     assert (charged, outcome) == ([], None)
     r = f.client.get("/v1/producers", params={"library_id": f.library_id}, headers=f.robert)
@@ -230,6 +232,7 @@ def test_rename_an_account_from_before_migrated_up_answers_as_it_did_and_down_is
     and switches, the failures and every kind's due clips are what v0.1.104 said, through the rename (nothing
     remade, nothing lost); migrated down again: every row as it was."""
     client, robert, tenant_id = install
+    faces_accepted()
     seeded = json.loads(SEEDED.read_text())
     url = tenant_database_url(tenant_id)
     if RENAMED:

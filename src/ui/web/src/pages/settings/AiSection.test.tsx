@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import AiSection, { aiHasProblem, ago } from "./AiSection";
-import type { AiMachine, AiSettings } from "../../api/client";
+import type { AiJob, AiMachine, AiSettings } from "../../api/client";
 
 const GAMING_PC = "http://172.18.0.6:11434/v1";
 const STUDIO = "http://10.10.10.1:11434/v1";
@@ -22,7 +22,8 @@ let offers: Record<string, string[]> = {};
 // Clips the old model made: a new one asks first (PUT answers 409 redo_on_change).
 let made = 0;
 // Jobs beyond descriptions and transcripts a test lists (CLIP's, fixed).
-let more: (ReturnType<typeof job> & { fixed?: string | null })[] = [];
+let more: AiJob[] = [];
+let serverAdmin = false;
 const sent: { method: string; url: string; body: unknown }[] = [];
 
 function machine(over: Partial<AiMachine>): AiMachine {
@@ -45,6 +46,13 @@ function job(name: string, label: string, chosen: string, builtInCan: boolean) {
   return { job: name, label, model: chosen, machines: doing.length,
            offering: doing.filter((m) => m.status?.online && offers(m).includes(chosen)).length,
            choices: [...new Set(doing.flatMap(offers))].sort(), built_in: builtInCan };
+}
+
+function faces(license: Partial<NonNullable<AiJob["license"]>> = {}): AiJob {
+  return { ...job("faces", "Faces", "buffalo_l", true), fixed: "One model.", license: {
+    model: "buffalo_l", version: "1", title: "InsightFace's license", text: "For research only.",
+    links: [{ label: "Read InsightFace's license", url: "https://example.com/license" }],
+    accepted: false, accepted_at: null, accepted_by: null, ...license } };
 }
 
 function settings(): AiSettings {
@@ -71,7 +79,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     sent.push({ method, url, body });
     const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
-    if (path === "/me") return json({ email: "a@b.c", role });
+    if (path === "/me") return json({ email: "a@b.c", role, server_admin: serverAdmin });
     if (path === "/tenant/settings") {
       if (method === "PATCH") assisted = body.assisted_search;
       return json({ video_preview_max_seconds: null, public_video_preview_max_seconds: 10, assisted_search: assisted });
@@ -110,6 +118,10 @@ beforeEach(() => {
                         limit: 500, seconds: 9.1 },
                     ] });
     }
+    if (path === "/ai/jobs/faces/license" && method === "PUT") {
+      more = [faces({ accepted: true, accepted_at: "2026-12-24T12:00:00+00:00", accepted_by: "robert@example.com" })];
+      return json(settings());
+    }
     if (path === "/ai/jobs/vision" && method === "PUT") {
       if (made && body.model && body.model !== model && body.redo === undefined) {
         return err(409, "redo_on_change",
@@ -139,6 +151,7 @@ afterEach(() => {
   offers = {};
   made = 0;
   more = [];
+  serverAdmin = false;
   sent.length = 0;
   assisted = false;
 });
@@ -541,6 +554,40 @@ describe("AiSection", () => {
     expect(await screen.findByText("Another model makes every photo's vectors again; not offered yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change the model for Visual search (CLIP)" })).toBeNull();
     expect(screen.getByRole("button", { name: "Change the model for Transcripts" })).toBeTruthy();
+  });
+
+  it("shows the face model's license until a server admin accepts it, then who did and when", async () => {
+    machines = [builtIn({ jobs: ["faces"] })];
+    more = [faces()];
+    serverAdmin = true;
+    renderSection();
+    const box = await screen.findByRole("region", { name: "InsightFace's license" });
+    expect(within(box).getByText("For research only.")).toBeTruthy();
+    expect(within(box).getByText(/Those already found, and their names, stay\./)).toBeTruthy();
+    expect(within(box).getByRole("link", { name: "Settings → Processing" }).getAttribute("href")).toBe("/settings/processing");
+    fireEvent.click(await within(box).findByRole("button", { name: "Accept" }));
+    expect(await screen.findByText(/^InsightFace's license accepted Dec 24, 2026 by robert@example\.com\./)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "InsightFace's license" })).toBeNull();
+    expect(screen.getByText(/Accepted\. Faces start within a minute/)).toBeTruthy();
+    expect(lastSent("PUT", "/ai/jobs/faces/license")?.body).toEqual({ accepted: "1" });
+  });
+
+  it("lets anyone else read the license, and only a server admin accept it", async () => {
+    more = [faces()];
+    for (role of ["admin", "editor", "viewer"]) {
+      renderSection();
+      const box = await screen.findByRole("region", { name: "InsightFace's license" });
+      expect(await within(box).findByText("Faces wait until this server's admin accepts it.")).toBeTruthy();
+      expect(within(box).queryByRole("button")).toBeNull();
+      await waitFor(() => expect(within(box).queryByText(/Turn them off in/) !== null).toBe(role === "admin"));
+      cleanup();
+    }
+  });
+
+  it("doesn't call faces waiting for the license a problem, whatever the machines", () => {
+    const waiting = { machines: [], jobs: [faces()] };
+    expect(aiHasProblem(waiting)).toBe(false);
+    expect(aiHasProblem({ machines: [], jobs: [faces({ accepted: true })] })).toBe(true);
   });
 
   it("picks the transcripts model from what the machines doing them offer", async () => {

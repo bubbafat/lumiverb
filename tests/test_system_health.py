@@ -133,6 +133,15 @@ def test_ai_is_red_when_a_job_with_work_has_no_machine():
     assert row.state == h.RED and "descriptions & text" in row.reason.lower()
 
 
+def test_ai_is_yellow_when_work_waits_for_a_license_to_be_accepted():
+    """A choice for a server admin, not a machine that broke. Without work waiting (faces turned off), nothing's said."""
+    on = {"vision": "qwen3-vl", "faces": "buffalo_l"}
+    machines = [machine(jobs=("vision", "faces"))]
+    row = h.ai_row(machines=machines, job_models=on, starved=set(), unlicensed={"faces"}, now=NOW)
+    assert (row.state, row.reason) == (h.YELLOW, "Faces wait for a license to be accepted.")
+    assert h.ai_row(machines=machines, job_models=on, starved=set(), now=NOW).state == h.GREEN
+
+
 def test_starved_jobs_that_are_off_arent_red():
     row = h.ai_row(machines=[machine()], job_models=VISION_ON, starved={"transcripts"}, now=NOW)
     assert row.state == h.GREEN

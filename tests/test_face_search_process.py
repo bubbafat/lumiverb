@@ -34,6 +34,8 @@ def child(monkeypatch):
         return said["answer"]
 
     monkeypatch.setattr(faces, "_the_detector", lambda: SimpleNamespace(detect=detect))
+    # Its license accepted on this server (tests/test_model_licenses.py: until it is, no child is asked).
+    monkeypatch.setattr("src.server.repository.model_licenses.require_accepted", lambda model: None)
     return said
 
 

@@ -121,7 +121,7 @@
 <h1>People and faces</h1>
 <p>Lumiverb finds the faces in your photos and videos and groups the ones nobody has named yet, so you can name a whole group at once. Each person you name gets a page with every photo and video they're in.</p>
 <h2 id="how-faces-are-found">How faces are found<a class="anchor" href="#how-faces-are-found" aria-label="Link to this section">#</a></h2>
-<p>Faces are found on your server after a clip is scanned (or on a <a href="ai-worker.html">second machine</a>, if you set one up), with a face model Lumiverb downloads once. Your photos aren't sent anywhere. A video's faces are found in frames of its analysis copy, after its scenes (see <a href="videos.html">Videos</a>).</p>
+<p>Faces are found on your server after a clip is scanned (or on a <a href="ai-worker.html">second machine</a>, if you set one up), with a face model Lumiverb downloads once a server admin accepts <a href="#the-face-models-license">its license</a>. Your photos aren't sent anywhere. A video's faces are found in frames of its analysis copy, after its scenes (see <a href="videos.html">Videos</a>).</p>
 <p>How hard Lumiverb looks is a level, one for photos and one for videos. An admin sets them in <strong>Settings › Processing</strong>, in the <strong>Faces</strong> row (<strong>Photos</strong> and <strong>Videos</strong>), or in the setup wizard's <strong>What to find</strong> step.</p>
 <div class="table"><table>
 <thead>
@@ -155,6 +155,10 @@
 </tbody>
 </table></div>
 <p>A new level applies to clips found from then on. After raising one, the Faces row says how many clips were looked at with a lower one, and an admin can click <strong>Redo</strong> to look at them again. Faces someone named, or said aren't a certain person, are kept through a redo.</p>
+<h2 id="the-face-models-license">The face model's license<a class="anchor" href="#the-face-models-license" aria-label="Link to this section">#</a></h2>
+<p>The model that finds faces is <code>buffalo_l</code>, made by InsightFace. It isn't part of Lumiverb and isn't covered by its license: InsightFace license it for non-commercial research only, and you're responsible for using it within <a href="https://github.com/deepinsight/insightface/tree/master/model_zoo">their license</a>.</p>
+<p>So no faces are looked for until a server admin accepts that license, in the setup wizard's <strong>What to find</strong> step or in <strong>Settings › AI</strong>. Click <strong>Accept</strong> there once, for the whole server and any <a href="ai-worker.html">AI worker</a> it uses. The model (about 330 MB) is downloaded then, and faces start within a minute or so. Settings › AI then says when it was accepted and, to admins, by whom.</p>
+<p>Until then everything else works. New photos and videos wait for faces and catch up once it's accepted, and a search by picture goes by how the picture looks, not by who is in it. Faces found before stay, with their names. To have none looked for at all, set both levels to <strong>Off</strong>.</p>
 <h2 id="naming-groups-of-faces">Naming groups of faces<a class="anchor" href="#naming-groups-of-faces" aria-label="Link to this section">#</a></h2>
 <p>Click <strong>People</strong> in the sidebar. Named people come first. Below them, <strong>Unnamed clusters</strong> holds faces that look alike, grouped. Each card shows a few faces and how many there are; click the count to see them all.</p>
 <p>Editors and admins name a group from its card:</p>
@@ -216,7 +220,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/people.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#how-faces-are-found">How faces are found</a></li><li><a href="#naming-groups-of-faces">Naming groups of faces</a></li><li><a href="#naming-a-face-in-a-photo">Naming a face in a photo</a></li><li><a href="#people-in-a-video">People in a video</a></li><li><a href="#a-persons-page">A person&#x27;s page</a></li><li><a href="#undoing-a-change">Undoing a change</a></li><li><a href="#dismissed-faces">Dismissed faces</a></li><li><a href="#finding-someones-photos">Finding someone&#x27;s photos</a></li><li><a href="#who-can-do-what">Who can do what</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#how-faces-are-found">How faces are found</a></li><li><a href="#the-face-models-license">The face model&#x27;s license</a></li><li><a href="#naming-groups-of-faces">Naming groups of faces</a></li><li><a href="#naming-a-face-in-a-photo">Naming a face in a photo</a></li><li><a href="#people-in-a-video">People in a video</a></li><li><a href="#a-persons-page">A person&#x27;s page</a></li><li><a href="#undoing-a-change">Undoing a change</a></li><li><a href="#dismissed-faces">Dismissed faces</a></li><li><a href="#finding-someones-photos">Finding someone&#x27;s photos</a></li><li><a href="#who-can-do-what">Who can do what</a></li></ul></nav>
   </div>
 </body>
 </html>

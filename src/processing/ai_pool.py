@@ -81,6 +81,9 @@ class MachinePool:
         self._clock = clock
         self._recheck_sec = recheck_sec
         self.model = ""
+        # Why no machine may be asked for the model yet, whatever it offers (its license isn't accepted on this
+        # server: src/server/repository/model_licenses.py); "" when they may.
+        self.waits = ""
         self.machines: list[Machine] = []
         # Why the job can't go ahead; None while a machine is online.
         self.error: str | None = None
@@ -119,6 +122,7 @@ class MachinePool:
                 machines.append(machine)
             self.machines = machines
             self.model = model
+            self.waits = data.get("waits") or ""
             self._cond.notify_all()
 
     def check(self) -> bool:
@@ -137,7 +141,7 @@ class MachinePool:
 
     @property
     def down(self) -> bool:
-        return not self.model or not any(m.online for m in self.machines)
+        return not self.model or bool(self.waits) or not any(m.online for m in self.machines)
 
     def limit(self, machine: Machine) -> int:
         """Requests the machine takes at once now: fewer while video work has
@@ -152,7 +156,7 @@ class MachinePool:
     def capacity(self) -> int:
         """Requests the online machines take at once, together (now)."""
         with self._cond:
-            return sum(self.limit(m) for m in self.machines if m.online)
+            return 0 if self.waits else sum(self.limit(m) for m in self.machines if m.online)
 
     def describe(self) -> str:
         on = [f"{m.name} ({m.at_once} at once)" for m in self.machines if m.online]
@@ -166,6 +170,9 @@ class MachinePool:
         while True:
             self._recheck_due()
             with self._cond:
+                if self.waits:
+                    self._why()
+                    return None
                 left = [m for m in self.machines if m not in exclude]
                 online = [m for m in left if m.online]
                 if not online:
@@ -257,6 +264,8 @@ class MachinePool:
     def _why(self) -> None:
         if not self.model:
             self.error = f"No model is chosen for {self.label.lower()}. An admin picks one in Settings → AI."
+        elif self.waits:
+            self.error = self.waits
         elif not self.machines:
             self.error = f"No machine does {self.label.lower()}. An admin adds one in Settings → AI."
         elif not any(m.online for m in self.machines):

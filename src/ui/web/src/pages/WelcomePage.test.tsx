@@ -13,6 +13,9 @@ let done: string[] = [];
 let detail = "normal";
 // The account's folders on this server (a server admin's to give); null: every folder the server reads.
 let folders: string[] | null = null;
+// The face model's license: a server admin's to accept, once for the server.
+let accepted = true;
+let licenseVersion = "1";
 const sent: { method: string; path: string; body: unknown }[] = [];
 
 function json(body: unknown, status = 200) {
@@ -30,12 +33,23 @@ function levelField(value: string) {
            advanced: false, fixed: null, remakes: false, choices: ["off", "low", "normal", "high"] };
 }
 
+function ai() {
+  return { machines: [], jobs: [{
+    job: "faces", label: "Faces", model: "buffalo_l", machines: 1, offering: 1, choices: ["buffalo_l"], built_in: true, fixed: "One model.",
+    license: { model: "buffalo_l", version: licenseVersion, title: "InsightFace's license", text: `For research only, text ${licenseVersion}.`,
+               links: [{ label: "Read InsightFace's license", url: "https://example.com/license" }],
+               accepted, accepted_at: accepted ? "2026-12-24T12:00:00+00:00" : null, accepted_by: accepted ? "a@b.c" : null },
+  }] };
+}
+
 beforeEach(() => {
   role = "admin";
   serverAdmin = true;
   done = [];
   detail = "normal";
   folders = null;
+  accepted = true;
+  licenseVersion = "1";
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("scrollTo", () => {});
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -62,6 +76,14 @@ beforeEach(() => {
     }
     if (path === "/system/network") return json({ available: true, other_devices: false, addresses: [] });
     if (path === "/tenant/settings") return json({ trash_days: 30, folders });
+    if (path === "/ai" && method === "GET") return json(ai());
+    if (path === "/ai/jobs/faces/license") {
+      if (body.accepted !== licenseVersion) {
+        return json({ error: { code: "acknowledgment_required", message: "Read it, then accept.", details: ai().jobs[0].license } }, 409);
+      }
+      accepted = true;
+      return json(ai());
+    }
     if (path === "/producers") {
       return json({ producers: [producer("lumiverb.image.faces", [levelField(detail)]), producer("lumiverb.video.faces", [levelField("low")]),
                                 producer("lumiverb.location.guess", [{ key: "inference_minutes", label: "Inference window", kind: "int",
@@ -100,7 +122,7 @@ function renderPage(path = "/welcome") {
   );
 }
 
-const stepTitle = () => screen.getByRole("heading", { level: 2 }).textContent;
+const stepTitle = () => document.getElementById("step-title")?.textContent;
 
 describe("WelcomePage", () => {
   it("starts with where previews live, says why and what skipping costs, and goes on", async () => {
@@ -135,6 +157,57 @@ describe("WelcomePage", () => {
     fireEvent.change(photos, { target: { value: "high" } });
     await vi.waitFor(() => expect(sent.some((s) => s.path === "/producers/lumiverb.image.faces/settings")).toBe(true));
     expect(sent.find((s) => s.path === "/producers/lumiverb.image.faces/settings")?.body).toEqual({ settings: { detail: "high" } });
+  });
+
+  it("asks for the face model's license before how faces are found, and stays on the step once it's accepted", async () => {
+    done = ["storage", "network"];
+    accepted = false;
+    renderPage();
+    const box = await screen.findByRole("region", { name: "InsightFace's license" });
+    expect(within(box).getByText("For research only, text 1.")).toBeTruthy();
+    expect(within(box).getByRole("link", { name: "Read InsightFace's license" }).getAttribute("href")).toBe("https://example.com/license");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/No faces are found until the license is accepted, here or later/)).toBeTruthy();
+    fireEvent.click(await within(box).findByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("combobox", { name: "Faces in photos" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Faces in videos" })).toBeTruthy();
+    expect(stepTitle()).toBe("What to find");
+    expect(screen.getByRole("status").textContent).toMatch(/Accepted\. Faces start within a minute/);
+    expect(screen.getByText(/Faces are found at Normal in photos/)).toBeTruthy();
+    expect(sent.find((s) => s.path === "/ai/jobs/faces/license")).toEqual({ method: "PUT", path: "/ai/jobs/faces/license", body: { accepted: "1" } });
+  });
+
+  it("goes on without accepting: nothing is sent, and faces wait", async () => {
+    done = ["storage", "network"];
+    accepted = false;
+    sent.length = 0;
+    renderPage();
+    await screen.findByRole("region", { name: "InsightFace's license" });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "AI machines" })).toBeTruthy();
+    expect(sent.some((s) => s.path === "/ai/jobs/faces/license")).toBe(false);
+  });
+
+  it("shows the newer text when it changed since the page opened", async () => {
+    done = ["storage", "network"];
+    accepted = false;
+    renderPage();
+    const accept = await screen.findByRole("button", { name: "Accept" });
+    licenseVersion = "2";
+    fireEvent.click(accept);
+    expect(await screen.findByText("For research only, text 2.")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/Its text changed/);
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("combobox", { name: "Faces in photos" })).toBeTruthy();
+  });
+
+  it("leaves the license to the server admin: an account admin reads it and has no button", async () => {
+    serverAdmin = false;
+    accepted = false;
+    renderPage();
+    const box = await screen.findByRole("region", { name: "InsightFace's license" });
+    expect(await within(box).findByText("Faces wait until this server's admin accepts it.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   });
 
   it("adds the first library, then finishing goes to it", async () => {

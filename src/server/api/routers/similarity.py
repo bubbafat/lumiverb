@@ -472,6 +472,8 @@ def _search_by_vector(
     # scene-only ranking, not break the search outright.
     face_candidates: list[tuple[str, float]] = []
     if image_bytes:
+        from src.server.repository.model_licenses import LicenseNotAcceptedError
+
         try:
             from src.server.faces.server_face_provider import detect_faces_in_image
             from src.server.repository.faces import FaceRepository
@@ -498,6 +500,8 @@ def _search_by_vector(
                 "hybrid similarity: %d faces detected, %d face-candidate assets",
                 len(detections), len(face_candidates),
             )
+        except LicenseNotAcceptedError:  # by looks alone until a server admin accepts the face model's (Settings → AI)
+            face_candidates = []
         except Exception as exc:
             logger.warning("hybrid similarity face path failed, falling back to scene-only: %s", exc)
             face_candidates = []
