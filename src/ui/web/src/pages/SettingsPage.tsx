@@ -1,4 +1,4 @@
-import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import { matchPath, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getAiSettings, getBackups, getCurrentUser, getStorageInfo } from "../api/client";
 import { AI_QUERY_KEY } from "../lib/aiSettings";
@@ -56,9 +56,10 @@ export default function SettingsPage() {
   const isEditorOrAbove =
     isPending || user?.role === "admin" || user?.role === "editor";
 
-  // An address typed or kept: a section a demo server doesn't answer isn't opened there, nor before we know.
+  // An address typed or kept: a section a demo server doesn't answer isn't opened there, nor before we know. Matched
+  // as the routes match it (a "/" at the end, capitals).
   const { pathname } = useLocation();
-  const unanswered = NAV_ITEMS.some((item) => item.notInDemo && item.to === pathname);
+  const unanswered = NAV_ITEMS.some((item) => item.notInDemo && matchPath(item.to, pathname));
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-6">

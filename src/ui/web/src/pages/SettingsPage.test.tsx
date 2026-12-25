@@ -68,9 +68,9 @@ describe("Settings' sections", () => {
   it("open by their address, but not what a demo server doesn't answer", async () => {
     const opened = vi.fn();
     const Processing = () => { opened(); return <p>Processing itself</p>; };
-    const show = () => render(
+    const show = (address: string) => render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter initialEntries={["/settings/processing"]}>
+        <MemoryRouter initialEntries={[address]}>
           <Routes>
             <Route path="/settings" element={<SettingsPage />}>
               <Route path="account" element={<p>Account itself</p>} />
@@ -81,13 +81,15 @@ describe("Settings' sections", () => {
       </QueryClientProvider>,
     );
     me = { user_id: "u2", email: "demo@example.com", role: "viewer", server_admin: false, demo: true };
-    show();
-    expect(await screen.findByText("Account itself")).toBeTruthy();
-    expect(opened).not.toHaveBeenCalled();
-    cleanup();
+    for (const address of ["/settings/processing", "/settings/processing/", "/settings/Processing"]) {
+      show(address);
+      expect(await screen.findByText("Account itself")).toBeTruthy();
+      expect(opened).not.toHaveBeenCalled();
+      cleanup();
+    }
 
     me = { ...me, demo: false };
-    show();
+    show("/settings/processing");
     expect(await screen.findByText("Processing itself")).toBeTruthy();
   });
 });

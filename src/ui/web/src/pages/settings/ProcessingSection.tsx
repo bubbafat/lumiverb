@@ -109,7 +109,7 @@ export default function ProcessingSection() {
 
   return (
     <HoldsContext.Provider value={holds}>
-    <div ref={setSectionEl} className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-6">
+    <div ref={setSectionEl} tabIndex={-1} className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-6 outline-hidden">
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 className="text-lg font-semibold text-gray-100">Processing</h2>
