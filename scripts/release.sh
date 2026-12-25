@@ -10,7 +10,8 @@
 # says what it would do and changes nothing. Before tagging, it audits what
 # the release ships (scripts/audit_release.py: the Python packages the
 # formula installs and the npm packages its build does) and stops at any
-# advisory, unless --accept-advisories says each listed one was judged.
+# advisory, unless --accept-advisories says each listed one was judged. One
+# that stays, with no fix yet, goes in that script's ACCEPTED instead.
 # Needs git, gh (signed in), uv and npm.
 # Run again after a failure: a version already tagged and released goes
 # straight to the release branch and the tap's PR, unless the tap has it
@@ -77,7 +78,7 @@ if ! $TAGGED; then
   AUDIT=$?
   set -e
   if [[ $AUDIT -eq 0 ]]; then
-    ok "None"
+    ok "None left to judge"
   elif [[ $AUDIT -eq 3 ]] && $ACCEPT_ADVISORIES; then
     ok "Released with the advisories above (--accept-advisories)"
   elif [[ $AUDIT -eq 3 ]] && $DRY_RUN; then

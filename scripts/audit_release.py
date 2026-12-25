@@ -10,7 +10,11 @@ formula runs npm ci, build tools too: package-lock.json, read with npm
 audit). Prints each package with an advisory: its version, the advisories
 and what fixes them.
 
-Exit 0: none. 3: some (release.sh stops unless --accept-advisories).
+An advisory judged harmless here goes in ACCEPTED, with why. It's still
+printed, but counts only once something fixes it.
+
+Exit 0: none that count. 3: some (release.sh stops unless
+--accept-advisories).
 Anything else: the audit couldn't run (never 3, so a crash isn't taken for
 advisories). Standard library only; needs git, uv and npm.
 """
@@ -28,6 +32,10 @@ from pathlib import Path
 PIP_AUDIT = "pip-audit==2.10.1"
 FOUND = 3  # the exit status that means advisories, and only that
 # What the audit reads from the commit being released.
+# Judged harmless here, until something fixes them: the package and any of the advisory's ids, and why.
+ACCEPTED = {
+    ("pillow", "CVE-2026-137940"): "one division in ImageMath can crash it, and nothing here uses ImageMath",
+}
 LOCKED = ("pyproject.toml", "uv.lock", "README.md", "src/ui/web/package.json", "src/ui/web/package-lock.json")
 
 
@@ -38,10 +46,17 @@ class Finding:
     version: str  # the locked version, or npm's affected range
     advisories: tuple[str, ...]
     fixed_by: str  # a version, or what npm says it takes; "" when nothing does yet
+    accepted: str = ""  # why it doesn't count; "" when it does
 
     def line(self) -> str:
         fix = f"; fixed by {self.fixed_by}" if self.fixed_by else "; no fix yet"
-        return f"{self.source} {self.package} {self.version}: {', '.join(self.advisories)}{fix}"
+        why = f"; accepted: {self.accepted}" if self.accepted else ""
+        return f"{self.source} {self.package} {self.version}: {', '.join(self.advisories)}{fix}{why}"
+
+
+def _accepted(package: str, ids: list[str]) -> str:
+    """Why an advisory nothing fixes yet, known by `ids`, is accepted; "" when it isn't."""
+    return next((ACCEPTED[package, i] for i in ids if (package, i) in ACCEPTED), "")
 
 
 def formula_extras(formula: str) -> list[str]:
@@ -54,19 +69,21 @@ def _version_key(version: str) -> list:
 
 
 def python_findings(report: dict) -> list[Finding]:
-    """pip-audit's JSON report: each package with advisories, once."""
-    found: dict[tuple[str, str], dict[str, list[str]]] = {}
+    """pip-audit's JSON report: each package with advisories, once (and once more for those accepted)."""
+    found: dict[tuple[str, str, str], dict[str, list[str]]] = {}
     for dep in report.get("dependencies", []):
         for vuln in dep.get("vulns") or []:
-            found.setdefault((dep["name"], dep["version"]), {})[vuln["id"]] = vuln.get("fix_versions") or []
+            fixes = vuln.get("fix_versions") or []
+            accepted = "" if fixes else _accepted(dep["name"], [vuln["id"], *vuln.get("aliases", [])])
+            found.setdefault((dep["name"], dep["version"], accepted), {})[vuln["id"]] = fixes
     out = []
-    for (name, version), fixes in sorted(found.items()):
+    for (name, version, accepted), fixes in sorted(found.items()):
         known = [v for versions in fixes.values() for v in versions]
         fixed_by = max(known, key=_version_key) if known else ""
         unfixed = sum(1 for versions in fixes.values() if not versions)
         if fixed_by and unfixed:
             fixed_by += f" ({unfixed} with no fix yet)"
-        out.append(Finding("python", name, version, tuple(sorted(fixes)), fixed_by))
+        out.append(Finding("python", name, version, tuple(sorted(fixes)), fixed_by, accepted))
     return out
 
 
@@ -83,7 +100,11 @@ def npm_findings(report: dict) -> list[Finding]:
             fixed_by = f"{fix['name']} {fix['version']}" + (" (a major upgrade)" if fix.get("isSemVerMajor") else "")
         else:
             fixed_by = "npm audit fix" if fix else ""
-        out.append(Finding("npm", name, vuln.get("range", ""), tuple(ids), fixed_by))
+        by_why: dict[str, list[str]] = {}
+        for i in ids:
+            by_why.setdefault("" if fixed_by else _accepted(name, [i]), []).append(i)
+        out += [Finding("npm", name, vuln.get("range", ""), tuple(those), fixed_by, why)
+                for why, those in sorted(by_why.items())]
     return out
 
 
@@ -134,7 +155,7 @@ def main(argv: list[str]) -> int:
         return 2
     for finding in findings:
         print(finding.line())
-    return FOUND if findings else 0
+    return FOUND if any(not finding.accepted for finding in findings) else 0
 
 
 if __name__ == "__main__":

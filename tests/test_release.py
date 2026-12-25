@@ -5,6 +5,7 @@ scripts/audit_release.py; and the script refuses what it can't release."""
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import os
 import re
@@ -257,6 +258,41 @@ def test_npm_packages_are_listed_for_their_own_advisories():
         "npm react-router 6.0.0 - 7.17.0: GHSA-aaaa-bbbb-cccc; fixed by react-router-dom 7.18.4 (a major upgrade)",
         "npm vite 8.0.0 - 8.0.15: GHSA-dddd-eeee-ffff; fixed by npm audit fix",
     ]
+
+
+def test_an_accepted_advisory_counts_only_once_something_fixes_it(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(audit, "ACCEPTED", {("onnx", "GHSA-5"): "never called", ("left-pad", "GHSA-6"): "build only"})
+    formula = tmp_path / "formula.rb"
+    formula.write_text("")
+
+    def said(*, package="onnx", fixes=(), others=(), npm_fix=False) -> tuple[int, list[str]]:
+        report = {"dependencies": [{"name": package, "version": "1.21.0", "vulns": [
+            {"id": "PYSEC-5", "aliases": ["GHSA-5"], "fix_versions": list(fixes)},
+            *({"id": i, "aliases": [], "fix_versions": []} for i in others)]}]}
+        npm = {"vulnerabilities": {"left-pad": {"range": "1.x", "fixAvailable": npm_fix, "via": [
+            {"url": "https://github.com/advisories/GHSA-6"}]}}}
+        monkeypatch.setattr(audit, "audit", lambda *_: audit.python_findings(report) + audit.npm_findings(npm))
+        return audit.main(["HEAD", str(formula)]), capsys.readouterr().out.splitlines()
+
+    python = "python onnx 1.21.0: PYSEC-5; no fix yet; accepted: never called"  # by another of its ids
+    npm = "npm left-pad 1.x: GHSA-6; no fix yet; accepted: build only"
+    assert said() == (0, [python, npm])  # still said
+    assert said(others=["PYSEC-7"]) == (audit.FOUND, ["python onnx 1.21.0: PYSEC-7; no fix yet", python, npm])
+    assert said(fixes=["1.22.0"]) == (audit.FOUND, ["python onnx 1.21.0: PYSEC-5; fixed by 1.22.0", npm])
+    assert said(package="other") == (audit.FOUND, ["python other 1.21.0: PYSEC-5; no fix yet", npm])
+    assert said(npm_fix=True) == (audit.FOUND, [python, "npm left-pad 1.x: GHSA-6; fixed by npm audit fix"])
+
+
+def test_nothing_uses_what_pillows_accepted_advisory_is_about():
+    # ImageMath, here or in an installed package that needs Pillow: once something does, take it out of ACCEPTED
+    # (scripts/audit_release.py).
+    assert ("pillow", "CVE-2026-137940") in audit.ACCEPTED  # gone from there: this test goes too
+    ours = list((SCRIPTS.parent / "src").rglob("*.py"))
+    theirs = [Path(file.locate()) for dist in importlib.metadata.distributions()
+              if dist.name != "lumiverb" and any(re.match(r"pillow\b", need, re.I) for need in dist.requires or [])
+              for file in dist.files or [] if file.suffix == ".py"]
+    assert ours and theirs
+    assert [str(p) for p in ours + theirs if p.is_file() and "ImageMath" in p.read_text(errors="ignore")] == []
 
 
 def test_an_audit_that_cant_run_is_never_taken_for_advisories(tmp_path):

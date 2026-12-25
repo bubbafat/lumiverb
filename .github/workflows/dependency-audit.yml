@@ -3,8 +3,9 @@
 # advisories published since). The same audit scripts/release.sh runs
 # (scripts/audit_release.py: the Python packages the Homebrew formula
 # installs, read with pip-audit, and every npm package its build installs,
-# read with npm audit). It fails on any advisory: exit 3 lists them, any
-# other failure means the audit couldn't run.
+# read with npm audit). It fails on any advisory but those that script's
+# ACCEPTED names, while nothing fixes them: exit 3 lists them, any other
+# failure means the audit couldn't run.
 #
 # Actions are pinned to a commit (tests/test_workflows.py), never a tag that
 # could move.
