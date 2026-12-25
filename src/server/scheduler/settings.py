@@ -27,7 +27,8 @@
                                    of memory, at most four)
     LUMIVERB_FILE_COMPUTING_MIN    opening a photo, or reading a file's details, is given up on, until its retry,
                                    after this much computing (15 minutes)
-    LUMIVERB_FILE_STUCK_MIN        or once nothing at all was computed for this long (5 minutes)
+    LUMIVERB_FILE_STUCK_MIN        or once nothing at all was computed for this long (5 minutes); so is hearing a
+                                   video's speech, however long it takes otherwise
     LUMIVERB_FILE_TRIES            a file is skipped after failing this many times in a row through its own doing
                                    (3; 0: never): not tried again until it changes, Lumiverb does, or someone asks
     LUMIVERB_FILE_RETRY_MIN        a file that failed is tried again after this long (5 minutes), then twice as long
