@@ -605,7 +605,7 @@ describe("ProcessingSection", () => {
     } as { library_id: string }];
     producers = [producer({})];
     scanAskedFor = "lib_1";
-    renderSection();
+    const { client } = renderSection();
     const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
     expect(why.textContent).toContain("2 files or folders skipped because of their names.");
     expect(within(why).queryByRole("button", { name: /^Retry/ })).toBeNull();
