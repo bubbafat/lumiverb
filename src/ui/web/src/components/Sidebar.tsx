@@ -5,6 +5,7 @@ import { ApiError, getApiKey, listLibraries, listSavedViews, deleteSavedView, up
 import type { SavedViewItem } from "../api/client";
 import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { loadFailure } from "../lib/loadFailure";
+import { sameSearch, savedSearchPage, searchToSave } from "../lib/savedSearch";
 import { useClipActions } from "../lib/useClipActions";
 import { DirectoryTree } from "./DirectoryTree";
 import { AdminAlertDot } from "./HealthDot";
@@ -193,6 +194,10 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const activePath = searchParams.get("path");
+  // The page as Save search would keep it: the saved search it is, when it's one, is marked.
+  const searchHere = location.pathname === "/browse" ? searchToSave(searchParams)
+    : libraryId && location.pathname === `/libraries/${libraryId}/browse` ? searchToSave(searchParams, libraryId)
+      : null;
 
   const onNavigate = (path: string | null) => {
     if (!libraryId) return;
@@ -528,8 +533,8 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
           )}
           {/* Saved searches */}
           {savedViews.map((sv) => {
-            const viewPath = `/browse?${sv.query_params}`;
-            const isActive = location.pathname === "/browse" && location.search === `?${sv.query_params}`;
+            const viewPath = savedSearchPage(sv.query_params);
+            const isActive = searchHere !== null && sameSearch(searchHere, sv.query_params);
             return (
               <div key={sv.view_id} className="group/sv relative">
                 {renamingViewId === sv.view_id ? (

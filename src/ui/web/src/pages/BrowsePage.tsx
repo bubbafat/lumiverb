@@ -6,13 +6,16 @@ import { BrowseView } from "../components/BrowseView";
 import { EmptyBrowse } from "../components/EmptyBrowse";
 import type { SearchWrite } from "../components/FilterBar";
 import { LoadFailed } from "../components/LoadFailed";
+import { SaveSearchButton } from "../components/SaveSearchButton";
 import { ZoomControl } from "../components/ZoomControl";
 import { cameFromQuery } from "../lib/cameFrom";
 import { directoriesKey } from "../lib/directoriesKey";
 import { DEFAULT_ZOOM } from "../lib/gridLayout";
 import { isGone } from "../lib/loadFailure";
 import { usePageTitle } from "../lib/pageTitle";
+import { searchToSave } from "../lib/savedSearch";
 import { useBrowseAddress } from "../lib/useBrowseAddress";
+import { useIsDemo } from "../lib/useCanEdit";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRevisionRefresh } from "../lib/useRevisionRefresh";
 
@@ -57,6 +60,7 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
   usePageTitle(library?.name);
   const visitor = !signedIn && library?.is_public === true;
   const mayLook = signedIn || visitor;
+  const demo = useIsDemo(signedIn);
 
   // Signing in comes back here. Signed out, and the library isn't public: straight to it.
   const signIn = `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
@@ -172,6 +176,10 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-4">
+          {/* A search, or a folder: what the page is narrowed to. */}
+          {signedIn && !demo && (address.filters.length > 0 || folder) && (
+            <SaveSearchButton search={searchToSave(address.params, libraryId)} />
+          )}
           <ZoomControl value={zoom} onChange={setZoom} />
           {visitor && (
             <Link to={signIn} className="text-sm text-indigo-400 hover:text-indigo-300">

@@ -87,7 +87,7 @@ The page's address holds the search and filters: bookmark it to come back to the
 
 ## Saved searches
 
-In **All photos**, with a search or filter set, click **Save search**, give it a name and click **Save**. It appears in the sidebar under Favorites. Hover over it and click ⋯ to **Rename** or **Delete** it. Only you see your saved searches.
+On a library's page or in **All photos**, with a search, a filter or a folder chosen, click **Save search**, give it a name and click **Save**. It appears in the sidebar under Favorites, and opens where you saved it: in that library and folder, or in All photos. Hover over it and click ⋯ to **Rename** or **Delete** it. Only you see your saved searches.
 
 To keep the clips a search finds today as a fixed list, [save it as a project](ratings-projects-sharing.md#save-a-search-as-a-project) instead.
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../api/client", async (importOriginal) => {
   const real = await importOriginal<typeof import("../api/client")>();
@@ -62,6 +62,27 @@ describe("Sidebar's saved searches", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByRole("link", { name: "Beach days" })).toBeTruthy();
+  });
+
+  it("opens a library's search on that library's page, and marks the one that's open", async () => {
+    vi.mocked(listSavedViews).mockResolvedValue({ items: [
+      { ...beach, query_params: "f=library%3Alib_1&f=path%3ATrips&f=media%3Aimage" },
+      { ...beach, view_id: "v2", name: "Everywhere", query_params: "f=media%3Aimage" },
+    ] });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        {/* As the page writes it itself, with a photo open. */}
+        <MemoryRouter initialEntries={["/libraries/lib_1/browse?f=media:image&path=Trips&asset=ast_1"]}>
+          <Routes>
+            <Route path="/libraries/:libraryId/browse" element={<Sidebar collapsed={false} onToggleCollapsed={() => {}} />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const link = await screen.findByRole("link", { name: "Beach days" });
+    expect(link.getAttribute("href")).toBe("/libraries/lib_1/browse?f=media%3Aimage&path=Trips");
+    expect(link.className).toContain("bg-indigo");
+    expect(screen.getByRole("link", { name: "Everywhere" }).className).not.toContain("bg-indigo");
   });
 
   it("says why a delete was refused, and keeps the search", async () => {
