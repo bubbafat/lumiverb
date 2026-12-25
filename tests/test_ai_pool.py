@@ -10,6 +10,7 @@ the job without charging any clip.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -563,3 +564,52 @@ def test_the_built_in_machine_always_shares_the_gpu():
     pool = MachinePool(client, "transcripts")
     pool.load()
     assert pool.machines[0].shares_gpu is True
+
+
+def _logged(caplog) -> list[str]:
+    said = [r.getMessage() for r in caplog.records]
+    caplog.clear()
+    return said
+
+
+def test_a_machine_that_cant_be_used_is_logged_once_not_at_every_check(caplog):
+    """It's checked every minute: a PC that's off all night is one line, not five hundred."""
+    answers = {"http://gaming-pc/v1": VisionEndpointError("Couldn't reach it.", "http://gaming-pc/v1: refused")}
+    pool = MachinePool(_client((GAMING_PC,)), "vision")
+    with _offering(answers), caplog.at_level(logging.INFO):
+        pool.check()
+        [line] = _logged(caplog)
+        assert "Gaming PC can't be used: Couldn't reach it. http://gaming-pc/v1: refused" in line
+        assert pool.machines[0].error == "Couldn't reach it.", "its address stays the log's"
+        pool.check()
+        assert _logged(caplog) == []
+        answers["http://gaming-pc/v1"] = VisionEndpointError("Couldn't reach it.", "http://gaming-pc/v1: HTTP 401")
+        pool.check()
+        [line] = _logged(caplog)
+        assert "HTTP 401" in line, "another reason is news"
+        answers["http://gaming-pc/v1"] = (QWEN,)
+        pool.check()
+        pool.check()
+        [line] = _logged(caplog)
+        assert "Gaming PC can be used again" in line
+
+
+def test_a_machine_that_failed_a_request_is_logged_once_it_can_be_used_again(caplog):
+    pool = MachinePool(_client((GAMING_PC,)), "vision")
+    with _offering({"http://gaming-pc/v1": (QWEN,)}), caplog.at_level(logging.INFO):
+        pool.check()
+        pool.fault(pool.machines[0], "out of memory")
+        pool.check()
+    assert [("out of memory" in m, "can be used again" in m) for m in _logged(caplog)] == [(True, False), (False, True)]
+
+
+def test_a_check_of_a_real_address_logs_nothing_the_second_time(caplog):
+    """The request's own failure included (src/shared/vision_endpoint.py)."""
+    off = {**GAMING_PC, "api_url": "http://127.0.0.1:9/v1"}
+    pool = MachinePool(_client((off,)), "vision")
+    with caplog.at_level(logging.INFO):
+        pool.check()
+        [line] = _logged(caplog)
+        assert "http://127.0.0.1:9/v1: " in line
+        pool.check()
+    assert _logged(caplog) == []

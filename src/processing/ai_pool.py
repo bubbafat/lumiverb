@@ -60,6 +60,8 @@ class Machine:
     online: bool = False
     error: str = ""
     checked_at: float | None = None
+    # Why it can't be used, as last logged: a check says it again only when that changes.
+    logged: str = ""
     busy: int = 0
     checking: bool = field(default=False, repr=False)
 
@@ -199,7 +201,7 @@ class MachinePool:
             newly = machine.online
             if newly:
                 machine.online = False
-                machine.error = str(error)
+                machine.error = machine.logged = str(error)
                 machine.checked_at = self._clock()
             self._cond.notify_all()
         if newly:
@@ -208,16 +210,18 @@ class MachinePool:
 
     def _check(self, machine: Machine) -> None:
         model = self.model
+        detail = None  # what went wrong there, for the log alone
         if machine.built_in:
             models, serves, error = (self._built_in_check(model) if self._built_in_check is not None
                                      else self._check_built_in())
         else:
             try:
-                models = list_models(machine.api_url, machine.api_key, fingerprint=machine.fingerprint)
+                models = list_models(machine.api_url, machine.api_key, fingerprint=machine.fingerprint, log=False)
                 serves = served_as(models, model) or ""
                 error = "" if serves else f"{machine.api_url} doesn't offer {model}."
             except VisionEndpointError as e:
-                models, serves, error = [], "", str(e)
+                models, serves, error, detail = [], "", str(e), e.detail
+        why = f"{error} {detail}" if detail else error
         with self._cond:
             if self.model != model:  # the model changed meanwhile: checked again, with it
                 machine.checking = False
@@ -228,9 +232,12 @@ class MachinePool:
             machine.serves = serves
             machine.checked_at = self._clock()
             machine.checking = False
+            before, machine.logged = machine.logged, why
             self._cond.notify_all()
-        if error:
-            logger.warning("%s: %s can't be used: %s", self.label, machine.name, error)
+        if why and why != before:
+            logger.warning("%s: %s can't be used: %s", self.label, machine.name, why)
+        elif before and not why:
+            logger.info("%s: %s can be used again", self.label, machine.name)
         self._report(machine, models)
 
     def _check_built_in(self) -> tuple[list[str], str, str]:

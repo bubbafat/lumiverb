@@ -375,7 +375,7 @@ def test_sleeping_storage_is_not_scanned_and_says_so(home: Path) -> None:
 @pytest.mark.fast
 def test_no_root_map_is_said_once_per_start(home: Path, monkeypatch: pytest.MonkeyPatch, caplog) -> None:
     """Review: a library out of reach with LUMIVERB_ROOT_MAP empty said only
-    "isn't reachable" at INFO, every pass. The likely cause is said once."""
+    "isn't reachable" at INFO. The likely cause is said once."""
     import logging
 
     from src.server.scheduler import scans
@@ -387,7 +387,25 @@ def test_no_root_map_is_said_once_per_start(home: Path, monkeypatch: pytest.Monk
         _pass(FakeServer([LIB]), ScanState())
     said = [(r.levelno, r.getMessage()) for r in caplog.records]
     assert said.count((logging.WARNING, "scheduler: LUMIVERB_ROOT_MAP is empty; no library can be scanned")) == 1
-    assert said.count((logging.INFO, "scheduler: Footage isn't reachable from here; not scanning it")) == 2
+    assert said.count((logging.INFO, "scheduler: Footage isn't reachable from here; not scanning it until it is")) == 2
+
+
+@pytest.mark.fast
+def test_a_library_whose_drive_is_away_is_logged_when_it_goes_and_when_its_back(das: Path, caplog) -> None:
+    """It's looked for every 30 seconds: a drive unplugged for a day would be 2,880 lines."""
+    state = ScanState(last_full_scan={"lib_1": 100 * HOUR - 1})
+    away = das.with_name("unplugged")
+    das.rename(away)
+    with caplog.at_level("INFO", logger="src.server.scheduler.scans"):
+        for _ in range(3):
+            _pass(FakeServer([LIB]), state)
+        assert [r.getMessage() for r in caplog.records] == [
+            "scheduler: Footage isn't reachable from here; not scanning it until it is"]
+        caplog.clear()
+        away.rename(das)
+        for _ in range(3):
+            _pass(FakeServer([LIB]), state)
+        assert [r.getMessage() for r in caplog.records] == ["scheduler: Footage is reachable again"]
 
 
 @pytest.mark.fast
