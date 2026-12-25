@@ -6,6 +6,9 @@ it's stopped after LUMIVERB_FILE_COMPUTING_MIN minutes of computing (the file's 
 at all for LUMIVERB_FILE_STUCK_MIN (its storage's, nearly always); both are this machine's settings
 (src/processing/machine.py). Never for the time that passes: on a busy machine or a slow drive it takes as long as it
 takes. ffmpeg making a preview or a render is watched by how far it has got instead (src/processing/video/ffmpeg_run.py).
+
+Finding a video's speech and the built-in Whisper (src/processing/workers/transcripts) read what Lumiverb made itself,
+however long: they're only ever stuck (until_done).
 """
 
 from __future__ import annotations
@@ -85,19 +88,7 @@ def run(command: Sequence[str], *, writes: str | Path = "", check: bool = False)
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
         errors="replace", env=without_secrets(os.environ),
     )
-    watch = Watch(process.pid, here.file_stuck_min * 60)
-    try:
-        while True:
-            try:
-                out, err = process.communicate(timeout=watch.every)
-                break
-            except subprocess.TimeoutExpired:
-                if watch.stuck():
-                    raise StalledError(f"{command[0]} got stuck (nothing computed for {here.file_stuck_min:g} "
-                                       "minutes)") from None
-    except BaseException:
-        _end(process)
-        raise
+    out, err = until_done(process, command[0])
     code = process.returncode
     if code == -signal.SIGTERM:
         raise StalledError(f"{command[0]} was told to stop")
@@ -106,6 +97,23 @@ def run(command: Sequence[str], *, writes: str | Path = "", check: bool = False)
     if check and code != 0:
         raise subprocess.CalledProcessError(code, list(command), out, err)
     return subprocess.CompletedProcess(list(command), code, out, err)
+
+
+def until_done(process: subprocess.Popen[str], name: str) -> tuple[str, str]:
+    """What a process says (its output and errors, piped as text), however long it takes. One that computes nothing
+    at all for LUMIVERB_FILE_STUCK_MIN is ended: StalledError, which calls it `name`."""
+    minutes = machine.current().file_stuck_min
+    watch = Watch(process.pid, minutes * 60)
+    try:
+        while True:
+            try:
+                return process.communicate(timeout=watch.every)
+            except subprocess.TimeoutExpired:
+                if watch.stuck():
+                    raise StalledError(f"{name} got stuck (nothing computed for {minutes:g} minutes)") from None
+    except BaseException:
+        _end(process)
+        raise
 
 
 def _end(process: subprocess.Popen) -> None:

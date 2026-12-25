@@ -23,10 +23,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from src.processing import machine
+from src.processing.machine import Machine
 from src.processing.workers.transcripts import local
 from src.processing.workers.transcripts.base import Heard, Segment, TranscriptError
 from src.processing.workers.transcripts.local import BuiltInWhisper, unavailable
 from src.processing.workers.transcripts.openai_compatible import OpenAITranscriber
+from src.processing.workers.transcripts.speech import SpeechError, find_speech
 
 pytestmark = pytest.mark.fast
 
@@ -218,18 +221,20 @@ def test_times_that_cant_be_seconds_are_the_machines_fault(server, tmp_path):
 # ---------------------------------------------------------------------------
 
 
+CHILD = "src.processing.workers.transcripts.local.in_child"
+
+
 def _ran(returncode=0, stdout="", stderr=""):
     return MagicMock(returncode=returncode, stdout=stdout, stderr=stderr)
 
 
 def test_the_built_in_whisper_runs_the_model_on_the_speech_in_a_subprocess(speech):
     out = json.dumps({"segments": [{"start": 0.0, "end": 1.5, "text": " Hi.", "no_speech": 0.04}], "language": "en"})
-    with patch("subprocess.run", return_value=_ran(stdout=out)) as run:
+    with patch(CHILD, return_value=_ran(stdout=out)) as run:
         heard = BuiltInWhisper("small").transcribe(speech)
     assert heard == Heard([Segment(0.0, 1.5, " Hi.", 0.04)], "en")
-    cmd = run.call_args.args[0]
-    assert cmd[1].endswith("transcripts/child.py") and cmd[2:] == ["transcribe", str(speech), "small", "auto", ""]
-    with patch("subprocess.run", return_value=_ran(stdout=out)) as run:
+    assert run.call_args.args[0] == ["transcribe", str(speech), "small", "auto", ""]
+    with patch(CHILD, return_value=_ran(stdout=out)) as run:
         BuiltInWhisper("small").transcribe(speech, "en")
     assert run.call_args.args[0][-1] == "en"  # the Language setting's code
 
@@ -245,18 +250,42 @@ def test_the_built_in_whisper_runs_the_model_on_the_speech_in_a_subprocess(speec
     (_ran(-9, "", "Killed"), False),
 ])
 def test_a_built_in_failure_says_whose_it_is(speech, ran, fault):
-    with patch("subprocess.run", return_value=ran):
+    with patch(CHILD, return_value=ran):
         with pytest.raises(TranscriptError) as e:
             BuiltInWhisper("small").transcribe(speech)
     assert e.value.endpoint_fault is fault
 
 
-def test_a_built_in_transcription_that_never_ends_is_the_clips(tmp_path):
-    wav = _real_wav(tmp_path / "speech.wav", 30)
-    with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("python", 720)) as run:
-        with pytest.raises(TranscriptError) as e:
-            BuiltInWhisper("small").transcribe(wav)
-    assert run.call_args.kwargs["timeout"] == 720.0  # ten minutes and four times the speech
+@pytest.fixture
+def child(tmp_path, monkeypatch):
+    """child.py replaced by these lines of Python, on a machine that gives up on what's stuck after a second."""
+    def put(lines: str) -> None:
+        script = tmp_path / "child.py"
+        script.write_text(f"import json, sys, time\n{lines}\n")
+        monkeypatch.setattr("src.processing.workers.transcripts.child.__file__", str(script))
+    machine.use(Machine(file_stuck_min=1 / 60))
+    yield put
+    machine.use(None)
+
+
+def test_a_slow_computer_is_waited_for(child, tmp_path):
+    """However long it computes, against a second's limit on being stuck."""
+    wav = _real_wav(tmp_path / "in.wav", 1)
+    busy = "until = time.monotonic() + 3\nwhile time.monotonic() < until: pass\n"
+    child(busy + "print(json.dumps({'chunks': [{'start': 0, 'end': 9}]}))")
+    assert find_speech(wav, tmp_path / "speech.wav", 500) == [{"start": 0, "end": 9}]
+    child(busy + "print(json.dumps({'segments': [], 'language': 'en'}))")
+    assert BuiltInWhisper("small").transcribe(wav) == Heard([], "en")
+
+
+def test_one_thats_stuck_is_ended_and_says_so(child, tmp_path):
+    """Whisper's is the clip's, once a check finds the machine fine."""
+    wav = _real_wav(tmp_path / "in.wav", 1)
+    child("time.sleep(600)")
+    with pytest.raises(SpeechError, match="finding the speech got stuck"):
+        find_speech(wav, tmp_path / "speech.wav", 500)
+    with pytest.raises(TranscriptError, match="Whisper got stuck") as e:
+        BuiltInWhisper("small").transcribe(wav)
     assert e.value.endpoint_fault is False
 
 
@@ -286,9 +315,9 @@ def test_the_built_in_whisper_is_given_cudas_libraries_on_linux(speech, nvidia_w
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/before")
     out = json.dumps({"segments": [], "language": "en"})
-    with patch("subprocess.run", return_value=_ran(stdout=out)) as run:
+    with patch(CHILD, return_value=_ran(stdout=out)) as run:
         BuiltInWhisper("small").transcribe(speech)
-    env = run.call_args.kwargs["env"]
+    env = run.call_args.args[2]
     folders = env["LD_LIBRARY_PATH"].split(os.pathsep)
     assert folders[-1] == "/opt/before" and set(ours) <= set(folders[:-1])
     assert env["PATH"] == os.environ["PATH"]  # the rest of the environment as it was

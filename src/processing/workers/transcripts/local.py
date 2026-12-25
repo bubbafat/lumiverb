@@ -6,11 +6,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-from src.processing.workers.transcripts import child
+from src.processing.video.ffmpeg_run import StalledError
 from src.processing.workers.transcripts.base import (
     Heard,
     Segment,
@@ -18,7 +17,7 @@ from src.processing.workers.transcripts.base import (
     TranscriptError,
     chance,
 )
-from src.processing.workers.transcripts.speech import speech_seconds, time_allowed
+from src.processing.workers.transcripts.speech import in_child
 
 # Failures mid-transcription that are the computer's, not the clip's.
 _MACHINE_TROUBLE = ("out of memory", "cuda", "cublas", "cudnn", "no space left")
@@ -54,19 +53,16 @@ def child_environment() -> dict[str, str] | None:
 
 
 class BuiltInWhisper(Transcriber):
-    def __init__(self, model: str, *, device: str = "auto", timeout: float | None = None) -> None:
+    def __init__(self, model: str, *, device: str = "auto") -> None:
         self._model = model
         self._device = device
-        self._timeout = timeout
 
     def transcribe(self, speech_wav: Path, language: str = "") -> Heard:
-        allowed = self._timeout or time_allowed(speech_seconds(speech_wav))
         try:
-            proc = subprocess.run([sys.executable, child.__file__, "transcribe", str(speech_wav), self._model,
-                                   self._device, language], capture_output=True, text=True, timeout=allowed,
-                                  env=child_environment())
-        except subprocess.TimeoutExpired as e:
-            raise TranscriptError(f"Whisper didn't finish within {int(allowed)} s.", endpoint_fault=False) from e
+            proc = in_child(["transcribe", str(speech_wav), self._model, self._device, language], "Whisper",
+                            child_environment())
+        except StalledError as e:
+            raise TranscriptError(f"{e}.", endpoint_fault=False) from e
         except OSError as e:
             raise TranscriptError(f"Whisper couldn't start: {e}", endpoint_fault=True) from e
         try:

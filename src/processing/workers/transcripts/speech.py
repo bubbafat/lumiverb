@@ -20,14 +20,13 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
+from src.processing import given_up
 from src.processing.workers.transcripts import child
 from src.processing.workers.transcripts.base import Segment
 
 logger = logging.getLogger(__name__)
 
 RATE = child.RATE
-# Finding the speech in an hour of audio takes about a minute on the CPU.
-FIND_TIMEOUT_SEC = 1800
 
 
 def speech_seconds(wav: Path) -> float:
@@ -42,9 +41,10 @@ def speech_seconds(wav: Path) -> float:
 
 
 def time_allowed(seconds: float) -> float:
-    """How long a machine gets to transcribe that much speech before it's
-    taken as stuck on the clip: ten minutes, and four times the speech
-    (a CPU server can be slower than real time)."""
+    """How long a transcription server gets to answer about that much speech
+    before it's taken as stuck on the clip: ten minutes, and four times the
+    speech (a CPU server can be slower than real time). It says nothing of
+    how far it is, so there's only the clock."""
     return 600.0 + 4.0 * seconds
 
 
@@ -52,13 +52,22 @@ class SpeechError(Exception):
     """The speech couldn't be found (the audio couldn't be read, or the VAD failed)."""
 
 
-def find_speech(wav: Path, speech_wav: Path, min_silence_ms: int, timeout: float = FIND_TIMEOUT_SEC) -> list[dict]:
+def in_child(args: list[str], name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """child.py run to its end, however long the clip or slow the computer. OSError when it couldn't start, or got
+    stuck (given_up.until_done, which calls it `name`)."""
+    command = [sys.executable, child.__file__, *args]
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, encoding="utf-8", errors="replace", env=env)
+    out, err = given_up.until_done(process, name)
+    return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+
+def find_speech(wav: Path, speech_wav: Path, min_silence_ms: int) -> list[dict]:
     """The speech in wav ({start, end} in samples; [] when nothing is said),
     written to speech_wav when there is some. In a subprocess (child.py)."""
     try:
-        proc = subprocess.run([sys.executable, child.__file__, "find-speech", str(wav), str(speech_wav),
-                               str(int(min_silence_ms))], capture_output=True, text=True, timeout=timeout)
-    except (subprocess.SubprocessError, OSError) as e:
+        proc = in_child(["find-speech", str(wav), str(speech_wav), str(int(min_silence_ms))], "finding the speech")
+    except OSError as e:
         raise SpeechError(f"Finding the speech failed: {e}") from e
     try:
         out = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}

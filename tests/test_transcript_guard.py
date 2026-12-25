@@ -24,6 +24,7 @@ from src.processing.machine import Machine
 from src.processing.producer_settings import ProducerSettings
 from src.processing.transcript_guard import TranscriptGuard
 from src.processing.video.audio import AudioTrack
+from src.processing.video.ffmpeg_run import Finished
 from src.processing.workers.transcripts.base import TranscriptError
 from src.server.scheduler.inputs import Inputs
 from src.shared import producers as P
@@ -275,7 +276,7 @@ def test_the_built_in_failing_to_load_moves_the_clip_to_a_server_timed_onto_the_
 
         def ffmpeg(cmd, **_kwargs):
             Path(cmd[-1]).write_bytes(b"\x00" * 10_000)
-            return MagicMock(returncode=0, stderr=b"")
+            return Finished(0, "")
 
         found = []
 
@@ -286,7 +287,7 @@ def test_the_built_in_failing_to_load_moves_the_clip_to_a_server_timed_onto_the_
 
         with patch("src.processing.ai_pool.list_models", return_value=["Systran/faster-whisper-small", "kokoro"]), \
                 patch("src.processing.video.audio.audio_tracks", return_value=[AudioTrack(0, 2, "aac")]), \
-                patch("subprocess.run", side_effect=ffmpeg), \
+                patch("src.processing.video.ffmpeg_run.run", side_effect=ffmpeg), \
                 patch("src.processing.workers.transcripts.speech.find_speech", side_effect=find_speech), \
                 patch("src.processing.workers.transcripts.local.BuiltInWhisper.transcribe",
                       side_effect=TranscriptError("Couldn't load small: no space left", endpoint_fault=True)):

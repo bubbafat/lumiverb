@@ -245,19 +245,18 @@ class TestTranscriptSegmentsInSearch:
 def test_audio_that_couldnt_be_read_is_tried_again_not_saved_as_silence(tmp_path, monkeypatch):
     """ffmpeg killed by a stop, or the analysis proxy evicted mid-read: not
     known to be silence, so not saved as "no speech" for good (review, Oct 9)."""
-    import subprocess
     from unittest.mock import MagicMock
 
+    from src.processing.video import ffmpeg_run
     from src.processing.video.audio import AudioTrack
     from src.producers.transcript.work import transcribe
 
     source = tmp_path / "a.mp4"
     source.write_bytes(b"x")
     monkeypatch.setattr("src.processing.video.audio.audio_tracks", lambda p: [AudioTrack(0, 2, "aac")])
-    killed = subprocess.CompletedProcess(args=[], returncode=-15, stdout=b"", stderr=b"Exiting normally, received signal 15.")
-    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: killed)
+    killed = ffmpeg_run.Finished(-15, "Exiting normally, received signal 15.")
+    monkeypatch.setattr(ffmpeg_run, "run", lambda cmd, **_: killed)
     assert transcribe(source, MagicMock(), work_dir=tmp_path) is None
-    no_audio = subprocess.CompletedProcess(args=[], returncode=1, stdout=b"",
-                                           stderr=b"Output file #0 does not contain any stream")
-    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: no_audio)
+    no_audio = ffmpeg_run.Finished(1, "Output file #0 does not contain any stream")
+    monkeypatch.setattr(ffmpeg_run, "run", lambda cmd, **_: no_audio)
     assert transcribe(source, MagicMock(), work_dir=tmp_path) == ("", "")

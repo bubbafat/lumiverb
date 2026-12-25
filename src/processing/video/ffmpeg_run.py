@@ -100,16 +100,19 @@ def run(cmd: list[str], *, stall_after: float = STALL_SEC) -> Finished:
         reader = threading.Thread(target=watch, args=(proc.stdout,), name="ffmpeg-progress", daemon=True)
         reader.start()
         poll = min(1.0, stall_after / 4)
-        while True:
-            try:
-                code = proc.wait(timeout=poll)
-                break
-            except subprocess.TimeoutExpired:
-                if time.monotonic() - moved[0] > stall_after:
-                    proc.kill()
-                    proc.wait()
-                    reader.join(5)
-                    raise StalledError(f"ffmpeg made no progress for {stall_after:.0f} s") from None
+        try:
+            while True:
+                try:
+                    code = proc.wait(timeout=poll)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() - moved[0] > stall_after:
+                        raise StalledError(f"ffmpeg made no progress for {stall_after:.0f} s") from None
+        except BaseException:  # stuck, or this process told to stop: it never outlives the wait
+            proc.kill()
+            proc.wait()
+            reader.join(5)
+            raise
         reader.join(5)
         err.seek(0)
         return Finished(code, err.read().decode(errors="replace"))

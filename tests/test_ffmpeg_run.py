@@ -87,6 +87,23 @@ def test_reports_that_say_the_same_thing_arent_progress(tmp_path, monkeypatch):
     assert _gone(proc.pid)
 
 
+def test_it_doesnt_outlive_a_wait_thats_broken_off(tmp_path, monkeypatch):
+    fake = _fake_ffmpeg(tmp_path, "time.sleep(600)\n")
+    real = subprocess.Popen.wait
+
+    def told_to_stop(proc, timeout=None):
+        if timeout is not None:
+            raise KeyboardInterrupt
+        return real(proc)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", told_to_stop)
+    started = _launched(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        ffmpeg_run.run([str(fake)])
+    [proc] = started
+    assert _gone(proc.pid)
+
+
 def test_its_exit_and_what_it_said_come_back(tmp_path):
     fake = _fake_ffmpeg(tmp_path, "report(1)\nsys.stderr.write('Invalid data found')\nsys.exit(1)\n")
     assert ffmpeg_run.run([str(fake)]) == ffmpeg_run.Finished(1, "Invalid data found")

@@ -7,7 +7,8 @@ import logging
 import subprocess
 from pathlib import Path
 
-from src.processing import sandbox
+from src.processing import machine
+from src.processing.video import ffmpeg_run
 from src.producers.names import TRANSCRIPT
 from src.producers.runner import Failed, Work
 
@@ -29,7 +30,8 @@ def transcribe(source_path: Path, transcriber, vad_min_silence_ms: int = 500, *,
     when it couldn't be tried this time (the audio tracks couldn't be read,
     finding the speech failed). Raises TranscriptError when the machines
     couldn't hear it (it says whose fault), and OSError when this machine
-    can't (no ffmpeg, a disk error): a crash, not the clip's."""
+    can't (no ffmpeg, a disk error, ffmpeg stuck): a crash, not the clip's.
+    Nothing here is stopped for how long it takes, only when it's stuck."""
     from src.processing.video.audio import audio_tracks, speech_wav_command
     from src.processing.workers.transcripts.speech import (
         SpeechError,
@@ -51,14 +53,10 @@ def transcribe(source_path: Path, transcriber, vad_min_silence_ms: int = 500, *,
 
     # Every audio track mixed: a lav may be on any track.
     wav, speech = work_dir / "audio.wav", work_dir / "speech.wav"
-    try:
-        result = subprocess.run(sandbox.command(speech_wav_command(source_path, wav, tracks), writes=wav),
-                                capture_output=True, timeout=1800)
-    except subprocess.TimeoutExpired as e:
-        logger.warning("Reading the audio of %s failed; trying again later: %s", source_path, e)
-        return None
+    result = ffmpeg_run.run(speech_wav_command(source_path, wav, tracks),
+                            stall_after=machine.current().file_stuck_min * 60)
     if result.returncode != 0:
-        stderr = result.stderr.decode(errors="replace") if result.stderr else ""
+        stderr = result.stderr
         if "does not contain any stream" in stderr or "Output file #0 does not contain" in stderr:
             logger.info("No audio track in %s", source_path)
             return ("", "")  # deterministic: no audio

@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.processing.video.audio import AudioTrack
+from src.processing.video.ffmpeg_run import Finished, StalledError
 from src.processing.workers.transcripts.base import Heard, Segment, TranscriptError
 from src.processing.workers.transcripts.speech import SpeechError
 from src.producers.clip.work import embed
@@ -92,12 +93,12 @@ def test_no_text_is_empty_text(tmp_path: Path) -> None:
 # ---- Transcripts -----------------------------------------------------------
 
 
-def _ffmpeg_writes(size: int = 10_000, returncode: int = 0, stderr: bytes = b""):
-    """subprocess.run for ffmpeg: writes `size` bytes to the WAV it's told to."""
+def _ffmpeg_writes(size: int = 10_000, returncode: int = 0, stderr: str = ""):
+    """ffmpeg_run.run: writes `size` bytes to the WAV it's told to."""
     def run(cmd, **_kwargs):
         if returncode == 0:
             Path(cmd[-1]).write_bytes(b"\x00" * size)
-        return MagicMock(returncode=returncode, stderr=stderr)
+        return Finished(returncode, stderr)
     return run
 
 
@@ -111,6 +112,7 @@ def _hears(heard: Heard | BaseException) -> MagicMock:
 
 
 TRACKS = "src.processing.video.audio.audio_tracks"
+FFMPEG = "src.processing.video.ffmpeg_run.run"
 FIND = "src.processing.workers.transcripts.speech.find_speech"
 
 
@@ -123,7 +125,7 @@ def src(tmp_path: Path) -> Path:
 
 def test_no_audio_track_is_no_speech(src: Path) -> None:
     transcriber = _hears(Heard())
-    with patch(TRACKS, return_value=[]), patch("subprocess.run") as run:
+    with patch(TRACKS, return_value=[]), patch(FFMPEG) as run:
         assert transcribe(src, transcriber, work_dir=src.parent) == ("", "")
     run.assert_not_called()
     transcriber.transcribe.assert_not_called()
@@ -132,7 +134,7 @@ def test_no_audio_track_is_no_speech(src: Path) -> None:
 def test_every_audio_track_is_heard(src: Path) -> None:
     """A lav on its own track is mixed in, not dropped."""
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac"), AudioTrack(1, 1, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes()) as run, patch(FIND, return_value=[]):
+         patch(FFMPEG, side_effect=_ffmpeg_writes()) as run, patch(FIND, return_value=[]):
         assert transcribe(src, _hears(Heard()), work_dir=src.parent) == ("", "")
     assert "amix=inputs=2" in " ".join(run.call_args_list[0].args[0])
 
@@ -151,13 +153,21 @@ def test_this_machines_trouble_reading_audio_goes_up(src: Path) -> None:
     with patch(TRACKS, side_effect=FileNotFoundError(2, "ffprobe")), pytest.raises(FileNotFoundError):
         transcribe(src, _hears(Heard()), work_dir=src.parent)
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=OSError(5, "Input/output error")), pytest.raises(OSError):
+         patch(FFMPEG, side_effect=OSError(5, "Input/output error")), pytest.raises(OSError):
+        transcribe(src, _hears(Heard()), work_dir=src.parent)
+
+
+def test_a_stuck_ffmpeg_is_this_machines_trouble_too(src: Path) -> None:
+    """Its progress is what's watched (test_ffmpeg_run.py), however long the video: one that got stuck, on a drive
+    that doesn't answer, says nothing of the clip."""
+    with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
+         patch(FFMPEG, side_effect=StalledError("ffmpeg made no progress for 300 s")), pytest.raises(OSError):
         transcribe(src, _hears(Heard()), work_dir=src.parent)
 
 
 def test_ffmpeg_failing_isnt_silence(src: Path) -> None:
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes(returncode=1, stderr=b"killed")):
+         patch(FFMPEG, side_effect=_ffmpeg_writes(returncode=1, stderr="killed")):
         assert transcribe(src, _hears(Heard()), work_dir=src.parent) is None
 
 
@@ -174,7 +184,7 @@ def test_the_speech_is_found_here_and_a_machine_hears_only_it(src: Path) -> None
 
     transcriber = _hears(Heard([Segment(0.0, 0.8, " hi there")], "english"))
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes()), patch(FIND, side_effect=find_speech):
+         patch(FFMPEG, side_effect=_ffmpeg_writes()), patch(FIND, side_effect=find_speech):
         out = transcribe(src, transcriber, 700, work_dir=src.parent)
     assert found == [("audio.wav", "speech.wav", 700)]
     assert transcriber.transcribe.call_args.args[0].name == "speech.wav"
@@ -184,20 +194,20 @@ def test_the_speech_is_found_here_and_a_machine_hears_only_it(src: Path) -> None
 def test_nothing_said_needs_no_machine(src: Path) -> None:
     transcriber = _hears(Heard())
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes()), patch(FIND, return_value=[]):
+         patch(FFMPEG, side_effect=_ffmpeg_writes()), patch(FIND, return_value=[]):
         assert transcribe(src, transcriber, work_dir=src.parent) == ("", "")
     transcriber.transcribe.assert_not_called()
 
 
 def test_speech_that_cant_be_found_is_tried_again_later(src: Path) -> None:
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes()), patch(FIND, side_effect=SpeechError("boom")):
+         patch(FFMPEG, side_effect=_ffmpeg_writes()), patch(FIND, side_effect=SpeechError("boom")):
         assert transcribe(src, _hears(Heard()), work_dir=src.parent) is None
 
 
 def test_a_machines_failure_says_whose_it_is(src: Path) -> None:
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes()), \
+         patch(FFMPEG, side_effect=_ffmpeg_writes()), \
          patch(FIND, return_value=[{"start": 0, "end": 16_000}]), pytest.raises(TranscriptError) as e:
         transcribe(src, _hears(TranscriptError("refused", endpoint_fault=True)), work_dir=src.parent)
     assert e.value.endpoint_fault
@@ -205,5 +215,5 @@ def test_a_machines_failure_says_whose_it_is(src: Path) -> None:
 
 def test_a_wav_too_short_to_hold_speech_is_empty(src: Path) -> None:
     with patch(TRACKS, return_value=[AudioTrack(0, 2, "aac")]), \
-         patch("subprocess.run", side_effect=_ffmpeg_writes(size=10)):
+         patch(FFMPEG, side_effect=_ffmpeg_writes(size=10)):
         assert transcribe(src, _hears(Heard()), work_dir=src.parent) == ("", "")
