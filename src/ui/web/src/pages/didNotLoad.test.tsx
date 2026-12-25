@@ -72,7 +72,7 @@ describe("while Lumiverb doesn't answer", () => {
     ["Projects", <ProjectsPage />, "/", "/"],
     ["a project", <ProjectDetailPage />, "/projects/:projectId", "/projects/prj_1"],
     ["All photos", <AllPhotosPage />, "/", "/"],
-    ["the favorites", <AllPhotosPage />, "/", "/?favorite=yes"],
+    ["the favorites", <AllPhotosPage />, "/", "/?f=favorite:yes"],
     ["a library", <BrowsePage />, "/libraries/:libraryId/browse", "/libraries/lib_1/browse"],
     ["Manage libraries", <LibrariesPage />, "/", "/"],
     ["the trash", <TrashPage />, "/", "/"],

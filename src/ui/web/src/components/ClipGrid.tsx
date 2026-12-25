@@ -192,12 +192,12 @@ function GridHeader({ label, day, count, clipIds, onDay, selection }: GridHeader
         <button
           type="button"
           onClick={() => selection.selectGroup(clipIds, day)}
-          className="flex items-center gap-2 px-1 py-2 text-sm font-semibold text-gray-400 hover:text-gray-200"
+          className="group flex items-center gap-2 px-1 py-2 text-sm font-semibold text-gray-400 hover:text-gray-200"
         >
           <span className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-all ${
             allSelected
               ? "border-indigo-500 bg-indigo-600"
-              : "border-gray-600 opacity-0 group-hover:opacity-100"
+              : "border-gray-600 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
           } ${selection.isActive ? "opacity-100" : ""}`}>
             {allSelected && (
               <svg className="h-2.5 w-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
