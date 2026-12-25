@@ -50,6 +50,7 @@ ALLOWED: dict[str, dict[str, tuple[str, ...]]] = {
             'tests/test_ai_worker_models.py', 'tests/test_assets_submission_api.py',
             'tests/test_face_detection_slow.py', 'tests/test_face_search_process.py', 'tests/test_face_settings.py',
             'tests/test_faces_guard.py',
+            'tests/test_library_access.py',
             'tests/test_library_sight.py', 'tests/test_lineage_api.py', 'tests/test_orphan_asset_children_slow.py',
             'tests/test_people_api_slow.py', 'tests/test_people_clusters_api.py', 'tests/test_people_undo_slow.py',
             'tests/test_retired_endpoints.py',
