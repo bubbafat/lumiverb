@@ -3,14 +3,14 @@
  * day from its heading, and look for similar clips from the viewer.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import BrowsePage from "./BrowsePage";
 import ProjectDetailPage from "./ProjectDetailPage";
 import PublicProjectPage from "./PublicProjectPage";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 import { stubLayout } from "./scrolledGrid.testutil";
 
 const api = vi.hoisted(() => ({
@@ -129,12 +129,13 @@ function visit(at: string, contentHeight?: number) {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
   if (contentHeight) vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(contentHeight);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
+    <QueryClientProvider client={client}>
       <ScrollContainerContext.Provider value={scroller}>
         <BrowserRouter>
           <Routes>
-            <Route path="/browse" element={<UnifiedBrowsePage />} />
+            <Route path="/browse" element={<AllPhotosPage />} />
             <Route path="/libraries/:libraryId/browse" element={<BrowsePage />} />
             <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
             <Route path="/public/projects/:projectId" element={<PublicProjectPage />} />
@@ -143,6 +144,7 @@ function visit(at: string, contentHeight?: number) {
       </ScrollContainerContext.Provider>
     </QueryClientProvider>,
   );
+  return { client, scroller };
 }
 const tiles = () => [...document.querySelectorAll<HTMLElement>("[data-asset-id]")];
 const photos = () => tiles().map((t) => t.dataset.assetId).sort();
@@ -188,6 +190,92 @@ describe.each([ALL, LIBRARY])("%s", (at) => {
     fireEvent.click(await screen.findByTitle("Browse all photos from this date"));
     await waitFor(() => expect(search()).toBe("?f=query:boat&f=date:2026-04-09,2026-04-09"));
     await waitFor(() => expect(JSON.stringify(api.queryAssets.mock.lastCall)).toContain("2026-04-09"));
+  });
+});
+
+describe.each([ALL, LIBRARY])("%s, as the other browse page does", (at) => {
+  it("picks the rest of a picked day as it loads", async () => {
+    const { scroller } = visit(at, 5000);
+    fireEvent.click(await screen.findByRole("button", { name: /April 9, 2026/ }));
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    scroller.scrollTop = 4900;
+    fireEvent.scroll(scroller);
+    expect(await screen.findByText("3 selected")).toBeTruthy(); // both pages left: they fit on the screen
+  });
+
+  it("keeps its clips when asking for them again fails", async () => {
+    const { client } = visit(at);
+    await waitFor(() => expect(photos()).toHaveLength(3));
+    api.queryAssets.mockRejectedValue(new TypeError("Failed to fetch"));
+    await act(() => client.invalidateQueries({ queryKey: ["unified-query"] }));
+    expect(photos()).toHaveLength(3);
+    expect(screen.queryByText(/Couldn't reach Lumiverb/)).toBeNull();
+  });
+
+  it("knows who's faced in a photo from the grid, before the viewer's own request answers", async () => {
+    pages = { "": { items: [{ ...clip(1), face_count: 2 }], next_cursor: null } };
+    api.getAsset.mockReturnValue(new Promise(() => {}));
+    visit(at);
+    await openFirst();
+    expect(await screen.findByRole("button", { name: /faces/i })).toBeTruthy();
+  });
+
+  it("says when only the filters leave nothing", async () => {
+    pages = { "": { items: [], next_cursor: null } };
+    visit(`${at}?f=favorite:yes&f=media:video`);
+    expect(await screen.findByText("Nothing matches your filters")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+    await waitFor(() => expect(search()).toBe(""));
+    expect(screen.queryByText("Nothing matches your filters")).toBeNull();
+  });
+
+  it("reads an old address as today's from the first, one opened later too", async () => {
+    visit(`${at}?q=boat&favorite=true`);
+    await waitFor(() => expect(search()).toBe("?f=query:boat&f=favorite:yes"));
+    act(() => {
+      window.history.pushState(null, "", `${at}?media_type=video`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(search()).toBe("?f=media:video"));
+    const asked = api.queryAssets.mock.calls.map(([filters]) => (filters as { type: string }[]).map((f) => f.type));
+    for (const types of asked) expect(types.filter((t) => t !== "library")).not.toHaveLength(0);
+  });
+});
+
+describe("a public library's visitor", () => {
+  it("looks and narrows, with nothing to pick or rate", async () => {
+    api.getApiKey.mockReturnValue(null);
+    api.getLibrary.mockResolvedValue({ library_id: "lib_1", name: "Footage", root_path: null, is_public: true });
+    visit(`${LIBRARY}?sort=file_size`);
+    await waitFor(() => expect(photos()).toHaveLength(3));
+    expect(screen.getByText("Thursday, April 9, 2026").closest("button")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Select" })).toBeNull();
+    expect(screen.getByTitle("Browse all photos from this date")).toBeTruthy();
+    expect(api.lookupRatings).not.toHaveBeenCalled();
+    expect(api.queryAssets.mock.calls.every(([, asked]) => (asked as { sort: string }).sort === "taken_at")).toBe(true);
+  });
+
+  it("asks for no clips until the library says it's public", async () => {
+    api.getApiKey.mockReturnValue(null);
+    api.getLibrary.mockReturnValue(new Promise(() => {}));
+    visit(LIBRARY);
+    await waitFor(() => expect(api.getLibrary).toHaveBeenCalled());
+    expect(api.queryAssets).not.toHaveBeenCalled();
+    expect(api.getFilteredFacets).not.toHaveBeenCalled();
+  });
+});
+
+describe("another library", () => {
+  it("starts with nothing picked", async () => {
+    visit(LIBRARY);
+    fireEvent.click(await screen.findByRole("button", { name: /April 9, 2026/ }));
+    expect(await screen.findByText("3 selected")).toBeTruthy();
+    act(() => {
+      window.history.pushState(null, "", "/libraries/lib_2/browse");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(JSON.stringify(api.queryAssets.mock.lastCall)).toContain("lib_2"));
+    expect(screen.queryByText(/selected/)).toBeNull();
   });
 });
 

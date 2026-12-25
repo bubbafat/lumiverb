@@ -210,3 +210,19 @@ describe("Sidebar's saved searches", () => {
     await waitFor(() => expect(listSavedViews).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("Sidebar's Favorites", () => {
+  it.each([["/browse?f=favorite:yes", true], ["/browse?f=media%3Avideo&f=favorite%3Ayes", true], ["/browse", false],
+    ["/libraries/lib_1/browse?f=favorite:yes", false]])("on %s: shown as the page they're on: %s", async (at, current) => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[at]}>
+          <Sidebar collapsed={false} onToggleCollapsed={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const link = screen.getByRole("link", { name: "Favorites" });
+    expect(link.getAttribute("href")).toBe("/browse?f=favorite:yes");
+    expect(link.className.includes("text-indigo-200")).toBe(current);
+  });
+});

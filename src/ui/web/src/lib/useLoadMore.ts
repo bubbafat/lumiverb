@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** What a list's infinite query says about its next page. */
-interface NextPage {
+export interface NextPage {
   data?: unknown;
   hasNextPage?: boolean;
   isFetching: boolean;
   isFetchingNextPage: boolean;
   isFetchNextPageError: boolean;
   fetchNextPage: (options: { cancelRefetch: boolean }) => unknown;
+}
+
+/** Loads a list's next page, if there's one and it isn't on its way. It waits for a refresh in flight instead of
+ * cancelling it (the default), which would keep the old pages and lose the refresh. */
+export function loadNextPage({ hasNextPage, isFetchingNextPage, fetchNextPage }: NextPage): void {
+  if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
 }
 
 /** Load the next page this many pixels before the end. */
@@ -27,12 +33,7 @@ export function useLoadMore(scroller: HTMLElement | null, query: NextPage, heigh
   const latest = useRef(query);
   latest.current = query;
 
-  const loadMore = useCallback(() => {
-    const { hasNextPage, isFetchingNextPage, fetchNextPage } = latest.current;
-    // It waits for a refresh in flight instead of cancelling it (the default), which would keep the old pages and lose
-    // the refresh.
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
-  }, []);
+  const loadMore = useCallback(() => loadNextPage(latest.current), []);
 
   const loadIfNearEnd = useCallback(() => {
     if (!scroller) return;

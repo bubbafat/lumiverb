@@ -10,7 +10,7 @@ import AdminLogsPage from "./pages/AdminLogsPage";
 import AdminAccountsPage from "./pages/AdminAccountsPage";
 import BrowsePage from "./pages/BrowsePage";
 import ProjectsPage from "./pages/ProjectsPage";
-import UnifiedBrowsePage from "./pages/UnifiedBrowsePage";
+import AllPhotosPage from "./pages/AllPhotosPage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
 import PublicProjectPage from "./pages/PublicProjectPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
@@ -100,13 +100,13 @@ createRoot(document.getElementById("root")!).render(
                 path="browse"
                 element={
                   <RequireAuth>
-                    {<UnifiedBrowsePage />}
+                    {<AllPhotosPage />}
                   </RequireAuth>
                 }
               />
               <Route
                 path="favorites"
-                element={<Navigate to="/browse?favorite=true" replace />}
+                element={<Navigate to="/browse?f=favorite:yes" replace />}
               />
               <Route
                 path="projects"

@@ -9,7 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { AssetPageItem, AssetRating } from "../api/types";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import BrowsePage from "./BrowsePage";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 import { gridHeight, scrollTo, stubLayout } from "./scrolledGrid.testutil";
 
 const api = vi.hoisted(() => ({
@@ -115,7 +115,7 @@ async function open(at: string) {
       <ScrollContainerContext.Provider value={scroller}>
         <MemoryRouter initialEntries={[at]}>
           <Routes>
-            <Route path="/browse" element={<UnifiedBrowsePage />} />
+            <Route path="/browse" element={<AllPhotosPage />} />
             <Route path="/libraries/:libraryId/browse" element={<BrowsePage />} />
           </Routes>
         </MemoryRouter>

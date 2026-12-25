@@ -512,9 +512,9 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
         <div className="px-2 py-1 space-y-1">
           {!demo && (
             <Link
-              to="/browse?favorite=true"
+              to="/browse?f=favorite:yes"
               className={`flex items-center gap-2 rounded-lg px-2 py-3 text-sm transition-colors duration-150 ${
-                location.pathname === "/browse" && location.search.includes("favorite=true")
+                location.pathname === "/browse" && searchParams.getAll("f").includes("favorite:yes")
                   ? "bg-indigo-600/30 text-indigo-200"
                   : "text-gray-400 hover:bg-gray-800/80 hover:text-gray-200"
               }`}

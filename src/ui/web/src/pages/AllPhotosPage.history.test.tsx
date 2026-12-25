@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 
 const api = vi.hoisted(() => ({
   listLibraries: vi.fn(),
@@ -100,7 +100,7 @@ function renderPage(at = "/browse") {
               path="/browse"
               element={
                 <>
-                  <UnifiedBrowsePage />
+                  <AllPhotosPage />
                   <Where />
                   <Back />
                   <OtherWrite />
@@ -135,7 +135,7 @@ async function back() {
   await advance(0);
 }
 
-describe("UnifiedBrowsePage, Back after typing a search", () => {
+describe("AllPhotosPage, Back after typing a search", () => {
   it("goes to before the search, not through each pause", async () => {
     renderPage();
     await advance(0);
@@ -343,7 +343,7 @@ describe("UnifiedBrowsePage, Back after typing a search", () => {
   });
 });
 
-describe("UnifiedBrowsePage, under the browser's own history", () => {
+describe("AllPhotosPage, under the browser's own history", () => {
   it("keeps a run of typing to one entry, and Back leaves the search", async () => {
     window.history.replaceState(null, "", "/browse");
     const startLength = window.history.length;
@@ -352,7 +352,7 @@ describe("UnifiedBrowsePage, under the browser's own history", () => {
       <QueryClientProvider client={client}>
         <ScrollContainerContext.Provider value={document.createElement("div")}>
           <BrowserRouter>
-            <UnifiedBrowsePage />
+            <AllPhotosPage />
             <Where />
           </BrowserRouter>
         </ScrollContainerContext.Provider>
@@ -375,7 +375,7 @@ describe("UnifiedBrowsePage, under the browser's own history", () => {
   });
 });
 
-describe("UnifiedBrowsePage's title", () => {
+describe("AllPhotosPage's title", () => {
   it("names the page", async () => {
     renderPage();
     await advance(0);
