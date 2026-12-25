@@ -87,6 +87,10 @@ def in_words(exc: BaseException, rel_path: str, path: Path | None = None) -> str
                 if isinstance(exc, subprocess.CalledProcessError) else type(exc).__name__)
     if path is not None:
         text = text.replace(str(path), rel_path)
+        # An odd name (a line break, both kinds of quotes) isn't said as it is: the library's folder still goes.
+        folder = str(path).removesuffix(rel_path)
+        if folder != str(path) and folder.strip("/"):
+            text = text.replace(folder, "")
     lines = (" ".join(line.split()) for line in _FFMPEG_PART.sub("", text.replace("\x00", "")).splitlines())
     text = "; ".join(dict.fromkeys(line for line in lines if line))
     return text if len(text) <= WORDS_UP_TO else text[:WORDS_UP_TO - 1] + "…"
@@ -117,7 +121,8 @@ def cause_of(error: str, rel_path: str = "") -> str:
             return cause
     text = error
     for name in filter(None, (rel_path, rel_path.rpartition("/")[2])):
-        text = text.replace(name, "the file")
+        # On its own only: a file named "a" isn't every a in the sentence.
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "the file", text)
     text = text.removeprefix("the file: ")
     if not text:
         return "No reason given"

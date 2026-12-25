@@ -39,7 +39,7 @@ class ErrorLogs:
         found = dict(state.failed) if state is not None else {}
         now = {i: kept for i in library_ids if (kept := found.get(i)) and kept.log}
         before = self._saved.get(tenant_id)
-        changed = {i: kept.log for i, kept in now.items() if before is None or before.get(i) != kept}
+        changed = {i: kept.log for i, kept in now.items() if before is None or i not in before or before[i].log != kept.log}
         if before is not None and not changed and before.keys() == now.keys():
             return
         self._write(tenant_id, changed, sorted(now))

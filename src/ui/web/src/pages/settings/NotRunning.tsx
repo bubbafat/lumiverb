@@ -70,7 +70,7 @@ export function NotRunning({ eta, state, admin, serverAdmin }: {
       <p className="font-medium text-gray-100">{headline(eta, state)}</p>
       {lines.length > 0 && (
         <>
-          <ul id={listId} aria-label="Not running" className="space-y-0.5">
+          <ul id={listId} aria-label="Left out of the time" className="space-y-0.5">
             {lines.map((line) => {
               const count = line.which.length;
               const can = line.by === "server_admin" ? serverAdmin : admin;

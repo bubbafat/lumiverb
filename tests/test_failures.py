@@ -84,6 +84,16 @@ def test_an_error_is_said_short_with_the_file_by_its_path_in_the_library() -> No
     assert len(long) == WORDS_UP_TO and long.endswith("…")
 
 
+@pytest.mark.parametrize("name", ["it's.jpg", "both ' and \".jpg", "new\nline.jpg", "back\\slash.jpg", "odd \udcff.jpg"])
+def test_where_a_library_is_on_the_server_is_never_said(name: str) -> None:
+    """Python's own errors spell an odd name another way than it is."""
+    path = Path("/srv/somewhere/photos") / "Day 1" / name
+    for exc in (OSError(5, "Input/output error", str(path)), RuntimeError(f"unable to open {path}"),
+                RuntimeError(f"unable to open {path}.part")):
+        said = in_words(exc, f"Day 1/{name}", path)
+        assert "somewhere" not in said and "Day 1/" in said
+
+
 @pytest.mark.parametrize(("error", "cause"), [
     # As the readers said them on real damaged files.
     ("No preview made: it crashed the process reading it (SIGSEGV)", "Crashes the program that reads it"),
@@ -106,6 +116,11 @@ def test_an_error_is_said_short_with_the_file_by_its_path_in_the_library() -> No
 ])
 def test_a_cause_is_the_same_words_for_every_file_it_happened_to(error: str, cause: str) -> None:
     assert cause_of(error, "Day 1/clip.mov") == cause
+
+
+@pytest.mark.parametrize("name", ["a", "1", "Day 1/HTTP"])
+def test_a_short_name_is_taken_out_only_where_it_stands_alone(name: str) -> None:
+    assert cause_of(f"bad header 12 (HTTPS 401) in {name}", name) == "bad header 12 (HTTPS 401) in the file"
 
 
 def test_a_cause_is_short_and_the_guide_explains_each() -> None:

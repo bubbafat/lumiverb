@@ -6,15 +6,19 @@ from __future__ import annotations
 
 import csv
 import io
+from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from src.processing.failures import FileFailure
+from src.server.api.downloads import as_csv
+from src.server.database import get_control_session
+from src.server.repository.control_plane import PublicLibraryRepository
 from src.server.scheduler.error_logs import KEY, ErrorLogs
 from src.server.scheduler.scans import Failed, Failures, ScanState
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
-from tests.test_library_access import _tenant_of
+from tests.test_library_access import _key, _person, _set, _tenant_of
 from tests.test_lineage_api import _db
 
 AT = 1_791_878_400.0  # 2026-10-13 08:00 UTC
@@ -73,6 +77,13 @@ def test_a_write_that_failed_is_tried_again() -> None:
     assert len(tried) == 2
 
 
+@pytest.mark.fast
+@pytest.mark.parametrize("name", ["=1+1", " =1+1", "+1", "-1", "@SUM(1)", "\t=1", "\r=1", "\n=1", "\uff1d1+1"])
+def test_a_files_name_is_never_a_formula(name: str) -> None:
+    _, [cell] = csv.reader(io.StringIO(as_csv(("File",), [(name,)]).decode("utf-8-sig"), newline=""))
+    assert cell == "'" + name
+
+
 @pytest.mark.slow
 def test_the_whole_log_is_downloaded_as_a_spreadsheet(env) -> None:
     client, headers, *_ = env
@@ -117,11 +128,32 @@ def test_the_whole_log_is_downloaded_as_a_spreadsheet(env) -> None:
     assert client.get("/v1/libraries/lib_nope/scan-errors", headers=headers).status_code == 404
 
 
+@pytest.mark.slow
+def test_only_who_sees_the_library_gets_its_log(env) -> None:
+    client, headers, *_ = env
+    made = [client.post("/v1/libraries", json={"name": n, "root_path": f"/tmp/{n}"}, headers=headers).json()["library_id"]
+            for n in ("errors-seen", "errors-hidden")]
+    seen, hidden = made
+    ErrorLogs().save(_tenant(headers), ScanState(failed={i: Failures(dict(FILES)) for i in made}), made)
+    who = SimpleNamespace(client=client, admin={"Authorization": headers["Authorization"]}, db=create_engine(env[-1]))
+    person = _person(who, "errors@example.com", "viewer")
+    _set(who, hidden, person, "none")
+    theirs = _key(who, person, "viewer")
+    assert len(_rows(client.get(f"/v1/libraries/{seen}/scan-errors", headers=theirs))) == 1 + len(FILES)
+    r = client.get(f"/v1/libraries/{hidden}/scan-errors", headers=theirs)
+    assert r.status_code == 404 and "broken.jpg" not in r.text
+    # A public library's visitors see its photos, not its errors.
+    with _db(env) as s, get_control_session() as control:
+        s.execute(text("UPDATE libraries SET is_public = true WHERE library_id = :i"), {"i": seen})
+        s.commit()
+        PublicLibraryRepository(control).upsert(seen, _tenant(headers))
+    assert client.get(f"/v1/libraries/{seen}").status_code == 200
+    assert client.get(f"/v1/libraries/{seen}/scan-errors").status_code == 401
+
+
 def _rows(r) -> list[list[str]]:
     return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
 
 
 def _tenant(headers: dict) -> str:
-    from types import SimpleNamespace
-
     return _tenant_of(SimpleNamespace(admin={"Authorization": headers["Authorization"]}))

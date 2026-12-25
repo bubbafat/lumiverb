@@ -9,6 +9,8 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from urllib.parse import quote
 
+# What a spreadsheet takes for a formula's start, the wide forms some take too, and what can hide one.
+_FORMULA = tuple("=+-@\t\r\n\uff1d\uff0b\uff0d\uff20")
 _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 
 
@@ -38,6 +40,6 @@ def as_csv(header: Sequence[str], rows: Iterable[Sequence[object]]) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(header)
-    writer.writerows([f"'{cell}" if str(cell)[:1] in ("=", "+", "-", "@", "\t", "\r") else cell for cell in row]
+    writer.writerows([f"'{cell}" if str(cell).lstrip(" ").startswith(_FORMULA) else cell for cell in row]
                      for row in rows)
     return b"\xef\xbb\xbf" + out.getvalue().encode("utf-8", errors="replace")
