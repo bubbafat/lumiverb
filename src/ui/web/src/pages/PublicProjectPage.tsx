@@ -1,8 +1,7 @@
-import { useMemo, useState, useCallback, useLayoutEffect } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { AssetCell } from "../components/AssetCell";
+import { ClipGrid } from "../components/ClipGrid";
 import { Lightbox } from "../components/Lightbox";
 import { ApiError } from "../api/client";
 import type { AssetPageItem } from "../api/types";
@@ -11,20 +10,14 @@ import { growingPages, type PageAsked } from "../lib/growingPages";
 import { cameFromQuery } from "../lib/cameFrom";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { isGone } from "../lib/loadFailure";
-import { useLoadMore } from "../lib/useLoadMore";
-import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
-import type { VirtualRowKind } from "../lib/virtualRows";
+import { DEFAULT_ZOOM } from "../lib/gridLayout";
+import { loadNextPage } from "../lib/useLoadMore";
 import { usePageTitle } from "../lib/pageTitle";
 import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 const PAGE_SIZE = 200;
-const ROW_GAP = 4;
-const FIXED_GRID_BREAKPOINT = 700;
-const TARGET_ROW_HEIGHT = 220;
-const FIXED_CELL_WIDTH = 150;
-const CELL_ASPECT_RATIO = 1.0;
 
 interface PublicProjectDetail {
   project_id: string;
@@ -72,11 +65,9 @@ async function fetchPublicAssets(
 
 export default function PublicProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
-  // State, not refs: both mount only after the project loads, and
-  // measuring and scroll handling have to start then.
-  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  // State, not refs: both mount only after the project loads.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
 
   const { data: project, isLoading: isProjectLoading, error, refetch: refetchProject } = useQuery({
     queryKey: ["public-project", projectId],
@@ -140,40 +131,6 @@ export default function PublicProjectPage() {
   // The clips in the order the grid shows them, for the lightbox's next and back.
   const shownAssets = useMemo(() => groups.flatMap((group) => group.assets), [groups]);
 
-  useLayoutEffect(() => {
-    if (!gridEl) return;
-    const ro = new ResizeObserver((entries) => {
-      setContainerWidth(entries[0]?.contentRect.width ?? 0);
-    });
-    ro.observe(gridEl);
-    return () => ro.disconnect();
-  }, [gridEl]);
-
-  const virtualRows: VirtualRowKind[] = useMemo(() => {
-    if (containerWidth <= 0) return [];
-    if (containerWidth <= FIXED_GRID_BREAKPOINT) {
-      const columns = Math.max(2, Math.floor(containerWidth / FIXED_CELL_WIDTH));
-      const cellWidth = Math.floor((containerWidth - ROW_GAP * (columns - 1)) / columns);
-      const rowHeight = Math.round(cellWidth * CELL_ASPECT_RATIO);
-      return withoutEmptyHeaders(buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP));
-    }
-    return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, TARGET_ROW_HEIGHT, ROW_GAP));
-  }, [groups, containerWidth]);
-
-  // A new key function for every new set of rows: the virtualizer only re-reads row heights when its count or key
-  // function changes, so a new sort that keeps the row count would otherwise keep the old heights.
-  const rowKey = useCallback((index: number) => index, [virtualRows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rowVirtualizer = useVirtualizer({
-    count: virtualRows.length,
-    getScrollElement: () => scrollEl,
-    estimateSize: (i) => virtualRows[i]?.height ?? TARGET_ROW_HEIGHT,
-    getItemKey: rowKey,
-    overscan: 3,
-    gap: ROW_GAP,
-  });
-
-  const loadMore = useLoadMore(scrollEl, clipsQuery, rowVirtualizer.getTotalSize());
-
   // The open photo, in the address (lib/useOpenPhoto). The project first: its request is the visit that's counted.
   const notice = useNotice();
   const openPhoto = useOpenPhoto({
@@ -188,14 +145,11 @@ export default function PublicProjectPage() {
   });
   const { photos: lightboxAssets, step: stepInViewer } = openPhoto;
 
-  const handleLightboxNavigate = useCallback(
-    (index: number) => {
-      const asset = lightboxAssets[index];
-      if (asset) stepInViewer(asset);
-      if (index >= lightboxAssets.length - 20) loadMore();
-    },
-    [lightboxAssets, stepInViewer, loadMore],
-  );
+  const handleLightboxNavigate = (index: number) => {
+    const asset = lightboxAssets[index];
+    if (asset) stepInViewer(asset);
+    if (index >= lightboxAssets.length - 20) loadNextPage(clipsQuery);
+  };
 
   usePageTitle(project?.name);
 
@@ -252,8 +206,8 @@ export default function PublicProjectPage() {
       </div>
 
       {/* Grid */}
-      <div ref={setScrollEl} className="flex-1 overflow-y-auto">
-        <div ref={setGridEl} tabIndex={-1} className="px-2 py-2 outline-hidden">
+      <div ref={setScroller} className="flex-1 overflow-y-auto">
+        <div className="px-2 py-2">
           {isAssetsLoading ? (
             <div className="flex h-32 items-center justify-center text-gray-500">
               Loading...
@@ -275,78 +229,17 @@ export default function PublicProjectPage() {
               This project is empty.
             </div>
           ) : (
-            <div
-              style={{
-                height: rowVirtualizer.getTotalSize(),
-                width: "100%",
-                position: "relative",
-              }}
-            >
-              {rowVirtualizer.getVirtualItems().map((virtualItem) => {
-                const vr = virtualRows[virtualItem.index];
-                if (!vr) return null;
-
-                const commonStyle: React.CSSProperties = {
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  height: `${virtualItem.size}px`,
-                  transform: `translateY(${virtualItem.start}px)`,
-                };
-
-                if (vr.type === "header") {
-                  return (
-                    <div key={virtualItem.key} style={commonStyle} className="flex items-end">
-                      <div className="px-1 py-2 text-sm font-semibold text-gray-400">
-                        {vr.label}
-                      </div>
-                    </div>
-                  );
-                }
-
-                if (vr.type !== "images") return null; // a search page's More, never here
-
-                const group = groups[vr.groupIndex];
-                if (!group) return null;
-                const { justifiedRow } = vr;
-                let x = 0;
-
-                return (
-                  <div key={virtualItem.key} style={commonStyle}>
-                    <div
-                      className="relative"
-                      style={{ height: `${justifiedRow.height}px`, marginTop: `${ROW_GAP}px` }}
-                    >
-                      {justifiedRow.items.map((itemIndex, idx) => {
-                        const asset = group.assets[itemIndex];
-                        if (!asset) return null;
-                        const width = justifiedRow.widths[idx];
-                        const left = x;
-                        x += width + ROW_GAP;
-                        const aspectRatio = justifiedRow.widths[idx] / justifiedRow.height;
-
-                        return (
-                          <div
-                            key={asset.asset_id}
-                            className="absolute"
-                            style={{ left, top: 0, width, height: "100%" }}
-                          >
-                            <AssetCell
-                              asset={asset}
-                              onClick={() => openPhoto.open(asset)}
-                              aspectRatio={aspectRatio}
-                              isPublic
-                              publicProjectId={projectId}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <ClipGrid
+              days={groups}
+              zoom={DEFAULT_ZOOM}
+              scroller={scroller}
+              gridEl={gridEl}
+              onGridEl={setGridEl}
+              asked={JSON.stringify([projectId, clipsSort])}
+              list={clipsQuery}
+              tile={() => ({ isPublic: true, publicProjectId: projectId })}
+              onOpen={openPhoto.open}
+            />
           )}
         </div>
       </div>

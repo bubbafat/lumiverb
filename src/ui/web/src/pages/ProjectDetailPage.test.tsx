@@ -102,9 +102,11 @@ function withProject(overrides: Record<string, unknown>) {
   api.getProject.mockImplementation(async () => ({ ...baseProject, ...overrides }));
 }
 
+/** What scrolls the page, in the last renderPage. */
+let scroller: HTMLElement;
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const scroller = document.createElement("div");
+  scroller = document.createElement("div");
   return render(
     <QueryClientProvider client={client}>
       <ScrollContainerContext.Provider value={scroller}>
@@ -351,7 +353,34 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     const april = await screen.findByText("Thursday, April 9, 2026");
     const may = screen.getByText("Friday, May 1, 2026");
     expect(before(april, may)).toBe(true);
-    expect(topRow(container)?.textContent).toBe("Thursday, April 9, 2026");
+    expect(topRow(container)?.textContent).toBe("Thursday, April 9, 20261"); // the day, and how many
+  });
+
+  it("picks a whole day from its header, with the clips of that day a later page brings", async () => {
+    const clip = (id: string, taken: string) => ({
+      asset_id: id, rel_path: `${id}.jpg`, file_size: 1, media_type: "image", width: 1600, height: 1200, taken_at: taken,
+      status: "described", duration_sec: null, camera_make: null, camera_model: null });
+    api.listProjectAssets.mockImplementation(async (_id: string, after?: string) => (after
+      ? { items: [clip("c", "2026-05-01T11:00:00Z"), clip("d", "2026-05-02T10:00:00Z")], next_cursor: null, sort_order: "taken_at" }
+      : { items: [clip("a", "2026-04-09T10:00:00Z"), clip("b", "2026-05-01T10:00:00Z")], next_cursor: "c1", sort_order: "taken_at" }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Friday, May 1, 2026" }));
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    fireEvent.scroll(scroller); // near its end
+    await screen.findByText("Saturday, May 2, 2026");
+    expect(await screen.findByText("2 selected")).toBeTruthy();
+    // A day's header goes nowhere from here: it's this project's clips.
+    expect(screen.queryByTitle("Browse all photos from this date")).toBeNull();
+  });
+
+  it("keeps nothing picked when the page moves to another project", async () => {
+    clipsOnTwoDays("taken_at");
+    renderTwoProjects();
+    fireEvent.click(await screen.findByRole("button", { name: "Friday, May 1, 2026" }));
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    await screen.findByRole("heading", { name: "Second" });
+    expect(screen.queryByText("1 selected")).toBeNull();
   });
 
   it("groups the clips by the sort they came in, not a newer one of the project's they haven't come in yet", async () => {

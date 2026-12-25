@@ -275,5 +275,8 @@ describe("PublicProjectPage's grid follows its clips' sort", () => {
     const april = await screen.findByText("Thursday, April 9, 2026");
     const may = screen.getByText("Friday, May 1, 2026");
     expect(april.compareDocumentPosition(may) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Only looked at: a visitor picks nothing, and has nowhere else to go.
+    expect(april.closest("button")).toBeNull();
+    expect(screen.queryByTitle("Browse all photos from this date")).toBeNull();
   });
 });

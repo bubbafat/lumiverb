@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getFilteredFacets, getTenantSettings, queryAssets, searchRefusal } from "../api/client";
@@ -112,12 +112,6 @@ export function BrowseView({ address, library, visitor = false, zoom, empty }: B
 
   const selection = useSelection(idsInOrder);
   const clipActions = useClipActions(selection.clear);
-  // A day picked whole: its clips that come with a later page are picked too.
-  const known = useRef(0);
-  useEffect(() => {
-    if (inOrder.length > known.current) selection.autoSelectForDates(inOrder.slice(known.current));
-    known.current = inOrder.length;
-  }, [inOrder, selection]);
   // Nothing stays picked on another page or search (opening a photo is neither).
   const { pathname } = useLocation();
   const searched = withoutPhoto(params);
@@ -219,6 +213,7 @@ export function BrowseView({ address, library, visitor = false, zoom, empty }: B
         })}
         onOpen={openClip}
         onDay={(day) => setFilter("date", composeDate(day, day))}
+        wordlessHeader
         selection={signedIn ? selection : undefined}
       />
     );

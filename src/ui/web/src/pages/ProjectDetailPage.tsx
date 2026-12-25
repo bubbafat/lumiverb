@@ -1,7 +1,6 @@
-import { useMemo, useRef, useEffect, useState, useCallback, useLayoutEffect } from "react";
+import { useMemo, useRef, useEffect, useState, useLayoutEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useMutation, useMutationState, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   getProject,
   listProjectAssets,
@@ -12,7 +11,7 @@ import {
   getProjectVisits,
   ApiError,
 } from "../api/client";
-import { AssetCell } from "../components/AssetCell";
+import { ClipGrid } from "../components/ClipGrid";
 import { ProjectPicker } from "../components/ProjectPicker";
 import { ExportButton } from "../components/ExportButton";
 import { VisitsPanel } from "../components/VisitsPanel";
@@ -26,11 +25,10 @@ import { growingPages } from "../lib/growingPages";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
 import { isGone } from "../lib/loadFailure";
-import { buildVirtualRows, buildFixedGridRows, withoutEmptyHeaders } from "../lib/virtualRows";
-import { useLoadMore } from "../lib/useLoadMore";
+import { DEFAULT_ZOOM } from "../lib/gridLayout";
+import { loadNextPage } from "../lib/useLoadMore";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useRole } from "../lib/useCanEdit";
-import type { VirtualRowKind } from "../lib/virtualRows";
 import { usePageTitle } from "../lib/pageTitle";
 import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
@@ -52,24 +50,12 @@ function actionFailure(what: string, err: unknown): string {
 }
 
 const PAGE_SIZE = 200;
-const ROW_GAP = 4;
-const FIXED_GRID_BREAKPOINT = 700;
-
-const ZOOM_LEVELS = [
-  { justifiedHeight: 120, fixedCellWidth: 100 },
-  { justifiedHeight: 170, fixedCellWidth: 130 },
-  { justifiedHeight: 220, fixedCellWidth: 150 },
-  { justifiedHeight: 300, fixedCellWidth: 200 },
-  { justifiedHeight: 420, fixedCellWidth: 280 },
-] as const;
-
-const CELL_ASPECT_RATIO = 1.0;
 
 export default function ProjectDetailPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const parentEl = useScrollContainer();
+  const scroller = useScrollContainer();
 
   // Project metadata
   const { data: project, isLoading: isProjectLoading, error: projectError, refetch: refetchProject } = useQuery({
@@ -106,10 +92,7 @@ export default function ProjectDetailPage() {
 
 
   // Grid state
-  const [zoomLevel, setZoomLevel] = useLocalStorage("lv_grid_zoom", 2);
-  const [containerWidth, setContainerWidth] = useState(0);
-  // State, not a ref: the grid mounts only after the project loads, and
-  // measuring has to start then.
+  const [zoomLevel, setZoomLevel] = useLocalStorage("lv_grid_zoom", DEFAULT_ZOOM);
   const [gridEl, setGridEl] = useState<HTMLDivElement | null>(null);
   // A similar video opened at the scene it was found by (seconds); only while that clip is shown.
   const [similarStart, setSimilarStart] = useState<{ assetId: string; startAt: number } | null>(null);
@@ -160,46 +143,10 @@ export default function ProjectDetailPage() {
     [shownAssets],
   );
   const selection = useSelection(orderedAssetIds);
+  // Nothing stays picked on another project.
+  const clearSelection = selection.clear;
+  useEffect(() => clearSelection(), [projectId, clearSelection]);
   const [pickerAssetIds, setPickerAssetIds] = useState<string[] | null>(null);
-
-  // Measure container width
-  useLayoutEffect(() => {
-    if (!gridEl) return;
-    const ro = new ResizeObserver((entries) => {
-      setContainerWidth(entries[0]?.contentRect.width ?? 0);
-    });
-    ro.observe(gridEl);
-    return () => ro.disconnect();
-  }, [gridEl]);
-
-  const zoom = ZOOM_LEVELS[zoomLevel] ?? ZOOM_LEVELS[2];
-
-  const virtualRows: VirtualRowKind[] = useMemo(() => {
-    if (containerWidth <= 0) return [];
-    if (containerWidth <= FIXED_GRID_BREAKPOINT) {
-      const columns = Math.max(2, Math.floor(containerWidth / zoom.fixedCellWidth));
-      const cellWidth = Math.floor(
-        (containerWidth - ROW_GAP * (columns - 1)) / columns,
-      );
-      const rowHeight = Math.round(cellWidth * CELL_ASPECT_RATIO);
-      return withoutEmptyHeaders(buildFixedGridRows(groups, containerWidth, columns, rowHeight, ROW_GAP));
-    }
-    return withoutEmptyHeaders(buildVirtualRows(groups, containerWidth, zoom.justifiedHeight, ROW_GAP));
-  }, [groups, containerWidth, zoom]);
-
-  // A new key function for every new set of rows: the virtualizer only re-reads row heights when its count or key
-  // function changes, so a new sort that keeps the row count would otherwise keep the old heights.
-  const rowKey = useCallback((index: number) => index, [virtualRows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rowVirtualizer = useVirtualizer({
-    count: virtualRows.length,
-    getScrollElement: () => parentEl,
-    estimateSize: (i) => virtualRows[i]?.height ?? zoom.justifiedHeight,
-    getItemKey: rowKey,
-    overscan: 3,
-    gap: ROW_GAP,
-  });
-
-  const loadMore = useLoadMore(parentEl, clipsQuery, rowVirtualizer.getTotalSize());
 
   // The open photo, in the address (lib/useOpenPhoto).
   const notice = useNotice();
@@ -212,14 +159,11 @@ export default function ProjectDetailPage() {
   });
   const { photos: lightboxAssets, step: stepInViewer } = openPhoto;
 
-  const handleLightboxNavigate = useCallback(
-    (index: number) => {
-      const asset = lightboxAssets[index];
-      if (asset) stepInViewer(asset);
-      if (index >= lightboxAssets.length - 20) loadMore();
-    },
-    [lightboxAssets, stepInViewer, loadMore],
-  );
+  const handleLightboxNavigate = (index: number) => {
+    const asset = lightboxAssets[index];
+    if (asset) stepInViewer(asset);
+    if (index >= lightboxAssets.length - 20) loadNextPage(clipsQuery);
+  };
 
   // The project (this page's, unless another is named), its clips and the list, as they are now: after a change, or
   // one that may have happened.
@@ -504,7 +448,7 @@ export default function ProjectDetailPage() {
       )}
 
       {/* Grid */}
-      <div ref={setGridEl} tabIndex={-1} className="flex-1 min-h-0 px-2 py-2 outline-hidden">
+      <div className="flex-1 min-h-0 px-2 py-2">
         {isAssetsLoading ? (
           <div className="flex h-32 items-center justify-center text-gray-500">
             Loading assets...
@@ -518,94 +462,17 @@ export default function ProjectDetailPage() {
             This project is empty.
           </div>
         ) : (
-          <div
-            style={{
-              height: rowVirtualizer.getTotalSize(),
-              width: "100%",
-              position: "relative",
-            }}
-          >
-            {rowVirtualizer.getVirtualItems().map((virtualItem) => {
-              const vr = virtualRows[virtualItem.index];
-              if (!vr) return null;
-
-              const commonStyle: React.CSSProperties = {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: `${virtualItem.size}px`,
-                transform: `translateY(${virtualItem.start}px)`,
-              };
-
-              if (vr.type === "header") {
-                return (
-                  <div
-                    key={virtualItem.key}
-                    style={commonStyle}
-                    className="flex items-end"
-                  >
-                    <div className="px-1 py-2 text-sm font-semibold text-gray-400">
-                      {vr.label}
-                    </div>
-                  </div>
-                );
-              }
-
-              if (vr.type !== "images") return null; // a search page's More, never here
-
-              const group = groups[vr.groupIndex];
-              if (!group) return null;
-              const { justifiedRow } = vr;
-
-              let x = 0;
-
-              return (
-                <div key={virtualItem.key} style={commonStyle}>
-                  <div
-                    className="relative"
-                    style={{
-                      height: `${justifiedRow.height}px`,
-                      marginTop: `${ROW_GAP}px`,
-                    }}
-                  >
-                    {justifiedRow.items.map((itemIndex, idx) => {
-                      const asset = group.assets[itemIndex];
-                      if (!asset) return null;
-                      const width = justifiedRow.widths[idx];
-                      const left = x;
-                      x += width + ROW_GAP;
-
-                      const aspectRatio =
-                        justifiedRow.widths[idx] / justifiedRow.height;
-
-                      return (
-                        <div
-                          key={asset.asset_id}
-                          className="absolute"
-                          style={{
-                            left,
-                            top: 0,
-                            width,
-                            height: "100%",
-                          }}
-                        >
-                          <AssetCell
-                            asset={asset}
-                            onClick={() => openPhoto.open(asset)}
-                            aspectRatio={aspectRatio}
-                            selected={selection.has(asset.asset_id)}
-                            selectionActive={selection.isActive}
-                            onSelect={(e) => selection.toggle(asset.asset_id, { shiftKey: e.shiftKey })}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <ClipGrid
+            days={groups}
+            zoom={zoomLevel}
+            scroller={scroller}
+            gridEl={gridEl}
+            onGridEl={setGridEl}
+            asked={JSON.stringify([projectId, clipsSort])}
+            list={clipsQuery}
+            onOpen={openPhoto.open}
+            selection={selection}
+          />
         )}
       </div>
 

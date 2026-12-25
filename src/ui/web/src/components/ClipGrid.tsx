@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { AssetPageItem } from "../api/types";
 import { searchRows } from "../lib/bestMatches";
@@ -8,21 +8,23 @@ import type { BestMatches } from "../lib/useBestMatches";
 import { useLoadMore, type NextPage } from "../lib/useLoadMore";
 import { useScrollAnchor } from "../lib/useScrollAnchor";
 import type { UseSelectionReturn } from "../lib/useSelection";
-import type { VirtualRowKind } from "../lib/virtualRows";
+import { withoutEmptyHeaders, type VirtualRowKind } from "../lib/virtualRows";
 import { AssetCell } from "./AssetCell";
 import { NewClipsPill } from "./NewClipsPill";
 
 /** What the page says of a tile; the grid does the rest (its place, its size, picking it). */
 type Tile = Pick<
   ComponentProps<typeof AssetCell>,
-  "isPublic" | "publicLibraryId" | "rating" | "onFavoriteToggle" | "libraryName"
+  "isPublic" | "publicLibraryId" | "publicProjectId" | "rating" | "onFavoriteToggle" | "libraryName"
 >;
+
+const NO_BEST: BestMatches = { items: [], total: 0, open: false, loading: false, showMore: () => {} };
 
 interface ClipGridProps {
   /** The clips, under a header for each day. */
   days: DateGroup[];
-  /** A search's best matches, shown first. */
-  best: BestMatches;
+  /** A search's best matches, shown first. None: a page that isn't searched. */
+  best?: BestMatches;
   zoom: number;
   /** What scrolls the page. */
   scroller: HTMLElement | null;
@@ -34,21 +36,24 @@ interface ClipGridProps {
   asked: string;
   /** The list, whose next page it loads as the end comes near. */
   list: NextPage;
-  tile: (clip: AssetPageItem) => Tile;
+  tile?: (clip: AssetPageItem) => Tile;
   /** From the best matches, or from the days. */
   onOpen: (clip: AssetPageItem, fromBest: boolean) => void;
-  /** To one day alone. */
-  onDay: (day: string) => void;
+  /** To one day alone. None: a day's header is only its words. */
+  onDay?: (day: string) => void;
+  /** Whether clips in no days (a sort by name, say) have a header all the same, wordless: how many, and picking them
+   * all. */
+  wordlessHeader?: boolean;
   /** Picking clips, one by one or a day at a time. None: they're only looked at. */
   selection?: UseSelectionReturn;
 }
 
 /**
- * A browse page's clips: rows of tiles under a header for each day, a search's best matches first. Only the rows on
- * screen are drawn.
+ * A page's clips (all photos, a library, a project): rows of tiles under a header for each day, a search's best
+ * matches first. Only the rows on screen are drawn.
  */
 export function ClipGrid({
-  days, best, zoom, scroller, gridEl, onGridEl, asked, list, tile, onOpen, onDay, selection,
+  days, best = NO_BEST, zoom, scroller, gridEl, onGridEl, asked, list, tile, onOpen, onDay, wordlessHeader = false, selection,
 }: ClipGridProps) {
   // Measured before it's painted, so the rows are there from the first frame.
   const [width, setWidth] = useState(0);
@@ -61,12 +66,11 @@ export function ClipGrid({
   }, [gridEl]);
 
   const { items: bestItems, total: bestTotal, open: bestOpen } = best;
-  const { groups, rows } = useMemo(
-    () => (width > 0
-      ? searchRows(bestItems, bestTotal, bestOpen, days, width, gridLayout(width, zoom), ROW_GAP)
-      : { groups: days, rows: [] as VirtualRowKind[] }),
-    [days, bestItems, bestTotal, bestOpen, width, zoom],
-  );
+  const { groups, rows } = useMemo(() => {
+    if (width <= 0) return { groups: days, rows: [] as VirtualRowKind[] };
+    const all = searchRows(bestItems, bestTotal, bestOpen, days, width, gridLayout(width, zoom), ROW_GAP);
+    return wordlessHeader ? all : { ...all, rows: withoutEmptyHeaders(all.rows) };
+  }, [days, bestItems, bestTotal, bestOpen, width, zoom, wordlessHeader]);
 
   // A new key function for every new set of rows: the virtualizer only
   // re-reads row heights when its count or key function changes, so a
@@ -86,6 +90,14 @@ export function ClipGrid({
   // and a pill counts the clips it added above.
   const { newAbove, showNewAbove } = useScrollAnchor(scroller, gridEl, rows, groups, asked);
   useLoadMore(scroller, list, height);
+
+  // A day picked whole: its clips that come with a later page are picked too.
+  const known = useRef(0);
+  useEffect(() => {
+    const clips = days.flatMap((day) => day.assets);
+    if (clips.length > known.current) selection?.autoSelectForDates(clips.slice(known.current));
+    known.current = clips.length;
+  }, [days, selection]);
 
   return (
     <div ref={onGridEl} tabIndex={-1} className="outline-hidden" style={{ width: "100%" }}>
@@ -145,7 +157,7 @@ export function ClipGrid({
                   return (
                     <div key={clip.asset_id} className="absolute" style={{ left, top: 0, width: widths[i], height: "100%" }}>
                       <AssetCell
-                        {...tile(clip)}
+                        {...tile?.(clip)}
                         asset={clip}
                         aspectRatio={widths[i] / tileHeight}
                         onClick={() => (more ? best.showMore() : onOpen(clip, fromBest))}
@@ -211,7 +223,7 @@ function GridHeader({ label, day, count, clipIds, onDay, selection }: GridHeader
         <span className="px-1 py-2 text-sm font-semibold text-gray-400">{label}</span>
       )}
       <span className="rounded-full bg-gray-700 px-2 py-0.5 text-xs text-gray-400">{count}</span>
-      {day && (
+      {day && onDay && (
         <button
           type="button"
           title="Browse all photos from this date"
