@@ -7,6 +7,7 @@ import logging
 import subprocess
 from pathlib import Path
 
+from src.processing import machine
 from src.processing.video import ffmpeg_run
 from src.producers.names import TRANSCRIPT
 from src.producers.runner import Failed, Work
@@ -52,7 +53,8 @@ def transcribe(source_path: Path, transcriber, vad_min_silence_ms: int = 500, *,
 
     # Every audio track mixed: a lav may be on any track.
     wav, speech = work_dir / "audio.wav", work_dir / "speech.wav"
-    result = ffmpeg_run.run(speech_wav_command(source_path, wav, tracks))
+    result = ffmpeg_run.run(speech_wav_command(source_path, wav, tracks),
+                            stall_after=machine.current().file_stuck_min * 60)
     if result.returncode != 0:
         stderr = result.stderr
         if "does not contain any stream" in stderr or "Output file #0 does not contain" in stderr:

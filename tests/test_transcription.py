@@ -255,8 +255,8 @@ def test_audio_that_couldnt_be_read_is_tried_again_not_saved_as_silence(tmp_path
     source.write_bytes(b"x")
     monkeypatch.setattr("src.processing.video.audio.audio_tracks", lambda p: [AudioTrack(0, 2, "aac")])
     killed = ffmpeg_run.Finished(-15, "Exiting normally, received signal 15.")
-    monkeypatch.setattr(ffmpeg_run, "run", lambda cmd: killed)
+    monkeypatch.setattr(ffmpeg_run, "run", lambda cmd, **_: killed)
     assert transcribe(source, MagicMock(), work_dir=tmp_path) is None
     no_audio = ffmpeg_run.Finished(1, "Output file #0 does not contain any stream")
-    monkeypatch.setattr(ffmpeg_run, "run", lambda cmd: no_audio)
+    monkeypatch.setattr(ffmpeg_run, "run", lambda cmd, **_: no_audio)
     assert transcribe(source, MagicMock(), work_dir=tmp_path) == ("", "")
