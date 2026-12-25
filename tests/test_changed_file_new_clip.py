@@ -58,6 +58,29 @@ def test_the_old_content_back_at_its_path_brings_its_clip_back(env):
     assert _row(env, second)[1] == "missing"
 
 
+def _opened(env, asset_id: str) -> tuple[int, str | None]:
+    """What a link to the clip gets: the status, and the clip it goes on to."""
+    client, headers, *_ = env
+    r = client.get(f"/v1/assets/{asset_id}", headers=headers)
+    error = r.json().get("error", {}) if r.status_code != 200 else {}
+    return r.status_code, error.get("details", {}).get("asset_id") if error.get("code") == "replaced" else None
+
+
+def test_a_link_goes_on_to_whatever_is_at_the_path_now(env):
+    # "Links are to paths" (Robert, Dec 24): an edited file's link, and one to a file since replaced by another.
+    client, headers, *_ = env
+    first_sha = _sha()
+    first = _ingest(env, "ncf/link.jpg", media_type="image", sha=first_sha)
+    second = _ingest(env, "ncf/link.jpg", media_type="image", sha=_sha())
+    third = _ingest(env, "ncf/link.jpg", media_type="image", sha=_sha())
+    assert [_opened(env, a) for a in (first, second, third)] == [(404, third), (404, third), (200, None)]
+    assert _ingest(env, "ncf/link.jpg", media_type="image", sha=first_sha) == first  # the first file is back
+    assert [_opened(env, a) for a in (first, second, third)] == [(200, None), (404, first), (404, first)]
+    # Nothing in sight at the path: gone, with nowhere to go on to.
+    assert client.delete(f"/v1/assets/{first}", headers=headers).status_code == 204
+    assert [_opened(env, a) for a in (first, second, "ast_none")] == [(404, None)] * 3
+
+
 def test_a_different_file_where_a_missing_clip_was_is_a_new_clip(env):
     gone = _ingest(env, "ncf/gone.jpg", media_type="image", sha=_sha())
     _missing(env, gone)

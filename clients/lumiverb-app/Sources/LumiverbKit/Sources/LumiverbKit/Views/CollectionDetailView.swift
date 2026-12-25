@@ -90,8 +90,6 @@ public struct CollectionDetailView: View {
         #else
         browseState.displayedAssetIdsOverride = clips.map(\.assetId)
         #endif
-        browseState.publicProjectId = collectionsState.openCollection
-            .flatMap { $0.parsedVisibility == .public ? $0.projectId : nil }
         Task { await browseState.showInLightbox(asset.assetId) }
     }
 

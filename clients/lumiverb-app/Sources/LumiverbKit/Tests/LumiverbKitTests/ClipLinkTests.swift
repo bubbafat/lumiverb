@@ -36,16 +36,6 @@ final class ClipLinkTests: XCTestCase {
                        "http://studio.local:6464/libraries/lib_1/browse?asset=ast_1")
     }
 
-    func testFromAPublicProjectItOpensThere() throws {
-        let state = try opened("ast_1")
-        state.publicProjectId = "prj_1"
-        XCTAssertEqual(state.openClipLink?.absoluteString,
-                       "https://photos.example.com/public/projects/prj_1?asset=ast_1")
-        // The next clip opened may not be in that project.
-        state.closeLightbox()
-        XCTAssertNil(state.publicProjectId)
-    }
-
     func testThereIsNoneWhileTheNextClipLoads() throws {
         let state = try opened("ast_1")
         state.selectedAssetId = "ast_2"
