@@ -8,7 +8,6 @@ import { useFaceCrop } from "../api/useFaceCrop";
 import { Lightbox } from "../components/Lightbox";
 import { LoadFailed } from "../components/LoadFailed";
 import { clipCount } from "../components/ProjectUsageList";
-import { useCanEdit } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
 import { clipToOpen } from "../lib/clipToOpen";
@@ -68,9 +67,6 @@ function DismissedPersonCard({
     }, 250);
     return () => clearTimeout(timer);
   }, [assignSearch, mode]);
-
-  // Restoring (and merging) people needs an editor, as on the server.
-  const canEdit = useCanEdit();
 
   // Restore as new name (no existing person to merge into)
   const restoreMutation = useMutation({
@@ -189,7 +185,7 @@ function DismissedPersonCard({
             <p className="text-xs text-red-400">{(restoreMutation.error || mergeIntoMutation.error)?.message ?? "Failed"}</p>
           )}
         </div>
-      ) : canEdit ? (
+      ) : person.can_edit ? (
         <button
           type="button"
           onClick={() => setMode("naming")}

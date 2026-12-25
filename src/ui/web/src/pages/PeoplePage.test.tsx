@@ -14,8 +14,8 @@ function face(i: number) {
 // named, or is past the clusters sent, so the slider goes further than any shown.
 const clusters = {
   clusters: [
-    { cluster_id: "fc_a", size: 5, faces: [face(1), face(2)] },
-    { cluster_id: "fc_b", size: 3, faces: [face(3)] },
+    { cluster_id: "fc_a", size: 5, editable: 5, faces: [face(1), face(2)] },
+    { cluster_id: "fc_b", size: 3, editable: 3, faces: [face(3)] },
   ],
   truncated: false,
   max_cluster_size: 9,
@@ -144,12 +144,15 @@ describe("PeoplePage cluster order", () => {
 });
 
 describe("PeoplePage cluster actions", () => {
-  function as(role: string, found: object = clusters, ai?: object) {
+  /** What someone who edits the only library sees, or one who only views it (none of the faces are theirs to name). */
+  function as(role: string, found: Omit<typeof clusters, "clusters"> & { clusters: object[] } = clusters, ai?: object) {
+    const groups = role === "viewer" ? { ...found, clusters: found.clusters.map((c) => ({ ...c, editable: 0 })) } : found;
     fetchMock.mockImplementation(async (url: string) => {
       const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
       if (path === "/me") return new Response(JSON.stringify({ user_id: "u", email: "e", role }));
       if (path === "/people") return new Response(JSON.stringify({ items: [], next_cursor: null }));
-      if (path === "/faces/clusters") return new Response(JSON.stringify(found));
+      if (path === "/libraries") return new Response(JSON.stringify([{ library_id: "lib_1", name: "Footage", role }]));
+      if (path === "/faces/clusters") return new Response(JSON.stringify(groups));
       if (path === "/ai" && ai) return new Response(JSON.stringify(ai));
       return new Response("{}", { status: 404 });
     });
@@ -162,6 +165,14 @@ describe("PeoplePage cluster actions", () => {
     expect(screen.getAllByText("Dismiss").length).toBeGreaterThan(0);
   });
 
+  it("says how many of a group naming it takes, when the others are in libraries they only view", async () => {
+    as("editor", { ...clusters, clusters: [{ ...clusters.clusters[0], editable: 2 }, { ...clusters.clusters[1], editable: 0 }] });
+    renderPage();
+    expect((await screen.findByText("Name 2 of 5")).title).toBe("Name the 2 faces in libraries you edit as one person");
+    expect(screen.queryByText(/^Name all/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Dismiss/ }).map((b) => b.textContent)).toEqual(["Dismiss 2 of 5"]); // none of the other group is theirs
+  });
+
   it("hides them from a viewer: the server would refuse", async () => {
     as("viewer");
     renderPage();
@@ -169,6 +180,7 @@ describe("PeoplePage cluster actions", () => {
     await new Promise((r) => setTimeout(r, 50)); // the role has arrived by now
     expect(screen.queryByText("Name all 5")).toBeNull();
     expect(screen.queryByText("Dismiss")).toBeNull();
+    expect(screen.queryByText(/Click a face to tag it/)).toBeNull();
   });
 
   it("asks an editor to name people, and only tells a viewer what's there", async () => {

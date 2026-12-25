@@ -24,7 +24,12 @@ from sqlalchemy import text
 from sqlmodel import Session
 
 from src.server.api import library_access
-from src.server.api.dependencies import require_editor, require_reader, require_tenant_admin
+from src.server.api.dependencies import (
+    require_editor,
+    require_editor_of_a_library,
+    require_reader,
+    require_tenant_admin,
+)
 from src.server.api.main import app
 from src.server.api.middleware import _skip_tenant_middleware
 from src.server.config import get_settings
@@ -141,7 +146,7 @@ def _needs(route: APIRoute) -> set:
 
     def walk(dependant):
         for dep in dependant.dependencies:
-            if dep.call in (require_editor, require_tenant_admin, require_reader):
+            if dep.call in (require_editor, require_editor_of_a_library, require_tenant_admin, require_reader):
                 found.add(dep.call)
             walk(dep)
     walk(route.dependant)
@@ -353,6 +358,17 @@ def test_a_person_with_faces_in_a_library_they_dont_edit_is_an_account_admins_to
         session.commit()
     before = _named(env, [a1, a2, a3, b1, b2])
 
+    def can_edit(headers) -> dict:
+        """What the API says of each, one at a time and in the lists: the same."""
+        listed = {p["person_id"]: p["can_edit"] for path in ("/v1/people", "/v1/people/dismissed")
+                  for p in _ok(env.client.get(path, headers=headers))["items"]}
+        for person_id in (both, only_a, also_a, dismissed):
+            assert _ok(env.client.get(f"/v1/people/{person_id}", headers=headers))["can_edit"] is listed[person_id]
+        return {k: listed[k] for k in (both, only_a, also_a, dismissed)}
+
+    assert can_edit(people.key) == {both: False, only_a: True, also_a: True, dismissed: False}
+    assert set(can_edit(env.admin).values()) == {True}
+
     def name_of(person_id: str) -> str:
         return _ok(env.client.get(f"/v1/people/{person_id}", headers=env.admin))["display_name"]
 
@@ -370,7 +386,7 @@ def test_a_person_with_faces_in_a_library_they_dont_edit_is_an_account_admins_to
         error = r.json()["error"]
         assert error["code"] == "faces_in_other_libraries" and error["details"] == {"faces_elsewhere": 1}, error
         assert error["message"].startswith("1 of th") and "in libraries you don't edit" in error["message"]
-        assert error["message"].endswith(f"only an account admin can {doing}."), error["message"]
+        assert error["message"].endswith(f"Ask an account admin to {doing}."), error["message"]
     assert _named(env, [a1, a2, a3, b1, b2]) == before, "nothing changed"
     assert name_of(both) == "Seen in A and B", "nor how they're labelled in B"
 
@@ -386,6 +402,72 @@ def test_a_person_with_faces_in_a_library_they_dont_edit_is_an_account_admins_to
     _ok(env.client.post(f"/v1/people/{dismissed}/undismiss", json={"display_name": "Them"}, headers=env.admin))
     assert env.client.delete(f"/v1/people/{both}", headers=env.admin).status_code == 200
     assert _named(env, [a1, a2, a3, b1]) == set()
+
+
+def _group(env, *face_ids: str) -> str:
+    """These unnamed faces as the only group there is; its id."""
+    import json
+
+    from src.server.api.routers.people import cluster_id_of
+    from src.server.repository.system_metadata import SystemMetadataRepository
+
+    with Session(env.db) as session:
+        SystemMetadataRepository(session).set_value("face_clusters_cache", json.dumps({"clusters": [
+            {"size": len(face_ids), "face_ids": list(face_ids), "faces": [{"face_id": f} for f in face_ids]}]}))
+        session.commit()
+    return cluster_id_of(list(face_ids))
+
+
+@pytest.mark.slow
+def test_people_are_changed_by_who_edits_a_library_whatever_their_role_in_the_account(env):
+    """People span libraries, so a request about them names none: it takes someone who edits a library, not an
+    account's editor (require_editor_of_a_library); what they may then change goes by where the faces are."""
+    from src.server.repository.people import PersonRepository
+
+    a, b = _library(env), _library(env)
+    clip_a, clip_b = (_scan(env, lib, [File("p.jpg", f"photo of {lib}")], headers=env.admin).uploaded["p.jpg"]
+                      for lib in (a, b))
+    gran = _person(env, "one-library@example.com", "viewer")
+    _set(env, a, gran, "editor")
+    theirs = _key(env, gran, "editor")
+    looks = _person(env, "looks-everywhere@example.com", "editor")
+    with Session(env.db) as session:
+        for library_id in session.execute(text("SELECT library_id FROM libraries")).scalars().all():
+            LibraryRoleRepository(session).set(library_id, looks, "viewer", by=None, now=NOW)
+        session.commit()
+    only_looks = [("an account editor who edits no library", _key(env, looks, "editor")),
+                  ("a key of theirs that only reads", _key(env, gran, "viewer"))]
+    with get_control_session() as session:
+        admin = next(u for u in UserRepository(session).list_by_tenant(_tenant_of(env)) if u.role == "admin")
+    only_looks.append(("an admin's key that only reads", _key(env, admin.user_id, "viewer")))
+
+    a1, a2, b1 = _new_face(env, clip_a), _new_face(env, clip_a), _new_face(env, clip_b)
+    with Session(env.db) as session:
+        ada = PersonRepository(session).create("Ada", face_ids=[_new_face(env, clip_a)]).person_id
+        session.commit()
+    group = _group(env, a1, a2, b1)
+
+    def shown(headers) -> tuple:
+        [cluster] = _ok(env.client.get("/v1/faces/clusters", headers=headers))["clusters"]
+        return cluster["size"], cluster["editable"], _ok(env.client.get(f"/v1/people/{ada}", headers=headers))["can_edit"]
+
+    spanning = [(method, path) for method, path, route in _routes() if require_editor_of_a_library in _needs(route)]
+    assert len(spanning) == 8
+    for who, headers in only_looks:
+        assert shown(headers) == (3, 0, False), who
+        for method, path in spanning:
+            r = env.client.request(method, _url(path, {"person_id": ada, "cluster_id": group}), headers=headers)
+            assert r.status_code == 403, (who, method, path, r.text)
+    assert shown(env.admin) == (3, 3, True)
+
+    # Their own library's faces, by someone who only views the rest.
+    assert shown(theirs) == (3, 2, True)
+    named = _ok(env.client.post(f"/v1/faces/clusters/{group}/name", json={"person_id": ada}, headers=theirs), 201)
+    assert {f for f, _ in _named(env, [a1, a2, b1])} == {a1, a2}, "B's face is left as it was"
+    _ok(env.client.patch(f"/v1/people/{ada}", json={"display_name": "Gran"}, headers=theirs))
+    assert named["change_id"] in {c["change_id"] for c in _ok(env.client.get("/v1/people/changes", headers=theirs))["items"]}
+    assert _ok(env.client.post(f"/v1/people/changes/{named['change_id']}/undo", headers=theirs))["returned"] == 2
+    assert _named(env, [a1, a2, b1]) == set()
 
 
 @pytest.mark.slow

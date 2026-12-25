@@ -12,7 +12,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from src.server.api.dependencies import get_current_user_id, get_tenant_session, require_editor
+from src.server.api.dependencies import (
+    get_current_user_id,
+    get_tenant_session,
+    require_editor,
+    require_editor_of_a_library,
+)
 from src.server.api.errors import ApiError, ConflictError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS
@@ -32,6 +37,8 @@ class PersonItem(BaseModel):
     representative_face_id: str | None = None
     representative_asset_id: str | None = None
     confirmation_count: int = 0
+    # Whether the caller may rename, merge or delete them, or restore a dismissed one (_edits_every_face).
+    can_edit: bool
 
 
 class PersonListResponse(BaseModel):
@@ -116,6 +123,8 @@ class ClusterItem(BaseModel):
     # cluster answers 409 cluster_changed.
     cluster_id: str
     size: int
+    # How many of them are in libraries the caller edits: those naming or dismissing the cluster takes.
+    editable: int
     faces: list[dict]
     # Its latest photo: taken, else the file's time (None: no photo says).
     newest: datetime | None = None
@@ -161,12 +170,12 @@ def _edits_every_face(request: Request, session: Session, repo, person_ids: list
     libraries = edited(request, session)
     if libraries is None:
         return
-    outside = repo.faces_outside(person_ids, libraries)
+    outside = sum(repo.faces_outside(person_ids, libraries).values())
     if outside:
         whose = "this person's" if len(person_ids) == 1 else "these people's"
         raise ApiError(403, "faces_in_other_libraries",
-                       f"{outside} of {whose} faces {'is' if outside == 1 else 'are'} in libraries you don't edit, "
-                       f"so only an account admin can {doing}.", {"faces_elsewhere": outside})
+                       f"{outside} of {whose} faces {'is' if outside == 1 else 'are'} in libraries you don't edit. "
+                       f"Ask an account admin to {doing}.", {"faces_elsewhere": outside})
 
 
 # ---------- Endpoints ----------
@@ -184,7 +193,6 @@ def list_people(
     repo = _people(request, session)
     rows = repo.list_with_face_counts(after=after, limit=limit, q=q)
 
-    items = []
     for person, face_count in rows:
         # Backfill representative face if missing. This heals people
         # whose previous representative was orphaned by face
@@ -196,7 +204,7 @@ def list_people(
         # of blank tiles. Mirrors list_dismissed_people.
         if face_count > 0:
             repo.ensure_representative(person)
-        items.append(_person_item(repo, person, face_count))
+    items = _person_items(request, session, repo, rows)
 
     next_cursor: str | None = None
     if items and len(items) == limit:
@@ -231,7 +239,7 @@ def create_person(
             raise ConflictError("faces_assigned", "Faces already assigned", {"conflicts": conflicts})
 
     person = repo.create(body.display_name.strip(), face_ids=body.face_ids)
-    return _person_item(repo, person, repo.get_face_count(person.person_id))
+    return _person_item(request, session, repo, person)
 
 
 @router.get("/dismissed", response_model=PersonListResponse)
@@ -245,12 +253,11 @@ def list_dismissed_people(
     repo = _people(request, session)
     rows = repo.list_dismissed(after=after, limit=limit)
 
-    items = []
     for person, face_count in rows:
         # Backfill representative face if missing (for dismissed people created before the fix)
         if face_count > 0:
             repo.ensure_representative(person)
-        items.append(_person_item(repo, person, face_count))
+    items = _person_items(request, session, repo, rows)
 
     next_cursor: str | None = None
     if items and len(items) == limit:
@@ -270,16 +277,25 @@ class NearestPersonItem(BaseModel):
     distance: float
 
 
-def _person_item(repo, person, face_count: int) -> PersonItem:
-    """A person as the API shows them, with their representative face's clip (their thumbnail)."""
-    return PersonItem(
+def _person_items(request: Request, session: Session, repo, rows: list) -> list[PersonItem]:
+    """People (each with how many faces they have) as the API shows them, with
+    their representative face's clip (their thumbnail) and whether the caller
+    may change them."""
+    libraries = edited(request, session)
+    outside = repo.faces_outside([person.person_id for person, _ in rows], libraries) if libraries else {}
+    return [PersonItem(
         person_id=person.person_id,
         display_name=person.display_name,
         face_count=face_count,
         representative_face_id=repo.representative_face_id(person),
         representative_asset_id=repo.representative_asset_id(person),
         confirmation_count=person.confirmation_count,
-    )
+        can_edit=libraries != [] and person.person_id not in outside,
+    ) for person, face_count in rows]
+
+
+def _person_item(request: Request, session: Session, repo, person) -> PersonItem:
+    return _person_items(request, session, repo, [(person, repo.get_face_count(person.person_id))])[0]
 
 
 def _nearest(repo, vector, limit: int, *, exclude_id: str | None = None) -> list[NearestPersonItem]:
@@ -325,7 +341,7 @@ class UndismissRequest(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=255)
 
 
-@router.post("/{person_id}/undismiss", response_model=PersonItem, dependencies=[Depends(require_editor)])
+@router.post("/{person_id}/undismiss", response_model=PersonItem, dependencies=[Depends(require_editor_of_a_library)])
 def undismiss_person(
     person_id: str,
     body: UndismissRequest,
@@ -342,7 +358,7 @@ def undismiss_person(
     _edits_every_face(request, session, repo, [person_id], "name them")
 
     repo.undismiss(person, body.display_name.strip())
-    return _person_item(repo, person, repo.get_face_count(person_id))
+    return _person_item(request, session, repo, person)
 
 
 # ---------- Undoing (people_changes.py) ----------
@@ -355,7 +371,7 @@ def _change_item(change) -> dict:
             "made_at": change.made_at}
 
 
-@router.get("/changes", response_model=PeopleChangesResponse, dependencies=[Depends(require_editor)])
+@router.get("/changes", response_model=PeopleChangesResponse, dependencies=[Depends(require_editor_of_a_library)])
 def list_people_changes(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
@@ -373,7 +389,7 @@ def list_people_changes(
                                  next_cursor=changes[-1].change_id if len(changes) == limit else None)
 
 
-@router.post("/changes/{change_id}/undo", response_model=UndoneResult, dependencies=[Depends(require_editor)])
+@router.post("/changes/{change_id}/undo", response_model=UndoneResult, dependencies=[Depends(require_editor_of_a_library)])
 def undo_people_change(
     change_id: str,
     request: Request,
@@ -411,10 +427,10 @@ def get_person(
     repo = _people(request, session)
     person = _person_or_404(repo, person_id)
 
-    return _person_item(repo, person, repo.get_face_count(person_id))
+    return _person_item(request, session, repo, person)
 
 
-@router.patch("/{person_id}", response_model=PersonItem, dependencies=[Depends(require_editor)])
+@router.patch("/{person_id}", response_model=PersonItem, dependencies=[Depends(require_editor_of_a_library)])
 def update_person(
     person_id: str,
     body: PersonUpdateRequest,
@@ -434,18 +450,10 @@ def update_person(
     if person is None:
         raise HTTPException(status_code=404, detail="Person not found")
 
-    face_count = repo.get_face_count(person_id)
-
-    return PersonItem(
-        person_id=person.person_id,
-        display_name=person.display_name,
-        face_count=face_count,
-        representative_face_id=repo.representative_face_id(person),
-        confirmation_count=person.confirmation_count,
-    )
+    return _person_item(request, session, repo, person)
 
 
-@router.delete("/{person_id}", response_model=ChangeResult, dependencies=[Depends(require_editor)])
+@router.delete("/{person_id}", response_model=ChangeResult, dependencies=[Depends(require_editor_of_a_library)])
 def delete_person(
     person_id: str,
     request: Request,
@@ -506,7 +514,7 @@ def _face_items(session: Session, faces: list) -> list[PersonFaceItem]:
     return items
 
 
-@router.post("/{person_id}/merge", response_model=ChangedPersonItem, dependencies=[Depends(require_editor)])
+@router.post("/{person_id}/merge", response_model=ChangedPersonItem, dependencies=[Depends(require_editor_of_a_library)])
 def merge_person(
     person_id: str,
     body: MergeRequest,
@@ -529,13 +537,12 @@ def merge_person(
     if target is None:
         raise HTTPException(status_code=404, detail="Person not found")
 
-    return _changed(repo, target)
+    return _changed(request, session, repo, target)
 
 
-def _changed(repo, person) -> ChangedPersonItem:
+def _changed(request: Request, session: Session, repo, person) -> ChangedPersonItem:
     """The person as they are now, and the change that made them so."""
-    return ChangedPersonItem(**_person_item(repo, person, repo.get_face_count(person.person_id)).model_dump(),
-                             change_id=repo.change_id)
+    return ChangedPersonItem(**_person_item(request, session, repo, person).model_dump(), change_id=repo.change_id)
 
 
 # ---------- Clusters endpoint (on /v1/faces prefix) ----------
@@ -552,7 +559,7 @@ class ClusterNameRequest(BaseModel):
     person_id: str | None = None  # assign to existing person instead of creating new
 
 
-@faces_router.post("/clusters/{cluster_id}/name", response_model=ChangedPersonItem, status_code=201, dependencies=[Depends(require_editor)])
+@faces_router.post("/clusters/{cluster_id}/name", response_model=ChangedPersonItem, status_code=201, dependencies=[Depends(require_editor_of_a_library)])
 def name_cluster(
     cluster_id: str,
     body: ClusterNameRequest,
@@ -587,7 +594,7 @@ def name_cluster(
         assert body.display_name is not None
         person = person_repo.create(body.display_name.strip(), face_ids=face_ids)
 
-    return _changed(person_repo, person)
+    return _changed(request, session, person_repo, person)
 
 
 class DismissResult(BaseModel):
@@ -595,7 +602,7 @@ class DismissResult(BaseModel):
     change_id: str | None = None  # to undo it by
 
 
-@faces_router.post("/clusters/{cluster_id}/dismiss", response_model=DismissResult, dependencies=[Depends(require_editor)])
+@faces_router.post("/clusters/{cluster_id}/dismiss", response_model=DismissResult, dependencies=[Depends(require_editor_of_a_library)])
 def dismiss_cluster(
     cluster_id: str,
     request: Request,
@@ -899,19 +906,20 @@ def find_cluster(session: Session, cluster_id: str, request: Request | None = No
         if cluster_id_of(c.get("face_ids") or []) == cluster_id:
             if request is None:
                 return c
-            for shown in in_sight_clusters(session, [c], seen(request, session)):
+            for shown in in_sight_clusters(session, [c], request):
                 return shown
             break
     raise ConflictError("cluster_changed", "This group changed. Reload the groups.", {"cluster_id": cluster_id})
 
 
-def in_sight_clusters(session: Session, clusters: list[dict], within: list[str] | None) -> list[dict]:
-    """The clusters as the caller sees them (within: the libraries they can
-    see; None, every one): of their faces in those, its size, sample and
-    newest photo; one with none of them isn't there. The id stays the
+def in_sight_clusters(session: Session, clusters: list[dict], request: Request) -> list[dict]:
+    """The clusters as the caller sees them: of their faces in libraries they
+    can see, its size, sample and newest photo, and how many are in ones they
+    edit (editable); one with none in sight isn't there. The id stays the
     cluster's own (cluster_id_of its every face)."""
+    within, editing = seen(request, session), edited(request, session)
     if within is None:
-        return clusters
+        return [{**c, "editable": c["size"] if editing is None else 0} for c in clusters]
     from src.server.repository.faces import FaceRepository
 
     ids = [fid for c in clusters for fid in (c.get("face_ids") or [])]
@@ -925,6 +933,7 @@ def in_sight_clusters(session: Session, clusters: list[dict], within: list[str] 
         kept = set(mine)
         dates = [where[fid][1] for fid in mine if where[fid][1] is not None]
         out.append({**c, "id": cluster_id_of(c.get("face_ids") or []), "face_ids": mine, "size": len(mine),
+                    "editable": sum(where[fid][0] in editing for fid in mine),
                     "faces": [f for f in c.get("faces", []) if f.get("face_id") in kept],
                     "newest": max(dates).isoformat() if dates else None})
     return out
@@ -978,14 +987,13 @@ def get_clusters(
     Reading them computes nothing: computed_at says when, and pending that
     faces changed since (upkeep computes them again within 5 minutes)."""
     data = cached_clusters(session)
-    all_clusters = in_sight_clusters(session, _without_assigned(session, (data or {}).get("clusters", [])),
-                                     seen(request, session))
+    all_clusters = in_sight_clusters(session, _without_assigned(session, (data or {}).get("clusters", [])), request)
     max_size = max((c["size"] for c in all_clusters), default=0)
     shown = order_clusters([c for c in all_clusters if c["size"] >= min_cluster_size], sort)[:limit]
     return ClustersResponse(
         clusters=[
             ClusterItem(cluster_id=c.get("id") or cluster_id_of(c.get("face_ids") or []), size=c["size"],
-                        faces=c.get("faces", [])[:faces_per_cluster], newest=c.get("newest"))
+                        editable=c["editable"], faces=c.get("faces", [])[:faces_per_cluster], newest=c.get("newest"))
             for c in shown
         ],
         truncated=(data or {}).get("truncated", False),

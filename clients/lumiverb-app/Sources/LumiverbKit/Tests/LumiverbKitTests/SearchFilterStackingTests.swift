@@ -203,7 +203,7 @@ final class SearchFilterStackingTests: XCTestCase {
 
         // Step 1: User picks Susan from person dropdown
         let personJSON = """
-        {"person_id":"person_1","display_name":"Susan","face_count":50,"representative_face_id":"face_1","representative_asset_id":null,"confirmation_count":0}
+        {"person_id":"person_1","display_name":"Susan","face_count":50,"representative_face_id":"face_1","representative_asset_id":null,"confirmation_count":0,"can_edit":true}
         """.data(using: .utf8)!
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase

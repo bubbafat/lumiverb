@@ -11,7 +11,7 @@ import { LoadFailed } from "../components/LoadFailed";
 import { clipCount } from "../components/ProjectUsageList";
 import { clipOfFace, isVideoFace, momentLabel, personClips, type PersonClip } from "../lib/faceMoments";
 import { isGone } from "../lib/loadFailure";
-import { useCanEdit } from "../lib/useCanEdit";
+import { useCanEditClips } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
 import { peopleChangeState } from "../lib/usePeopleChanges";
@@ -113,12 +113,14 @@ function InfiniteScrollSentinel({
   );
 }
 
+/** The guide's section on it (docs/guide/people.md): tests/test_docs_site.py checks it's there. */
+const WHO_CAN_EDIT_HELP = "https://docs.lumiverb.io/people.html#who-can-do-what";
+
 export default function PersonDetailPage() {
   const { personId } = useParams<{ personId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // Renaming, merging and deleting people need an editor, as on the server.
-  const canEdit = useCanEdit();
+  const editsALibrary = useCanEditClips();
 
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState("");
@@ -227,6 +229,8 @@ export default function PersonDetailPage() {
   const startMs = moment?.assetId === openId ? moment?.ms : openClip && firstSeen(openClip);
 
   usePageTitle(person?.display_name);
+  // Renaming, merging and deleting take every face they have, so the server says who may.
+  const canEdit = person?.can_edit === true;
 
   if (personQuery.isLoading) {
     return (
@@ -403,8 +407,18 @@ export default function PersonDetailPage() {
         )}
       </div>
 
-      {/* Renaming, deleting or merging takes every face they have: refused, saying why, when some are in libraries
-          this person doesn't edit (faces_in_other_libraries). */}
+      {editsALibrary && !canEdit && (
+        <p className="-mt-6 mb-6 text-sm text-gray-400">
+          They have faces in libraries you don't edit.{" "}
+          <a href={WHO_CAN_EDIT_HELP} target="_blank" rel="noopener noreferrer"
+            className="text-indigo-300 hover:text-indigo-200" aria-label="Help: who can change a person">
+            Help
+          </a>
+        </p>
+      )}
+
+      {/* Merging into someone else also takes every face of theirs: refused, saying why, when some are in libraries
+          you don't edit (faces_in_other_libraries). */}
       {(renameMutation.error || deleteMutation.error || mergeIntoMutation.error) && (
         <p role="alert" className="-mt-6 mb-6 text-sm text-red-400">
           {(renameMutation.error || deleteMutation.error || mergeIntoMutation.error)?.message ||

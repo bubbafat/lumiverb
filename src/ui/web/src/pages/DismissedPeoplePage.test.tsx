@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import DismissedPeoplePage from "./DismissedPeoplePage";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const group = { person_id: "per_x", display_name: "(dismissed)", face_count: 3 };
+const group = { person_id: "per_x", display_name: "(dismissed)", face_count: 3, can_edit: true };
 const fetchMock = vi.fn();
 let merge: () => Response;
 /** What changed something, in order. */

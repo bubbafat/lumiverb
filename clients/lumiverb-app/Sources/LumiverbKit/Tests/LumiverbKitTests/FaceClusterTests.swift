@@ -27,6 +27,7 @@ final class FaceClusterTests: XCTestCase {
                 {
                     "cluster_id": "fc_a",
                     "size": 42,
+                    "editable": 42,
                     "faces": [
                         {
                             "face_id": "f1",
@@ -47,6 +48,7 @@ final class FaceClusterTests: XCTestCase {
                 {
                     "cluster_id": "fc_b",
                     "size": 7,
+                    "editable": 2,
                     "faces": []
                 }
             ],
@@ -65,6 +67,8 @@ final class FaceClusterTests: XCTestCase {
         let first = response.clusters[0]
         XCTAssertEqual(first.clusterId, "fc_a")
         XCTAssertEqual(first.size, 42)
+        XCTAssertEqual(first.editableCount, "all 42")
+        XCTAssertEqual(response.clusters[1].editableCount, "2 of 7")
         XCTAssertEqual(first.faces.count, 2)
         XCTAssertEqual(first.id, "fc_a")
         XCTAssertFalse(response.pending)

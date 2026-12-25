@@ -20,7 +20,7 @@ import type { PersonItem, ClusterItem, ClusterSort, PersonFaceItem } from "../ap
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { useFaceCrop } from "../api/useFaceCrop";
 import { useLocalStorage } from "../lib/useLocalStorage";
-import { useCanEdit, useCanEditClips } from "../lib/useCanEdit";
+import { useCanEditClips } from "../lib/useCanEdit";
 import { THUMBNAIL } from "../lib/names";
 import { usePageTitle } from "../lib/pageTitle";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
@@ -294,16 +294,17 @@ function ClusterCard({
   const displayFaces = expanded ? allFaces : cluster.faces;
   const cardRef = useRef<HTMLDivElement>(null);
 
-  // Naming, assigning and dismissing clusters need an editor, as on the server.
-  const canEdit = useCanEdit();
-  // One face goes by its clip's library (Lightbox checks which): here, whether they edit any.
-  const canTag = useCanEditClips();
+  // Naming, adding to someone and dismissing take the faces in libraries you edit.
+  const whole = cluster.editable === cluster.size;
+  const partly = `${cluster.editable} of ${cluster.size}`;
+  const taken = whole ? "the group" : `${partly} faces`;
+  const these = whole ? `all ${cluster.size} faces in this cluster` : `the ${cluster.editable} faces in libraries you edit`;
 
   const nameMutation = useMutation({
     mutationFn: (name: string) =>
       nameCluster(cluster.cluster_id, { displayName: name }),
     onSuccess: (r) => {
-      onProcessed(cluster.cluster_id, { text: `Named the group ${r.display_name}.`, changeId: r.change_id });
+      onProcessed(cluster.cluster_id, { text: `Named ${taken} ${r.display_name}.`, changeId: r.change_id });
     },
   });
 
@@ -311,14 +312,14 @@ function ClusterCard({
     mutationFn: (personId: string) =>
       nameCluster(cluster.cluster_id, { personId, displayName: "" }),
     onSuccess: (r) => {
-      onProcessed(cluster.cluster_id, { text: `Added the group to ${r.display_name}.`, changeId: r.change_id });
+      onProcessed(cluster.cluster_id, { text: `Added ${taken} to ${r.display_name}.`, changeId: r.change_id });
     },
   });
 
   const dismissMutation = useMutation({
     mutationFn: () => dismissCluster(cluster.cluster_id),
     onSuccess: (r) => {
-      onProcessed(cluster.cluster_id, { text: "Dismissed the group.", changeId: r.change_id });
+      onProcessed(cluster.cluster_id, { text: `Dismissed ${taken}.`, changeId: r.change_id });
     },
   });
 
@@ -350,7 +351,7 @@ function ClusterCard({
           tag faces individually. Clicking a face crop opens the
           lightbox with the face overlay forced on and the assign
           popover auto-targeted at that exact face. */}
-      {canTag && (
+      {cluster.editable > 0 && (
         <p className="mb-1 text-xs text-gray-500">
           Click a face to tag it individually.
         </p>
@@ -382,37 +383,38 @@ function ClusterCard({
         />
       )}
 
-      {/* Actions — these all operate on the *entire* cluster. The
-          per-face path is the face-crop click handler above; these
-          buttons are for clusters that really are one person. */}
-      {mode === "idle" && canEdit && (
+      {/* Actions — these all operate on the *entire* cluster, or as much of
+          it as is in libraries you edit. The per-face path is the face-crop
+          click handler above; these buttons are for clusters that really are
+          one person. */}
+      {mode === "idle" && cluster.editable > 0 && (
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setMode("name")}
-            className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
-            title={`Name all ${cluster.size} faces in this cluster as one person`}
+            className="flex-1 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+            title={`Name ${these} as one person`}
           >
-            Name all {cluster.size}
+            Name {whole ? `all ${cluster.size}` : partly}
           </button>
           {people.length > 0 && (
             <button
               type="button"
               onClick={() => setMode("assign")}
-              className="flex-1 rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700"
-              title={`Merge all ${cluster.size} faces into an existing person`}
+              className="flex-1 whitespace-nowrap rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700"
+              title={`Merge ${these} into an existing person`}
             >
-              All {cluster.size} are...
+              {whole ? `All ${cluster.size}` : partly} are...
             </button>
           )}
           <button
             type="button"
             onClick={() => dismissMutation.mutate()}
             disabled={dismissMutation.isPending}
-            className="rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-red-400 hover:border-red-800"
-            title="Dismiss — hide this cluster permanently"
+            className="flex-1 rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-red-400 hover:border-red-800"
+            title={`Dismiss — hide ${these} permanently`}
           >
-            {dismissMutation.isPending ? "..." : "Dismiss"}
+            {dismissMutation.isPending ? "..." : whole ? "Dismiss" : `Dismiss ${partly}`}
           </button>
         </div>
       )}
@@ -531,7 +533,7 @@ function ClusterCard({
 
 export default function PeoplePage() {
   usePageTitle("People");
-  const canEdit = useCanEdit();
+  const canEdit = useCanEditClips();
   const queryClient = useQueryClient();
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
   const [clustersExpanded, setClustersExpanded] = useState(true);

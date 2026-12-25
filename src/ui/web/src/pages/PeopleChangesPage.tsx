@@ -4,21 +4,20 @@ import { listPeopleChanges } from "../api/client";
 import { LoadFailed } from "../components/LoadFailed";
 import { formatDate, timeAgo } from "../lib/format";
 import { usePageTitle } from "../lib/pageTitle";
-import { useCanEdit, useRole } from "../lib/useCanEdit";
+import { useEditsALibrary } from "../lib/useCanEdit";
 import { changeText, faceCount, usePeopleChanges } from "../lib/usePeopleChanges";
 
 /** What was done to people, each with an Undo: merged, deleted, and groups named, added to someone or dismissed. */
 export default function PeopleChangesPage() {
   usePageTitle("Recent changes to people");
-  const canEdit = useCanEdit();
-  const role = useRole();
+  const canEdit = useEditsALibrary();
   const { undo, busy, ui } = usePeopleChanges();
   const changesQuery = useInfiniteQuery({
     queryKey: ["people-changes"],
     queryFn: ({ pageParam }) => listPeopleChanges(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: canEdit,
+    enabled: canEdit === true,
     staleTime: 0,
   });
   const changes = changesQuery.data?.pages.flatMap((p) => p.items) ?? [];
@@ -38,7 +37,7 @@ export default function PeopleChangesPage() {
         the trash.
       </p>
 
-      {role && !canEdit && <p className="text-sm text-gray-500">Only editors and admins can undo changes.</p>}
+      {canEdit === false && <p className="text-sm text-gray-500">Only someone who edits a library can undo changes.</p>}
       {changesQuery.isError && !changesQuery.data && (
         <LoadFailed what="the recent changes" error={changesQuery.error} onRetry={() => void changesQuery.refetch()} />
       )}

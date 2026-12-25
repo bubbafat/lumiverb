@@ -10,6 +10,9 @@ public struct PersonItem: Decodable, Identifiable, Hashable, Sendable {
     public let representativeFaceId: String?
     public let representativeAssetId: String?
     public let confirmationCount: Int
+    /// Whether you may rename, merge, delete or restore them: every face of
+    /// theirs is in a library you edit.
+    public let canEdit: Bool
 
     public var id: String { personId }
 }

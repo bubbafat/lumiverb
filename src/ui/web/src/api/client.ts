@@ -905,6 +905,9 @@ export interface PersonItem {
   representative_face_id: string | null;
   representative_asset_id: string | null;
   confirmation_count: number;
+  /** Whether you may rename, merge or delete them, or restore a dismissed one: every face of theirs is in a library you
+   * edit. */
+  can_edit: boolean;
 }
 
 /** The change a request made to people, to undo it by (undoPeopleChange). */
@@ -961,6 +964,8 @@ export interface ClusterItem {
   /** Names the cluster by its faces; a route given one that no longer matches answers 409 cluster_changed. */
   cluster_id: string;
   size: number;
+  /** How many of them are in libraries you edit: those that naming or dismissing it takes. */
+  editable: number;
   faces: PersonFaceItem[];
   /** Its latest photo (taken, else the file's time); null when none says. */
   newest?: string | null;
