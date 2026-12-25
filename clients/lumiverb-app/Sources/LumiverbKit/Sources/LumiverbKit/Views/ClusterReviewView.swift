@@ -198,14 +198,14 @@ struct ClusterCardView: View {
             // side by side. Stack vertically and let the strip scroll
             // horizontally within its own row.
             facesStrip
-            actionsColumn
+            if cluster.editable > 0 { actionsColumn }
             #else
             HStack(alignment: .top, spacing: 16) {
                 facesStrip
-                actionsColumn
+                if cluster.editable > 0 { actionsColumn }
             }
             #endif
-            if !suggestions.isEmpty {
+            if cluster.editable > 0 && !suggestions.isEmpty {
                 Divider()
                 suggestionsRow
             }
@@ -233,9 +233,11 @@ struct ClusterCardView: View {
                 Text("\(cluster.size) face\(cluster.size == 1 ? "" : "s")")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                Text("· tap a face to tag individually")
-                    .font(.caption2)
-                    .foregroundColor(.secondary.opacity(0.7))
+                if cluster.editable > 0 {
+                    Text("· tap a face to tag individually")
+                        .font(.caption2)
+                        .foregroundColor(.secondary.opacity(0.7))
+                }
             }
 
             #if os(iOS)
@@ -319,13 +321,13 @@ struct ClusterCardView: View {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .foregroundColor(.secondary)
-                TextField("Name all \(cluster.size) faces…", text: $nameInput)
+                TextField("Name \(cluster.editableCount) faces…", text: $nameInput)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.done)
                     .onSubmit(submitName)
             }
             HStack(spacing: 8) {
-                Button("Tag all \(cluster.size)", action: submitName)
+                Button("Tag \(cluster.editableCount)", action: submitName)
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity)
                     .disabled(nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -344,10 +346,10 @@ struct ClusterCardView: View {
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .foregroundColor(.secondary)
-                TextField("Name all \(cluster.size) faces…", text: $nameInput)
+                TextField("Name \(cluster.editableCount) faces…", text: $nameInput)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(submitName)
-                Button("Tag all \(cluster.size)", action: submitName)
+                Button("Tag \(cluster.editableCount)", action: submitName)
                     .keyboardShortcut(.return, modifiers: [])
                     .disabled(nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help("Tag every face in this cluster as one person — for heterogeneous clusters use the per-face thumbnails on the left")

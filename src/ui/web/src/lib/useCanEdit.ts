@@ -24,8 +24,9 @@ export function useIsDemo(enabled = true): boolean {
   return useMe(enabled)?.demo === true;
 }
 
-/** Whether the person's account may change what belongs to no one library: projects and people (the API's
- * require_editor, when a request names no library). A clip goes by its library's role: useCanEditClips. */
+/** Whether the person's account may change what belongs to no one library: projects (the API's require_editor, when a
+ * request names no library). A clip goes by its library's role: useCanEditClips; people by the libraries their faces
+ * are in, which the server says (PersonItem.can_edit, ClusterItem.editable). */
 export function useCanEdit(enabled = true): boolean {
   const role = useRole(enabled);
   return role === "admin" || role === "editor";
@@ -36,13 +37,20 @@ export function useCanEdit(enabled = true): boolean {
  * library (a page across libraries), whether they may in any of them; the server still checks each clip's own.
  * False until their libraries are known, and when `enabled` is false (no request, as on public pages). */
 export function useCanEditClips(libraryId?: string | null, enabled = true): boolean {
+  return useEditsALibrary(libraryId, enabled) ?? false;
+}
+
+/** As useCanEditClips, but undefined until it's known: for a page that says so to someone who may not. */
+export function useEditsALibrary(libraryId?: string | null, enabled = true): boolean | undefined {
   const accountRole = useRole(enabled);
   const { data: libraries } = useQuery({
     queryKey: ["libraries", false],
     queryFn: () => listLibraries(false),
     enabled,
   });
-  if (!enabled || !libraries) return false;
+  if (!enabled) return undefined;
+  if (accountRole === "admin") return true;  // of every library
+  if (!libraries) return undefined;
   const here = libraryId ? libraries.filter((l) => l.library_id === libraryId) : libraries;
-  return here.some((l) => editsIt(roleOn(l, accountRole)));
+  return here.some((l) => editsIt(roleOn(l, accountRole))) || (accountRole ? false : undefined);
 }

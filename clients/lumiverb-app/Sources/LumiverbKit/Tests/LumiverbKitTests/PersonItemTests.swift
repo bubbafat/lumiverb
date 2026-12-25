@@ -19,7 +19,8 @@ final class PersonItemTests: XCTestCase {
             "face_count": 42,
             "representative_face_id": "face_001",
             "representative_asset_id": "ast_123",
-            "confirmation_count": 5
+            "confirmation_count": 5,
+            "can_edit": true
         }
         """.data(using: .utf8)!
 
@@ -40,7 +41,8 @@ final class PersonItemTests: XCTestCase {
             "face_count": 7,
             "representative_face_id": null,
             "representative_asset_id": null,
-            "confirmation_count": 0
+            "confirmation_count": 0,
+            "can_edit": true
         }
         """.data(using: .utf8)!
 
@@ -62,7 +64,8 @@ final class PersonItemTests: XCTestCase {
                     "face_count": 10,
                     "representative_face_id": "face_1",
                     "representative_asset_id": "ast_1",
-                    "confirmation_count": 3
+                    "confirmation_count": 3,
+            "can_edit": true
                 },
                 {
                     "person_id": "per_2",
@@ -70,7 +73,8 @@ final class PersonItemTests: XCTestCase {
                     "face_count": 5,
                     "representative_face_id": null,
                     "representative_asset_id": null,
-                    "confirmation_count": 0
+                    "confirmation_count": 0,
+            "can_edit": true
                 }
             ],
             "next_cursor": "cursor_abc"

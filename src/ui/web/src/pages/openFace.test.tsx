@@ -39,7 +39,7 @@ const face = (n: number, letter = "a") => ({
   face_id: `face_${n}${letter}`, asset_id: `ast_${n}`, rel_path: `trip/${n}.jpg`, media_type: "image", frame_ms: null,
   seen_ms: null, bounding_box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, detection_confidence: 0.9, taken_at: null,
 });
-const group = (id: string, ...faces: ReturnType<typeof face>[]) => ({ cluster_id: id, size: faces.length, faces, newest: null });
+const group = (id: string, ...faces: ReturnType<typeof face>[]) => ({ cluster_id: id, size: faces.length, editable: faces.length, faces, newest: null });
 function groups(...clusters: ReturnType<typeof group>[]) {
   api.getClusters.mockResolvedValue({ clusters, truncated: false, max_cluster_size: 9, computed_at: null, pending: false });
 }
@@ -239,7 +239,6 @@ describe("someone who can't name the face", () => {
     api.listDismissedPeople.mockResolvedValue({ items: [{ person_id: "per_x", display_name: "", face_count: 1,
       representative_face_id: "face_5a", representative_asset_id: "ast_5", confirmation_count: 0 }], next_cursor: null });
     const page = await visit("/people");
-    expect(screen.queryByText(/Click a face to tag it/)).toBeNull();
     await openFace("trip/1.jpg");
     expect([shown(), asks()]).toEqual(["ast_1", false]);
     await next();

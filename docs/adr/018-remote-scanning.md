@@ -122,9 +122,9 @@ What follows from it:
 - **A library they can't see doesn't exist for them.** Every route that names a library, a clip, a scan or an upload answers 404 for one in a library they can't see, as for a device. Editing needs "editor" on the clip's library, not in the account.
 - **What spans libraries shows only what they can see.** Search, browsing, facets, similar, the map, trash, export.
 - **Projects** show only the clips they can see, and say so in their counts. A project none of whose clips they can see is not listed, unless they made it.
-- **People** are listed when they have a face in a library the viewer can see; the faces shown are those.
+- **People** are listed when they have a face in a library the viewer can see; the faces shown are those. They're changed by whoever edits a library, whatever their account role: naming, dismissing or adding a group takes its faces in libraries they edit; renaming, merging, deleting and restoring take every face a person has, so every library those are in. A name is shared: an editor of one library doesn't rename someone the others see too. The API says which (`can_edit` on a person, `editable` on a group).
 - **A public link** shows what the person who made it can still see. Taking a library away from them shrinks the link.
-- **The account role** still decides what belongs to the account rather than a library: projects, people's names, saved searches. The account admin keeps the account's people, devices and libraries; a library's admin its settings, its reader and who has which role on it.
+- **The account role** still decides what belongs to the account rather than a library: projects, saved searches. The account admin keeps the account's people, devices and libraries; a library's admin its settings, its reader and who has which role on it.
 
 **Note (2026-10-22):** a library's folder (`root_path`) and its reader are now the account admin's, as making a library always was: a folder or a device is the account's to give, and a folder may be another library's. A library's admin sees them and keeps the rest of the above (its other settings, its Scans pause, who can see it, its people).
 

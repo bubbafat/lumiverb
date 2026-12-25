@@ -67,7 +67,7 @@ Each person has a **Role here**:
 - **Editor** or **Viewer**: as in the account, on this library only.
 - **No access**: they don't see it.
 
-So an editor on one library can be a viewer everywhere else, or a viewer can be given one library to edit. The **Why** column says where each person's role comes from. A server admin's role on a library is set only by a server admin.
+So an editor on one library can be a viewer everywhere else, or a viewer can be given one library to edit. They then name the people in that library too: see [Who can do what](people.md#who-can-do-what). The **Why** column says where each person's role comes from. A server admin's role on a library is set only by a server admin.
 
 **Private** makes the library visible only to account admins and the people given a role on it. A public link is separate: anyone with it sees the library either way.
 

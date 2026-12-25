@@ -20,6 +20,7 @@ import PersonDetailPage from "./PersonDetailPage";
 
 const fetchMock = vi.fn();
 let role = "viewer";
+let canEdit = false;
 const faces = [
   { face_id: "f_photo", asset_id: "ast_photo", bounding_box: null, detection_confidence: 0.9, rel_path: "beach.jpg",
     media_type: "image", frame_ms: null, seen_ms: null },
@@ -35,14 +36,15 @@ beforeEach(() => {
     if (path === "/people/per_1" && (init?.method === "DELETE" || init?.method === "PATCH")) {
       const doing = init.method === "DELETE" ? "delete" : "rename";
       return new Response(JSON.stringify({ error: { code: "faces_in_other_libraries", details: { faces_elsewhere: 3 },
-        message: `3 of this person's faces are in libraries you don't edit, so only an account admin can ${doing} them.` } }),
+        message: `3 of this person's faces are in libraries you don't edit. Ask an account admin to ${doing} them.` } }),
       { status: 403 });
     }
     if (path === "/people/per_1") {
-      return new Response(JSON.stringify({ person_id: "per_1", display_name: "Ada", face_count: 2 }));
+      return new Response(JSON.stringify({ person_id: "per_1", display_name: "Ada", face_count: 2, can_edit: canEdit }));
     }
     if (path === "/people/per_1/faces") return new Response(JSON.stringify({ items: faces, next_cursor: null }));
     if (path.startsWith("/assets/")) return new Response(JSON.stringify({ asset_id: path.slice(8), rel_path: "", media_type: "image" }));
+    if (path === "/libraries") return new Response(JSON.stringify([{ library_id: "lib_1", name: "Footage", role }]));
     if (path === "/me") return new Response(JSON.stringify({ email: "e@x.y", role }));
     return new Response("{}", { status: 404 });
   });
@@ -53,6 +55,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   fetchMock.mockReset();
   role = "viewer";
+  canEdit = false;
 });
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), at = "/people/per_1") {
@@ -87,26 +90,46 @@ describe("PersonDetailPage", () => {
   });
 
   it("says why deleting them was refused when some of their faces are in libraries this person doesn't edit", async () => {
-    role = "editor";
+    [role, canEdit] = ["editor", true];
     vi.stubGlobal("confirm", () => true);
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Delete person" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "3 of this person's faces are in libraries you don't edit, so only an account admin can delete them.");
+      "3 of this person's faces are in libraries you don't edit. Ask an account admin to delete them.");
     expect(screen.getByText("Ada")).toBeTruthy();
   });
 
   it("says why renaming them was refused when some of their faces are in libraries this person doesn't edit", async () => {
-    role = "editor";
+    [role, canEdit] = ["editor", true];
     renderPage();
     fireEvent.click(await screen.findByTitle("Click to rename"));
     fireEvent.change(screen.getByDisplayValue("Ada"), { target: { value: "Grace" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "3 of this person's faces are in libraries you don't edit, so only an account admin can rename them.");
+      "3 of this person's faces are in libraries you don't edit. Ask an account admin to rename them.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("Ada")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers someone with faces elsewhere no change, and says why to those who edit a library", async () => {
+    const offered = () => [screen.queryByTitle("Click to rename"), screen.queryByRole("button", { name: "Merge into..." }),
+      screen.queryByRole("button", { name: "Delete person" })].filter(Boolean).length;
+    role = "editor";
+    renderPage();
+    expect((await screen.findByText(/They have faces in libraries you don't edit\./)).textContent).toContain("Help");
+    expect(offered()).toBe(0);
+    cleanup();
+    role = "viewer";
+    renderPage();
+    await screen.findByText("2 clips");
+    await new Promise((r) => setTimeout(r, 50)); // the role has arrived by now
+    expect([offered(), screen.queryByText(/libraries you don't edit/)]).toEqual([0, null]);
+    cleanup();
+    [role, canEdit] = ["viewer", true]; // of the account, and editor of the one library they're in
+    renderPage();
+    await screen.findByTitle("Click to rename");
+    expect(offered()).toBe(3);
   });
 
   it("opens a video from its link where they're first shown", async () => {

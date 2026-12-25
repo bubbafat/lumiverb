@@ -165,10 +165,13 @@ def in_sight(request: Request, session: Session, items: list, library_of: Callab
 
 
 def edited(request: Request, session: Session) -> list[str] | None:
-    """The libraries the person can edit (an editor's role or more); None:
-    every library. What acts on every library acts on these."""
+    """The libraries the request can edit (an editor's role or more); None:
+    every library. None of them ([]) for an account admin's key that only
+    reads, or a visitor. What acts on every library acts on these."""
     roles = roles_in_sight(request, session)
-    return None if roles is None else sorted(lib for lib, role in roles.items() if RANK[role] >= RANK["editor"])
+    if roles is None:
+        return None if getattr(request.state, "role", None) in ("admin", "editor") else []
+    return sorted(lib for lib, role in roles.items() if RANK[role] >= RANK["editor"])
 
 
 def sight_of(session: Session, owner: str | None) -> list[str] | None:

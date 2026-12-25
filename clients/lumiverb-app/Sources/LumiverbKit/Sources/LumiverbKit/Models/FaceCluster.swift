@@ -16,9 +16,15 @@ import Foundation
 public struct ClusterItem: Decodable, Identifiable, Sendable {
     public let clusterId: String
     public let size: Int
+    /// How many of them are in libraries you edit: those that naming or
+    /// dismissing the cluster takes.
+    public let editable: Int
     public let faces: [PersonFaceItem]
 
     public var id: String { clusterId }
+
+    /// Which of them naming takes: "all 5", or "2 of 5".
+    public var editableCount: String { editable == size ? "all \(size)" : "\(editable) of \(size)" }
 }
 
 /// Response from `GET /v1/faces/clusters`. **Not** cursor-paginated — this

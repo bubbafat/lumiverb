@@ -88,8 +88,9 @@ struct PersonDetailView: View {
         }
         .navigationTitle(current.displayName)
         .toolbar {
-            // Rename, merge, restore and delete all change something.
-            if !readsOnly {
+            // Rename, merge, restore and delete all change something, and
+            // take every face they have: the server says who may.
+            if !readsOnly && current.canEdit {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if peopleState.mode == .active {
                         Button {

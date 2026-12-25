@@ -11,10 +11,10 @@ import PersonDetailPage from "./PersonDetailPage";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const refusal = (code: string, message: string) => json({ error: { code, message } }, 409);
-const bob = { person_id: "per_bob", display_name: "Bob", face_count: 4 };
-const ada = { person_id: "per_ada", display_name: "Ada", face_count: 9 };
+const bob = { person_id: "per_bob", display_name: "Bob", face_count: 4, can_edit: true };
+const ada = { person_id: "per_ada", display_name: "Ada", face_count: 9, can_edit: true };
 const cluster = {
-  cluster_id: "fc_a", size: 5,
+  cluster_id: "fc_a", size: 5, editable: 5,
   faces: [{ face_id: "face_1", asset_id: "ast_1", bounding_box: null, detection_confidence: 0.9, rel_path: "1.jpg" }],
 };
 const change = (id: string, action: string, more = {}) => ({
@@ -24,6 +24,8 @@ const change = (id: string, action: string, more = {}) => ({
 
 const fetchMock = vi.fn();
 let role: string;
+/** Their role on the one library, where it isn't their account's. */
+let here: string | undefined;
 let changes: ReturnType<typeof change>[];
 let undone: () => Response;
 let clusters: (typeof cluster)[];
@@ -32,6 +34,7 @@ let sent: string[];
 
 beforeEach(() => {
   role = "editor";
+  here = undefined;
   changes = [];
   sent = [];
   clusters = [cluster];
@@ -49,7 +52,7 @@ beforeEach(() => {
       return json({ person_id: "per_x", change_id: "pch_1" });
     }
     if (path === "/me") return json({ email: "a@b.c", role });
-    if (path === "/libraries") return json([]);
+    if (path === "/libraries") return json([{ library_id: "lib_1", name: "Footage", role: here ?? role }]);
     if (path === "/people") return json({ items: [ada, bob], next_cursor: null });
     if (path === "/people/per_bob") return json(bob);
     if (path === "/people/per_bob/nearest" || path === "/people/per_x/nearest" || path.endsWith("/nearest-people")) {
@@ -130,7 +133,7 @@ describe("undoing what was just done", () => {
   });
 
   it("keeps a card undone while it was still on its way out", async () => {
-    clusters = [cluster, { ...cluster, cluster_id: "fc_b", size: 3 }];
+    clusters = [cluster, { ...cluster, cluster_id: "fc_b", size: 3, editable: 3 }];
     open("/people");
     fireEvent.click((await screen.findAllByTitle(/^Dismiss —/))[0]);
     fireEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "Undo" }));
@@ -205,6 +208,16 @@ describe("the recent changes", () => {
     open("/people");
     await screen.findByText("Ada");
     expect(screen.queryByRole("link", { name: "Recent changes" })).toBeNull();
+  });
+
+  it("is there for a viewer who edits a library, and not for an editor who edits none", async () => {
+    [role, here] = ["viewer", "editor"];
+    open("/people/changes");
+    expect(await screen.findByText("Nothing to undo.")).toBeTruthy();
+    cleanup();
+    [role, here] = ["editor", "viewer"];
+    open("/people/changes");
+    expect(await screen.findByText("Only editors and admins can undo changes.")).toBeTruthy();
   });
 
   it("is linked from People for an editor", async () => {

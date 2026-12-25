@@ -2,9 +2,9 @@
 
 import hmac
 from collections.abc import Callable
-from typing import Generator
+from typing import Annotated, Generator
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from sqlmodel import Session
 
 from src.server.config import get_settings
@@ -99,6 +99,15 @@ def require_editor(request: Request) -> None:
     from src.server.api.library_access import role_here
 
     if role_here(request) not in ("admin", "editor") and not _device_allowed(request):
+        raise HTTPException(status_code=403, detail="Editor access required")
+
+
+def require_editor_of_a_library(request: Request, session: Annotated[Session, Depends(get_tenant_session)]) -> None:
+    """403 unless the caller edits a library, whatever their role in the account: for what spans libraries and names
+    none (people), where the route then asks about every library it would touch."""
+    from src.server.api.library_access import edited
+
+    if edited(request, session) == []:
         raise HTTPException(status_code=403, detail="Editor access required")
 
 
