@@ -276,7 +276,13 @@ struct PersonDetailView: View {
         // Install the person's clip list as the lightbox prev/next
         // override BEFORE loading the detail, so the lightbox renders
         // with the right neighborhood from the first frame.
+        #if os(iOS)
+        // This grid is grouped by date: next and previous follow what's shown.
+        browseState.displayedAssetIdsOverride = idsAsShownByDate(
+            clips, dateString: \.face.takenAt, assetId: \.assetId)
+        #else
         browseState.displayedAssetIdsOverride = clips.map(\.assetId)
+        #endif
         Task { await browseState.openClip(assetId: clip.assetId, startSeconds: clip.startSeconds) }
     }
 }

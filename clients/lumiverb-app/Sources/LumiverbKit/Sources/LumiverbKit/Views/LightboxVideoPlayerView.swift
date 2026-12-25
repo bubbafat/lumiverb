@@ -37,11 +37,12 @@ public struct LightboxVideoPlayerView: View {
                 posterView
                 ProgressView()
                     .tint(.white)
+                    .accessibilityLabel("Loading the video")
 
             case .local, .stream, .serverPreview:
                 if let player = viewModel.player {
                     if viewModel.hasStartedPlaying {
-                        PlayerView(player: player)
+                        playerView(player)
                     } else {
                         posterView
                         playButton
@@ -82,24 +83,22 @@ public struct LightboxVideoPlayerView: View {
 
             // Source indicator
             if viewModel.isPreview && viewModel.hasStartedPlaying {
-                VStack {
-                    HStack {
-                        Text("10s preview")
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.ultraThinMaterial)
-                            .cornerRadius(4)
-                        Spacer()
-                    }
+                Text("10s preview")
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.ultraThinMaterial)
+                    .cornerRadius(4)
                     .padding(8)
-                    Spacer()
-                }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Self.badgeCorner)
+                    .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: detail.assetId) {
+            // Back from full screen: it's still there, where it was.
+            guard !viewModel.has(detail.assetId) else { return }
             await viewModel.resolve(
                 detail: detail,
                 libraryRootPath: libraryRootPath,
@@ -112,8 +111,24 @@ public struct LightboxVideoPlayerView: View {
             Task { await viewModel.seek(newValue) }
         }
         .onDisappear {
-            viewModel.tearDown()
+            // Full screen covers this view, which is not the viewer closing.
+            if !viewModel.isFullScreen { viewModel.tearDown() }
         }
+    }
+
+    /// Clear of the player's own buttons: an iPhone's are in both top corners, a Mac's at the bottom.
+    #if os(iOS)
+    private static let badgeCorner = Alignment.top
+    #else
+    private static let badgeCorner = Alignment.topLeading
+    #endif
+
+    private func playerView(_ player: AVPlayer) -> some View {
+        #if os(iOS)
+        PlayerView(player: player) { viewModel.isFullScreen = $0 }
+        #else
+        PlayerView(player: player)
+        #endif
     }
 
     @ViewBuilder
@@ -124,6 +139,7 @@ public struct LightboxVideoPlayerView: View {
             type: .proxy
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -137,6 +153,7 @@ public struct LightboxVideoPlayerView: View {
                 .shadow(color: .black.opacity(0.4), radius: 8)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Play video")
     }
 }
 
@@ -171,17 +188,54 @@ struct PlayerView: NSViewRepresentable {
 #elseif canImport(UIKit)
 struct PlayerView: UIViewControllerRepresentable {
     let player: AVPlayer
+    /// Told when the player takes the full screen, and when it's back.
+    let onFullScreen: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFullScreen: onFullScreen) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
         vc.player = player
         vc.showsPlaybackControls = true
+        vc.delegate = context.coordinator
         return vc
     }
 
     func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
         if uiViewController.player !== player {
             uiViewController.player = player
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
+        private let onFullScreen: (Bool) -> Void
+
+        init(onFullScreen: @escaping (Bool) -> Void) {
+            self.onFullScreen = onFullScreen
+        }
+
+        func playerViewController(
+            _ playerViewController: AVPlayerViewController,
+            willBeginFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator
+        ) {
+            onFullScreen(true)
+            coordinator.animate(alongsideTransition: nil) { context in
+                if context.isCancelled { self.onFullScreen(false) }
+            }
+        }
+
+        func playerViewController(
+            _ playerViewController: AVPlayerViewController,
+            willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator
+        ) {
+            let player = playerViewController.player
+            let wasPlaying = player?.timeControlStatus != .paused
+            coordinator.animate(alongsideTransition: nil) { context in
+                guard !context.isCancelled else { return }
+                self.onFullScreen(false)
+                if wasPlaying { player?.play() }  // AVKit pauses on the way out
+            }
         }
     }
 }
@@ -211,13 +265,28 @@ final class VideoPlayerViewModel: ObservableObject {
     /// preview, or the account's playback cap): said where the video is.
     @Published var unreachableMoment: Double?
 
+    /// The player has the whole screen (iPhone): the lightbox is covered, not closed.
+    var isFullScreen = false
+
     private var currentAssetId: String?
     private var tempFileURL: URL?
 
     var isPreview: Bool { source == .serverPreview || (source == .stream && streamIsPreview) }
 
+    /// This clip's video is here to play.
+    func has(_ assetId: String) -> Bool { currentAssetId == assetId && player != nil }
+
     func play() {
         guard let player, !hasStartedPlaying else { return }
+        start(player)
+    }
+
+    private func start(_ player: AVPlayer) {
+        #if os(iOS)
+        // Heard with the ring switch on silent, as a video someone chose to
+        // play. Other sound (music) stops only now, not when a video is opened.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        #endif
         hasStartedPlaying = true
         player.play()
     }
@@ -238,10 +307,7 @@ final class VideoPlayerViewModel: ObservableObject {
         unreachableMoment = nil
         await player.seek(to: CMTime(seconds: start.seconds, preferredTimescale: 600),
                           toleranceBefore: .zero, toleranceAfter: .zero)
-        if start.play {
-            hasStartedPlaying = true
-            player.play()
-        }
+        if start.play { self.start(player) }
     }
 
     /// The server's signed stream link (`GET /v1/assets/{id}/playback`):
@@ -334,6 +400,14 @@ final class VideoPlayerViewModel: ObservableObject {
     func tearDown() {
         player?.pause()
         player = nil
+        #if os(iOS)
+        if hasStartedPlaying {
+            // Music that stopped for the video may go on. Off the main thread: it can take a moment.
+            Task.detached {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
+        #endif
         hasStartedPlaying = false
         streamIsPreview = false
         unreachableMoment = nil

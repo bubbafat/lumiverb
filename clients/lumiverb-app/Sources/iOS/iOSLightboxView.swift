@@ -1,8 +1,9 @@
 import SwiftUI
 import LumiverbKit
 
-/// iOS lightbox matching Google Photos: full-screen image with top bar
-/// (back, date, favorite, menu) and bottom bar (Share, Add to, Trash).
+/// iOS lightbox matching Google Photos: full-screen image, or a video that
+/// plays, with top bar (back, date, favorite, menu) and bottom bar (Share,
+/// Add to, Trash).
 /// Swipe up to reveal metadata details below the image.
 struct iOSLightboxView: View {
     @ObservedObject var browseState: BrowseState
@@ -101,11 +102,14 @@ struct iOSLightboxView: View {
             Spacer()
 
             HStack(spacing: 16) {
-                Button {
-                    showFaces.toggle()
-                } label: {
-                    Image(systemName: showFaces ? "face.smiling.inverse" : "face.smiling")
-                        .foregroundColor(showFaces ? .accentColor : .white)
+                // A video's faces are from its frames: nothing to outline here.
+                if browseState.assetDetail?.isVideo != true {
+                    Button {
+                        showFaces.toggle()
+                    } label: {
+                        Image(systemName: showFaces ? "face.smiling.inverse" : "face.smiling")
+                            .foregroundColor(showFaces ? .accentColor : .white)
+                    }
                 }
 
                 if !readsOnly {
@@ -139,7 +143,14 @@ struct iOSLightboxView: View {
 
     @ViewBuilder
     private var imageArea: some View {
-        if let assetId = browseState.selectedAssetId {
+        if let detail = browseState.assetDetail, detail.isVideo {
+            LightboxVideoPlayerView(
+                detail: detail,
+                libraryRootPath: nil,
+                client: client,
+                start: browseState.videoStart
+            )
+        } else if let assetId = browseState.selectedAssetId {
             ZStack {
                 AuthenticatedImageView(
                     assetId: assetId,
@@ -150,10 +161,8 @@ struct iOSLightboxView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
 
-                // A video's faces are from its frames, not the picture shown.
                 if showFaces,
                    let detail = browseState.assetDetail,
-                   !detail.isVideo,
                    let width = detail.width,
                    let height = detail.height {
                     iOSFaceOverlayView(
