@@ -12,12 +12,19 @@ const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacit
 export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContext }) {
   const queryClient = useQueryClient();
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
-  const { data: libraries } = useQuery({ queryKey: ["libraries"], queryFn: () => listLibraries() });
   const [shown, setShown] = useState(false);
   const listId = useId();
   const libraryId = wait.library_id ?? "";
   const name = wait.library_name || "a library";
+  const { data: libraries } = useQuery({
+    queryKey: ["libraries"],
+    queryFn: () => listLibraries(),
+    // Asked for: until the scan has started.
+    refetchInterval: (query) =>
+      query.state.data?.find((l) => l.library_id === libraryId)?.scan_requested_at ? 5_000 : false,
+  });
   const library = libraries?.find((l) => l.library_id === libraryId);
+  const asked = Boolean(library?.scan_requested_at);
   const again = useMutation({
     mutationFn: () => scanNow(libraryId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["libraries"] }),
@@ -34,13 +41,13 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
           {shown ? "Hide them" : "Show them"}
         </button>
         {editsIt(roleOn(library, user?.role)) && (
-          <button type="button" className={linkClass} disabled={again.isPending}
+          <button type="button" className={linkClass} disabled={again.isPending || asked}
             aria-label={`Try again: ${which} in ${name}`} onClick={() => again.mutate()}>
             Try again
           </button>
         )}
       </div>
-      {again.isSuccess && (
+      {asked && (
         <p role="status" className="text-emerald-300">
           Asked for: everything that failed in {name} is tried once more, starting within a minute.
         </p>

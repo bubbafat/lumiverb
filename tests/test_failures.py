@@ -24,7 +24,8 @@ from src.processing.video.ffmpeg_run import StalledError
 pytestmark = pytest.mark.fast
 
 FFPROBE = subprocess.CalledProcessError(1, ["/usr/bin/ffprobe", "-v", "error", "/mnt/a/clip.mov"],
-                                        stderr="/mnt/a/clip.mov: Invalid data found\n  when processing input\n")
+                                        stderr="[mov,mp4,m4a @ 0x78c2c2c000] moov atom not found\n"
+                                               "/mnt/a/clip.mov: Invalid data found when processing input\n")
 
 
 @pytest.mark.parametrize("error", [
@@ -66,7 +67,12 @@ def test_nothing_is_a_files_doing_while_the_disk_for_work_files_is_full(monkeypa
 
 def test_an_error_is_said_short_with_the_file_by_its_path_in_the_library() -> None:
     path = Path("/mnt/a/clip.mov")
-    assert in_words(FFPROBE, "Day 1/clip.mov", path) == "Day 1/clip.mov: Invalid data found when processing input"
+    assert in_words(FFPROBE, "Day 1/clip.mov", path) == (
+        "moov atom not found; Day 1/clip.mov: Invalid data found when processing input")
+    twice = PhotoError("unable to call VipsForeignLoadJpegSource\n  VipsJpeg: premature end of JPEG image\n"
+                       "VipsJpeg: premature end of JPEG image\n")
+    assert in_words(twice, "a.jpg") == (
+        "unable to call VipsForeignLoadJpegSource; VipsJpeg: premature end of JPEG image")
     assert in_words(subprocess.CalledProcessError(3, ["/usr/bin/ffprobe", "x"]), "c.mov") == "ffprobe stopped with exit 3"
     assert in_words(RuntimeError(), "c.mov") == "RuntimeError"
     assert in_words(RuntimeError("a\x00b"), "c.mov") == "ab"

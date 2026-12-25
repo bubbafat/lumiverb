@@ -10,6 +10,7 @@ aside for it.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +22,8 @@ ROOM_TO_WORK = 100 * 1024**2
 # The API's answers that are about what was made of the file. (Not 413: a proxy's size limit, set by a person.)
 REFUSED = frozenset({400, 422})
 WORDS_UP_TO = 300
+# ffmpeg's name for the part of it that speaks, with where that is in memory: "[mov,mp4 @ 0x78c2c2c000] ".
+_FFMPEG_PART = re.compile(r"\[[^\]]* @ 0x[0-9a-f]+\]\s*")
 
 
 @dataclass(frozen=True)
@@ -59,8 +62,8 @@ def _room_to_work() -> bool:
 
 
 def in_words(exc: BaseException, rel_path: str, path: Path | None = None) -> str:
-    """The error as a person reads it: short, and the file by its path in the library, not where it is on this
-    machine."""
+    """The error as a person reads it: short, each line once (libvips repeats itself), and the file by its path in
+    the library, not where it is on this machine."""
     if isinstance(exc, subprocess.CalledProcessError):
         said = (exc.stderr or b"").decode(errors="replace") if isinstance(exc.stderr, bytes) else exc.stderr or ""
         text = said.strip() or f"{Path(str(exc.cmd[0])).name} stopped with exit {exc.returncode}"
@@ -68,5 +71,6 @@ def in_words(exc: BaseException, rel_path: str, path: Path | None = None) -> str
         text = str(exc).strip() or type(exc).__name__
     if path is not None:
         text = text.replace(str(path), rel_path)
-    text = " ".join(text.replace("\x00", "").split())
+    lines = (" ".join(line.split()) for line in _FFMPEG_PART.sub("", text.replace("\x00", "")).splitlines())
+    text = "; ".join(dict.fromkeys(line for line in lines if line))
     return text if len(text) <= WORDS_UP_TO else text[:WORDS_UP_TO - 1] + "…"

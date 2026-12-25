@@ -401,7 +401,7 @@ def _say_failed(library: dict, failed: dict[str, Failed]) -> None:
     aside = {p: f for p, f in failed.items() if f.aside}
     if again := [f.delay for f in failed.values() if not f.aside]:
         logger.warning("scheduler: in %s, %d file(s) or folder(s) failed to scan; the first is tried again in "
-                       "%.0f min", library["name"], len(again), min(again) / 60)
+                       "%g min", library["name"], len(again), min(again) / 60)
     for path, f in list(aside.items())[:FAILED_NAMED]:
         logger.warning("scheduler: in %s, %s is set aside after failing %d times (%s): it isn't tried again until "
                        "it changes, Lumiverb does, or someone asks", library["name"], path, f.tries, f.why.error)

@@ -21,6 +21,8 @@ let paused = new Set<string>();
 let ends: Record<string, number> = {};
 // Why a library's scans wait, as the queue says it on the library's row (each names its library_id).
 let scanWaits: { library_id: string }[] = [];
+// The library a scan of the whole of was asked for, and hasn't started.
+let scanAskedFor = "";
 const LIBS = [{ library_id: "lib_1", name: "Footage" }, { library_id: "lib_2", name: "Stills" }];
 // A library a device reads, when a test adds one (its reader and latest check-in, as the queue says them).
 let deviceLibs: Record<string, unknown>[] = [];
@@ -74,7 +76,8 @@ beforeEach(() => {
     sent.push({ method, url, body });
     const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
     if (path === "/me") return json({ email: "a@b.c", role });
-    if (path === "/libraries") return json(LIBS.map((l) => ({ ...l, root_path: "/f", status: "active" })));
+    if (path === "/libraries") return json(LIBS.map((l) => ({ ...l, root_path: "/f", status: "active",
+      scan_requested_at: scanAskedFor === l.library_id ? "2026-12-25T14:00:00Z" : null })));
     const scans = path.match(/^\/libraries\/scans\/(pause|resume)$/);
     if (scans && method === "POST") {
       const next = answers.shift();
@@ -85,7 +88,13 @@ beforeEach(() => {
       }
       return new Response(null, { status: 204 });
     }
-    if (/^\/libraries\/[^/]+\/scan-now$/.test(path) && method === "POST") return new Response(null, { status: 204 });
+    const scanNow = path.match(/^\/libraries\/([^/]+)\/scan-now$/);
+    if (scanNow && method === "POST") {
+      const next = answers.shift();
+      if (next) return next;
+      scanAskedFor = scanNow[1];
+      return new Response(null, { status: 204 });
+    }
     if (path === "/projects") return json({ items: [{ project_id: "col_1", name: "Wedding" }] });
     if (path === "/producers") return json({ producers: producers.map((p) => ({ ...p, paused: paused.has(p.artifact) })) });
     if (path === "/producers/queue") return json({ ...switches(), ...queue });
@@ -144,6 +153,7 @@ afterEach(() => {
   ends = {};
   vi.useRealTimers();
   scanWaits = [];
+  scanAskedFor = "";
   sent.length = 0;
 });
 
@@ -537,6 +547,18 @@ describe("ProcessingSection", () => {
     fireEvent.click(within(why).getByRole("button", { name: "Try again: files set aside in Footage" }));
     expect((await within(why).findByRole("status")).textContent).toContain("tried once more, starting within a minute");
     expect(sent.filter((s) => s.method === "POST").map((s) => s.url)).toEqual(["/v1/libraries/lib_1/scan-now"]);
+    expect((within(why).getByRole("button", { name: "Try again: files set aside in Footage" }) as HTMLButtonElement)
+      .disabled).toBe(true);
+  });
+
+  it("says why the server won't try files set aside again", async () => {
+    scanWaits = [SET_ASIDE];
+    producers = [producer({})];
+    answers = [err(409, "scans_paused", "This library's scans are paused.")];
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again: files set aside in Footage" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This library's scans are paused.");
+    expect(screen.queryByText(/^Asked for/)).toBeNull();
   });
 
   it("a viewer sees what's set aside, without Try again", async () => {
