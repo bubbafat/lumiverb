@@ -12,7 +12,7 @@ There are three kinds, and you can use all three on a clip:
 
 To rate one clip, hover over its thumbnail and click the heart in its corner, or open it and use the **Rating** section of the viewer. In the viewer, the keys are faster: **f** for favorite, **1** to **5** for stars, **0** to clear them, **6** to **9** for red, orange, yellow and green, and backtick to clear the color. Clicking the same star or color again clears it. To rate many at once, select them and use the heart, stars and colors in the bar at the bottom (see [Selecting several clips](browse-and-search.md#selecting-several-clips)).
 
-Ratings are yours. Everyone signed in, viewers too, has their own, and nobody sees anyone else's. Your stars show in a thumbnail's corner and your color as a stripe along its bottom. Ratings don't exist on public pages.
+Ratings are yours. Everyone signed in, viewers too, has their own, and nobody sees anyone else's. Your stars show in a thumbnail's corner and your color as a stripe along its bottom, on a project's page too. Ratings don't exist on public pages.
 
 ## Finding what you rated
 

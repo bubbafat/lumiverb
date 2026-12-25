@@ -5,6 +5,17 @@ import type { UseSelectionReturn } from "../lib/useSelection";
 import { ColorPicker, HeartButton, StarPicker } from "./RatingControls";
 import { SelectionToolbar } from "./SelectionToolbar";
 
+/** Rating the clips picked: a heart, stars and a color, each saved for them all. */
+export function RatePicked({ onRate }: { onRate: (update: RatingUpdate) => void }) {
+  return (
+    <>
+      <HeartButton favorite={false} onClick={() => onRate({ favorite: true })} size="sm" />
+      <StarPicker stars={0} onChange={(stars) => onRate({ stars })} size="sm" />
+      <ColorPicker color={null} onChange={(color) => onRate({ color })} size="sm" />
+    </>
+  );
+}
+
 interface SelectionActionsProps {
   selection: UseSelectionReturn;
   /** The list they're picked from. */
@@ -27,16 +38,9 @@ const PLAIN = "rounded-lg border border-gray-600 px-3 py-1.5 text-sm font-medium
 export function SelectionActions({
   selection, list, canRate, canAddToProject, canEditClips, clipActions, onRate, onAddToProject, onSetLocation,
 }: SelectionActionsProps) {
-  const rate = (update: RatingUpdate) => onRate(selection.toArray(), update);
   return (
     <SelectionToolbar selection={selection} list={list}>
-      {canRate && (
-        <>
-          <HeartButton favorite={false} onClick={() => rate({ favorite: true })} size="sm" />
-          <StarPicker stars={0} onChange={(stars) => rate({ stars })} size="sm" />
-          <ColorPicker color={null} onChange={(color) => rate({ color })} size="sm" />
-        </>
-      )}
+      {canRate && <RatePicked onRate={(update) => onRate(selection.toArray(), update)} />}
       {(canAddToProject || canEditClips) && <div className="h-4 w-px bg-gray-700" />}
       {canAddToProject && (
         <button
