@@ -92,8 +92,10 @@ def test_the_scheduler_forgets_its_secrets_once_its_settings_are_read(environmen
 
 
 def test_the_apis_playback_tools_have_no_secrets(environment, monkeypatch, tmp_path):
+    from src.processing import sandbox
     from src.server.api.routers import playback
 
+    sandbox.works()  # tried once, before
     environment.update(SECRETS)
     given = []
 
@@ -127,11 +129,13 @@ def test_none_of_the_apis_other_tools_has_its_secrets(environment, monkeypatch, 
     readable by every process of its user while it runs (a plug-in's among them): ffprobe and ffmpeg on an upload,
     git for its version, journalctl for Admin › Logs, a new account's migrations (its database's URL alone) and a
     backup's pg_dump (its password alone)."""
+    from src.processing import sandbox
     from src.processing.video import ffmpeg_run
     from src.server import backups, database, service_log, uploaded_video, version
 
+    sandbox.works()  # tried once, before
     environment.update(SECRETS)
-    environment.update(NOT_SECRETS)
+    environment.update({**NOT_SECRETS, "PATH": os.environ["PATH"]})
     started: list[dict] = []
     for module, name, call in (
             (uploaded_video, "run", lambda: uploaded_video.probe(tmp_path / "x.mp4")),

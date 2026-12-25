@@ -15,6 +15,7 @@ import pytest
 from PIL import Image
 
 import src.processing.video.video_scanner as vs_module
+from src.processing import sandbox
 from src.processing.video.scene_segmenter import CUT, WINDOW, SceneSegmenter, _frame_to_phash, spread
 from src.processing.video.video_scanner import RawFrame, VideoScanner
 from src.producers.scenes import PRODUCER as SCENES
@@ -338,6 +339,7 @@ def _scan_once(scanner: VideoScanner, frame_bytes: int) -> tuple[list[str], list
     proc.returncode = 0
     proc.wait.return_value = 0  # FFmpeg finished cleanly once its output ends
     proc.stderr = iter([b"[Parsed_showinfo_1] n:0 pts_time:0.5 \n"])
+    sandbox.works()  # tried before, for real
     with patch("subprocess.Popen", return_value=proc) as popen:
         frames = list(scanner.scan(0.0, 10.0))
     return popen.call_args.args[0], frames

@@ -99,9 +99,11 @@ def test_a_stop_signal_sets_the_event():
 
 def test_every_stop_signal_goes_through_it():
     # A signal ignored, not handled, sets nothing (the plug-in launcher's SIGXFSZ: a write past its size fails; the
-    # photo processes' SIGINT: Ctrl-C is the scan's to answer).
+    # photo processes' SIGINT: Ctrl-C is the scan's to answer). Nor does one given back its default (SIGPIPE's, for the
+    # program the sandbox's starter becomes).
     handlers = [f"{path.relative_to(REPO)}:{n}" for path in (REPO / "src").rglob("*.py")
                 if path.name != "stop_signals.py"
                 for n, line in enumerate(path.read_text(errors="ignore").splitlines(), 1)
-                if "signal.signal(" in line and not ("signal.SIG_IGN)" in line and ("SIGXFSZ" in line or (path.name == "photo_process.py" and "SIGINT" in line)))]
+                if "signal.signal(" in line and "signal.signal(signal.SIGPIPE, signal.SIG_DFL)" not in line
+                and not ("signal.SIG_IGN)" in line and ("SIGXFSZ" in line or (path.name == "photo_process.py" and "SIGINT" in line)))]
     assert handlers == []

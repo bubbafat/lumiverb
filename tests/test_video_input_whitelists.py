@@ -10,13 +10,14 @@ that same real clip beside it."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from src.processing import ingest
+from src.processing import ingest, sandbox
 from src.processing.video import analysis_proxy, clip_extractor, ffmpeg_run
 from src.processing.video.audio import AudioTrack, audio_tracks, speech_wav_command
 from src.processing.video.probe import probe_video
@@ -116,7 +117,9 @@ def _recording(monkeypatch) -> list[list[str]]:
     class Recorded(real_popen):
         def __init__(self, args, *a, **k):
             command = [str(arg) for arg in args]
-            ran.append(command[4:] if command[0] == "/bin/sh" else command)  # given_up.run's: the shell, then the program
+            starter = os.path.abspath(sandbox.__file__)
+            if command[-1] != starter:  # it trying itself out
+                ran.append(command[command.index(starter) + 4:] if starter in command else command)
             super().__init__(args, *a, **k)
 
     monkeypatch.setattr(subprocess, "Popen", Recorded)

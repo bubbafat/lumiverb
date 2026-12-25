@@ -28,6 +28,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from src.processing import sandbox
 from src.shared.file_extensions import VIDEO_EXTENSIONS
 from src.shared.secrets_env import without_secrets
 
@@ -35,6 +36,8 @@ STALL_SEC = 300.0
 # Decoders that need no room on a GPU beside the models: a Mac's media
 # engine shares the machine's memory. Every render may decode there at once.
 SHARED_MEMORY = ("videotoolbox",)
+# Decoders that work with no sockets of any kind (tried, Vulkan on an NVIDIA card). Any other may have local ones.
+NO_SOCKETS = ("vulkan", "videotoolbox")
 
 # The ffmpeg demuxer that reads each video extension Lumiverb takes in
 # (src/shared/file_extensions.py; an extension added there needs its demuxer
@@ -73,10 +76,11 @@ class Finished:
 
 
 def run(cmd: list[str], *, stall_after: float = STALL_SEC) -> Finished:
-    """Runs ffmpeg `cmd` (its first item the program) with progress
-    reports; stops it and raises StalledError when nothing moved for
-    `stall_after` seconds."""
-    full = [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]]
+    """Runs ffmpeg `cmd` (its first item the program, its last the file it
+    makes) with progress reports and no network (sandbox.py); stops it and
+    raises StalledError when nothing moved for `stall_after` seconds."""
+    full = sandbox.command([cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]], writes=cmd[-1],
+                           local_sockets=_needs_sockets(cmd))
     moved = [time.monotonic()]
 
     def watch(stdout) -> None:
@@ -109,6 +113,12 @@ def run(cmd: list[str], *, stall_after: float = STALL_SEC) -> Finished:
         reader.join(5)
         err.seek(0)
         return Finished(code, err.read().decode(errors="replace"))
+
+
+def _needs_sockets(cmd: list[str]) -> bool:
+    """Whether ffmpeg may need local sockets for the graphics card this command uses: NVIDIA's own ways do."""
+    decoder = cmd[cmd.index("-hwaccel") + 1] if "-hwaccel" in cmd else None
+    return "h264_nvenc" in cmd or decoder not in (None, *NO_SOCKETS)
 
 
 @functools.cache

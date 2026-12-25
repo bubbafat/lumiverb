@@ -12,14 +12,13 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import signal
 import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from src.processing import machine
+from src.processing import machine, sandbox
 from src.processing.video.ffmpeg_run import StalledError
 from src.shared.secrets_env import without_secrets
 
@@ -28,8 +27,6 @@ from src.shared.secrets_env import without_secrets
 STALL_LOOKS = 20
 # How long one that's killed has to go: one waiting for storage that's gone ends once that's back.
 KILLED_SEC = 5.0
-# The shell sets the limit, then becomes the program. Soft: at it the system sends SIGXCPU, which says why it ended.
-_LIMITED = 'ulimit -S -t "$0" 2>/dev/null; exec "$@"'
 
 
 def computed(pid: int | None) -> str | None:
@@ -77,17 +74,14 @@ def how_it_ended(code: int | None) -> str:
     return f"the process reading it ended (exit {code})"
 
 
-def run(command: Sequence[str], *, check: bool = False) -> subprocess.CompletedProcess[str]:
+def run(command: Sequence[str], *, writes: str | Path = "", check: bool = False) -> subprocess.CompletedProcess[str]:
     """Runs a program that reads a file, as subprocess.run does (its output captured as text), without this process's
-    secrets. One that computes too long, or that the file crashes, ends with a signal's code (below 0) and says how in
-    its stderr. OSError when it's this machine's trouble: a StalledError when it's stuck or told to stop, or no such
-    program."""
-    program = shutil.which(command[0])
-    if program is None:  # said here: the shell would only say it to stderr
-        raise FileNotFoundError(f"{command[0]} isn't installed")
+    secrets and with no network (sandbox.py; `writes` is the file it makes). One that computes too long, or that the
+    file crashes, ends with a signal's code (below 0) and says how in its stderr. OSError when it's this machine's
+    trouble: a StalledError when it's stuck or told to stop, or no such program."""
     here = machine.current()
     process = subprocess.Popen(
-        ["/bin/sh", "-c", _LIMITED, str(max(1, round(here.file_computing_min * 60))), program, *command[1:]],
+        sandbox.command(list(command), writes=writes, computing_sec=max(1, round(here.file_computing_min * 60))),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
         errors="replace", env=without_secrets(os.environ),
     )

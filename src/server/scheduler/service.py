@@ -37,6 +37,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
+from src.processing import sandbox
 from src.producers import registry
 from src.producers.live import LiveSeq
 from src.producers.names import LIKENESS
@@ -1143,6 +1144,7 @@ def main() -> int:
     # transcript processes) has none.
     get_settings()
     secrets_env.forget()
+    sandbox.works()  # said at the start when what it opens photos and videos with has the network
     if removed := forget_preview_copies():
         logger.info("scheduler: removed %d files (%.1f GB) of preview copies from its cache: previews are read "
                     "where the API keeps them", removed[0], removed[1] / 1e9)
