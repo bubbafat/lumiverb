@@ -22,6 +22,7 @@ import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem, ProjectAssetsResponse, ProjectItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
+import { growingPages } from "../lib/growingPages";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
 import { isGone } from "../lib/loadFailure";
@@ -117,9 +118,8 @@ export default function ProjectDetailPage() {
   const clipsQuery = useInfiniteQuery({
     queryKey: ["project-assets", projectId],
     queryFn: ({ pageParam }) =>
-      listProjectAssets(projectId!, pageParam, PAGE_SIZE),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
+      listProjectAssets(projectId!, pageParam.after, pageParam.limit),
+    ...growingPages(PAGE_SIZE),
     enabled: !!projectId,
   });
   const { data, hasNextPage, isLoading: isAssetsLoading } = clipsQuery;

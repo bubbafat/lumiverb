@@ -7,6 +7,7 @@ import { Lightbox } from "../components/Lightbox";
 import { ApiError } from "../api/client";
 import type { AssetPageItem } from "../api/types";
 import { apiPath } from "../api/paths";
+import { growingPages, type PageAsked } from "../lib/growingPages";
 import { cameFromQuery } from "../lib/cameFrom";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { isGone } from "../lib/loadFailure";
@@ -59,11 +60,11 @@ async function fetchPublicProject(projectId: string): Promise<PublicProjectDetai
 
 async function fetchPublicAssets(
   projectId: string,
-  cursor?: string,
+  { after, limit }: PageAsked,
 ): Promise<PublicAssetsResponse> {
   const qs = new URLSearchParams();
-  if (cursor) qs.set("after", cursor);
-  qs.set("limit", String(PAGE_SIZE));
+  if (after) qs.set("after", after);
+  qs.set("limit", String(limit));
   const res = await fetch(`/v1${apiPath`/public/projects/${projectId}/assets`}?${qs.toString()}`);
   if (!res.ok) throw new ApiError(res.status, res.statusText);
   return res.json();
@@ -86,8 +87,7 @@ export default function PublicProjectPage() {
   const clipsQuery = useInfiniteQuery({
     queryKey: ["public-project-assets", projectId],
     queryFn: ({ pageParam }) => fetchPublicAssets(projectId!, pageParam),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
+    ...growingPages(PAGE_SIZE),
     enabled: !!projectId,
   });
   const {
