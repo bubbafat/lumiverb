@@ -57,18 +57,18 @@ def lib(env, tmp_path: Path) -> Lib:
 def read(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Each file a scan reads: hashed, or its preview made."""
     names: list[str] = []
-    real_sha, real_proxy = scan_module.content_hash, scan_module._generate_proxy_bytes
+    real_sha, real_proxy = scan_module.content_hash, scan_module.PhotoProcesses.preview
 
     def sha(path):
         names.append(Path(path).name)
         return real_sha(path)
 
-    def proxy(path, **kw):
+    def proxy(self, path, **kw):
         names.append(Path(path).name)
-        return real_proxy(path, **kw)
+        return real_proxy(self, path, **kw)
 
     monkeypatch.setattr(scan_module, "content_hash", sha)
-    monkeypatch.setattr(scan_module, "_generate_proxy_bytes", proxy)
+    monkeypatch.setattr(scan_module.PhotoProcesses, "preview", proxy)
     return names
 
 

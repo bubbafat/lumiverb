@@ -286,7 +286,7 @@ def test_scan_names_the_files_that_failed(tmp_path: Path) -> None:
     (root / "bad.jpg").write_bytes(b"jpeg")
     os.utime(root / "bad.jpg", (1e9, 1e9))
     server = FakeScans()
-    with patch("src.processing.scan._generate_proxy_bytes", side_effect=RuntimeError("not a JPEG")):
+    with patch("src.processing.scan.PhotoProcesses.preview", side_effect=RuntimeError("not a JPEG")):
         stats = _scan(server, root)
     assert stats.failed == 1
     assert stats.failed_paths == ["bad.jpg"]

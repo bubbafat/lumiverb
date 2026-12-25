@@ -47,6 +47,7 @@ from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import PurePosixPath
 
 from rich.console import Console
@@ -64,11 +65,11 @@ from src.processing.api import ApiClient
 from src.processing.ingest import (
     _build_exif_payload,
     _extract_video_poster,
-    _generate_proxy_bytes,
     _generate_video_preview,
     _jpeg_to_webp,
 )
 from src.processing.originals import Originals, reach, reader_named, where
+from src.processing.proxy.photo_process import PhotoProcesses, processes_here
 from src.processing.proxy.proxy_cache import ProxyCache
 from src.processing.video.probe import probe_video
 from src.producers.names import (
@@ -265,10 +266,12 @@ def _scan_one(
     progress: Progress,
     task_id: object,
     counter_field: str,
+    photos: PhotoProcesses,
     previews: Previews | None = None,
 ) -> None:
     """Scan a single file: proxy gen → EXIF → upload → cache (when there's one).
-    Its previews are made as previews says (the account's settings).
+    Its previews are made as previews says (the account's settings), from the
+    original in one of photos' processes: one that dies fails this file alone.
 
     Works for both new and changed files.
     """
@@ -278,7 +281,7 @@ def _scan_one(
         with originals.local_file(rel_path) as source_path:
             _readable(source_path)
             # 1. Generate 2048px JPEG proxy
-            jpeg_bytes, width_orig, height_orig = _generate_proxy_bytes(
+            jpeg_bytes, width_orig, height_orig = photos.preview(
                 source_path, jpeg_quality=previews.proxy["jpeg_quality"])
 
             # 2. Extract EXIF, with the content hash (computed while hashing, when it was)
@@ -850,12 +853,16 @@ def _upload(
             to_upload(*left)
 
     progress = _progress(console, "Scanning", eta=True)
-    with progress, ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="scan") as pool:
+    photos = PhotoProcesses(processes_here(concurrency))
+    # The threads end before the processes they ask do.
+    with photos, progress, ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="scan") as pool:
+        if any(f["media_type"] != "video" for f in (*work.new, *work.changed)):
+            photos.start()  # one that can't start is this machine's trouble: the scan fails, not its photos
         tid = progress.add_task("Scanning", total=total)
         inflight: set[Future] = set()
         for kind, files in (("new", work.new), ("changed", work.changed)):
             for f in files:
-                handler = _scan_one_video if f["media_type"] == "video" else _scan_one
+                handler = _scan_one_video if f["media_type"] == "video" else partial(_scan_one, photos=photos)
                 fut = pool.submit(
                     handler, client=client, library_id=library_id, originals=originals, f=f,
                     proxy_cache=proxy_cache, stats=stats, progress=progress, task_id=tid, counter_field=kind,

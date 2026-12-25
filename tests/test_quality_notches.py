@@ -169,13 +169,14 @@ def test_the_scan_makes_a_photos_and_a_videos_previews_at_the_accounts_notch(tmp
 
     previews = scan.Previews.told(_made_with("good"))
     args = _scan_args(tmp_path, "image")
+    photos = MagicMock()
+    photos.preview.return_value = (b"jpeg", 10, 10)
     with (
-        patch.object(scan, "_generate_proxy_bytes", return_value=(b"jpeg", 10, 10)) as proxy,
         patch.object(scan, "_build_exif_payload", return_value={}),
         patch.object(scan, "_jpeg_to_webp", return_value=b"webp") as webp,
     ):
-        scan._scan_one(**args, previews=previews)
-    assert proxy.call_args.kwargs["jpeg_quality"] == 65 and webp.call_args.args[1] == 70
+        scan._scan_one(**args, photos=photos, previews=previews)
+    assert photos.preview.call_args.kwargs["jpeg_quality"] == 65 and webp.call_args.args[1] == 70
     [call] = [c for c in args["client"].post.call_args_list if c.args[0] == "/v1/ingest"]
     assert json.loads(call.kwargs["data"]["lineage"])["lumiverb.preview"] == shared.lineage(
         "lumiverb.preview", shared.effective_settings("lumiverb.preview", {"quality": "good"}), SHA)

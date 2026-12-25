@@ -139,12 +139,13 @@ def test_a_scanned_image_says_how_its_proxy_was_made(tmp_path):
     from src.processing import scan
 
     args = _scan_args(tmp_path, "image")
+    photos = MagicMock()
+    photos.preview.return_value = (b"jpeg", 10, 10)
     with (
-        patch.object(scan, "_generate_proxy_bytes", return_value=(b"jpeg", 10, 10)),
         patch.object(scan, "_build_exif_payload", return_value={}),
         patch.object(scan, "_jpeg_to_webp", return_value=b"webp"),
     ):
-        scan._scan_one(**args)
+        scan._scan_one(**args, photos=photos)
     [call] = [c for c in args["client"].post.call_args_list if c.args[0] == "/v1/ingest"]
     # Each by its name (ADR-024 phase 1 part 2: a server takes them from part 1), the preview too.
     assert json.loads(call.kwargs["data"]["lineage"]) == {

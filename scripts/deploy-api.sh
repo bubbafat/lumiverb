@@ -818,6 +818,9 @@ RestartSec=30s
 # (its output read as "no audio"). What's left is killed at the end.
 KillMode=mixed
 TimeoutStopSec=40s
+# A photo that takes all the memory has the process reading it killed (src/processing/proxy/photo_process.py),
+# never the scheduler with it, which systemd would otherwise stop.
+OOMPolicy=continue
 LimitNOFILE=65535
 NoNewPrivileges=true
 PrivateTmp=true
