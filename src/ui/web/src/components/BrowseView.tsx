@@ -303,6 +303,7 @@ export function BrowseView({ address, library, visitor = false, zoom, empty }: B
       {signedIn && (
         <SelectionActions
           selection={selection}
+          list={list}
           canRate={canRate}
           canAddToProject={canEdit}
           canEditClips={canEditClips}

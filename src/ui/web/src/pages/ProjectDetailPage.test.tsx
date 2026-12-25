@@ -356,7 +356,7 @@ describe("ProjectDetailPage's grid follows its sort", () => {
     expect(topRow(container)?.textContent).toBe("Thursday, April 9, 20261"); // the day, and how many
   });
 
-  it("picks a whole day from its header, with the clips of that day a later page brings", async () => {
+  it("picks a whole day from its header, loading the clips of that day that hadn't come yet", async () => {
     const clip = (id: string, taken: string) => ({
       asset_id: id, rel_path: `${id}.jpg`, file_size: 1, media_type: "image", width: 1600, height: 1200, taken_at: taken,
       status: "described", duration_sec: null, camera_make: null, camera_model: null });
@@ -365,10 +365,8 @@ describe("ProjectDetailPage's grid follows its sort", () => {
       : { items: [clip("a", "2026-04-09T10:00:00Z"), clip("b", "2026-05-01T10:00:00Z")], next_cursor: "c1", sort_order: "taken_at" }));
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Friday, May 1, 2026" }));
-    expect(screen.getByText("1 selected")).toBeTruthy();
-    fireEvent.scroll(scroller); // near its end
-    await screen.findByText("Saturday, May 2, 2026");
     expect(await screen.findByText("2 selected")).toBeTruthy();
+    expect(screen.getByText("Saturday, May 2, 2026")).toBeTruthy(); // the next day's, which isn't picked
     // A day's header goes nowhere from here: it's this project's clips.
     expect(screen.queryByTitle("Browse all photos from this date")).toBeNull();
   });

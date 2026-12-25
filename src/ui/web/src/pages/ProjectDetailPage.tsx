@@ -494,7 +494,7 @@ export default function ProjectDetailPage() {
       )}
 
       {/* Selection toolbar */}
-      <SelectionToolbar count={selection.count} onClear={selection.clear}>
+      <SelectionToolbar selection={selection} list={clipsQuery}>
         <button
           type="button"
           onClick={() => setPickerAssetIds(selection.toArray())}
