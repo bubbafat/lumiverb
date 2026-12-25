@@ -2,6 +2,7 @@ import { useMemo, useRef, useEffect, useState, useCallback } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 import { useLoadMore } from "../lib/useLoadMore";
+import { growingPages } from "../lib/growingPages";
 import { LEAVING, useOpenPhoto, withoutPhoto } from "../lib/useOpenPhoto";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -371,13 +372,11 @@ export default function BrowsePage() {
       queryAssets(filtersWithPath, {
         sort: isPublicMode ? "taken_at" : browseSort, // a visitor's cursor can't carry names or EXIF
         dir: browseDir,
-        after: pageParam,
-        limit: PAGE_SIZE,
+        ...pageParam,
         // A search's best matches come apart with its first page, everything it found by date.
         best: filtersWithPath.some((f) => f.type === "query") ? BEST_FIRST : undefined,
       }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
+    ...growingPages(PAGE_SIZE),
     enabled: !!libraryId && canFetchAssets,
   });
 
