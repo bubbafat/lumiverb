@@ -1002,7 +1002,7 @@ def _explain(console: Console, d: _Differences, *, include_trash: bool, media_ty
     left = [
         ("Left out by a path filter", [p for p in d.filtered if _of_media_type(p, media_type)], ""),
         ("Names Lumiverb can't take", [p for p in d.refused if _of_media_type(p, media_type)],
-         "a control character, a backslash, or too long"),
+         "a control character, a backslash, not UTF-8, or too long"),
         ("Empty files", [f["rel_path"] for f in of_type if f["file_size"] == 0], "0 bytes, never added"),
         ("Still being written", stats.settling_paths, "a later scan takes them"),
         ("Brought back by --force-add", work.added_anyway, "a person removed them; this scan would add them"),

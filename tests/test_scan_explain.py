@@ -96,7 +96,7 @@ def test_explain_lists_every_difference_and_changes_nothing(env, api, lib):
         "  1 more in the trash: --include-trash lists them\n"
         "  Left out by a path filter (1)\n"
         "    drafts/b.png\n"
-        "  Names Lumiverb can't take (3): a control character, a backslash, or too long\n"
+        "  Names Lumiverb can't take (3): a control character, a backslash, not UTF-8, or too long\n"
         "    back\\slash.png\n"
         "    'bad\\nname.png'\n"
         "    'tab\\tfolder/'\n"
@@ -131,7 +131,7 @@ def test_explain_lists_every_difference_and_changes_nothing(env, api, lib):
     # A media type's: only its files and clips (a folder can't be told apart).
     assert _listing(_explain(api, lib, media_type_filter="video")) == (
         "On disk, not shown in Lumiverb:\n"
-        "  Names Lumiverb can't take (1): a control character, a backslash, or too long\n"
+        "  Names Lumiverb can't take (1): a control character, a backslash, not UTF-8, or too long\n"
         "    'tab\\tfolder/'\n"
     )
     assert _rows(env, lib) == before  # nothing changed

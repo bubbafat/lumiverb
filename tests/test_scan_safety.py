@@ -19,6 +19,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import sys
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -400,7 +401,21 @@ def test_a_name_with_a_newline_is_never_scanned(tmp_path: Path, caplog: pytest.L
     # Skipped, not failed: nothing for the scheduler to try again, nothing held back.
     assert (stats.failed, stats.failed_paths, stats.unlisted) == (0, [], [])
     said = sorted(r.getMessage() for r in caplog.records if "control character" in r.getMessage())
-    assert said == sorted(f"Not scanning {name!r}: its name has a control character" for name in CONTROL_NAMED)
+    assert said == sorted(f"Not scanning {name!r}: its name has a control character or isn't UTF-8"
+                          for name in CONTROL_NAMED)
+
+
+@pytest.mark.fast
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac's disk takes only names that are text")
+def test_names_that_arent_utf_8_dont_stop_the_scan(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    root = tmp_path / "lib"
+    for rel in ("keep.jpg", os.fsdecode(b"caf\xe9.jpg"), os.fsdecode(b"\xe9t\xe9/inside.jpg")):
+        _photo(root, rel)
+    server = FakeScans()
+    with caplog.at_level(logging.WARNING, logger="src.processing.ingest"):
+        stats = _scan(server, root)
+    assert server.ingested() == ["keep.jpg"] and stats.failed == 0
+    assert sum("isn't UTF-8" in r.getMessage() for r in caplog.records) == 2
 
 
 @pytest.mark.fast

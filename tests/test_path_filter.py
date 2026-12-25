@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from src.shared.path_filter import (
@@ -31,6 +33,12 @@ def test_a_name_with_a_newline_has_a_control_character() -> None:
 @pytest.mark.parametrize("control", CONTROL_CHARACTERS, ids=lambda c: f"U+{ord(c):04X}")
 def test_every_c0_control_and_del_is_a_control_character(control: str) -> None:
     assert has_control_character(f"a{control}b.jpg")
+
+
+@pytest.mark.fast
+def test_a_name_that_isnt_utf_8_is_refused_the_same_way() -> None:
+    assert has_control_character(os.fsdecode(b"caf\xe9.jpg"))
+    assert not has_control_character(os.fsdecode("café.jpg".encode()))
 
 
 @pytest.mark.fast
