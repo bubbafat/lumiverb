@@ -16,7 +16,7 @@ export function IncompleteFiles() {
   const count = facets?.cut_off_count ?? 0;
   if (count === 0) return null;
   return (
-    <div className="space-y-1 text-sm">
+    <div className="space-y-1 pt-2 text-sm">
       <p className="text-gray-400">
         {count === 1 ? "1 file is incomplete." : `${count.toLocaleString()} files are incomplete.`}
       </p>

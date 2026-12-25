@@ -13,7 +13,8 @@ KB, whatever its size (a JPEG that doesn't end as one should is read whole).
 - RAF: its JPEG, or its data, past the end.
 
 What a file is goes by its first bytes, not its name. Damage in the middle isn't seen: nothing says it's there.
-Measured on 16,240 camera files, December 2026: one said to be cut off, and it was."""
+Measured on 17,018 camera files, December 2026: one said to be cut off, and it was. A good file said to be cut off
+is the worst mistake here: where a structure is only odd, it isn't a cut."""
 
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from typing import BinaryIO
 # Enough for any real file; past it, the file isn't one to judge (a made-up one could go on for ever).
 MOST_PARTS = 200_000
 MOST_DIRECTORIES = 200
-MOST_VALUES = 4_000_000
+MOST_VALUES = 1_000_000
 _CHUNK = 1 << 20
 _TAIL = 4096
 
@@ -99,7 +100,7 @@ def _at(f: BinaryIO, where: int, count: int) -> bytes:
 
 
 def _inside(size: int, parts: Iterable[tuple[int, int]]) -> None:
-    if any(start + length > size for start, length in parts):
+    if any(length and start + length > size for start, length in parts):
         raise _ShortError
 
 
@@ -113,8 +114,8 @@ def _boxes(f: BinaryIO, size: int) -> None:
         if len(head) < 8:
             return
         length, kind = struct.unpack(">I4s", head[:8])
-        if length == 1 and len(head) == 16:  # its length is the next 8 bytes
-            length = struct.unpack(">Q", head[8:])[0]
+        if length == 1:  # its length is the next 8 bytes
+            length = struct.unpack(">Q", head[8:])[0] if len(head) == 16 else 16
         if length < 8:  # 0: to the end of the file, wherever that is; the rest: not a box
             return
         if at + length > size:
@@ -140,6 +141,8 @@ def _jpeg(f: BinaryIO, size: int) -> None:
         if head[1] == 0x01 or 0xD0 <= head[1] <= 0xD8:  # these have no length
             at += 2
             continue
+        if head[1] == _END[1]:  # an end before any picture
+            raise _UnclearError
         at += 2 + struct.unpack(">H", _at(f, at + 2, 2))[0]
         if head[1] == 0xDA:
             break
@@ -167,7 +170,8 @@ def _png(f: BinaryIO, size: int) -> None:
 
 
 def _webp(f: BinaryIO, size: int) -> None:
-    _inside(size, [(8, struct.unpack("<I", _at(f, 4, 4))[0])])
+    # One byte less is fine: some writers count the last byte of padding and leave it out.
+    _inside(size + 1, [(8, struct.unpack("<I", _at(f, 4, 4))[0])])
 
 
 def _raf(f: BinaryIO, size: int) -> None:
@@ -177,33 +181,42 @@ def _raf(f: BinaryIO, size: int) -> None:
 
 def _tiff(f: BinaryIO, size: int) -> None:
     order = "<" if _at(f, 0, 2) == b"II" else ">"
-    todo = [struct.unpack(order + "I", _at(f, 4, 4))[0]]
+    # Where a directory is, and whether one is surely there: after a directory comes where the next one is, and some
+    # writers leave that out or write anything there.
+    todo = [(struct.unpack(order + "I", _at(f, 4, 4))[0], True)]
     seen: set[int] = set()
     pictures = False
     while todo:
-        at = todo.pop()
+        at, sure = todo.pop()
         if not at or at in seen:
             continue
         seen.add(at)
         if len(seen) > MOST_DIRECTORIES:
             raise _UnclearError
-        count = struct.unpack(order + "H", _at(f, at, 2))[0]
-        entries = _at(f, at + 2, 12 * count)
-        values = {tag: _values(f, order, kind, n, entries[12 * i + 8:12 * i + 12])
-                  for i in range(count)
-                  for tag, kind, n in [struct.unpack(order + "HHI", entries[12 * i:12 * i + 8])]
-                  if tag in _READ}
+        try:
+            after, values = _directory(f, order, at)
+        except _ShortError:
+            if sure:
+                raise
+            continue
         for starts, lengths in _WHERE:
             parts = list(zip(values.get(starts, ()), values.get(lengths, ()), strict=False))
             pictures = pictures or bool(parts)
             _inside(size, parts)
-        todo += values.get(_SUB_DIRECTORIES, ())
-        f.seek(at + 2 + 12 * count)
-        after = f.read(4)  # the next one; some cameras end their last directory without it
-        if len(after) == 4:
-            todo.append(struct.unpack(order + "I", after)[0])
+        todo += [(where, True) for where in values.get(_SUB_DIRECTORIES, ())[:MOST_DIRECTORIES]]
+        todo.append((after, False))
     if not pictures:
         raise _UnclearError
+
+
+def _directory(f: BinaryIO, order: str, at: int) -> tuple[int, dict[int, tuple[int, ...]]]:
+    """Where the one after it is (0: none), and its values that say where things are."""
+    count = struct.unpack(order + "H", _at(f, at, 2))[0]
+    entries = _at(f, at + 2, 12 * count)
+    after = f.read(4)
+    where = {tag: (kind, n, raw) for tag, kind, n, raw in struct.iter_unpack(order + "HHI4s", entries) if tag in _READ}
+    return (struct.unpack(order + "I", after)[0] if len(after) == 4 else 0,
+            {tag: _values(f, order, *entry) for tag, entry in where.items()})
 
 
 def _values(f: BinaryIO, order: str, kind: int, count: int, raw: bytes) -> tuple[int, ...]:

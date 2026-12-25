@@ -148,15 +148,15 @@ To change how often Lumiverb tries, set these in the env file and restart it: `L
 
 ## Incomplete files
 
-"This file is incomplete: its end is missing." Usually a copy stopped before it finished, or a camera lost power while recording. Lumiverb still shows what's there: a photo may be gray from some point down, and a video may stop early. Some files miss so little that they open and play as usual.
+"This file is incomplete: its end is missing. It may still open." Usually a copy stopped before it finished. Lumiverb still shows what's there: a photo may be gray from some point down, and a video may stop early. Some files miss so little that they open and play as usual.
 
 **Where to see them.** Settings › Processing, under Scans, says how many there are, and **View** shows them. In All photos or a library, open Filters and tick **Incomplete files**; it's there only when there are some.
 
 **What to do.** Copy the file again from the camera, the card or a backup, to the same place with the same name. The next scan takes it in and the message goes. If no better copy exists, leave the file as it is. Lumiverb never moves, changes or deletes it.
 
-Lumiverb checks each photo and video as it takes it in, and those from before this check once. It looks at how long the file says it is, so it finds a missing end but not damage in the middle. Some kinds of file, such as BMP, don't say how long they are: nothing is said about those.
+Lumiverb checks each photo and video as it takes it in. It looks at how long the file says it is, so it finds a missing end but not damage in the middle. Some kinds of file, such as BMP, don't say how long they are: nothing is said about those.
 
-A file so damaged that it can't be opened at all is under [Skipped files](#skipped-files) instead.
+A file that can't be opened at all, as a clip often can't when the camera lost power while recording, is under [Skipped files](#skipped-files) instead.
 
 ## An AI machine isn't working
 

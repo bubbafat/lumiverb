@@ -1275,7 +1275,7 @@ class CutOff(LeafFilter):
         return ValueKind.BOOLEAN
 
     def label(self) -> str:
-        return "Incomplete files" if self.value else "Files not known to be incomplete"
+        return "Incomplete files" if self.value else "Not marked incomplete"
 
     def to_sql(self, params: dict, counter: list[int]) -> str:
         return "a.cut_off IS TRUE" if self.value else "a.cut_off IS NOT TRUE"

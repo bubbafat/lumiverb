@@ -15,6 +15,7 @@ from PIL import Image
 from sqlalchemy import text
 
 from src.processing.cut_off import is_cut_off
+from tests.made_keys import unasked
 from tests.producer_fakes import FakeAccount, due, run_job, scheduler_client
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_archive_by_hand import _db
@@ -103,7 +104,7 @@ def test_a_whole_file_isnt_cut_off_and_half_of_one_is(tmp_path, kind):
 
 
 @pytest.mark.fast
-@pytest.mark.parametrize("kind", ["jpeg", "png", "video", "mov", "heic", "webp", "raf", "raw"])
+@pytest.mark.parametrize("kind", ["jpeg", "png", "video", "mov", "heic", "raf", "raw"])
 def test_even_the_last_byte_missing_shows(tmp_path, kind):
     assert _is(tmp_path, WHOLE[kind][:-1]) is True
 
@@ -120,6 +121,44 @@ def test_what_a_camera_writes_after_its_video_is_no_cut(tmp_path, extra):
 def test_a_video_still_being_written_to_its_end_isnt_judged_short(tmp_path):
     """A last box of length 0 runs to the end of the file, wherever that is."""
     assert _is(tmp_path, _box(b"ftyp", b"isom") + struct.pack(">I4s", 0, b"mdat") + bytes(50)) is False
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("order", ["<", ">"])
+@pytest.mark.parametrize("at", [8, 100])  # after the first directory, and after the one it points to
+@pytest.mark.parametrize("after", [0xDEADBEEF, 6490, 700])  # past the end, just before it, in the picture's data
+def test_what_follows_a_raw_files_directory_may_be_anything(tmp_path, order, at, after):
+    """Some writers leave out where the next directory is, or write no address there: that's no cut."""
+    data = bytearray(_raw(order))
+    data[600:2000] = b"\xfe" * 1400
+    count = struct.unpack(order + "H", data[at:at + 2])[0]
+    data[at + 2 + 12 * count:at + 6 + 12 * count] = struct.pack(order + "I", after)
+    assert _is(tmp_path, bytes(data)) is False
+    assert _is(tmp_path, bytes(data[:-1])) is True
+
+
+@pytest.mark.fast
+def test_a_part_with_nothing_in_it_can_be_anywhere(tmp_path):
+    data = bytearray(_raf())
+    data[92:100] = struct.pack(">2I", 999_999, 0)
+    assert _is(tmp_path, bytes(data)) is False
+
+
+@pytest.mark.fast
+def test_a_box_whose_long_length_is_missing_is_a_cut(tmp_path):
+    long = struct.pack(">I4sQ", 1, b"mdat", 16 + 900) + bytes(900)
+    assert _is(tmp_path, _box(b"ftyp", b"isom") + long) is False
+    assert _is(tmp_path, _box(b"ftyp", b"isom") + long[:12]) is True
+
+
+@pytest.mark.fast
+def test_a_list_made_to_fill_the_memory_ends(tmp_path):
+    """Every directory pointing to the same long list of others."""
+    n, chain = 900_000, 150
+    listed = 8 + chain * 18
+    head = b"II*\0" + struct.pack("<I", 8) + b"".join(
+        struct.pack("<HHHIII", 1, 330, 4, n, listed, 8 + 18 * (i + 1) if i < chain - 1 else 0) for i in range(chain))
+    assert _is(tmp_path, head + bytes(4 * n)) is None
 
 
 @pytest.mark.fast
@@ -217,6 +256,24 @@ def test_a_cut_photo_is_taken_in_and_says_so_until_its_copied_again(env, api, li
     _write(lib, "half.jpg", whole, hours=1)
     _scan(api, lib)
     assert _cut(env, lib) == {"whole.jpg": False, "half.jpg": False}
+
+
+@pytest.mark.slow
+def test_a_public_librarys_visitor_is_told_nothing_of_it(env, api, lib):
+    _write(lib, "half.jpg", WHOLE["jpeg"][: len(WHOLE["jpeg"]) // 2])
+    _scan(api, lib)
+    client, headers, *_ = env
+    clip = _by_path(env, lib)["half.jpg"]["asset_id"]
+    assert client.get(f"/v1/assets/{clip}", headers=headers).json()["cut_off"] is True
+    r = client.patch(f"/v1/libraries/{lib.id}", json={"is_public": True}, headers=unasked(headers))
+    assert r.status_code == 200, r.text
+    r = client.get(f"/v1/assets/{clip}", params={"public_library_id": lib.id})
+    assert r.status_code == 200 and r.json()["cut_off"] is False, r.text
+    r = client.get("/v1/assets/facets", params={"f": f"library:{lib.id}"})
+    assert r.status_code == 200 and r.json()["cut_off_count"] == 0, r.text
+    for value in ("yes", "no"):
+        r = client.get("/v1/query", params=[("f", f"library:{lib.id}"), ("f", f"cut_off:{value}")])
+        assert r.status_code == 403, r.text
 
 
 @pytest.mark.slow

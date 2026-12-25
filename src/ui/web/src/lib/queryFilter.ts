@@ -142,7 +142,7 @@ export function filterLabel(
     case "has_faces":
       return filter.value === "yes" ? "Has faces" : "No faces";
     case "cut_off":
-      return filter.value === "yes" ? "Incomplete files" : "Files not known to be incomplete";
+      return filter.value === "yes" ? "Incomplete files" : "Not marked incomplete";
     case "has_exposure":
       return filter.value === "yes" ? "Has exposure data" : "No exposure data";
     case "has_rating":
