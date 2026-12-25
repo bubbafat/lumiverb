@@ -42,8 +42,15 @@ def reader(path: Path, jpeg_quality: int) -> tuple[bytes, int, int]:
         case "endless":
             while True:
                 pass
-        case "slow":  # a machine too busy to get to it
+        case "slow":  # a machine too busy to get to it for a while
             time.sleep(3)
+        case "stuck":  # waiting for something that never comes
+            time.sleep(600)
+        case "work":  # 0.7 s of computing
+            until = time.process_time() + 0.7
+            while time.process_time() < until:
+                pass
+            return str(os.getpid()).encode(), 1, 1
         case "refused":
             raise ValueError("not a photo: ünreadable")
         case "silent":
@@ -102,13 +109,26 @@ def test_a_photo_nothing_can_be_made_of_says_why_and_its_process_goes_on(tmp_pat
         assert photos.preview(tmp_path / "pid.jpg")[0] == first != str(os.getpid()).encode()
 
 
-def test_a_photo_is_given_up_on_for_computing_too_long_never_for_waiting(tmp_path: Path) -> None:
+def test_a_photo_is_given_up_on_for_computing_too_long_never_for_the_time_it_takes(tmp_path: Path) -> None:
     slow = _photo(tmp_path / "slow.jpg")
     with PhotoProcesses(1, make=reader, cpu_sec=1) as photos:
         assert photos.preview(slow)[1:] == (60, 40)  # 3 seconds, none of them computing
         with pytest.raises(PhotoDiedError, match="never finished"):
             photos.preview(tmp_path / "endless.jpg")
-        assert photos.preview(slow)[1:] == (60, 40)
+
+
+def test_each_photo_has_all_the_computing_time_one_may_take(tmp_path: Path) -> None:
+    with PhotoProcesses(1, make=reader, cpu_sec=1) as photos:  # 3.5 seconds in all, in one process
+        assert len({photos.preview(tmp_path / "work.jpg")[0] for _ in range(5)}) == 1
+
+
+def test_a_photo_that_gets_stuck_is_given_up_on_and_one_still_computing_isnt(tmp_path: Path) -> None:
+    good = _photo(tmp_path / "good.jpg")
+    with PhotoProcesses(1, make=reader, stall_sec=0.5) as photos:
+        assert photos.preview(tmp_path / "work.jpg")[1:] == (1, 1)
+        with pytest.raises(PhotoDiedError, match="got stuck"):
+            photos.preview(tmp_path / "stuck.jpg")
+        assert photos.preview(good)[1:] == (60, 40)
 
 
 def test_a_process_that_died_waiting_fails_no_photo(tmp_path: Path) -> None:
@@ -159,6 +179,13 @@ def test_a_scan_takes_in_every_photo_but_the_one_that_crashes_its_reader(tmp_pat
     assert stats.new == 5
     assert stats.failed_paths == ["crash.jpg"]  # remembered: its retry waits (scheduler/scans.py)
     assert len(server.ingested()) == 5
+
+
+def test_originals_are_opened_nowhere_else() -> None:
+    """Called in the scheduler or the API, a photo's reader would crash them again."""
+    src = Path(photo_process.__file__).parents[2]
+    users = {path.name for path in src.rglob("*.py") if "generate_proxy_bytes" in path.read_text()}
+    assert users == {"proxy_gen.py", "photo_process.py"}
 
 
 def test_photos_arent_charged_when_no_process_can_start(tmp_path: Path) -> None:

@@ -857,7 +857,7 @@ def _upload(
     # The threads end before the processes they ask do.
     with photos, progress, ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="scan") as pool:
         if any(f["media_type"] != "video" for f in (*work.new, *work.changed)):
-            photos.start()  # one that can't start is this machine's trouble: the scan fails, not its photos
+            photos.start()  # a machine where none can start: the scan fails, not each of its photos
         tid = progress.add_task("Scanning", total=total)
         inflight: set[Future] = set()
         for kind, files in (("new", work.new), ("changed", work.changed)):

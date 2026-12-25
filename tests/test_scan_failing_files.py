@@ -68,7 +68,7 @@ def read(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return real_proxy(self, path, **kw)
 
     monkeypatch.setattr(scan_module, "content_hash", sha)
-    monkeypatch.setattr(scan_module.PhotoProcesses, "preview", proxy)
+    monkeypatch.setattr("src.processing.scan.PhotoProcesses.preview", proxy)
     return names
 
 
