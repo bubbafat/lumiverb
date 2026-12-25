@@ -17,7 +17,7 @@ const DETAILS: Record<string, Partial<ProducerWait>> = {
   scan_unreadable: { library_id: "lib_2", library_name: "Paris", paths: ["Disneyland/a.MOV", "b.jpg"],
                      reader: "the lumiverb user" },
   scan_files_failed: { library_id: "lib_2", library_name: "Paris", files: [] },
-  scan_files_set_aside: { library_id: "lib_2", library_name: "Paris", files: [] },
+  scan_files_skipped: { library_id: "lib_2", library_name: "Paris", files: [] },
 };
 
 // The Scans row's waits are a library's, not clips (GET /v1/producers/queue, the scans switch's waits).
@@ -65,21 +65,19 @@ describe("Why work waits", () => {
     expect(waitIsLoud({ reason: "scan_unreadable", clips: 1 })).toBe(true);
   });
 
-  it("says which library's files are set aside or tried again, and what has them tried", () => {
+  it("says how many of a library's files are skipped, and how many are retried", () => {
     const file = { path: "a.jpg", error: "", tries: 3, folder: false, failed_at: null, next_try: null };
     const paris = DETAILS.scan_files_failed;
-    expect(waitSentence({ reason: "scan_files_set_aside", clips: 2, ...paris }, say)).toBe(
-      "2 files in Paris are set aside: they failed too many times. They're tried again once they change, once Lumiverb"
-      + " is updated, or when someone asks.");
-    expect(waitSentence({ reason: "scan_files_set_aside", clips: 1, ...paris }, say)).toBe(
-      "1 file in Paris is set aside: it failed too many times. It's tried again once it changes, once Lumiverb is"
-      + " updated, or when someone asks.");
+    expect(waitSentence({ reason: "scan_files_skipped", clips: 2, ...paris }, say)).toBe(
+      "2 files skipped due to repeated errors.");
+    expect(waitSentence({ reason: "scan_files_skipped", clips: 1, ...paris }, say)).toBe(
+      "1 file skipped due to repeated errors.");
     expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [file] }, say)).toBe(
-      "1 file in Paris failed to scan and is tried again later.");
+      "1 file had errors and will be retried.");
     expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [{ ...file, folder: true }] }, say))
-      .toBe("1 folder in Paris failed to scan and is tried again later.");
-    // Set aside waits for a person: amber. Tried again by itself: not.
-    expect(waitIsLoud({ reason: "scan_files_set_aside", clips: 1 })).toBe(true);
+      .toBe("1 folder had errors and will be retried.");
+    // Skipped waits for a person: amber. Retried by itself: not.
+    expect(waitIsLoud({ reason: "scan_files_skipped", clips: 1 })).toBe(true);
     expect(waitIsLoud({ reason: "scan_files_failed", clips: 1 })).toBe(false);
   });
 

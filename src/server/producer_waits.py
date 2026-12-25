@@ -45,7 +45,7 @@ from src.shared.waits import (
     SCAN,
     SCAN_FAILING,
     SCAN_FILES_FAILED,
-    SCAN_FILES_SET_ASIDE,
+    SCAN_FILES_SKIPPED,
     SCAN_UNREADABLE,
     SCHEDULER,
     STORAGE,
@@ -165,8 +165,8 @@ def scan_waits(session: Session, status: Any, within: list[str] | None = None) -
     error, since when and the next try (SCAN_FAILING), and each with files
     the scheduler isn't allowed to read, how many (clips), the first of them
     and who it reads them as (SCAN_UNREADABLE), and each with files that
-    failed, how many and the first of them with why: those set aside
-    (SCAN_FILES_SET_ASIDE) and those tried again later (SCAN_FILES_FAILED),
+    failed, how many and the first of them with why: those skipped
+    (SCAN_FILES_SKIPPED) and those tried again later (SCAN_FILES_FAILED),
     while the scheduler runs (only it knows; that it isn't running is said
     instead). within: only these libraries."""
     failing = [f for f in status.scans_failing if within is None or f.library_id in within]
@@ -183,9 +183,9 @@ def scan_waits(session: Session, status: Any, within: list[str] | None = None) -
               for f in unreadable),
             *({"reason": reason, "clips": clips, "library_id": f.library_id,
                "library_name": names.get(f.library_id, ""),
-               "files": [n.model_dump() for n in f.named if (n.next_try is None) == (reason == SCAN_FILES_SET_ASIDE)]}
+               "files": [n.model_dump() for n in f.named if (n.next_try is None) == (reason == SCAN_FILES_SKIPPED)]}
               for f in failed
-              for reason, clips in ((SCAN_FILES_SET_ASIDE, f.set_aside), (SCAN_FILES_FAILED, f.files - f.set_aside))
+              for reason, clips in ((SCAN_FILES_SKIPPED, f.skipped), (SCAN_FILES_FAILED, f.files - f.skipped))
               if clips)]
 
 

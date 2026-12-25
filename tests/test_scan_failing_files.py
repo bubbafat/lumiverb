@@ -7,7 +7,7 @@ log, by every one of them on top of its own back-off: 96 tries a day. Now a
 scan leaves a failing file to its retry: found, so never taken for missing,
 but neither read nor uploaded, unless it changed since it failed (replaced,
 say), when it's tried at once. Each file waits by its own clock, and one that
-failed three times through its own doing is set aside (Robert, Dec 25).
+failed three times through its own doing is skipped (Robert, Dec 25).
 
 The scheduler's scan pass with the real run_scan, as the scheduler runs
 them, over a real folder against the real API, on the scheduler's clock.
@@ -141,14 +141,14 @@ def test_a_failing_file_waits_for_its_retry_unless_it_changed_and_is_never_taken
     assert clips["a.png"]["asset_id"] == a and "broken.jpg" in clips and _missing(env, lib) == {}
 
 
-def test_a_file_that_keeps_failing_is_set_aside_until_its_content_changes(env, api, lib, read):
+def test_a_file_that_keeps_failing_is_skipped_until_its_content_changes(env, api, lib, read):
     _image(lib, "a.png", 1)
     _broken(lib, "broken.jpg", 700)
     state = ScanState()
     tried = [minute for minute in range(0, 120, 2) if "broken.jpg" in _pass(api, lib, state, read, minute)]
     assert len(tried) == 3
     broken = _failed(state, lib)["broken.jpg"]
-    assert broken.aside and broken.why.own and "broken.jpg" not in _in_sight(env, lib)
+    assert broken.skipped and broken.why.own and "broken.jpg" not in _in_sight(env, lib)
     assert "not in a known format" in broken.why.error
     assert str(lib.root) not in broken.why.error  # where it is on this machine is nobody's business
 
@@ -159,10 +159,10 @@ def test_a_file_that_keeps_failing_is_set_aside_until_its_content_changes(env, a
     assert read == ["broken.jpg"] and _failed(state, lib)["broken.jpg"].tries == 3
     assert _pass(api, lib, state, read, 202) == set()
 
-    # Asked for (Try again): once.
+    # Asked for (Retry): once.
     read.clear()
     scan_pass(api, [lib.library], state, now=T + 203 * MIN, full_scan_every=2 * MIN, scan_now={lib.id})
-    assert "broken.jpg" in read and _failed(state, lib)["broken.jpg"].aside
+    assert "broken.jpg" in read and _failed(state, lib)["broken.jpg"].skipped
     assert _pass(api, lib, state, read, 206) == set()
 
     # Mended: the same size as before or not, its content isn't, so the next scan takes it in.
@@ -171,7 +171,24 @@ def test_a_file_that_keeps_failing_is_set_aside_until_its_content_changes(env, a
     assert lib.id not in state.failed and "broken.jpg" in _in_sight(env, lib)
 
 
-def test_a_file_whose_storage_fails_is_never_set_aside(env, api, lib, read, monkeypatch):
+def test_a_good_copy_put_back_with_the_bad_ones_size_and_time_is_taken_in(env, api, lib, read):
+    # A backup's restore keeps the time, and a damaged file is often the size of the good one.
+    _image(lib, "a.png", 1)
+    path, when = lib.root / "a.png", _ago(HOUR)
+    good = path.read_bytes()
+    path.write_bytes(b"x" * len(good))
+    os.utime(path, (when, when))
+    state = ScanState()
+    for minute in range(0, 60, 2):
+        _pass(api, lib, state, read, minute)
+    assert _failed(state, lib)["a.png"].skipped
+    path.write_bytes(good)
+    os.utime(path, (when, when))
+    assert _pass(api, lib, state, read, 62) == {"a.png"}
+    assert lib.id not in state.failed and "a.png" in _in_sight(env, lib)
+
+
+def test_a_file_whose_storage_fails_is_never_skipped(env, api, lib, read, monkeypatch):
     # The reader fails, and so does reading the file again to see whether it was the file: a share that dropped.
     _image(lib, "a.png", 1)
     away = OSError(5, "Input/output error")
@@ -184,7 +201,7 @@ def test_a_file_whose_storage_fails_is_never_set_aside(env, api, lib, read, monk
     state = ScanState()
     for minute in range(0, 120, 2):
         scan_pass(api, [lib.library], state, now=T + minute * MIN, full_scan_every=2 * MIN)
-    assert (_failed(state, lib)["a.png"].tries, _failed(state, lib)["a.png"].aside) == (0, False)
+    assert (_failed(state, lib)["a.png"].tries, _failed(state, lib)["a.png"].skipped) == (0, False)
     monkeypatch.undo()
 
 

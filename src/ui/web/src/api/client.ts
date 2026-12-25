@@ -1506,12 +1506,12 @@ export interface ProducerWait {
   /** scan_unreadable: the first of the files it isn't allowed to read (clips: how many), and who it reads as. */
   paths?: string[];
   reader?: string;
-  /** scan_files_failed, scan_files_set_aside: the first of the files (clips: how many). */
+  /** scan_files_failed, scan_files_skipped: the first of the files (clips: how many). */
   files?: FailedFile[];
 }
 
 /** A file a scan couldn't take in (or a folder it couldn't list): its path in the library, why, its failures in a
- * row through its own doing, and when it's tried again (null: set aside). */
+ * row through its own doing, and when it's tried again (null: skipped). */
 export interface FailedFile {
   path: string;
   error: string;

@@ -58,7 +58,7 @@ SCAN_UNREADABLE = "scan_unreadable"
 SCAN_FILES_FAILED = "scan_files_failed"
 # And those of them that failed 3 times in a row through their own doing:
 # not tried again until they change, Lumiverb does, or someone asks.
-SCAN_FILES_SET_ASIDE = "scan_files_set_aside"
+SCAN_FILES_SKIPPED = "scan_files_skipped"
 # An installed plug-in's work (ADR-023): the plug-in isn't running (starting,
 # preparing its data, stopped after it kept stopping, the runner not running)
 # or didn't answer: its clips wait, uncharged.
@@ -82,7 +82,7 @@ REASONS: dict[str, str] = {
     SCAN_FAILING: "a library's scans keep failing: tried again later, a longer while each time",
     SCAN_UNREADABLE: "files in a library the scheduler isn't allowed to read: taken in once they're made readable",
     SCAN_FILES_FAILED: "files in a library that failed to scan: tried again later",
-    SCAN_FILES_SET_ASIDE: "files in a library that failed too many times: tried again once they change, Lumiverb"
+    SCAN_FILES_SKIPPED: "files in a library that failed too many times: tried again once they change, Lumiverb"
                           " does, or someone asks",
 }
 

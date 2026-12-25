@@ -511,7 +511,7 @@ def _hold_scan_file_failed(case: Case) -> None:
     case.h.tried.clear()
 
 
-def _hold_scan_file_set_aside(case: Case) -> None:
+def _hold_scan_file_skipped(case: Case) -> None:
     """One that failed that way three times: not tried again, however long."""
     from src.server.scheduler.kinds import SCAN_EVERY_SEC
 
@@ -528,7 +528,7 @@ def _lift_scan_file_failed(case: Case) -> None:
     case.h.broken = []  # its cause mended
 
 
-def _lift_scan_file_set_aside(case: Case) -> None:
+def _lift_scan_file_skipped(case: Case) -> None:
     case.h.broken = []
     case.h.acct.scan_state.version = "another"  # updated
 
@@ -603,10 +603,10 @@ GATES: dict[str, Gate] = {
     # The Scans row's too: files the scan isn't allowed to read, until they're made readable.
     "scan_unreadable": Gate("scans", _hold_scan_unreadable, _lift_scan_unreadable, clip=lambda lib: lib[2],
                             ran=_read_all, said=_scans_row),
-    # And files that fail to scan: until their retry is due, or, set aside, until something changes.
+    # And files that fail to scan: until their retry is due, or, skipped, until something changes.
     "scan_files_failed": Gate("scans", _hold_scan_file_failed, _lift_scan_file_failed, clip=lambda lib: lib[2],
                               ran=_tried, said=_scans_row),
-    "scan_files_set_aside": Gate("scans", _hold_scan_file_set_aside, _lift_scan_file_set_aside,
+    "scan_files_skipped": Gate("scans", _hold_scan_file_skipped, _lift_scan_file_skipped,
                                  clip=lambda lib: lib[2], ran=_tried, said=_scans_row),
 }
 

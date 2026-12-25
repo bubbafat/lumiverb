@@ -268,6 +268,7 @@ class Folder:
                 "rel_path": rel_path,
                 "file_size": st.st_size,
                 "file_mtime": datetime.fromtimestamp(st.st_mtime, tz=UTC),
+                "changed": st.st_ctime,
                 "media_type": media_type_of(ext),
                 "ext": ext,
             })

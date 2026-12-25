@@ -214,10 +214,49 @@
 <p>If a scan finds most of a library gone while its drive is there, Lumiverb asks before archiving anything, and archives nothing. The log names the library and gives the command to run if the files really are gone.</p>
 <h2 id="files-that-cant-be-read">Files that can't be read<a class="anchor" href="#files-that-cant-be-read" aria-label="Link to this section">#</a></h2>
 <p>Under the library in Settings › Processing › Scans: &quot;12 files in Photos can't be read: the lumiverb user isn't allowed to read them (…). Make them readable and the next scan takes them in.&quot; Give the user it names permission to read those files and their folders. On Linux that's the <code>lumiverb</code> user; on a Mac, the user Lumiverb runs as.</p>
-<h2 id="files-that-are-set-aside">Files that are set aside<a class="anchor" href="#files-that-are-set-aside" aria-label="Link to this section">#</a></h2>
-<p>A photo or video that can't be opened is tried again after 5 minutes, then waiting twice as long each time. After three failures of its own it's set aside, so a damaged file isn't opened over and over. A drive that's away, a full disk or a restart doesn't count.</p>
-<p>Under the library in Settings › Processing › Scans: &quot;2 files in Photos are set aside: they failed too many times.&quot; <strong>Show them</strong> lists each file with what went wrong. Put a good copy in its place, and the next scan takes it in. <strong>Try again</strong> (the library's editors) tries every file that failed in that library once more. So does an update of Lumiverb. The files themselves are never moved, changed or deleted.</p>
-<p>To try more often, or never stop trying, set these in the env file and restart Lumiverb: <code>LUMIVERB_FILE_TRIES</code> (3; 0 never sets a file aside), <code>LUMIVERB_FILE_RETRY_MIN</code> (5, the first wait in minutes) and <code>LUMIVERB_FILE_RETRY_MAX_MIN</code> (1440, the longest).</p>
+<h2 id="skipped-files">Skipped files<a class="anchor" href="#skipped-files" aria-label="Link to this section">#</a></h2>
+<p>Under the library in Settings › Processing › Scans: &quot;2 files skipped due to repeated errors.&quot; Lumiverb tried to open each of these files three times and couldn't, so it stopped trying. The rest of the library goes on as usual.</p>
+<p><strong>Your files are safe.</strong> Lumiverb never moves, changes or deletes them. A skipped file is still where you put it; it just isn't in Lumiverb. If an earlier version of it was, that one stays as it was.</p>
+<p><strong>What to do.</strong> Click <strong>View error log</strong> to see which files, and what went wrong with each. Then open the file in another app:</p>
+<ul>
+<li><strong>It doesn't open there either:</strong> the file is damaged. Copy it again from the camera, the card or a backup, to the same place. The next scan takes it in by itself.</li>
+<li><strong>It opens fine:</strong> click <strong>Retry</strong> (the library's editors have it). Lumiverb tries once more everything that failed in that library. If it's skipped again, Lumiverb can't read that kind of file yet: each update of Lumiverb tries it once more by itself.</li>
+<li><strong>You don't need it:</strong> leave it, or delete it. Once it's gone, so is the message.</li>
+</ul>
+<p>What the common errors mean:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>The error log says</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;source is not in a known format&quot;</td>
+<td>Its content isn't a photo, whatever its name says, or the file is empty.</td>
+</tr>
+<tr>
+<td>&quot;premature end of JPEG image&quot;, &quot;moov atom not found&quot;</td>
+<td>Part of the file is missing: a copy or a recording that stopped halfway.</td>
+</tr>
+<tr>
+<td>&quot;it crashed the process reading it&quot;</td>
+<td>Something in the file breaks the program that opens it. Lumiverb itself isn't harmed.</td>
+</tr>
+<tr>
+<td>&quot;reading it never finished&quot;</td>
+<td>It took more than 15 minutes of computing.</td>
+</tr>
+<tr>
+<td>&quot;most likely as the machine ran out of memory&quot;</td>
+<td>The photo is too big for this machine's memory. It may be fine: retry it when the machine is less busy.</td>
+</tr>
+</tbody>
+</table></div>
+<p>&quot;3 files had errors and will be retried&quot; needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries.</p>
+<p>A library <a href="devices.html">another computer reads</a> follows the same rule, but that computer's own log names the files, not Settings, and its count starts over when it restarts.</p>
+<p>To change how often Lumiverb tries, set these in the env file and restart it: <code>LUMIVERB_FILE_TRIES</code> (3; 0 never skips a file), <code>LUMIVERB_FILE_RETRY_MIN</code> (5, the first wait in minutes) and <code>LUMIVERB_FILE_RETRY_MAX_MIN</code> (1440, the longest).</p>
 <h2 id="an-ai-machine-isnt-working">An AI machine isn't working<a class="anchor" href="#an-ai-machine-isnt-working" aria-label="Link to this section">#</a></h2>
 <p>Settings › AI shows each machine as &quot;Online&quot; or &quot;Offline:&quot; with why. When no machine can do a job, a red box says so: &quot;The work waits until it's fixed; no clip is marked as failed for it.&quot;</p>
 <ul>
@@ -231,7 +270,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/troubleshooting.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-admin-page">The Admin page</a></li><li><a href="#the-log">The log</a></li><li><a href="#restart-lumiverb">Restart Lumiverb</a></li><li><a href="#nothing-is-being-processed">Nothing is being processed</a></li><li><a href="#work-waits">Work waits</a></li><li><a href="#a-forgotten-password">A forgotten password</a></li><li><a href="#a-phone-or-another-computer-cant-reach-lumiverb">A phone or another computer can&#x27;t reach Lumiverb</a></li><li><a href="#a-librarys-drive-is-unplugged">A library&#x27;s drive is unplugged</a></li><li><a href="#files-that-cant-be-read">Files that can&#x27;t be read</a></li><li><a href="#files-that-are-set-aside">Files that are set aside</a></li><li><a href="#an-ai-machine-isnt-working">An AI machine isn&#x27;t working</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-admin-page">The Admin page</a></li><li><a href="#the-log">The log</a></li><li><a href="#restart-lumiverb">Restart Lumiverb</a></li><li><a href="#nothing-is-being-processed">Nothing is being processed</a></li><li><a href="#work-waits">Work waits</a></li><li><a href="#a-forgotten-password">A forgotten password</a></li><li><a href="#a-phone-or-another-computer-cant-reach-lumiverb">A phone or another computer can&#x27;t reach Lumiverb</a></li><li><a href="#a-librarys-drive-is-unplugged">A library&#x27;s drive is unplugged</a></li><li><a href="#files-that-cant-be-read">Files that can&#x27;t be read</a></li><li><a href="#skipped-files">Skipped files</a></li><li><a href="#an-ai-machine-isnt-working">An AI machine isn&#x27;t working</a></li></ul></nav>
   </div>
 </body>
 </html>

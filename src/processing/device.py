@@ -204,7 +204,7 @@ class Device:
                   now=self._clock(), full_scan_every=self.full_scan_every, on_roots=self.reached.update,
                   scan_now={i for i, lib in self.libraries.items() if lib.get("scan_now")},
                   scanning=scanning, cache_previews=False, to_upload=self.to_upload,
-                  remakes=self.remakes_held is None)
+                  remakes=self.remakes_held is None, stopping=self.stopping)
 
     def work(self) -> int:
         """What the server lists as needing the originals, in each library

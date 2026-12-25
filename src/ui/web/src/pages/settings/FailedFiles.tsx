@@ -6,9 +6,12 @@ import { waitIsLoud, waitSentence, type WaitContext } from "../../lib/waits";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
 
-/** A library's files that failed to scan, set aside or tried again later (lib/waits.ts scan_files_set_aside,
- * scan_files_failed): how many, each by name with why, and Try again for the library's editors. That asks for a
- * scan of the whole library (Scan now), which tries everything that failed in it once. */
+/** The guide's section on them (docs/guide/troubleshooting.md): tests/test_docs_site.py checks it's there. */
+const HELP = "https://docs.lumiverb.io/troubleshooting.html#skipped-files";
+
+/** A library's files that failed to scan, skipped or retried later (lib/waits.ts scan_files_skipped,
+ * scan_files_failed): how many, each by name with its error, Retry for the library's editors, and help. Retry asks
+ * for a scan of the whole library (Scan now), which tries everything that failed in it once. */
 export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContext }) {
   const queryClient = useQueryClient();
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
@@ -31,25 +34,28 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
   });
   const files = wait.files ?? [];
   const more = wait.clips - files.length;
-  const which = wait.reason === "scan_files_set_aside" ? "files set aside" : "files that failed";
+  const which = wait.reason === "scan_files_skipped" ? "skipped files" : "files with errors";
   return (
     <li data-wait={wait.reason} className="space-y-1 text-sm">
       <p className={waitIsLoud(wait) ? "text-amber-300" : "text-gray-400"}>{waitSentence(wait, say)}</p>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <button type="button" className={linkClass} aria-expanded={shown} aria-controls={shown ? listId : undefined}
-          aria-label={`${shown ? "Hide" : "Show"} ${which} in ${name}`} onClick={() => setShown((v) => !v)}>
-          {shown ? "Hide them" : "Show them"}
-        </button>
         {editsIt(roleOn(library, user?.role)) && (
           <button type="button" className={linkClass} disabled={again.isPending || asked}
-            aria-label={`Try again: ${which} in ${name}`} onClick={() => again.mutate()}>
-            Try again
+            aria-label={`Retry: ${which} in ${name}`} onClick={() => again.mutate()}>
+            Retry
           </button>
         )}
+        <button type="button" className={linkClass} aria-expanded={shown} aria-controls={shown ? listId : undefined}
+          aria-label={`${shown ? "Hide" : "View"} error log: ${which} in ${name}`} onClick={() => setShown((v) => !v)}>
+          {shown ? "Hide error log" : "View error log"}
+        </button>
+        <a href={HELP} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={`Help: ${which}`}>
+          Help
+        </a>
       </div>
       {asked && (
         <p role="status" className="text-emerald-300">
-          Asked for: everything that failed in {name} is tried once more, starting within a minute.
+          Retrying everything that failed in {name}, starting within a minute.
         </p>
       )}
       {again.error && (
@@ -58,7 +64,7 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
         </p>
       )}
       {shown && (
-        <ul id={listId} aria-label={`The ${which} in ${name}`}
+        <ul id={listId} aria-label={`Error log: ${which} in ${name}`}
           className="space-y-2 rounded-md border border-gray-700/60 bg-gray-950/40 px-3 py-2">
           {files.map((f) => <File key={f.path} file={f} when={say.when} />)}
           {more > 0 && <li className="text-xs text-gray-500">and {more.toLocaleString()} more</li>}
@@ -77,7 +83,7 @@ function File({ file, when }: { file: FailedFile; when: (iso: string) => string 
       {file.error && <p className="wrap-anywhere text-red-200">{file.error}</p>}
       <p className="text-xs text-gray-500">
         {times}
-        {file.failed_at && `, last ${when(file.failed_at)}`}. {file.next_try ? `Next try ${when(file.next_try)}.` : "Set aside."}
+        {file.failed_at && `, last ${when(file.failed_at)}`}.{file.next_try && ` Next try ${when(file.next_try)}.`}
       </p>
     </li>
   );

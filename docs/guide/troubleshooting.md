@@ -113,13 +113,33 @@ If a scan finds most of a library gone while its drive is there, Lumiverb asks b
 
 Under the library in Settings › Processing › Scans: "12 files in Photos can't be read: the lumiverb user isn't allowed to read them (…). Make them readable and the next scan takes them in." Give the user it names permission to read those files and their folders. On Linux that's the `lumiverb` user; on a Mac, the user Lumiverb runs as.
 
-## Files that are set aside
+## Skipped files
 
-A photo or video that can't be opened is tried again after 5 minutes, then waiting twice as long each time. After three failures of its own it's set aside, so a damaged file isn't opened over and over. A drive that's away, a full disk or a restart doesn't count.
+Under the library in Settings › Processing › Scans: "2 files skipped due to repeated errors." Lumiverb tried to open each of these files three times and couldn't, so it stopped trying. The rest of the library goes on as usual.
 
-Under the library in Settings › Processing › Scans: "2 files in Photos are set aside: they failed too many times." **Show them** lists each file with what went wrong. Put a good copy in its place, and the next scan takes it in. **Try again** (the library's editors) tries every file that failed in that library once more. So does an update of Lumiverb. The files themselves are never moved, changed or deleted.
+**Your files are safe.** Lumiverb never moves, changes or deletes them. A skipped file is still where you put it; it just isn't in Lumiverb. If an earlier version of it was, that one stays as it was.
 
-To try more often, or never stop trying, set these in the env file and restart Lumiverb: `LUMIVERB_FILE_TRIES` (3; 0 never sets a file aside), `LUMIVERB_FILE_RETRY_MIN` (5, the first wait in minutes) and `LUMIVERB_FILE_RETRY_MAX_MIN` (1440, the longest).
+**What to do.** Click **View error log** to see which files, and what went wrong with each. Then open the file in another app:
+
+- **It doesn't open there either:** the file is damaged. Copy it again from the camera, the card or a backup, to the same place. The next scan takes it in by itself.
+- **It opens fine:** click **Retry** (the library's editors have it). Lumiverb tries once more everything that failed in that library. If it's skipped again, Lumiverb can't read that kind of file yet: each update of Lumiverb tries it once more by itself.
+- **You don't need it:** leave it, or delete it. Once it's gone, so is the message.
+
+What the common errors mean:
+
+| The error log says | What it means |
+|---|---|
+| "source is not in a known format" | Its content isn't a photo, whatever its name says, or the file is empty. |
+| "premature end of JPEG image", "moov atom not found" | Part of the file is missing: a copy or a recording that stopped halfway. |
+| "it crashed the process reading it" | Something in the file breaks the program that opens it. Lumiverb itself isn't harmed. |
+| "reading it never finished" | It took more than 15 minutes of computing. |
+| "most likely as the machine ran out of memory" | The photo is too big for this machine's memory. It may be fine: retry it when the machine is less busy. |
+
+"3 files had errors and will be retried" needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries.
+
+A library [another computer reads](devices.md) follows the same rule, but that computer's own log names the files, not Settings, and its count starts over when it restarts.
+
+To change how often Lumiverb tries, set these in the env file and restart it: `LUMIVERB_FILE_TRIES` (3; 0 never skips a file), `LUMIVERB_FILE_RETRY_MIN` (5, the first wait in minutes) and `LUMIVERB_FILE_RETRY_MAX_MIN` (1440, the longest).
 
 ## An AI machine isn't working
 

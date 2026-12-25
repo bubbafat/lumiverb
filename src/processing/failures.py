@@ -1,15 +1,17 @@
 """Why a scan couldn't take a file in, and whose doing that was.
 
-A file that fails is tried again later, longer apart each time, and set aside
+A file that fails is tried again later, longer apart each time, and skipped
 after a few failures of its own (the scheduler's: src/server/scheduler/scans.py).
 Only its own count: a file that crashes its reader, or that no reader
 understands, does so again tomorrow. Storage that's away, a full disk or the
-API restarting says nothing about the file, and good photos mustn't be set
-aside for it.
+API restarting says nothing about the file, and good photos mustn't be
+skipped for it.
 """
 
 from __future__ import annotations
 
+import errno
+import os
 import re
 import shutil
 import subprocess
@@ -32,9 +34,11 @@ class FileFailure:
 
     error: str = ""  # in its reader's words, the file named by its path in the library
     own: bool = False  # its own doing (own_doing)
-    # Its size and modified time then: still so, it hasn't changed. None: not known, or this machine isn't allowed
-    # to read it (that changing changes neither).
+    # Its size and modified time then. None: a folder, or this machine isn't allowed to read it.
     seen: tuple[int, str | None] | None = None
+    # When its drive last saw anything about it change (ctime): a good copy put back with the old one's size and
+    # modified time (a backup's restore) shows only here.
+    changed: float | None = None
     # Its content's hash, when the failure was its own: only its modified time changed, it's still the same.
     content_hash: str | None = None
 
@@ -51,7 +55,20 @@ def own_doing(exc: BaseException) -> bool:
     # Stuck is storage that doesn't answer, nearly always. OSError: the file can't be read, or no ffmpeg.
     if isinstance(exc, (OSError, MemoryError, PhotoStoppedError, NoPhotoProcessError, StalledError)):
         return False
-    return _room_to_work()
+    said = _said(exc).lower()
+    return not any(trouble in said for trouble in _STORAGE_SAYS) and _room_to_work()
+
+
+# What ffmpeg and libvips pass on when it's a drive's trouble, or a full one's.
+_STORAGE_SAYS = tuple(os.strerror(e).lower() for e in (errno.EIO, errno.ENOSPC, errno.ESTALE, errno.ETIMEDOUT))
+
+
+def _said(exc: BaseException) -> str:
+    """What a reader said went wrong."""
+    if isinstance(exc, subprocess.CalledProcessError):
+        said = exc.stderr or ""
+        return said.decode(errors="replace") if isinstance(said, bytes) else said
+    return str(exc)
 
 
 def _room_to_work() -> bool:
@@ -64,11 +81,10 @@ def _room_to_work() -> bool:
 def in_words(exc: BaseException, rel_path: str, path: Path | None = None) -> str:
     """The error as a person reads it: short, each line once (libvips repeats itself), and the file by its path in
     the library, not where it is on this machine."""
-    if isinstance(exc, subprocess.CalledProcessError):
-        said = (exc.stderr or b"").decode(errors="replace") if isinstance(exc.stderr, bytes) else exc.stderr or ""
-        text = said.strip() or f"{Path(str(exc.cmd[0])).name} stopped with exit {exc.returncode}"
-    else:
-        text = str(exc).strip() or type(exc).__name__
+    text = _said(exc).strip()
+    if not text:
+        text = (f"{Path(str(exc.cmd[0])).name} stopped with exit {exc.returncode}"
+                if isinstance(exc, subprocess.CalledProcessError) else type(exc).__name__)
     if path is not None:
         text = text.replace(str(path), rel_path)
     lines = (" ".join(line.split()) for line in _FFMPEG_PART.sub("", text.replace("\x00", "")).splitlines())

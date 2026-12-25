@@ -27,7 +27,7 @@
                                    of memory, at most four)
     LUMIVERB_PHOTO_COMPUTING_MIN   a photo is given up on, until its retry, after this much computing (15 minutes)
     LUMIVERB_PHOTO_STUCK_MIN       or once its process has computed nothing at all for this long (5 minutes)
-    LUMIVERB_FILE_TRIES            a file is set aside after failing this many times in a row through its own doing
+    LUMIVERB_FILE_TRIES            a file is skipped after failing this many times in a row through its own doing
                                    (3; 0: never): not tried again until it changes, Lumiverb does, or someone asks
     LUMIVERB_FILE_RETRY_MIN        a file that failed is tried again after this long (5 minutes), then twice as long
     LUMIVERB_FILE_RETRY_MAX_MIN    each time, up to this (1440, a day)

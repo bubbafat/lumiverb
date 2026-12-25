@@ -54,6 +54,10 @@ def test_what_a_file_does_to_its_reader_is_its_own_doing(error: Exception) -> No
     LumiverbAPIError("unknown", "HTTP 413 Request Entity Too Large", 413),  # a proxy's limit: a person's to raise
     LumiverbAPIError("unauthorized", "no", 401),
     LumiverbAPIError("internal", "no", 500),
+    # The storage's trouble, or a full disk's, as the readers pass it on.
+    PhotoError("unable to call VipsForeignLoadJpegSource\nsource: read error\nunix error: Input/output error"),
+    subprocess.CalledProcessError(1, FFPROBE.cmd, stderr=b"/mnt/a/clip.mov: Input/output error\n"),
+    RuntimeError("ffmpeg made no preview of /mnt/a/clip.mov: av_interleaved_write_frame(): No space left on device"),
 ])
 def test_storage_the_machine_and_the_api_arent(error: Exception) -> None:
     assert not own_doing(error)

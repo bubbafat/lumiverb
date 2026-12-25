@@ -518,56 +518,59 @@ describe("ProcessingSection", () => {
     expect(screen.queryByRole("list", { name: "Why Upkeep waits" })).toBeNull();
   });
 
-  const SET_ASIDE = { reason: "scan_files_set_aside", clips: 52, library_id: "lib_1", library_name: "Footage", files: [
+  const SKIPPED = { reason: "scan_files_skipped", clips: 52, library_id: "lib_1", library_name: "Footage", files: [
     { path: "Day 1/broken.jpg", error: "VipsJpeg: premature end of JPEG image", tries: 3, folder: false,
       failed_at: "2026-12-25T13:50:00Z", next_try: null },
     { path: "Day 1/crash.png", error: "No preview made: it crashed the process reading it (SIGSEGV)", tries: 4,
       folder: false, failed_at: "2026-12-25T13:51:00Z", next_try: null }] };
 
-  it("names a library's files set aside, why, and tries them again when asked", async () => {
-    scanWaits = [SET_ASIDE,
+  it("says how many of a library's files are skipped, with their errors, a retry and help", async () => {
+    scanWaits = [SKIPPED,
                  { reason: "scan_files_failed", clips: 1, library_id: "lib_1", library_name: "Footage", files: [
                    { path: "Day 2/slow.dng", error: "It got stuck", tries: 0, folder: false,
                      failed_at: "2026-12-25T13:52:00Z", next_try: "2026-12-25T14:02:00Z" }] } as { library_id: string }];
     producers = [producer({})];
     renderSection();
     const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
-    expect(why.textContent).toContain("52 files in Footage are set aside: they failed too many times.");
+    expect(why.textContent).toContain("52 files skipped due to repeated errors.");
     expect(why.textContent).not.toContain("broken.jpg");
-    fireEvent.click(within(why).getByRole("button", { name: "Show files set aside in Footage" }));
-    const list = within(why).getByRole("list", { name: "The files set aside in Footage" });
+    fireEvent.click(within(why).getByRole("button", { name: "View error log: skipped files in Footage" }));
+    const list = within(why).getByRole("list", { name: "Error log: skipped files in Footage" });
     expect(list.textContent).toContain("Day 1/broken.jpgVipsJpeg: premature end of JPEG imageFailed 3 times, last ");
-    expect(list.textContent).toContain("Set aside.");
+    expect(list.textContent).not.toContain("Next try");
     expect(list.textContent).toContain("and 50 more");
     expect(list.textContent).not.toContain("slow.dng");
-    fireEvent.click(within(why).getByRole("button", { name: "Show files that failed in Footage" }));
-    expect(within(why).getByRole("list", { name: "The files that failed in Footage" }).textContent)
+    fireEvent.click(within(why).getByRole("button", { name: "View error log: files with errors in Footage" }));
+    expect(within(why).getByRole("list", { name: "Error log: files with errors in Footage" }).textContent)
       .toMatch(/^Day 2\/slow\.dngIt got stuckFailed, last .+\. Next try .+\.$/);
 
-    fireEvent.click(within(why).getByRole("button", { name: "Try again: files set aside in Footage" }));
-    expect((await within(why).findByRole("status")).textContent).toContain("tried once more, starting within a minute");
+    expect(within(why).getByRole("link", { name: "Help: skipped files" }).getAttribute("href"))
+      .toBe("https://docs.lumiverb.io/troubleshooting.html#skipped-files");
+
+    fireEvent.click(within(why).getByRole("button", { name: "Retry: skipped files in Footage" }));
+    expect((await within(why).findByRole("status")).textContent).toContain("Retrying everything that failed in Footage, starting within a minute");
     expect(sent.filter((s) => s.method === "POST").map((s) => s.url)).toEqual(["/v1/libraries/lib_1/scan-now"]);
-    expect((within(why).getByRole("button", { name: "Try again: files set aside in Footage" }) as HTMLButtonElement)
+    expect((within(why).getByRole("button", { name: "Retry: skipped files in Footage" }) as HTMLButtonElement)
       .disabled).toBe(true);
   });
 
-  it("says why the server won't try files set aside again", async () => {
-    scanWaits = [SET_ASIDE];
+  it("says why the server won't retry skipped files", async () => {
+    scanWaits = [SKIPPED];
     producers = [producer({})];
     answers = [err(409, "scans_paused", "This library's scans are paused.")];
     renderSection();
-    fireEvent.click(await screen.findByRole("button", { name: "Try again: files set aside in Footage" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry: skipped files in Footage" }));
     expect((await screen.findByRole("alert")).textContent).toBe("This library's scans are paused.");
-    expect(screen.queryByText(/^Asked for/)).toBeNull();
+    expect(screen.queryByText(/^Retrying/)).toBeNull();
   });
 
-  it("a viewer sees what's set aside, without Try again", async () => {
+  it("a viewer sees what's skipped, without Retry", async () => {
     role = "viewer";
-    scanWaits = [SET_ASIDE];
+    scanWaits = [SKIPPED];
     producers = [producer({})];
     renderSection();
-    expect(await screen.findByRole("button", { name: "Show files set aside in Footage" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Try again/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: "View error log: skipped files in Footage" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Retry/ })).toBeNull();
   });
 
   it("says why the server refused a pause", async () => {
