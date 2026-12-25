@@ -11,8 +11,9 @@
 # answered 403 while Vite emptied it: 67 ms on the test machine.) A failed build
 # leaves the site as it was. The build before stays in its slot until the next one.
 #
-# The app is one bundle today. A part loaded later (React.lazy, import()) would need
-# the build before's files served beside the new ones, for pages opened before a switch.
+# A page opened before a switch may then ask for a file of the build before (a page the
+# app loads when it's first shown): it's a 404, and the app loads itself again, with the
+# new build (src/ui/web/src/lib/loadPage.tsx). So the files before needn't be served.
 set -euo pipefail
 
 fail() { echo "build-web.sh: $1" >&2; exit 1; }

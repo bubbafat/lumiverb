@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
   archiveClips,
+  getApiKey,
   getTenantSettings,
   restoreClips,
   trashClips,
@@ -32,7 +33,9 @@ async function inChunks(ids: string[], fn: (part: string[]) => Promise<unknown>)
  */
 export function useClipActions(onDone?: () => void) {
   const queryClient = useQueryClient();
-  const { data: settings } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
+  const { data: settings } = useQuery({
+    queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000, enabled: getApiKey() !== "",
+  });
   const [projectsAsk, setProjectsAsk] = useState<{ ids: string[]; usage: ProjectUsage } | null>(null);
   const [folderAsk, setFolderAsk] = useState<{ libraryId: string; path: string; name: string; count: number } | null>(null);
   const [busy, setBusy] = useState(false);

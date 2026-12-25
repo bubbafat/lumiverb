@@ -2,21 +2,10 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
+import { fetchSetupStatus, type SetupStatus } from "../lib/setupStatus";
 
 /** As for any user (the server checks it too: src/server/setup.py). */
 const MIN_PASSWORD_LENGTH = 12;
-
-export type SetupStatus = { needed: boolean; on_this_machine: boolean };
-
-/** Whether this Lumiverb still needs its first admin, and whether this browser may make one. */
-export async function fetchSetupStatus(): Promise<SetupStatus | null> {
-  try {
-    const res = await fetch("/v1/setup");
-    return res.ok ? ((await res.json()) as SetupStatus) : null;
-  } catch {
-    return null;
-  }
-}
 
 const inputClass =
   "w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100 placeholder-gray-500 outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500";
