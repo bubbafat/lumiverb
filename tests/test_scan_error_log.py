@@ -1,0 +1,127 @@
+# ruff: noqa: F811 — pytest fixtures are named as parameters
+"""A library's error log: kept whole by the scheduler (src/server/scheduler/error_logs.py), downloaded as a
+spreadsheet (GET /v1/libraries/{id}/scan-errors). The status says only counts and the first few."""
+
+from __future__ import annotations
+
+import csv
+import io
+
+import pytest
+from sqlalchemy import text
+
+from src.processing.failures import FileFailure
+from src.server.scheduler.error_logs import KEY, ErrorLogs
+from src.server.scheduler.scans import Failed, Failures, ScanState
+from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
+from tests.test_library_access import _tenant_of
+from tests.test_lineage_api import _db
+
+AT = 1_791_878_400.0  # 2026-10-13 08:00 UTC
+SEEN = (100, "2026-10-13T08:00:00+00:00")
+
+
+def _failed(error: str, tries: int = 3) -> Failed:
+    return Failed(FileFailure(error, own=True, seen=SEEN), tries, AT, 600.0, AT + 600)
+
+
+CUT = _failed("VipsJpeg: premature end of JPEG image")
+FILES = {
+    "Día 1/broken.jpg": CUT, "=1+1.jpg": CUT, "odd \udcff.jpg": CUT,
+    "crash.png": _failed("No preview made: it crashed the process reading it (SIGSEGV)"),
+    "again.mov": _failed("clip was busy", tries=1),
+    "": Failed(FileFailure("This folder couldn't be listed"), 0, AT, 600.0, AT + 600, folder=True),
+}
+
+
+@pytest.mark.fast
+def test_logs_are_written_only_when_a_scan_changed_them() -> None:
+    wrote: list[tuple[dict[str, int], list[str]]] = []
+    logs = ErrorLogs(lambda tenant, changed, keep: wrote.append(({i: len(f) for i, f in changed.items()}, keep)))
+    state = ScanState(failed={"lib_1": Failures(dict(FILES)), "lib_2": Failures({"a.jpg": CUT}),
+                              "lib_away": Failures({"a.jpg": CUT})})
+    logs.save("t", state, ["lib_1", "lib_2", "lib_3"])
+    assert wrote == [({"lib_1": 6, "lib_2": 1}, ["lib_1", "lib_2"])]
+    logs.save("t", state, ["lib_1", "lib_2", "lib_3"])
+    state.failed["lib_1"] = Failures(dict(FILES))  # a scan that found the same
+    logs.save("t", state, ["lib_1", "lib_2", "lib_3"])
+    assert len(wrote) == 1
+    state.failed["lib_1"] = Failures({**FILES, "new.jpg": CUT})
+    logs.save("t", state, ["lib_1", "lib_2", "lib_3"])
+    del state.failed["lib_2"]
+    logs.save("t", state, ["lib_1", "lib_2", "lib_3"])
+    assert wrote[1:] == [({"lib_1": 7}, ["lib_1", "lib_2"]), ({}, ["lib_1"])]
+    # The first time, even with nothing: what a library that's gone left behind is removed.
+    ErrorLogs(lambda *said: wrote.append(said[1:])).save("t", None, [])
+    assert wrote[-1] == ({}, [])
+
+
+@pytest.mark.fast
+def test_a_write_that_failed_is_tried_again() -> None:
+    tried: list[int] = []
+
+    def write(*_) -> None:
+        tried.append(1)
+        if len(tried) == 1:
+            raise RuntimeError("the database is restarting")
+
+    logs, state = ErrorLogs(write), ScanState(failed={"lib_1": Failures({"a.jpg": CUT})})
+    with pytest.raises(RuntimeError):
+        logs.save("t", state, ["lib_1"])
+    logs.save("t", state, ["lib_1"])
+    logs.save("t", state, ["lib_1"])
+    assert len(tried) == 2
+
+
+@pytest.mark.slow
+def test_the_whole_log_is_downloaded_as_a_spreadsheet(env) -> None:
+    client, headers, *_ = env
+    r = client.post("/v1/libraries", json={"name": "Año/2026", "root_path": "/tmp/errors"}, headers=headers)
+    assert r.status_code == 200, r.text
+    library_id = r.json()["library_id"]
+    tenant_id = _tenant(headers)
+    with _db(env) as s:
+        s.execute(text("INSERT INTO system_metadata (key, value, updated_at) VALUES (:k, '[]', now())"),
+                  {"k": KEY + "lib_gone"})
+        s.commit()
+    logs = ErrorLogs()
+    logs.save(tenant_id, ScanState(failed={library_id: Failures(dict(FILES))}), [library_id])
+    with _db(env) as s:
+        kept = s.execute(text("SELECT key FROM system_metadata WHERE starts_with(key, :k)"), {"k": KEY}).scalars().all()
+    assert kept == [KEY + library_id]
+
+    url = f"/v1/libraries/{library_id}/scan-errors"
+    assert client.get(url).status_code == 401
+    r = client.get(url, headers=headers)
+    assert r.status_code == 200 and r.headers["content-type"] == "text/csv; charset=utf-8"
+    assert 'filename="Ano_2026 error log ' in r.headers["content-disposition"]
+    assert r.content.startswith(b"\xef\xbb\xbf"), "Excel reads it as UTF-8"
+    head, *rows = _rows(r)
+    assert head == ["File", "What went wrong", "Error", "Failures in a row", "Last failed (UTC)", "Next try (UTC)"]
+    assert rows[0] == ["(the library's folder)", "Folder can't be listed", "This folder couldn't be listed", "0",
+                       "2026-10-13 08:00:00", "2026-10-13 08:10:00"]
+    assert {row[0] for row in rows[1:]} == {"Día 1/broken.jpg", "'=1+1.jpg", "odd ?.jpg", "crash.png", "again.mov"}
+    assert {row[0]: row[5] for row in rows}["crash.png"] == "Skipped"
+
+    def names(**params) -> list[str]:
+        return [row[0] for row in _rows(client.get(url, params=params, headers=headers))[1:]]
+
+    crashes = {"skipped": True, "cause": "Crashes the program that reads it"}
+    assert names(**crashes) == ["crash.png"]
+    assert "error log, Crashes the program that reads it, 20" in (
+        client.get(url, params=crashes, headers=headers).headers["content-disposition"])
+    assert len(names(skipped=True)) == 4 and set(names(skipped=False)) == {"(the library's folder)", "again.mov"}
+
+    logs.save(tenant_id, ScanState(), [library_id])
+    assert len(_rows(client.get(url, headers=headers))) == 1, "taken in since: only the headings are left"
+    assert client.get("/v1/libraries/lib_nope/scan-errors", headers=headers).status_code == 404
+
+
+def _rows(r) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
+
+
+def _tenant(headers: dict) -> str:
+    from types import SimpleNamespace
+
+    return _tenant_of(SimpleNamespace(admin={"Authorization": headers["Authorization"]}))

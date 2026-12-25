@@ -334,7 +334,9 @@ class Account:
     def job_error(self, job: str) -> str:
         """Why the job's machines can't be used now, as its guard says it (the
         scheduler's status carries it to Processing)."""
-        return self.guards[job].error or "Its machines haven't been checked yet."
+        from src.server.repository.ai_machines import NOT_CHECKED_YET
+
+        return self.guards[job].error or NOT_CHECKED_YET
 
     # -- caches and models --------------------------------------------------
 

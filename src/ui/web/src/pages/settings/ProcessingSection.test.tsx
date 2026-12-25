@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import ProcessingSection, { duration } from "./ProcessingSection";
-import { pauseEnds } from "../../lib/format";
+import { duration, pauseEnds } from "../../lib/format";
+import ProcessingSection from "./ProcessingSection";
 import { FOREVER, type Producer } from "../../api/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
@@ -87,6 +87,10 @@ beforeEach(() => {
         else paused.delete(`scans:${id}`);
       }
       return new Response(null, { status: 204 });
+    }
+    if (/^\/libraries\/[^/]+\/scan-errors$/.test(path)) {
+      return answers.shift() ?? new Response("File\r\n", { status: 200, headers: {
+        "Content-Disposition": 'attachment; filename="Footage error log.csv"' } });
     }
     const scanNow = path.match(/^\/libraries\/([^/]+)\/scan-now$/);
     if (scanNow && method === "POST") {
@@ -518,31 +522,40 @@ describe("ProcessingSection", () => {
     expect(screen.queryByRole("list", { name: "Why Upkeep waits" })).toBeNull();
   });
 
-  const SKIPPED = { reason: "scan_files_skipped", clips: 52, library_id: "lib_1", library_name: "Footage", files: [
+  const SKIPPED = { reason: "scan_files_skipped", clips: 5200, library_id: "lib_1", library_name: "Footage", causes: [
+    { cause: "Part of the file is missing", files: 5000 }, { cause: "Crashes the program that reads it", files: 150 },
+    { cause: "", files: 50 }], files: [
     { path: "Day 1/broken.jpg", error: "VipsJpeg: premature end of JPEG image", tries: 3, folder: false,
       failed_at: "2026-12-25T13:50:00Z", next_try: null },
     { path: "Day 1/crash.png", error: "No preview made: it crashed the process reading it (SIGSEGV)", tries: 4,
       folder: false, failed_at: "2026-12-25T13:51:00Z", next_try: null }] };
 
-  it("says how many of a library's files are skipped, with their errors, a retry and help", async () => {
+  it("says how many of a library's files are skipped, with the first errors, a retry and help", async () => {
     scanWaits = [SKIPPED,
-                 { reason: "scan_files_failed", clips: 1, library_id: "lib_1", library_name: "Footage", files: [
+                 { reason: "scan_files_failed", clips: 1, library_id: "lib_1", library_name: "Footage",
+                   causes: [{ cause: "It got stuck", files: 1 }], files: [
                    { path: "Day 2/slow.dng", error: "It got stuck", tries: 0, folder: false,
                      failed_at: "2026-12-25T13:52:00Z", next_try: "2026-12-25T14:02:00Z" }] } as { library_id: string }];
     producers = [producer({})];
     renderSection();
     const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
-    expect(why.textContent).toContain("52 files skipped due to repeated errors.");
+    expect(why.textContent).toContain("5,200 files skipped due to repeated errors.");
     expect(why.textContent).not.toContain("broken.jpg");
     fireEvent.click(within(why).getByRole("button", { name: "View error log: skipped files in Footage" }));
-    const list = within(why).getByRole("list", { name: "Error log: skipped files in Footage" });
+    const log = within(why).getByRole("region", { name: "Error log: skipped files in Footage" });
+    expect(within(within(log).getByRole("list", { name: /^Causes/ })).getAllByRole("listitem").map((li) => li.textContent))
+      .toEqual(["5,000 · Part of the file is missingDownload", "150 · Crashes the program that reads itDownload",
+                "50 · Other errors"]);
+    expect(within(log).getByText("The first 2:")).toBeTruthy();
+    expect(within(log).getByRole("button", { name: "Download all 5,200" })).toBeTruthy();
+    const list = within(log).getByRole("list", { name: "Files: skipped files in Footage" });
     expect(list.textContent).toContain("Day 1/broken.jpgVipsJpeg: premature end of JPEG imageFailed 3 times, last ");
     expect(list.textContent).not.toContain("Next try");
-    expect(list.textContent).toContain("and 50 more");
     expect(list.textContent).not.toContain("slow.dng");
     fireEvent.click(within(why).getByRole("button", { name: "View error log: files with errors in Footage" }));
-    expect(within(why).getByRole("list", { name: "Error log: files with errors in Footage" }).textContent)
-      .toMatch(/^Day 2\/slow\.dngIt got stuckFailed, last .+\. Next try .+\.$/);
+    // One file, one cause: nothing to count.
+    expect(within(why).getByRole("region", { name: "Error log: files with errors in Footage" }).textContent)
+      .toMatch(/^DownloadDay 2\/slow\.dngIt got stuckFailed, last .+\. Next try .+\.$/);
 
     expect(within(why).getByRole("link", { name: "Help: skipped files" }).getAttribute("href"))
       .toBe("https://docs.lumiverb.io/troubleshooting.html#skipped-files");
@@ -552,6 +565,36 @@ describe("ProcessingSection", () => {
     expect(sent.filter((s) => s.method === "POST").map((s) => s.url)).toEqual(["/v1/libraries/lib_1/scan-now"]);
     expect((within(why).getByRole("button", { name: "Retry: skipped files in Footage" }) as HTMLButtonElement)
       .disabled).toBe(true);
+  });
+
+  it("downloads the whole error log, or one cause's files", async () => {
+    const made = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    const saved: string[] = [];
+    URL.createObjectURL = () => "blob:x";
+    URL.revokeObjectURL = () => {};
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    try {
+      scanWaits = [SKIPPED];
+      producers = [producer({})];
+      renderSection();
+      fireEvent.click(await screen.findByRole("button", { name: "View error log: skipped files in Footage" }));
+      fireEvent.click(screen.getByRole("button", { name: "Download all 5,200" }));
+      await waitFor(() => expect(saved).toEqual(["Footage error log.csv"]));
+      fireEvent.click(screen.getByRole("button", { name: "Download: Part of the file is missing" }));
+      await waitFor(() => expect(saved).toHaveLength(2));
+      expect(sent.map((s) => s.url).filter((u) => u.includes("scan-errors"))).toEqual([
+        "/v1/libraries/lib_1/scan-errors?skipped=true",
+        "/v1/libraries/lib_1/scan-errors?skipped=true&cause=Part+of+the+file+is+missing"]);
+      answers = [err(500, "internal", "no")];
+      fireEvent.click(screen.getByRole("button", { name: "Download all 5,200" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("Couldn't download it (500).");
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = made.create;
+      URL.revokeObjectURL = made.revoke;
+    }
   });
 
   it("says why the server won't retry skipped files", async () => {
@@ -739,7 +782,7 @@ describe("ProcessingSection", () => {
                                           unit: "second" })];
     renderSection();
     const now = await screen.findByLabelText("Now");
-    expect(now.textContent).toContain("Caught up in about 2 h 5 min");
+    expect(now.textContent).toContain("About 2 h 5 min left.");
     expect(now.textContent).toContain("analysis copy of 24 min of video · about 4 min left");
     expect(now.textContent).toContain("description · time left not known yet");
     expect((await row("Descriptions and tags")).textContent).toContain("about 2 h 5 min left");
@@ -750,12 +793,11 @@ describe("ProcessingSection", () => {
     queue = { live: true, at: new Date().toISOString(), running: {}, waiting: {}, pools: {}, gpu_hold: 0,
               eta: { producers: { "lumiverb.image.description": 0 }, pools: {}, caught_up: 0, jobs: [] } };
     renderSection();
-    expect((await screen.findByLabelText("Now")).textContent).toContain("Caught up");
+    expect((await screen.findByLabelText("Now")).textContent).toContain("Caught up.");
     cleanup();
     queue = { ...(queue as object), eta: { producers: { "lumiverb.image.description": null }, pools: {}, caught_up: null, jobs: [] } };
     renderSection();
-    expect((await screen.findByLabelText("Now")).textContent).toContain(
-      "How long until everything is made isn't known yet: it's learned from the jobs as they finish.");
+    expect((await screen.findByLabelText("Now")).textContent).toContain("Working out how long is left.");
   });
 
   it("says Paused for paused work, and names it", async () => {
@@ -764,14 +806,14 @@ describe("ProcessingSection", () => {
                      not_counted: [{ artifact: "lumiverb.image.description", title: "Descriptions and tags", why: "paused" }] } };
     renderSection();
     expect((await screen.findByLabelText("Now")).textContent).toContain(
-      "Paused.");
+      "Caught up. 1 feature is paused.");
     cleanup();
     queue = { ...(queue as object), eta: { producers: { "lumiverb.image.description": null, "lumiverb.image.text": 1800 }, pools: { vision: 1800 },
               caught_up: 1800, jobs: [],
               not_counted: [{ artifact: "lumiverb.image.description", title: "Descriptions and tags", why: "paused" }] } };
     renderSection();
     expect((await screen.findByLabelText("Now")).textContent).toContain(
-      "not counting descriptions and tags (paused)");
+      "About 30 min left. 1 feature is paused.");
   });
 
   it("names what the headline leaves out, and says a job is late or how short its video is", async () => {
@@ -785,8 +827,9 @@ describe("ProcessingSection", () => {
                               unit: "second", units: 600, elapsed: 10, left: 290, late: false }))] } };
     renderSection();
     const now = await screen.findByLabelText("Now");
-    expect(now.textContent).toContain(
-      "Caught up in about 10 min, not counting transcripts (no machine doing them now) and text in images (OCR) (not known yet).");
+    expect(now.textContent).toContain("About 10 min left. 1 feature is off.");
+    expect(now.textContent).toContain("1 needs a machine");
+    expect(now.textContent).toContain("1 has no estimate yet");
     expect(now.textContent).toContain("analysis copy of 45 s of video · taking longer than usual");
     expect(now.textContent).toContain("and 2 more");
   });
@@ -799,7 +842,7 @@ describe("ProcessingSection", () => {
     producers = [producer({ artifact: "lumiverb.image.text", title: "Text in images (OCR)" })];
     renderSection();
     expect((await screen.findByLabelText("Now")).textContent).toContain(
-      "Caught up, not counting transcripts (no machine doing them now) and faces (waiting for a license to be accepted).");
+      "Caught up. 2 features are off.");
     expect((await row("Text in images (OCR)")).textContent).not.toContain("not known yet");
     cleanup();
     queue = { ...(queue as object), eta: { producers: { "lumiverb.image.text": null }, pools: {}, caught_up: null, jobs: [],

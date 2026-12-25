@@ -6,9 +6,7 @@ import {
   listExportFormats,
   setDefaultExportFormat,
 } from "../api/client";
-
-// Long enough for any browser (Safari included) to start the download.
-const REVOKE_DOWNLOAD_URL_MS = 60_000;
+import { saveFile } from "../lib/saveFile";
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -42,14 +40,7 @@ export function ExportButton({ projectId }: { projectId: string }) {
     setMessage(null);
     try {
       const file = await exportProject(projectId, formatId);
-      const url = URL.createObjectURL(file.blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file.filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), REVOKE_DOWNLOAD_URL_MS);
+      saveFile(file);
       const notes: string[] = [];
       if (file.stills > 0) {
         notes.push(`${plural(file.stills, "photo is", "photos are")} in it as stills.`);

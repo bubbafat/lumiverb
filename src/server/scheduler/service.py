@@ -41,6 +41,7 @@ from src.producers import registry
 from src.producers.live import LiveSeq
 from src.producers.names import LIKENESS
 from src.server.scheduler.dispatch import Dispatcher, Job, Outcome
+from src.server.scheduler.error_logs import ErrorLogs
 from src.server.scheduler.kinds import AI_JOB_KINDS, KINDS, QUEUED
 from src.server.scheduler.queue import BUFFER
 from src.shared.producers import MADE_AT_SCAN
@@ -120,6 +121,7 @@ class Scheduler:
         inline_refill: bool = False,
         gpu_decodes: int = 0,
         write_status: Callable[[str, dict], None] | None = None,
+        write_error_logs: Callable[[str, dict[str, list[dict]], list[str]], None] | None = None,
         last_status: Callable[[str], dict | None] | None = None,
         crashed: Callable[[str, str, list[str], str], list[str]] | None = None,
         models: Any = None,
@@ -181,6 +183,7 @@ class Scheduler:
         self._held: dict[str, set[str]] = {}
         self._write_status = write_status or _status_to_database
         self._status_at: dict[str, float] = {}
+        self._error_logs = ErrorLogs(write_error_logs)
         self._flushing: dict[str, Future] = {}
         # What's paused is read on its own threads, so a slow refill doesn't hold it up.
         self._hold_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hold")
@@ -411,6 +414,10 @@ class Scheduler:
                                                "storage": acct.storage_seen(), **self._why_nothing(tenant_id, acct)})
             except Exception:  # noqa: BLE001 — only a view of it
                 logger.exception("scheduler: writing %s's status failed", tenant_id)
+            try:
+                self._error_logs.save(tenant_id, getattr(acct, "scan_state", None), acct.library_ids(storage=False))
+            except Exception:  # noqa: BLE001 — kept at the next status
+                logger.exception("scheduler: keeping %s's error logs failed", tenant_id)
         for pool in account_pools():
             job = pool.job.name
             slots = acct.capacity(job)

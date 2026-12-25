@@ -183,6 +183,8 @@ def scan_waits(session: Session, status: Any, within: list[str] | None = None) -
               for f in unreadable),
             *({"reason": reason, "clips": clips, "library_id": f.library_id,
                "library_name": names.get(f.library_id, ""),
+               "causes": [{"cause": c.cause, "files": c.files} for c in f.causes
+                          if c.skipped == (reason == SCAN_FILES_SKIPPED)],
                "files": [n.model_dump() for n in f.named if (n.next_try is None) == (reason == SCAN_FILES_SKIPPED)]}
               for f in failed
               for reason, clips in ((SCAN_FILES_SKIPPED, f.skipped), (SCAN_FILES_FAILED, f.files - f.skipped))

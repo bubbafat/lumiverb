@@ -40,9 +40,25 @@ Different kinds of work run side by side. Each library is scanned in full every 
 
 ## Reading the page
 
-Anyone signed in can open it. The box at the top says when everything will be made ("Caught up in about 2 h"), what runs **Now** and what's **Next**. "The scheduler isn't running" means nothing is being made: see [Troubleshooting](troubleshooting.md).
+Anyone signed in can open it. The box at the top says how long is left ("About 2 h left", or "Caught up"), what isn't running, what runs **Now** and what's **Next**. "The scheduler isn't running" means nothing is being made: see [Troubleshooting](troubleshooting.md).
 
 **Counts for** picks the clips counted: all libraries, one library or one project. Each row counts what's current, missing, made another way (an older model, settings or version) and failing, and about how long is left.
+
+## Features that are off
+
+"Caught up. 5 features are off." means everything Lumiverb can make now is made, and 5 kinds of work have photos or videos waiting that nothing is working on. That's fine if you don't want them: the rest works without them. **Show which** names them.
+
+| The box says | What to do |
+|---|---|
+| "need an AI model" | **Choose a model** in Settings › AI. See [AI machines](ai-machines.md). |
+| "need a license accepted" | A server admin reads and accepts it in Settings › AI. See [The face model's license](people.md#the-face-models-license). |
+| "need a machine" | Add one that does this work in Settings › AI. |
+| "wait for a machine that's offline" | Start the machine, or see why in Settings › AI. |
+| "have a machine that can't be used" | Settings › AI says what's wrong with it. |
+| "are paused" | **Resume** them below. |
+| "have no estimate yet" | Nothing. They're being made; how long is learned from the first ones. |
+
+Once one is on, its work starts by itself, within a minute.
 
 ## Pausing
 

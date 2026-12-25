@@ -1506,19 +1506,41 @@ export interface ProducerWait {
   /** scan_unreadable: the first of the files it isn't allowed to read (clips: how many), and who it reads as. */
   paths?: string[];
   reader?: string;
-  /** scan_files_failed, scan_files_skipped: the first of the files (clips: how many). */
+  /** scan_files_failed, scan_files_skipped: the first of the files (clips: how many), and how many each cause has. */
   files?: FailedFile[];
+  causes?: FailedCause[];
 }
 
 /** A file a scan couldn't take in (or a folder it couldn't list): its path in the library, why, its failures in a
  * row through its own doing, and when it's tried again (null: skipped). */
 export interface FailedFile {
   path: string;
+  /** What went wrong in plain words, the same for every file it happened to. */
+  cause?: string;
+  /** Its reader's own words. */
   error: string;
   tries: number;
   folder: boolean;
   failed_at: string | null;
   next_try: string | null;
+}
+
+/** How many of the files failed for one cause ("": every cause past the first few). */
+export interface FailedCause {
+  cause: string;
+  files: number;
+}
+
+/** A library's error log as a spreadsheet (CSV): its skipped files or those tried again, of one cause when given. */
+export async function downloadScanErrors(
+  libraryId: string,
+  which: { skipped: boolean; cause?: string },
+): Promise<{ blob: Blob; filename: string }> {
+  const qs = new URLSearchParams({ skipped: String(which.skipped), ...(which.cause ? { cause: which.cause } : {}) });
+  const res = await authFetch(apiPath`/libraries/${libraryId}/scan-errors` + `?${qs.toString()}`);
+  if (!res.ok) throw new ApiError(res.status, `Couldn't download it (${res.status}).`);
+  return { blob: await res.blob(),
+           filename: filenameFromDisposition(res.headers.get("Content-Disposition")) ?? "error log.csv" };
 }
 
 /** Make again what a producer made below its level now (admins): these clips (asset_ids) or every one
@@ -1626,6 +1648,10 @@ export interface LibraryScans {
   waits?: ProducerWait[];
 }
 
+/** Why a producer with work has no time: its AI job has no model chosen (off), its model's license waits to be
+ * accepted, no machine does it, none doing it is online or none can be used; it's paused; or no pace is known yet. */
+export type NotCountedWhy = "off" | "license" | "no_machine" | "offline" | "unusable" | "paused" | "not_known_yet";
+
 /** Seconds until each producer, pool and everything is caught up. A producer
  * with work and no time is in not_counted, saying why, and caught_up leaves it
  * out (null: nothing with work is counted). */
@@ -1633,7 +1659,7 @@ export interface Eta {
   producers: Record<string, number | null>;
   pools: Record<string, number>;
   caught_up: number | null;
-  not_counted?: { artifact: string; title: string; why: "no_machine" | "license" | "not_known_yet" | "paused" }[];
+  not_counted?: { artifact: string; title: string; why: NotCountedWhy }[];
   /** Jobs running now: their size in their producer's unit, seconds run and left, and whether well past its pace. */
   jobs: { kind: string; artifact: string | null; unit: "second" | "clip"; units: number; elapsed: number;
           left: number | null; late?: boolean }[];

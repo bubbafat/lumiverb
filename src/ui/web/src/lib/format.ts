@@ -82,3 +82,22 @@ export function pauseEnds(iso: string, now: Date = new Date()): string {
     : end.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + ",";
   return `${day} ${time}`;
 }
+
+/** A span of time, roughly: "under a minute", "4 min", "2 h 5 min", "13 h", "2 days 3 h". */
+export function duration(seconds: number): string {
+  if (seconds < 60) return "under a minute";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 10) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  if (hours < 48) return `${Math.round(minutes / 60)} h`;
+  const days = Math.floor(hours / 24);
+  if (days > 30) return "over a month";
+  return hours % 24 ? `${days} days ${hours % 24} h` : `${days} days`;
+}
+
+/** "about 2 h 5 min", or "under a minute" (no "about" in front of that). */
+export function about(seconds: number): string {
+  const span = duration(seconds);
+  return seconds < 60 || span === "over a month" ? span : `about ${span}`;
+}

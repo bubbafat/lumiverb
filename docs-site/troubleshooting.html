@@ -217,43 +217,56 @@
 <h2 id="skipped-files">Skipped files<a class="anchor" href="#skipped-files" aria-label="Link to this section">#</a></h2>
 <p>Under the library in Settings › Processing › Scans: &quot;2 files skipped due to repeated errors.&quot; Lumiverb tried to open each of these files three times and couldn't, so it stopped trying. The rest of the library goes on as usual.</p>
 <p><strong>Your files are safe.</strong> Lumiverb never moves, changes or deletes them. A skipped file is still where you put it; it just isn't in Lumiverb. If an earlier version of it was, that one stays as it was.</p>
-<p><strong>What to do.</strong> Click <strong>View error log</strong> to see which files, and what went wrong with each. Then open the file in another app:</p>
+<p><strong>What to do.</strong> Click <strong>View error log</strong>. It counts the files by what went wrong and shows the first 10. <strong>Download all</strong> saves the whole list as a spreadsheet, and <strong>Download</strong> beside a cause saves just those files. Then open one of the files in another app:</p>
 <ul>
 <li><strong>It doesn't open there either:</strong> the file is damaged. Copy it again from the camera, the card or a backup, to the same place. The next scan takes it in by itself.</li>
 <li><strong>It opens fine:</strong> click <strong>Retry</strong> (the library's editors have it). Lumiverb tries once more everything that failed in that library. If it's skipped again, Lumiverb can't read that kind of file yet: each update of Lumiverb tries it once more by itself.</li>
 <li><strong>You don't need it:</strong> leave it, or delete it. Once it's gone, so is the message.</li>
 </ul>
-<p>What the common errors mean:</p>
+<p>What the error log counts:</p>
 <div class="table"><table>
 <thead>
 <tr>
-<th>The error log says</th>
+<th>What went wrong</th>
 <th>What it means</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>&quot;source is not in a known format&quot;</td>
-<td>Its content isn't a photo, whatever its name says.</td>
+<td>Part of the file is missing</td>
+<td>A copy or a recording that stopped halfway.</td>
 </tr>
 <tr>
-<td>&quot;premature end of JPEG image&quot;, &quot;moov atom not found&quot;</td>
-<td>Part of the file is missing: a copy or a recording that stopped halfway.</td>
+<td>Not a photo or video</td>
+<td>Its content isn't one, whatever its name says, or it's too damaged to tell.</td>
 </tr>
 <tr>
-<td>&quot;it crashed the process reading it&quot;</td>
+<td>Crashes the program that reads it</td>
 <td>Something in the file breaks the program that opens it. Lumiverb itself isn't harmed.</td>
 </tr>
 <tr>
-<td>&quot;reading it never finished&quot;</td>
+<td>Takes too long to read</td>
 <td>It took more than 15 minutes of computing.</td>
 </tr>
 <tr>
-<td>&quot;most likely as the machine ran out of memory&quot;</td>
+<td>Not enough memory</td>
 <td>The photo is too big for this machine's memory. It may be fine: retry it when the machine is less busy.</td>
+</tr>
+<tr>
+<td>Drive trouble</td>
+<td>The drive or the network share didn't answer properly. Check the drive, not the file.</td>
+</tr>
+<tr>
+<td>Disk full</td>
+<td>There was no room for Lumiverb's work files. Make room, and it goes on by itself.</td>
+</tr>
+<tr>
+<td>Folder can't be listed</td>
+<td>Lumiverb couldn't look inside the folder. Check its permissions and the drive.</td>
 </tr>
 </tbody>
 </table></div>
+<p>Anything else is said in the words of the program that read the file.</p>
 <p>&quot;3 files had errors and will be retried&quot; needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries. An empty file (0 bytes) is never added, and isn't listed as an error.</p>
 <p>A library <a href="devices.html">another computer reads</a> follows the same rule, but that computer's own log names the files, not Settings, and its count starts over when it restarts.</p>
 <p>To change how often Lumiverb tries, set these in the env file and restart it: <code>LUMIVERB_FILE_TRIES</code> (3; 0 never skips a file), <code>LUMIVERB_FILE_RETRY_MIN</code> (5, the first wait in minutes) and <code>LUMIVERB_FILE_RETRY_MAX_MIN</code> (1440, the longest).</p>

@@ -91,25 +91,51 @@ def _duration(seconds: float) -> str:
     return f"{days:d} days {rest:d} h" if rest else f"{days:d} days"
 
 
-def _caught_up(eta: dict) -> str:
-    """The headline, as Settings → Processing says it: when everything is
-    made, leaving out (and naming) what has no time."""
-    why = {"no_machine": "no machine doing them now", "paused": "paused"}
-    left = [f"{n['title'][:1].lower()}{n['title'][1:]} ({why.get(n.get('why', ''), 'not known yet')})"
-            for n in eta.get("not_counted") or []]
+# Why producers with work aren't running, each as a line of the headline's ("3 need an AI model"): Settings →
+# Processing says the same (src/ui/web/src/pages/settings/NotRunning.tsx).
+NOT_RUNNING = {
+    "off": ("needs an AI model", "need an AI model"),
+    "license": ("needs a license accepted", "need a license accepted"),
+    "no_machine": ("needs a machine", "need a machine"),
+    "offline": ("waits for a machine that's offline", "wait for a machine that's offline"),
+    "unusable": ("has a machine that can't be used", "have a machine that can't be used"),
+    "paused": ("is paused", "are paused"),
+}
+# These are off until someone sets them up; the rest will run again.
+OFF = {"off", "license", "no_machine"}
+# Something broke, so with only these left nothing says "Caught up."
+BROKEN = {"offline", "unusable"}
+
+
+def _headline(eta: dict, *, all_paused: bool = False) -> list[str]:
+    """When everything is made, then what isn't running: why, how many and which."""
+    left_out = eta.get("not_counted") or []
+    stopped = [n for n in left_out if n.get("why") in NOT_RUNNING]
+    unknown = [n for n in left_out if n.get("why") not in NOT_RUNNING]
+    if all_paused:
+        return ["Paused."]
     caught_up = eta.get("caught_up")
-    if caught_up is None:
-        whys = [n.get("why") for n in eta.get("not_counted") or []]
-        if whys and all(w == "paused" for w in whys):
-            return "Paused."
-        return "How long until everything is made isn't known yet: it's learned from the jobs as they finish."
-    if caught_up == 0 and not left:
-        return "Caught up: everything is made."
-    except_ = f", not counting {', '.join(left[:-1])}{' and ' if len(left) > 1 else ''}{left[-1]}" if left else ""
-    if caught_up == 0:
-        return f"Caught up{except_}."
-    span = "under a minute" if caught_up < 60 else _duration(caught_up)
-    return f"Caught up in {span if span in ('under a minute', 'over a month') else 'about ' + span}{except_}."
+    if caught_up is None and (unknown or not stopped):
+        first = "Working out how long is left."
+    elif not caught_up:
+        first = "" if any(n["why"] in BROKEN for n in stopped) else "Caught up."
+    else:
+        span = _duration(caught_up) if caught_up >= 60 else "under a minute"
+        first = (f"{span[:1].upper()}{span[1:]} left." if span in ("under a minute", "over a month")
+                 else f"About {span} left.")
+    lines = [first]
+    if stopped:
+        whys, one = {n["why"] for n in stopped}, len(stopped) == 1
+        state = ("off" if whys <= OFF else "paused" if whys == {"paused"} else "running")
+        verb = (("isn't" if one else "aren't") if state == "running" else ("is" if one else "are"))
+        lines[0] = f"{first} {len(stopped)} {'feature' if one else 'features'} {verb} {state}.".strip()
+        for why, (it, they) in NOT_RUNNING.items():
+            if which := [n["title"] for n in stopped if n["why"] == why]:
+                lines.append(f"  {len(which)} {it if len(which) == 1 else they}: {', '.join(which)}")
+    if unknown and caught_up is not None:
+        lines.append(f"  {len(unknown)} {'has' if len(unknown) == 1 else 'have'} no estimate yet: "
+                     f"{', '.join(n['title'] for n in unknown)}")
+    return lines
 
 
 # What --compare holds equal, of each producer GET /v1/producers?counts=true lists.
@@ -196,7 +222,8 @@ def producers_list(
                          " carries on.")
     console.print(table)
     if eta:
-        console.print(escape(_caught_up(eta)))
+        for line in _headline(eta, all_paused=queue.get("state") == "paused"):
+            console.print(escape(line))
     for note in notes:
         console.print(escape(note))
     console.print("[dim]Stale ones were made with another model or settings than now; they're made again "

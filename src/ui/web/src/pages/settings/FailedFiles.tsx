@@ -1,7 +1,10 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, getCurrentUser, listLibraries, scanNow, type FailedFile, type ProducerWait } from "../../api/client";
+import {
+  ApiError, downloadScanErrors, getCurrentUser, listLibraries, scanNow, type FailedFile, type ProducerWait,
+} from "../../api/client";
 import { editsIt, roleOn } from "../../lib/libraryRoles";
+import { saveFile } from "../../lib/saveFile";
 import { waitIsLoud, waitSentence, type WaitContext } from "../../lib/waits";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
@@ -10,8 +13,8 @@ const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacit
 const HELP = "https://docs.lumiverb.io/troubleshooting.html#skipped-files";
 
 /** A library's files that failed to scan, skipped or retried later (lib/waits.ts scan_files_skipped,
- * scan_files_failed): how many, each by name with its error, Retry for the library's editors, and help. Retry asks
- * for a scan of the whole library (Scan now), which tries everything that failed in it once. */
+ * scan_files_failed): how many, Retry for the library's editors, the error log, and help. Retry asks for a scan of
+ * the whole library (Scan now), which tries everything that failed in it once. */
 export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContext }) {
   const queryClient = useQueryClient();
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
@@ -32,8 +35,6 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
     mutationFn: () => scanNow(libraryId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["libraries"] }),
   });
-  const files = wait.files ?? [];
-  const more = wait.clips - files.length;
   const which = wait.reason === "scan_files_skipped" ? "skipped files" : "files with errors";
   return (
     <li data-wait={wait.reason} className="space-y-1 text-sm">
@@ -63,14 +64,56 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
           {again.error instanceof ApiError ? again.error.message : "Couldn't reach the server. Try again."}
         </p>
       )}
-      {shown && (
-        <ul id={listId} aria-label={`Error log: ${which} in ${name}`}
-          className="space-y-2 rounded-md border border-gray-700/60 bg-gray-950/40 px-3 py-2">
-          {files.map((f) => <File key={f.path} file={f} when={say.when} />)}
-          {more > 0 && <li className="text-xs text-gray-500">and {more.toLocaleString()} more</li>}
+      {shown && <ErrorLog id={listId} label={`${which} in ${name}`} wait={wait} when={say.when} />}
+    </li>
+  );
+}
+
+/** Any number of files (Robert, Dec 25): how many each cause has, the first few with their errors, and the whole log
+ * to download. */
+function ErrorLog({ id, label, wait, when }: {
+  id: string; label: string; wait: ProducerWait; when: (iso: string) => string;
+}) {
+  const files = wait.files ?? [];
+  const causes = wait.causes ?? [];
+  const download = useMutation({
+    mutationFn: (cause?: string) =>
+      downloadScanErrors(wait.library_id ?? "", { skipped: wait.reason === "scan_files_skipped", cause }),
+    onSuccess: saveFile,
+  });
+  return (
+    <div id={id} role="region" aria-label={`Error log: ${label}`}
+      className="space-y-3 rounded-md border border-gray-700/60 bg-gray-950/40 px-3 py-2">
+      {causes.length > 1 && (
+        <ul aria-label={`Causes: ${label}`} className="space-y-0.5">
+          {causes.map(({ cause, files: count }) => (
+            <li key={cause} className="flex flex-wrap items-baseline gap-x-3 text-gray-200">
+              <span className="min-w-0 wrap-anywhere">{count.toLocaleString()} · {cause || "Other errors"}</span>
+              {cause && (
+                <button type="button" className={linkClass} disabled={download.isPending}
+                  aria-label={`Download: ${cause}`} onClick={() => download.mutate(cause)}>
+                  Download
+                </button>
+              )}
+            </li>
+          ))}
         </ul>
       )}
-    </li>
+      <button type="button" className={linkClass} disabled={download.isPending} onClick={() => download.mutate(undefined)}>
+        {wait.clips === 1 ? "Download" : `Download all ${wait.clips.toLocaleString()}`}
+      </button>
+      {download.error && (
+        <p role="alert" className="text-red-300">
+          {download.error instanceof ApiError ? download.error.message : "Couldn't reach the server. Try again."}
+        </p>
+      )}
+      <div className="space-y-2">
+        {wait.clips > files.length && <p className="text-xs text-gray-500">The first {files.length}:</p>}
+        <ul aria-label={`Files: ${label}`} className="space-y-2">
+          {files.map((f) => <File key={f.path} file={f} when={when} />)}
+        </ul>
+      </div>
+    </div>
   );
 }
 

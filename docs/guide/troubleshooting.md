@@ -119,21 +119,26 @@ Under the library in Settings › Processing › Scans: "2 files skipped due to 
 
 **Your files are safe.** Lumiverb never moves, changes or deletes them. A skipped file is still where you put it; it just isn't in Lumiverb. If an earlier version of it was, that one stays as it was.
 
-**What to do.** Click **View error log** to see which files, and what went wrong with each. Then open the file in another app:
+**What to do.** Click **View error log**. It counts the files by what went wrong and shows the first 10. **Download all** saves the whole list as a spreadsheet, and **Download** beside a cause saves just those files. Then open one of the files in another app:
 
 - **It doesn't open there either:** the file is damaged. Copy it again from the camera, the card or a backup, to the same place. The next scan takes it in by itself.
 - **It opens fine:** click **Retry** (the library's editors have it). Lumiverb tries once more everything that failed in that library. If it's skipped again, Lumiverb can't read that kind of file yet: each update of Lumiverb tries it once more by itself.
 - **You don't need it:** leave it, or delete it. Once it's gone, so is the message.
 
-What the common errors mean:
+What the error log counts:
 
-| The error log says | What it means |
+| What went wrong | What it means |
 |---|---|
-| "source is not in a known format" | Its content isn't a photo, whatever its name says. |
-| "premature end of JPEG image", "moov atom not found" | Part of the file is missing: a copy or a recording that stopped halfway. |
-| "it crashed the process reading it" | Something in the file breaks the program that opens it. Lumiverb itself isn't harmed. |
-| "reading it never finished" | It took more than 15 minutes of computing. |
-| "most likely as the machine ran out of memory" | The photo is too big for this machine's memory. It may be fine: retry it when the machine is less busy. |
+| Part of the file is missing | A copy or a recording that stopped halfway. |
+| Not a photo or video | Its content isn't one, whatever its name says, or it's too damaged to tell. |
+| Crashes the program that reads it | Something in the file breaks the program that opens it. Lumiverb itself isn't harmed. |
+| Takes too long to read | It took more than 15 minutes of computing. |
+| Not enough memory | The photo is too big for this machine's memory. It may be fine: retry it when the machine is less busy. |
+| Drive trouble | The drive or the network share didn't answer properly. Check the drive, not the file. |
+| Disk full | There was no room for Lumiverb's work files. Make room, and it goes on by itself. |
+| Folder can't be listed | Lumiverb couldn't look inside the folder. Check its permissions and the drive. |
+
+Anything else is said in the words of the program that read the file.
 
 "3 files had errors and will be retried" needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries. An empty file (0 bytes) is never added, and isn't listed as an error.
 
