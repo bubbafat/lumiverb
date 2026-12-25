@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 from pathlib import Path
 
+from src.processing import given_up
 from src.processing.video import ffmpeg_run
 
 # Nominal rates above this are container timebases (e.g. 90000/1 from
@@ -174,11 +174,7 @@ def parse_ffprobe(data: dict) -> VideoFacet:
 
 def probe_video(path: Path) -> VideoFacet:
     """Run ffprobe on a source file. Raises CalledProcessError if ffprobe fails."""
-    result = subprocess.run(
+    result = given_up.run(
         ["ffprobe", "-v", "error", *ffmpeg_run.input_args(), "-show_streams", "-show_format", "-of", "json",
-         str(path)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+         str(path)], check=True)
     return parse_ffprobe(json.loads(result.stdout))

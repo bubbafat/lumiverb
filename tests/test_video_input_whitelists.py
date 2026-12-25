@@ -115,7 +115,8 @@ def _recording(monkeypatch) -> list[list[str]]:
 
     class Recorded(real_popen):
         def __init__(self, args, *a, **k):
-            ran.append([str(arg) for arg in args])
+            command = [str(arg) for arg in args]
+            ran.append(command[4:] if command[0] == "/bin/sh" else command)  # given_up.run's: the shell, then the program
             super().__init__(args, *a, **k)
 
     monkeypatch.setattr(subprocess, "Popen", Recorded)

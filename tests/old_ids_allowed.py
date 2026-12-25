@@ -154,13 +154,15 @@ ALLOWED: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     'a program': {
-        'exiftool': ('README.md', 'src/server/config.py',),
+        'exiftool': (
+            'README.md', 'src/processing/workers/exif_extract.py', 'src/server/config.py', 'tests/test_given_up.py',
+        ),
         'ffprobe': (
             'README.md', 'src/processing/ingest.py', 'src/processing/video/analysis_proxy.py',
             'src/processing/video/audio.py', 'src/processing/video/probe.py',
             'src/processing/video/video_scanner.py', 'src/server/api/routers/playback.py',
             'src/server/uploaded_video.py', 'tests/test_analysis_proxy_render.py',
-            'tests/test_browser_playable_video.py', 'tests/test_ingest_dimensions.py',
+            'tests/test_browser_playable_video.py', 'tests/test_given_up.py', 'tests/test_ingest_dimensions.py',
             'tests/test_producer_settings_client.py', 'tests/test_producer_work.py', 'tests/test_scheduler_runners.py',
             'tests/test_uploaded_video.py', 'tests/test_video_faces_slow.py', 'tests/test_video_input_whitelists.py',
             'tests/test_video_playback_api.py', 'tests/test_video_probe.py', 'tests/test_video_scanner_window.py',

@@ -47,13 +47,13 @@ def own_doing(exc: BaseException) -> bool:
     """Whether what went wrong is the file's own doing, as far as the error says: a crash, running the machine out
     of memory, computing without end, nothing a reader understands, or the server refusing what was made of it."""
     from src.processing.proxy.photo_process import NoPhotoProcessError, PhotoStoppedError
-    from src.processing.video.ffmpeg_run import StalledError
     from src.producers.runner import api_error
 
     if api_error(exc):
         return getattr(exc, "status_code", None) in REFUSED
-    # Stuck is storage that doesn't answer, nearly always. OSError: the file can't be read, or no ffmpeg.
-    if isinstance(exc, (OSError, MemoryError, PhotoStoppedError, NoPhotoProcessError, StalledError)):
+    # OSError: the file can't be read, no ffmpeg, or one that got stuck (StalledError: storage that doesn't answer,
+    # nearly always).
+    if isinstance(exc, (OSError, MemoryError, PhotoStoppedError, NoPhotoProcessError)):
         return False
     said = _said(exc).lower()
     return not any(trouble in said for trouble in _STORAGE_SAYS) and _room_to_work()

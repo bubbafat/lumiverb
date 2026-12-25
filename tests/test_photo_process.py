@@ -191,7 +191,7 @@ def test_a_scan_opens_photos_as_this_machine_is_set(tmp_path: Path) -> None:
     root = tmp_path / "lib"
     root.mkdir()
     _photo(root / "p.jpg")
-    machine.use(Machine(photos_at_once=6, photo_computing_min=30, photo_stuck_min=0.5))
+    machine.use(Machine(photos_at_once=6, file_computing_min=30, file_stuck_min=0.5))
     try:
         with patch("src.processing.scan.PhotoProcesses", wraps=PhotoProcesses) as opened:
             _scan(FakeScans(), root)

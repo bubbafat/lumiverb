@@ -54,19 +54,19 @@ def test_how_photos_are_opened_can_be_set(monkeypatch, tmp_path) -> None:
     # Robert, Dec 25: a limit that turns out wrong is put right on the machine, without waiting for a release.
     monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
     here = read_settings().machine()
-    assert (here.photos_at_once, here.photo_computing_min, here.photo_stuck_min) == (0, 15, 5)
+    assert (here.photos_at_once, here.file_computing_min, here.file_stuck_min) == (0, 15, 5)
     monkeypatch.setenv("LUMIVERB_PHOTOS_AT_ONCE", "8")
-    monkeypatch.setenv("LUMIVERB_PHOTO_COMPUTING_MIN", "60")
-    monkeypatch.setenv("LUMIVERB_PHOTO_STUCK_MIN", "0.5")
+    monkeypatch.setenv("LUMIVERB_FILE_COMPUTING_MIN", "60")
+    monkeypatch.setenv("LUMIVERB_FILE_STUCK_MIN", "0.5")
     here = read_settings().machine()
-    assert (here.photos_at_once, here.photo_computing_min, here.photo_stuck_min) == (8, 60, 0.5)
+    assert (here.photos_at_once, here.file_computing_min, here.file_stuck_min) == (8, 60, 0.5)
     assert (here.file_tries, here.file_retry_min, here.file_retry_max_min) == (3, 5, 1440)
     for name, value in (("TRIES", "0"), ("RETRY_MIN", "0.5"), ("RETRY_MAX_MIN", "60")):
         monkeypatch.setenv(f"LUMIVERB_FILE_{name}", value)
     here = read_settings().machine()
     assert (here.file_tries, here.file_retry_min, here.file_retry_max_min) == (0, 0.5, 60)
-    for name, bad in (("FILE_TRIES", "-1"), ("FILE_RETRY_MIN", "0"), ("PHOTOS_AT_ONCE", "-1"), ("PHOTO_COMPUTING_MIN", "0"), ("PHOTO_STUCK_MIN", "0.01"),
-                      ("PHOTO_STUCK_MIN", "inf")):
+    for name, bad in (("FILE_TRIES", "-1"), ("FILE_RETRY_MIN", "0"), ("PHOTOS_AT_ONCE", "-1"), ("FILE_COMPUTING_MIN", "0"), ("FILE_STUCK_MIN", "0.01"),
+                      ("FILE_STUCK_MIN", "inf")):
         with monkeypatch.context() as wrong, pytest.raises(SettingError, match=f"LUMIVERB_{name}"):
             wrong.setenv(f"LUMIVERB_{name}", bad)
             read_settings()
