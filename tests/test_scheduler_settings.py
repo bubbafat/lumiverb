@@ -60,7 +60,8 @@ def test_how_photos_are_opened_can_be_set(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("LUMIVERB_PHOTO_STUCK_MIN", "0.5")
     here = read_settings().machine()
     assert (here.photos_at_once, here.photo_computing_min, here.photo_stuck_min) == (8, 60, 0.5)
-    for name, bad in (("PHOTOS_AT_ONCE", "-1"), ("PHOTO_COMPUTING_MIN", "0"), ("PHOTO_STUCK_MIN", "inf")):
+    for name, bad in (("PHOTOS_AT_ONCE", "-1"), ("PHOTO_COMPUTING_MIN", "0"), ("PHOTO_STUCK_MIN", "0.01"),
+                      ("PHOTO_STUCK_MIN", "inf")):
         with monkeypatch.context() as wrong, pytest.raises(SettingError, match=f"LUMIVERB_{name}"):
             wrong.setenv(f"LUMIVERB_{name}", bad)
             read_settings()

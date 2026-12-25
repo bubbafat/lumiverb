@@ -166,7 +166,7 @@ class _Process:
             theirs.close()  # only the process holds its end: it gone, reading ours says so
         try:
             self._answer()
-        except (EOFError, OSError):
+        except (EOFError, OSError):  # gone, or stuck (a TimeoutError is an OSError)
             raise PhotoError(f"The process that reads photos didn't start (exit {self.close()})") from None
 
     @property

@@ -13,7 +13,9 @@ import multiprocessing
 import os
 import signal
 import sys
+import threading
 import time
+from collections import Counter
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -128,8 +130,10 @@ def test_a_photo_that_gets_stuck_is_given_up_on_and_one_still_computing_isnt(tmp
     good = _photo(tmp_path / "good.jpg")
     with PhotoProcesses(1, make=reader, stall_sec=0.5) as photos:
         assert photos.preview(tmp_path / "work.jpg")[1:] == (1, 1)
+        before = {child.pid for child in multiprocessing.active_children()}
         with pytest.raises(PhotoDiedError, match="got stuck"):
             photos.preview(tmp_path / "stuck.jpg")
+        assert len({child.pid for child in multiprocessing.active_children()} & before) == len(before) - 1  # ended
         assert photos.preview(good)[1:] == (60, 40)
 
 
@@ -196,11 +200,38 @@ def test_a_scan_opens_photos_as_this_machine_is_set(tmp_path: Path) -> None:
     opened.assert_called_once_with(6, cpu_sec=1800, stall_sec=30)
 
 
+def test_a_machine_set_to_open_more_photos_at_once_does_and_no_more_videos(tmp_path: Path) -> None:
+    root = tmp_path / "lib"
+    root.mkdir()
+    for i in range(14):
+        _photo(root / f"p{i:02}.jpg")
+        _photo(root / f"v{i:02}.mp4")
+    lock, now, most = threading.Lock(), Counter(), Counter()
+
+    def one(kind: str, **kw) -> None:
+        with lock:
+            now[kind] += 1
+            most[kind] = max(most[kind], now[kind])
+        time.sleep(0.2)
+        with lock:
+            now[kind] -= 1
+
+    machine.use(Machine(photos_at_once=12))
+    try:
+        with (patch("src.processing.scan._scan_one", partial(one, "photo")),
+              patch("src.processing.scan._scan_one_video", partial(one, "video"))):
+            _scan(FakeScans(), root)
+    finally:
+        machine.use(None)
+    assert most["photo"] == 12 and most["video"] == 4
+
+
 def test_originals_are_opened_nowhere_else() -> None:
     """Called in the scheduler or the API, a photo's reader would crash them again."""
     src = Path(photo_process.__file__).parents[2]
-    users = {path.name for path in src.rglob("*.py") if "generate_proxy_bytes" in path.read_text()}
-    assert users == {"proxy_gen.py", "photo_process.py"}
+    users = {str(path.relative_to(src)) for path in src.rglob("*.py")
+             if any(word in path.read_text() for word in ("generate_proxy_bytes", "import rawpy", "rawpy.imread"))}
+    assert users == {"processing/proxy/proxy_gen.py", "processing/proxy/photo_process.py"}
 
 
 def test_photos_arent_charged_when_no_process_can_start(tmp_path: Path) -> None:

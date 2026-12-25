@@ -63,9 +63,9 @@ class SchedulerSettings(BaseSettings):
     # Minutes; never infinite ("inf" would mean no full scan after the first).
     full_scan_every_min: float = Field(default=FULL_SCAN_EVERY_MIN, gt=0, allow_inf_nan=False)
     photos_at_once: int = Field(default=0, ge=0, le=64)
-    # Minutes, a day at most.
-    photo_computing_min: float = Field(default=PHOTO_COMPUTING_MIN, gt=0, le=1440)
-    photo_stuck_min: float = Field(default=PHOTO_STUCK_MIN, gt=0, le=1440)
+    # Minutes, from half a one (less would give up on a photo whose disk is only slow to answer) to a day.
+    photo_computing_min: float = Field(default=PHOTO_COMPUTING_MIN, ge=0.5, le=1440)
+    photo_stuck_min: float = Field(default=PHOTO_STUCK_MIN, ge=0.5, le=1440)
     api_url: str = ""
 
     model_config = SettingsConfigDict(env_prefix="LUMIVERB_", env_file=(".env", ".env.local"),

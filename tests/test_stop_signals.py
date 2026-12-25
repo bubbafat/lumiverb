@@ -103,5 +103,5 @@ def test_every_stop_signal_goes_through_it():
     handlers = [f"{path.relative_to(REPO)}:{n}" for path in (REPO / "src").rglob("*.py")
                 if path.name != "stop_signals.py"
                 for n, line in enumerate(path.read_text(errors="ignore").splitlines(), 1)
-                if "signal.signal(" in line and not ("signal.SIG_IGN)" in line and ("SIGXFSZ" in line or path.name == "photo_process.py"))]
+                if "signal.signal(" in line and not ("signal.SIG_IGN)" in line and ("SIGXFSZ" in line or (path.name == "photo_process.py" and "SIGINT" in line)))]
     assert handlers == []

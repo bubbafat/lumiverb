@@ -47,8 +47,8 @@ from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import PurePosixPath
+from typing import Any
 
 from rich.console import Console
 from rich.markup import escape
@@ -835,7 +835,8 @@ def _upload(
     previews: Previews | None = None,
 ) -> None:
     """Make and upload the previews of what's new, then what changed,
-    `concurrency` at a time and never more than concurrency * 2 waiting.
+    `concurrency` at a time (more photos on a machine set to open more at
+    once, no more videos) and never more than twice as many waiting.
     to_upload hears how many files are left and their size on disk: all of
     them first (none too), then after each one is done or has failed."""
     total = len(work.new) + len(work.changed)
@@ -857,23 +858,32 @@ def _upload(
     here = machine.current()
     at_once = here.photos_at_once or processes_here(concurrency)
     photos = PhotoProcesses(at_once, cpu_sec=here.photo_computing_min * 60, stall_sec=here.photo_stuck_min * 60)
+    threads = max(concurrency, at_once)
+    videos = threading.BoundedSemaphore(concurrency)
+
+    def scan_one(*, f: dict, **kw: Any) -> None:
+        if f["media_type"] == "video":
+            with videos:
+                _scan_one_video(f=f, **kw)
+        else:
+            _scan_one(f=f, photos=photos, **kw)
+
     # The threads end before the processes they ask do.
-    with photos, progress, ThreadPoolExecutor(max(concurrency, at_once), thread_name_prefix="scan") as pool:
+    with photos, progress, ThreadPoolExecutor(threads, thread_name_prefix="scan") as pool:
         if any(f["media_type"] != "video" for f in (*work.new, *work.changed)):
             photos.start()  # a machine where none can start: the scan fails, not each of its photos
         tid = progress.add_task("Scanning", total=total)
         inflight: set[Future] = set()
         for kind, files in (("new", work.new), ("changed", work.changed)):
             for f in files:
-                handler = _scan_one_video if f["media_type"] == "video" else partial(_scan_one, photos=photos)
                 fut = pool.submit(
-                    handler, client=client, library_id=library_id, originals=originals, f=f,
+                    scan_one, client=client, library_id=library_id, originals=originals, f=f,
                     proxy_cache=proxy_cache, stats=stats, progress=progress, task_id=tid, counter_field=kind,
                     previews=previews,
                 )
                 sizes[fut] = f.get("file_size") or 0
                 inflight.add(fut)
-                if len(inflight) >= concurrency * 2:
+                if len(inflight) >= threads * 2:
                     finished, inflight = _drain(inflight)
                     done(finished)
         while inflight:
