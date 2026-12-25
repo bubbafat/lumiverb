@@ -1280,7 +1280,7 @@ export interface ModelLicense extends PluginAcknowledgment {
   model: string;
   accepted: boolean;
   accepted_at: string | null;
-  /** Who, for account admins. */
+  /** Who, for server admins. */
   accepted_by: string | null;
 }
 

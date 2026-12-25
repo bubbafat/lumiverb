@@ -28,6 +28,7 @@ from sqlmodel import Session
 
 from src.producers.names import remakes_of
 from src.server.repository import lineage
+from src.server.repository.ai_machines import said_before_the_yes
 from src.shared.producers import PRODUCERS
 from src.shared.waits import (
     AI_MACHINES,
@@ -105,7 +106,9 @@ def producer_waits(session: Session, artifact: str, want: dict[str, Any], *, cou
         # The control plane's word (machines and models as Settings → AI keeps
         # them), else the scheduler's own: it found none it can use.
         why, message = (ai.why, ai.message) if ai is not None else (
-            ("unusable", status.ai_waits[p.job]) if live and p.job in status.ai_waits else (None, None))
+            ("unusable", status.ai_waits[p.job])
+            if live and p.job in status.ai_waits and not said_before_the_yes(p.job, status.ai_waits[p.job])
+            else (None, None))
         if why:
             out.append({"reason": AI_MACHINES, "clips": due, "job": p.job, "why": why, "message": message})
     # An installed plug-in's work: the scheduler hands none out while its plug-in isn't running.

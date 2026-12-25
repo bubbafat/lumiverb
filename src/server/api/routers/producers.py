@@ -47,7 +47,7 @@ from src.server.api.limits import MAX_IDS
 from src.server.api.routers.libraries import CheckedIn
 from src.server.reader_work import FROM_ORIGINALS
 from src.server.repository import lineage
-from src.server.repository.ai_machines import unaddressed
+from src.server.repository.ai_machines import said_before_the_yes, unaddressed
 from src.shared.producers import (
     PAUSE_AI_VIDEO,
     PAUSE_ALL,
@@ -935,9 +935,14 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
             if any(n.why == "no_machine" for n in status.eta.not_counted):
                 waits = tenant_ai(request)[1]
                 for n in status.eta.not_counted:
-                    job = waits.get(PRODUCERS[n.artifact].job or "")
-                    if n.why == "no_machine" and job is not None and job.why == "license":
+                    name = PRODUCERS[n.artifact].job or ""
+                    job = waits.get(name)
+                    if n.why != "no_machine":
+                        continue
+                    if job is not None and job.why == "license":
                         n.why = job.why
+                    elif job is None and said_before_the_yes(name, status.ai_waits.get(name)):
+                        n.why = "not_known_yet"  # accepted since the scheduler's last check: it starts at its next
         except Exception:  # noqa: BLE001 — the time left is extra; what's running is still said
             logger.exception("producers: working out how long is left failed")
     if not admin:  # a machine's address is an account admin's (ai_machines.unaddressed)

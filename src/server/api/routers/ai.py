@@ -125,7 +125,7 @@ class LicenseOut(BaseModel):
     links: list[LicenseLink] = []
     accepted: bool = False
     accepted_at: datetime | None = None
-    # Who accepted it, by email, for an account admin (None for anyone else, or once they're gone).
+    # Who accepted it, by email, for a server admin (None for anyone else, or once they're gone).
     accepted_by: str | None = None
 
 
@@ -356,7 +356,7 @@ def _admin(request: Request) -> bool:
     return getattr(request.state, "role", None) == "admin"
 
 
-def _license(ctrl: Session, model: str, admin: bool) -> LicenseOut | None:
+def _license(ctrl: Session, model: str, server_admin: bool) -> LicenseOut | None:
     from src.server.repository.control_plane import UserRepository
     from src.server.repository.model_licenses import accepted
     from src.shared.model_licenses import MODEL_LICENSES
@@ -365,7 +365,7 @@ def _license(ctrl: Session, model: str, admin: bool) -> LicenseOut | None:
     if ack is None:
         return None
     yes = accepted(ctrl, model)
-    by = UserRepository(ctrl).get_by_id(yes.by) if yes and admin else None
+    by = UserRepository(ctrl).get_by_id(yes.by) if yes and server_admin else None
     return LicenseOut(model=model, version=ack.version, title=ack.title, text=ack.text,
                       links=[LicenseLink(label=link.label, url=link.url) for link in ack.links],
                       accepted=yes is not None, accepted_at=yes.at if yes else None, accepted_by=by.email if by else None)
@@ -384,7 +384,7 @@ def _settings(ctrl: Session, request: Request) -> AiSettings:
         choices = sorted({x for m in doing for x in _offers(m, job)})
         jobs.append(JobOut(job=job, label=label, model=model, machines=len(doing), offering=offering,
                            choices=choices, built_in=job in BUILT_IN_JOBS, fixed=AI_JOBS[job].fixed or None,
-                           license=_license(ctrl, model, admin)))
+                           license=_license(ctrl, model, getattr(request.state, "server_admin", False) is True)))
     return AiSettings(
         machines=[MachineOut(machine_id=m.machine_id, name=m.name, api_url=address_for(m, admin),
                              has_key=bool(m.api_key), key_readable=key_of(m) is not None,

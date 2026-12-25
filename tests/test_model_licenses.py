@@ -108,7 +108,7 @@ def test_a_server_admin_accepts_it_once_for_the_whole_server(env):
     assert len(_kept()) == 1
 
 
-def test_only_a_server_admin_accepts_it_and_who_did_is_the_admins_to_read(env):
+def test_only_a_server_admin_accepts_it_and_reads_who_did(env):
     client, own, *_ = env
     version = MODEL_LICENSES["buffalo_l"].version
     admin = _server_admin(env)
@@ -122,8 +122,8 @@ def test_only_a_server_admin_accepts_it_and_who_did_is_the_admins_to_read(env):
     assert client.put(LICENSE, json={"accepted": version}, headers=admin).status_code == 200
     said = {role: _faces(env, headers)["license"] for role, headers in people.items()}
     assert all(s["accepted"] and s["accepted_at"] for s in said.values())
-    assert {role: s["accepted_by"] for role, s in said.items()} == {
-        "admin": "server-admin@example.com", "editor": None, "viewer": None}
+    assert {s["accepted_by"] for s in said.values()} == {None}, "one account's admin isn't told another's email"
+    assert _faces(env, admin)["license"]["accepted_by"] == "server-admin@example.com"
 
 
 def test_a_job_whose_model_is_free_asks_nothing(env):
@@ -150,6 +150,13 @@ def test_it_is_asked_again_only_when_its_new_text_says_so(env, monkeypatch):
     assert _faces(env)["license"]["accepted"] is False
     faces_accepted()
     assert [(m, v) for m, v, _ in _kept()] == [("buffalo_l", "1"), ("buffalo_l", "2")], "both kept"
+
+
+def test_the_model_the_search_starts_is_the_one_accepted():
+    from src.processing.workers.faces.insightface_provider import MODEL_VERSION
+    from src.shared.ai_jobs import AI_JOBS
+
+    assert AI_JOBS["faces"].default_model == MODEL_VERSION and MODEL_VERSION in MODEL_LICENSES
 
 
 def test_who_accepted_it_gone_since_it_still_stands(env):
@@ -219,7 +226,7 @@ def test_the_queue_and_health_say_its_a_license_not_a_broken_machine(env):
     now = utcnow()
     slots = {p.pool.name: [0, 1] for p in PRODUCERS.values() if p.pool is not None}
     _write(env, {"at": now.isoformat(), "running": {}, "waiting": {}, "pools": {**slots, "faces": [0, 0]},
-                 "pace": {"lumiverb.image.faces": 0.5}, "jobs": []})
+                 "pace": {"lumiverb.image.faces": 0.5}, "jobs": [], "ai_waits": {"faces": WAITS}})
     from src.server.api.routers import producers as producers_router
     from src.server.api.routers import system
 
@@ -235,7 +242,11 @@ def test_the_queue_and_health_say_its_a_license_not_a_broken_machine(env):
     assert why == "license"
     assert "Faces wait for a license to be accepted." in row["reason"] and "No machine can do faces" not in row["reason"]
     faces_accepted()
-    assert said()[0] == "no_machine", "as any job without a machine, until the scheduler's next check"
+    # Accepted, and the scheduler hasn't looked again yet (it does within a minute): nothing's wrong, so nothing says so.
+    why, row = said()
+    assert why == "not_known_yet" and "aces" not in row["reason"], row
+    waits = client.get("/v1/producers", params={"library_id": lib[2]}, headers=headers).json()["producers"]
+    assert "accepts" not in str([w for r in waits for w in r["waits"]])
     _write(env, {"at": (now - timedelta(minutes=2)).isoformat(), "running": {}, "waiting": {}, "pools": {}})
 
 

@@ -92,10 +92,23 @@ def why_jobs_wait(ctrl: Session, tenant_id: str) -> dict[str, JobWait | None]:
 def why_license_waits(ctrl: Session, job: str, model: str) -> str:
     """That the job waits for a server admin to accept its model's license, in a sentence; "" when it doesn't."""
     from src.server.repository.model_licenses import to_accept
-    from src.shared.ai_jobs import JOBS
 
     ack = to_accept(ctrl, model)
-    return f"{JOBS[job]} wait until a server admin accepts {ack.title} in Settings → AI." if ack else ""
+    return _license_wait(job, ack.title) if ack else ""
+
+
+def _license_wait(job: str, title: str) -> str:
+    from src.shared.ai_jobs import JOBS
+
+    return f"{JOBS[job]} wait until a server admin accepts {title} in Settings → AI."
+
+
+def said_before_the_yes(job: str, message: str | None) -> bool:
+    """Whether what the scheduler last said of the job is that it waits for a license. Where nothing here says so any
+    more, it was accepted since the scheduler's last check: the work starts at its next, within a minute."""
+    from src.shared.model_licenses import MODEL_LICENSES
+
+    return any(message == _license_wait(job, ack.title) for ack in MODEL_LICENSES.values())
 
 
 def new_built_in_machine(tenant_id: str) -> AiMachine:
