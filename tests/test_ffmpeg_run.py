@@ -20,12 +20,11 @@ pytestmark = pytest.mark.fast
 
 def _fake_ffmpeg(tmp_path: Path, body: str) -> Path:
     """A program ffmpeg_run runs as ffmpeg: `body` is Python; `report(n)`
-    writes a progress block for frame n, `pid_file` holds its pid."""
+    writes a progress block for frame n."""
     script = tmp_path / "ffmpeg"
     script.write_text(
         f"#!{sys.executable}\n"
         "import os, sys, time\n"
-        f"open({str(tmp_path / 'pid')!r}, 'w').write(str(os.getpid()))\n"
         "def report(n):\n"
         "    sys.stdout.write(f'frame={n}\\nout_time_us={n * 33333}\\ntotal_size={n * 100}\\nprogress=continue\\n')\n"
         "    sys.stdout.flush()\n"

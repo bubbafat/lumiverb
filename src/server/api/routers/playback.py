@@ -36,6 +36,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from src.processing import sandbox
 from src.processing.video import ffmpeg_run
 from src.producers.names import ANALYSIS_PROXY, VIDEO_PREVIEW
 from src.server.api.dependencies import get_tenant_session
@@ -206,8 +207,8 @@ def _playable(asset: Asset, store: Store) -> tuple[Source, str, str] | None:
 def _duration(path: Path) -> float | None:
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", *ffmpeg_run.input_args(), "-show_entries", "format=duration", "-of", "json",
-             str(path)],
+            sandbox.command(["ffprobe", "-v", "error", *ffmpeg_run.input_args(), "-show_entries", "format=duration",
+                             "-of", "json", str(path)]),
             capture_output=True, text=True, timeout=30, check=True, env=without_secrets(os.environ),
         ).stdout
         return float(json.loads(out)["format"]["duration"])
@@ -339,7 +340,7 @@ def _make_cut(ask: _Ask) -> None:
                    "-movflags", "+faststart", "-f", "mp4", str(out)]
             if _stopping.is_set():
                 raise _CutFailed("the API is stopping")
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            proc = subprocess.Popen(sandbox.command(cmd, writes=out), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                     env=without_secrets(os.environ))
             with _jobs_lock:
                 _procs.add(proc)

@@ -27,6 +27,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.processing import sandbox
 from src.processing.video import ffmpeg_run
 from src.shared.secrets_env import without_secrets
 
@@ -66,7 +67,8 @@ def probe(path: Path) -> dict:
     it isn't an MP4 or QuickTime file it can read."""
     try:
         done = subprocess.run(
-            ["ffprobe", "-v", "error", *_input_args(), "-show_streams", "-show_format", "-of", "json", str(path)],
+            sandbox.command(["ffprobe", "-v", "error", *_input_args(), "-show_streams", "-show_format", "-of", "json",
+                             str(path)]),
             capture_output=True, text=True, timeout=PROBE_SEC, check=False, env=without_secrets(os.environ))
     except subprocess.TimeoutExpired:
         raise NotPlayableError(["it couldn't be read in time"]) from None

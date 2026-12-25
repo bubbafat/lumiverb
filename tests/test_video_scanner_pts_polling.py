@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import src.processing.video.video_scanner as vs_module
+from src.processing import sandbox
 from src.processing.video.video_scanner import SyncError, VideoScanner
 
 # Tiny frame: 4×4 RGB24
@@ -43,6 +44,7 @@ def test_sync_error_raised_quickly_on_ffmpeg_startup_crash(scanner):
     mock_proc.returncode = 1
     mock_proc.stderr = iter([])  # no stderr lines → PTS queue stays empty
 
+    sandbox.works()  # tried before, for real
     with patch("subprocess.Popen", return_value=mock_proc):
         start = time.monotonic()
         with pytest.raises(SyncError, match="exited with code 1"):

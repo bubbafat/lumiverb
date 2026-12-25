@@ -652,6 +652,10 @@ def test_deleting_for_good_removes_its_cuts(env, media):
     assert not any(n.startswith(asset_id) for n in _cuts(env))
 
 
+def _is_ffmpeg(command: list[str]) -> bool:
+    return any(os.path.basename(arg) == "ffmpeg" for arg in command)
+
+
 @pytest.mark.slow
 def test_a_cut_that_cant_be_made_is_a_503(env, media, monkeypatch):
     client, admin, *_ = env
@@ -662,7 +666,7 @@ def test_a_cut_that_cant_be_made_is_a_503(env, media, monkeypatch):
     # Before asking: asking for playback starts the cut in the background.
     real = playback.subprocess.Popen
     monkeypatch.setattr(playback.subprocess, "Popen",
-                        lambda cmd, *a, **k: real(["false"], *a, **k) if cmd[0] == "ffmpeg" else real(cmd, *a, **k))
+                        lambda cmd, *a, **k: real(["false"], *a, **k) if _is_ffmpeg(cmd) else real(cmd, *a, **k))
     url = _path(_playback(env, asset_id).json()["url"])
     r = _fetch(client, url)
     assert r.status_code == 503
@@ -893,7 +897,7 @@ def test_stopping_the_api_kills_a_running_cut(tmp_path, monkeypatch):
 
     real = playback.subprocess.Popen
     monkeypatch.setattr(playback.subprocess, "Popen",
-                        lambda cmd, *a, **k: real(["sleep", "60"], *a, **k) if cmd[0] == "ffmpeg" else real(cmd, *a, **k))
+                        lambda cmd, *a, **k: real(["sleep", "60"], *a, **k) if _is_ffmpeg(cmd) else real(cmd, *a, **k))
     from src.server.storage.cache import playback_cuts
     from src.server.storage.files import FileStore
 
@@ -984,7 +988,7 @@ def test_a_cut_is_made_off_the_request(env, media, monkeypatch, tmp_path):
     in_request = []
 
     def held(cmd, *a, **k):
-        if cmd[0] == "ffmpeg":
+        if _is_ffmpeg(cmd):
             in_request.append(threading.current_thread().name)
             release.wait(60)
         return real(cmd, *a, **k)

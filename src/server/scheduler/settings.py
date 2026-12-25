@@ -32,6 +32,8 @@
                                    (3; 0: never): not tried again until it changes, Lumiverb does, or someone asks
     LUMIVERB_FILE_RETRY_MIN        a file that failed is tried again after this long (5 minutes), then twice as long
     LUMIVERB_FILE_RETRY_MAX_MIN    each time, up to this (1440, a day)
+    LUMIVERB_FILE_SANDBOX          false: the programs that open photos and videos aren't kept off the network
+                                   (read where they're started, the API too: src/processing/sandbox.py)
     LUMIVERB_API_URL               the API (else the API's API_PORT on API_LISTEN_HOST)
 
 Caches go under XDG_CACHE_HOME (the unit sets it to the data disk). A

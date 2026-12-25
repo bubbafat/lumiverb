@@ -8,6 +8,7 @@ See docs/reference/video_scene_segmentation.md for the pipe contract and constan
 from __future__ import annotations
 
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -19,8 +20,9 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Iterator
 
-from src.processing import given_up
+from src.processing import given_up, sandbox
 from src.processing.video import ffmpeg_run
+from src.shared.secrets_env import without_secrets
 
 _log = logging.getLogger(__name__)
 logger = _log
@@ -178,10 +180,11 @@ class VideoScanner:
         ]
         logger.debug("Running: %s", " ".join(str(a) for a in cmd))
         proc = subprocess.Popen(
-            cmd,
+            sandbox.command(cmd),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=False,
+            env=without_secrets(os.environ),
         )
         assert proc.stderr is not None
         stderr_thread = threading.Thread(target=consume_stderr, args=(proc.stderr,))

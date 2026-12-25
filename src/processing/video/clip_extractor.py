@@ -50,8 +50,9 @@ class FFmpegAttempt:
 
 
 def _run_ffmpeg(cmd: list[str]) -> FFmpegAttempt:
+    """`cmd` ends with the file it makes."""
     logger.debug("Running: %s", " ".join(str(a) for a in cmd))
-    result = given_up.run(cmd)
+    result = given_up.run(cmd, writes=cmd[-1])
     logger.debug("Exited %d: %s", result.returncode, " ".join(str(a) for a in cmd))
     if result.returncode != 0 and result.stderr:
         logger.warning("stderr: %s", result.stderr)
