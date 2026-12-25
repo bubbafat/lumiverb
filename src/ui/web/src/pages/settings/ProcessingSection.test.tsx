@@ -585,8 +585,8 @@ describe("ProcessingSection", () => {
       fireEvent.click(screen.getByRole("button", { name: "Download: Part of the file is missing" }));
       await waitFor(() => expect(saved).toHaveLength(2));
       expect(sent.map((s) => s.url).filter((u) => u.includes("scan-errors"))).toEqual([
-        "/v1/libraries/lib_1/scan-errors?skipped=true",
-        "/v1/libraries/lib_1/scan-errors?skipped=true&cause=Part+of+the+file+is+missing"]);
+        "/v1/libraries/lib_1/scan-errors?kind=skipped",
+        "/v1/libraries/lib_1/scan-errors?kind=skipped&cause=Part+of+the+file+is+missing"]);
       answers = [err(500, "internal", "no")];
       fireEvent.click(screen.getByRole("button", { name: "Download all 5,200" }));
       expect((await screen.findByRole("alert")).textContent).toBe("Couldn't download it (500).");
@@ -595,6 +595,30 @@ describe("ProcessingSection", () => {
       URL.createObjectURL = made.create;
       URL.revokeObjectURL = made.revoke;
     }
+  });
+
+  it("says which files are skipped for their names: renaming helps, a retry doesn't", async () => {
+    const odd = { error: "Line break or hidden character in the name", tries: 0, failed_at: null, next_try: null };
+    scanWaits = [{ reason: "scan_names_skipped", clips: 2, library_id: "lib_1", library_name: "Footage",
+      causes: [{ cause: odd.error, files: 2 }],
+      files: [{ ...odd, path: "Day 1/a\\nb.jpg", folder: false }, { ...odd, path: "Old\\x1b/", folder: true }],
+    } as { library_id: string }];
+    producers = [producer({})];
+    renderSection();
+    const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
+    expect(why.textContent).toContain("2 files or folders skipped because of their names.");
+    expect(within(why).queryByRole("button", { name: /^Retry/ })).toBeNull();
+    expect(within(why).getByRole("link", { name: "Help: files skipped for their names" }).getAttribute("href"))
+      .toBe("https://docs.lumiverb.io/troubleshooting.html#names-lumiverb-cant-use");
+    fireEvent.click(within(why).getByRole("button", { name: "View error log: files skipped for their names in Footage" }));
+    const log = within(why).getByRole("region", { name: "Error log: files skipped for their names in Footage" });
+    expect(within(log).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Day 1/a\\nb.jpgLine break or hidden character in the name", "Old\\x1b/Line break or hidden character in the name"]);
+    answers = [err(500, "internal", "no")];
+    fireEvent.click(within(log).getByRole("button", { name: "Download all 2" }));
+    await screen.findByRole("alert");
+    expect(sent.map((s) => s.url).filter((u) => u.includes("scan-errors"))).toEqual([
+      "/v1/libraries/lib_1/scan-errors?kind=name"]);
   });
 
   it("says why the server won't retry skipped files", async () => {

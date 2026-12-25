@@ -146,6 +146,22 @@ A library [another computer reads](devices.md) follows the same rule, but that c
 
 To change how often Lumiverb tries, set these in the env file and restart it: `LUMIVERB_FILE_TRIES` (3; 0 never skips a file), `LUMIVERB_FILE_RETRY_MIN` (5, the first wait in minutes) and `LUMIVERB_FILE_RETRY_MAX_MIN` (1440, the longest).
 
+## Names Lumiverb can't use
+
+Under the library in Settings › Processing › Scans: "2 files or folders skipped because of their names." Something in these names can't be shown or stored, so Lumiverb leaves them out. A skipped folder leaves out everything in it. Your files are safe: Lumiverb never renames them.
+
+**What to do.** Click **View error log** to see which they are. What can't be shown is written out, such as `\n` for a line break. Rename them, and the next scan takes them in by itself.
+
+| What went wrong | What it means |
+|---|---|
+| Line break or hidden character in the name | Often from a name that was pasted, or made by a program. |
+| Name isn't UTF-8 text | An old disk or archive kept its accented letters another way. On Linux, the `convmv` tool can rename a whole folder at once. |
+| Backslash in the name | Windows puts `\` between folders, so it can't be part of a name. |
+| Name looks like a drive letter | It starts like `C:`, at the top of the library. |
+| Path is too long | The folders and the name together are over 4,096 characters. |
+
+A file one of the library's [path filters](libraries.md#path-filters) leaves out isn't listed.
+
 ## Incomplete files
 
 "This file is incomplete: its end is missing. It may still open." Usually a copy stopped before it finished. Lumiverb still shows what's there: a photo may be gray from some point down, and a video may stop early. Some files miss so little that they open and play as usual.

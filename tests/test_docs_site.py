@@ -91,6 +91,7 @@ def test_every_link_the_app_has_to_the_guide_leads_somewhere():
     web = REPO / "src" / "ui" / "web" / "src"
     links = {link for p in web.rglob("*.ts*") for link in re.findall(r"https://docs\.lumiverb\.io/[\w./#-]*", p.read_text())}
     assert "https://docs.lumiverb.io/troubleshooting.html#skipped-files" in links
+    assert "https://docs.lumiverb.io/troubleshooting.html#names-lumiverb-cant-use" in links
     for link in links:
         parts = urlsplit(link)
         page = parts.path.lstrip("/") or "index.html"

@@ -374,7 +374,7 @@ def test_walk_of_a_symlinked_prefix_lists_nothing_and_deletes_nothing(tmp_path: 
 # never scanned: the server refuses the name. Said once, never a failure.
 # ---------------------------------------------------------------------------
 
-CONTROL_NAMED = ["new\nline.jpg", "tab\there.jpg", "Shoots\x1b"]
+CONTROL_NAMED = ["Shoots\x1b/", "new\nline.jpg", "tab\there.jpg"]
 
 
 def _photo(root: Path, rel: str) -> None:
@@ -400,9 +400,8 @@ def test_a_name_with_a_newline_is_never_scanned(tmp_path: Path, caplog: pytest.L
     assert stats.new == 2
     # Skipped, not failed: nothing for the scheduler to try again, nothing held back.
     assert (stats.failed, stats.failed_paths, stats.unlisted) == (0, [], [])
-    said = sorted(r.getMessage() for r in caplog.records if "control character" in r.getMessage())
-    assert said == sorted(f"Not scanning {name!r}: its name has a control character or isn't UTF-8"
-                          for name in CONTROL_NAMED)
+    assert sorted(stats.refused_names) == CONTROL_NAMED
+    assert "new" not in caplog.text, "whoever asked for the scan says which, once"
 
 
 @pytest.mark.fast
@@ -415,7 +414,7 @@ def test_names_that_arent_utf_8_dont_stop_the_scan(tmp_path: Path, caplog: pytes
     with caplog.at_level(logging.WARNING, logger="src.processing.ingest"):
         stats = _scan(server, root)
     assert server.ingested() == ["keep.jpg"] and stats.failed == 0
-    assert sum("isn't UTF-8" in r.getMessage() for r in caplog.records) == 2
+    assert sorted(stats.refused_names) == ["caf\udce9.jpg", "\udce9t\udce9/"]
 
 
 @pytest.mark.fast

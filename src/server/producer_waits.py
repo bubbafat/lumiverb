@@ -46,6 +46,7 @@ from src.shared.waits import (
     SCAN_FAILING,
     SCAN_FILES_FAILED,
     SCAN_FILES_SKIPPED,
+    SCAN_NAMES_SKIPPED,
     SCAN_UNREADABLE,
     SCHEDULER,
     STORAGE,
@@ -166,7 +167,8 @@ def scan_waits(session: Session, status: Any, within: list[str] | None = None) -
     the scheduler isn't allowed to read, how many (clips), the first of them
     and who it reads them as (SCAN_UNREADABLE), and each with files that
     failed, how many and the first of them with why: those skipped
-    (SCAN_FILES_SKIPPED) and those tried again later (SCAN_FILES_FAILED),
+    (SCAN_FILES_SKIPPED), those tried again later (SCAN_FILES_FAILED) and
+    those left out for their names (SCAN_NAMES_SKIPPED),
     while the scheduler runs (only it knows; that it isn't running is said
     instead). within: only these libraries."""
     failing = [f for f in status.scans_failing if within is None or f.library_id in within]
@@ -181,14 +183,13 @@ def scan_waits(session: Session, status: Any, within: list[str] | None = None) -
             *({"reason": SCAN_UNREADABLE, "clips": f.files, "library_id": f.library_id,
                "library_name": names.get(f.library_id, ""), "paths": f.paths, "reader": f.reader}
               for f in unreadable),
-            *({"reason": reason, "clips": clips, "library_id": f.library_id,
-               "library_name": names.get(f.library_id, ""),
-               "causes": [{"cause": c.cause, "files": c.files} for c in f.causes
-                          if c.skipped == (reason == SCAN_FILES_SKIPPED)],
-               "files": [n.model_dump() for n in f.named if (n.next_try is None) == (reason == SCAN_FILES_SKIPPED)]}
-              for f in failed
-              for reason, clips in ((SCAN_FILES_SKIPPED, f.skipped), (SCAN_FILES_FAILED, f.files - f.skipped))
-              if clips)]
+            *({"reason": _LOG_REASONS[f.kind], "clips": f.files, "library_id": f.library_id,
+               "library_name": names.get(f.library_id, ""), "causes": [c.model_dump() for c in f.causes],
+               "files": [n.model_dump() for n in f.named]} for f in failed)]
+
+
+# What each kind of file in a library's error log waits for (scheduler/scans.py KINDS).
+_LOG_REASONS = {"skipped": SCAN_FILES_SKIPPED, "retried": SCAN_FILES_FAILED, "name": SCAN_NAMES_SKIPPED}
 
 
 def _read_by_devices(session: Session, library_id: str | None) -> dict[str, dict[str, Any]]:

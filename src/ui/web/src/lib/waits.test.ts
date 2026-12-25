@@ -18,6 +18,7 @@ const DETAILS: Record<string, Partial<ProducerWait>> = {
                      reader: "the lumiverb user" },
   scan_files_failed: { library_id: "lib_2", library_name: "Paris", files: [] },
   scan_files_skipped: { library_id: "lib_2", library_name: "Paris", files: [] },
+  scan_names_skipped: { library_id: "lib_2", library_name: "Paris", files: [] },
 };
 
 // The Scans row's waits are a library's, not clips (GET /v1/producers/queue, the scans switch's waits).
@@ -76,6 +77,11 @@ describe("Why work waits", () => {
       "1 file had errors and will be retried.");
     expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [{ ...file, folder: true }] }, say))
       .toBe("1 folder had errors and will be retried.");
+    expect(waitSentence({ reason: "scan_names_skipped", clips: 1, ...paris, files: [file] }, say)).toBe(
+      "1 file skipped because of its name.");
+    expect(waitSentence({ reason: "scan_names_skipped", clips: 1200, ...paris, files: [{ ...file, folder: true }] }, say))
+      .toBe("1,200 files or folders skipped because of their names.");
+    expect(waitIsLoud({ reason: "scan_names_skipped", clips: 1 })).toBe(true);
     // Skipped waits for a person: amber. Retried by itself: not.
     expect(waitIsLoud({ reason: "scan_files_skipped", clips: 1 })).toBe(true);
     expect(waitIsLoud({ reason: "scan_files_failed", clips: 1 })).toBe(false);

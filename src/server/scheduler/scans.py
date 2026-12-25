@@ -63,7 +63,7 @@ from rich.console import Console
 
 from src.processing.api import LumiverbAPIError
 from src.processing.cache_dir import cache_dir
-from src.processing.failures import FileFailure, cause_of
+from src.processing.failures import FileFailure, cause_of, name_cause, readable_name
 from src.processing.machine import FULL_SCAN_EVERY_MIN
 from src.processing.machine import current as this_machine
 from src.processing.originals import Originals, reach, reader_named
@@ -138,28 +138,37 @@ class Failures:
     # Changes kept un-acked while a folder that couldn't be listed waits (change_id -> version), instead of being
     # rescanned every cycle.
     held: dict[str, int] = field(default_factory=dict)
+    # Files and folders left out for their names, as the scans last found them (ScanStats.refused_names).
+    names: tuple[str, ...] = ()
 
     @cached_property
     def log(self) -> list[dict]:
-        """The error log: each file that failed (or folder that couldn't be listed) with why, its tries, when it last
-        failed and when it's tried again (none: skipped), by path. Not those this machine isn't allowed to read:
-        they're said apart (unreadable_now)."""
-        return [{"path": p, "cause": cause_of(f.why.error, p), "error": f.why.error, "tries": f.tries,
-                 "folder": f.folder, "failed_at": _iso(f.at), "next_try": None if f.skipped else _iso(f.due)}
-                for p, f in sorted(self.files.items()) if f.folder or f.why.seen]
+        """The error log, by path. Each file that failed (or folder that couldn't be listed) with why, its tries, when
+        it last failed and when it's tried again (none: skipped); then what's left out for its name. kind says which
+        (KINDS). Not those this machine isn't allowed to read: they're said apart (unreadable_now)."""
+        failed = [{"path": readable_name(p), "kind": SKIPPED if f.skipped else RETRIED,
+                   "cause": cause_of(f.why.error, p), "error": f.why.error, "tries": f.tries, "folder": f.folder,
+                   "failed_at": _iso(f.at), "next_try": None if f.skipped else _iso(f.due)}
+                  for p, f in sorted(self.files.items()) if f.folder or f.why.seen]
+        return failed + [{"path": readable_name(p), "kind": NAME, "cause": (why := name_cause(p)), "error": why,
+                          "tries": 0, "folder": p.endswith("/"), "failed_at": None, "next_try": None}
+                         for p in sorted(self.names)]
 
     @cached_property
-    def summary(self) -> dict:
-        """What the status says of the log, small however many there are: how many files, how many of them are
-        skipped, and for the skipped ones and the rest apart, how many of each cause and the first few."""
-        kinds = [[f for f in self.log if (f["next_try"] is None) == skipped] for skipped in (True, False)]
-        return {"files": len(self.log), "skipped": len(kinds[0]),
-                "causes": [c for files in kinds for c in _causes(files)],
-                "named": [f for files in kinds for f in files[:FAILED_NAMED]]}
+    def summary(self) -> list[dict]:
+        """What the status says of the log, small however many there are: for each kind it has, how many files, how
+        many of each cause and the first few."""
+        kinds = [(kind, [f for f in self.log if f["kind"] == kind]) for kind in KINDS]
+        return [{"kind": kind, "files": len(files), "causes": _causes(files), "named": files[:FAILED_NAMED]}
+                for kind, files in kinds if files]
 
 
-# The most of a library's skipped files the status names, and of those tried again, and the most causes it counts of
-# each. The rest are in the log a person can download.
+# What the error log holds: files that failed too often to be tried again by themselves, those that will be, and
+# files and folders never scanned because of their names.
+SKIPPED, RETRIED, NAME = KINDS = ("skipped", "retried", "name")
+
+# The most of a library's files of each kind the status names, and the most causes it counts of each. The rest are in
+# the log a person can download.
 FAILED_NAMED = 10
 
 
@@ -167,8 +176,7 @@ def _causes(files: list[dict]) -> list[dict]:
     """How many files each cause has, the most first; past the first few, how many the rest have ("")."""
     counted = Counter(f["cause"] for f in files).most_common()
     first, rest = counted[:FAILED_NAMED], sum(n for _, n in counted[FAILED_NAMED:])
-    return [{"cause": cause, "files": n, "skipped": files[0]["next_try"] is None}
-            for cause, n in (*first, *([("", rest)] if rest else []))]
+    return [{"cause": cause, "files": n} for cause, n in (*first, *([("", rest)] if rest else []))]
 
 
 @dataclass
@@ -216,7 +224,8 @@ def load_state(path: Path, version: str = "") -> ScanState:
     with contextlib.suppress(*unreadable):
         state.failed = {
             str(lib): Failures({str(p): _failed_from(f) for p, f in kept["files"].items()},
-                               {str(c): int(v) for c, v in kept["held"].items()})
+                               {str(c): int(v) for c, v in kept["held"].items()},
+                               tuple(str(p) for p in kept["names"]))
             for lib, kept in saved.get("failed", {}).items()
         }
     return state
@@ -237,7 +246,8 @@ def saved_form(state: ScanState) -> dict:
     failed = dict(state.failed)
     return {
         "last_full_scan": dict(state.last_full_scan),
-        "failed": {lib: {"files": {p: asdict(f) for p, f in kept.files.items()}, "held": dict(kept.held)}
+        "failed": {lib: {"files": {p: asdict(f) for p, f in kept.files.items()}, "held": dict(kept.held),
+                         "names": list(kept.names)}
                    for lib, kept in failed.items()},
     }
 
@@ -389,6 +399,7 @@ def _note_failures(
     """Remember the files that failed to scan, each with why, and the folders
     that couldn't be listed, to try each again with a back-off of its own; a
     file that failed too often through its own doing is skipped (Failed.skipped).
+    And the files and folders left out for their names, to say which.
     A folder that couldn't be listed also holds back the changes the scan
     covered. stopped: Lumiverb is stopping, so no failure counts as a file's own.
 
@@ -399,8 +410,12 @@ def _note_failures(
     library_id, here = library["library_id"], this_machine()
     old = state.failed.get(library_id) or Failures()
     left_alone = {*stats.waiting_paths, *stats.settling_paths}
-    files = {p: f for p, f in old.files.items()
-             if not is_within(p, prefix) or p in left_alone or any(is_within(p, u) for u in stats.unlisted)}
+
+    def not_seen(path: str) -> bool:
+        return not is_within(path, prefix) or any(is_within(path, u) for u in stats.unlisted)
+
+    files = {p: f for p, f in old.files.items() if p in left_alone or not_seen(p)}
+    names = tuple(sorted({*filter(not_seen, old.names), *stats.refused_names}))
     for path, why in stats.touched.items():
         if path in files:
             files[path] = replace(files[path], why=why)
@@ -423,11 +438,17 @@ def _note_failures(
     held = {cid: v for cid, v in old.held.items() if cid not in scanned}
     if stats.unlisted:
         held |= {c["change_id"]: c["version"] for c in changes}
-    if files or held:
-        state.failed[library_id] = Failures(files, held)
+    if files or held or names:
+        state.failed[library_id] = Failures(files, held, names)
     else:
         state.failed.pop(library_id, None)
     _say_failed(library, {p: files[p] for p in failed})
+    if new := set(names) - set(old.names):  # once, not at every scan
+        from src.processing.scan import some_of
+
+        logger.warning("scheduler: in %s, %d file(s) or folder(s) skipped because of their names: %s. Rename them and "
+                       "the next scan takes them in.", library["name"], len(new),
+                       some_of(sorted(map(readable_name, new))))
 
 
 def _same_content(before: FileFailure, now: FileFailure) -> bool:
@@ -596,10 +617,10 @@ def unreadable_now(state: ScanState | None, library_ids: list[str]) -> list[dict
 
 
 def failed_now(state: ScanState | None, library_ids: list[str]) -> list[dict]:
-    """Of these libraries, those with files their scans couldn't take in, or folders they couldn't list, as the
-    scheduler's status says them (Failures.summary)."""
+    """Of these libraries, those with files their scans couldn't take in or left out for their names, or folders they
+    couldn't list, each kind apart, as the scheduler's status says them (Failures.summary)."""
     found = dict(state.failed) if state is not None else {}  # a copy: a scan job changes it meanwhile
-    return [{"library_id": i, **kept.summary} for i in library_ids if (kept := found.get(i)) and kept.log]
+    return [{"library_id": i, **said} for i in library_ids if (kept := found.get(i)) for said in kept.summary]
 
 
 def _iso(when: float) -> str:

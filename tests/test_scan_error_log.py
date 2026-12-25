@@ -42,7 +42,7 @@ FILES = {
 def test_logs_are_written_only_when_a_scan_changed_them() -> None:
     wrote: list[tuple[dict[str, int], list[str]]] = []
     logs = ErrorLogs(lambda tenant, changed, keep: wrote.append(({i: len(f) for i, f in changed.items()}, keep)))
-    state = ScanState(failed={"lib_1": Failures(dict(FILES)), "lib_2": Failures({"a.jpg": CUT}),
+    state = ScanState(failed={"lib_1": Failures(dict(FILES)), "lib_2": Failures(names=("a\nb.jpg",)),
                               "lib_away": Failures({"a.jpg": CUT})})
     logs.save("t", state, ["lib_1", "lib_2", "lib_3"])
     assert wrote == [({"lib_1": 6, "lib_2": 1}, ["lib_1", "lib_2"])]
@@ -96,7 +96,8 @@ def test_the_whole_log_is_downloaded_as_a_spreadsheet(env) -> None:
                   {"k": KEY + "lib_gone"})
         s.commit()
     logs = ErrorLogs()
-    logs.save(tenant_id, ScanState(failed={library_id: Failures(dict(FILES))}), [library_id])
+    names = ("Caf\udce9/", "a\x00b.jpg", "new\nline.jpg")
+    logs.save(tenant_id, ScanState(failed={library_id: Failures(dict(FILES), names=names)}), [library_id])
     with _db(env) as s:
         kept = s.execute(text("SELECT key FROM system_metadata WHERE starts_with(key, :k)"), {"k": KEY}).scalars().all()
     assert kept == [KEY + library_id]
@@ -111,17 +112,22 @@ def test_the_whole_log_is_downloaded_as_a_spreadsheet(env) -> None:
     assert head == ["File", "What went wrong", "Error", "Failures in a row", "Last failed (UTC)", "Next try (UTC)"]
     assert rows[0] == ["(the library's folder)", "Folder can't be listed", "This folder couldn't be listed", "0",
                        "2026-10-13 08:00:00", "2026-10-13 08:10:00"]
-    assert {row[0] for row in rows[1:]} == {"Día 1/broken.jpg", "'=1+1.jpg", "odd ?.jpg", "crash.png", "again.mov"}
+    assert {row[0] for row in rows[1:6]} == {"Día 1/broken.jpg", "'=1+1.jpg", "odd \\xff.jpg", "crash.png", "again.mov"}
+    hidden = "Line break or hidden character in the name"
+    assert rows[6:] == [["Caf\\xe9/", "Name isn't UTF-8 text", "Name isn't UTF-8 text", "0", "", "Skipped"],
+                        ["a\\x00b.jpg", hidden, hidden, "0", "", "Skipped"],
+                        ["new\\nline.jpg", hidden, hidden, "0", "", "Skipped"]]
     assert {row[0]: row[5] for row in rows}["crash.png"] == "Skipped"
 
-    def names(**params) -> list[str]:
+    def files(**params) -> list[str]:
         return [row[0] for row in _rows(client.get(url, params=params, headers=headers))[1:]]
 
-    crashes = {"skipped": True, "cause": "Crashes the program that reads it"}
-    assert names(**crashes) == ["crash.png"]
+    crashes = {"kind": "skipped", "cause": "Crashes the program that reads it"}
+    assert files(**crashes) == ["crash.png"]
     assert "error log, Crashes the program that reads it, 20" in (
         client.get(url, params=crashes, headers=headers).headers["content-disposition"])
-    assert len(names(skipped=True)) == 4 and set(names(skipped=False)) == {"(the library's folder)", "again.mov"}
+    assert len(files(kind="skipped")) == 4 and set(files(kind="retried")) == {"(the library's folder)", "again.mov"}
+    assert files(kind="name", cause=hidden) == ["a\\x00b.jpg", "new\\nline.jpg"] and len(files(kind="name")) == 3
 
     logs.save(tenant_id, ScanState(), [library_id])
     assert len(_rows(client.get(url, headers=headers))) == 1, "taken in since: only the headings are left"

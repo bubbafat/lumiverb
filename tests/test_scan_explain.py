@@ -188,7 +188,7 @@ def test_explain_says_why_the_clips_not_found_would_be_kept(env, api, lib):
 
 @pytest.mark.fast
 def test_the_walk_names_what_it_leaves_out_when_asked(tmp_path):
-    for rel in ("a.jpg", "drafts/b.jpg", "notes.txt", "a\rb.jpg", "Day\x7f/c.jpg", "x\ty.txt", "Day/d.mov"):
+    for rel in ("a.jpg", "drafts/b.jpg", "drafts/c\rd.jpg", "notes.txt", "a\rb.jpg", "Day\x7f/c.jpg", "x\ty.txt", "Day/d.mov"):
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"x")
@@ -197,7 +197,7 @@ def test_the_walk_names_what_it_leaves_out_when_asked(tmp_path):
     walked = Folder(tmp_path).walk(library_filters=[PathFilter(type="exclude", pattern="drafts/**")],
                            filtered=filtered, refused_names=refused)
     assert [f["rel_path"] for f in walked] == ["Day/d.mov", "a.jpg"]
-    assert filtered == ["drafts/b.jpg"]
+    assert filtered == ["drafts/b.jpg", "drafts/c\rd.jpg"]  # left out anyway: its name needn't change
     assert sorted(refused) == ["Day\x7f/", "a\rb.jpg"]  # media files and folders, never other files
 
 

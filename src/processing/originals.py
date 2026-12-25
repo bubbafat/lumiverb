@@ -90,7 +90,8 @@ class Originals(Protocol):
         {rel_path, file_size, file_mtime, media_type, ext}, rel_path in NFC.
         Media files the merged filters leave out are skipped (in `filtered`
         when given); a media file or folder whose name has a control
-        character too (in `refused_names`, a folder's ending in "/"). Folders
+        character, or isn't UTF-8, too (in `refused_names` when given, a
+        folder's ending in "/"). Folders
         that can't be listed, or that hold a media file that can't be
         checked, go in `unlisted` ("" is the library), so nothing in them is
         taken for gone."""
@@ -243,7 +244,7 @@ class Folder:
             # Only files the scan would take are stat'ed: one that can't be
             # checked holds back deletions in its folder.
             ext = p.suffix.lower()
-            if ext not in SUPPORTED_EXTENSIONS or _control_named(root, p, refused_names):
+            if ext not in SUPPORTED_EXTENSIONS:
                 continue
 
             # NFC, as the macOS app's scan stored it (before the server scanned
@@ -254,6 +255,8 @@ class Folder:
             if has_filters and not is_path_included_merged(rel_path, t_filters, l_filters):
                 if filtered is not None:
                     filtered.append(rel_path)
+                continue
+            if _control_named(root, p, refused_names):
                 continue
 
             try:
@@ -306,13 +309,13 @@ def _is_refused(path: Path, refused: dict[str, set[tuple[int, int]]]) -> bool:
 
 def _control_named(root: Path, path: Path, refused: list[str] | None = None, *, folder: bool = False) -> bool:
     """A file or folder whose name has a control character (a newline, a
-    tab) or isn't UTF-8: never scanned, nor anything in a folder so named. Said once, as a
-    warning (repr: the name made printable); it isn't a failure to try again.
-    Its rel path goes in `refused` when given (a folder's ends in "/")."""
+    tab) or isn't UTF-8: never scanned, nor anything in a folder so named. Its
+    rel path goes in `refused` when given (a folder's ends in "/"): whoever
+    asked says so (the scan, Settings → Processing). It isn't a failure to
+    try again."""
     if not has_control_character(path.name):
         return False
-    rel = unicodedata.normalize("NFC", str(path.relative_to(root)))
-    logger.warning("Not scanning %r: its name has a control character or isn't UTF-8", rel)
     if refused is not None:
+        rel = unicodedata.normalize("NFC", str(path.relative_to(root)))
         refused.append(rel + "/" if folder else rel)
     return True

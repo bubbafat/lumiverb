@@ -873,25 +873,52 @@ def test_the_scheduler_says_how_many_files_failed_by_cause_and_the_first_of_them
     at = 1_791_878_400.0  # 2026-10-13 08:00 UTC
     files = {"a.mov": Failed(AWAY, 0, at, 300.0, at + 300), "z.jpg": Failed(BROKEN, 3, at, 1200.0, at + 1200)}
     state = ScanState(failed={"lib_1": Failures(files), "lib_other": Failures(files)})
-    assert failed_now(state, ["lib_1", "lib_2"]) == [{
-        "library_id": "lib_1", "files": 2, "skipped": 1,
-        "causes": [{"cause": "not a picture", "files": 1, "skipped": True},
-                   {"cause": "Drive trouble", "files": 1, "skipped": False}],
-        "named": [
-            {"path": "z.jpg", "cause": "not a picture", "error": "not a picture", "tries": 3, "folder": False,
-             "failed_at": "2026-10-13T08:00:00+00:00", "next_try": None},
-            {"path": "a.mov", "cause": "Drive trouble", "error": "Input/output error", "tries": 0, "folder": False,
-             "failed_at": "2026-10-13T08:00:00+00:00", "next_try": "2026-10-13T08:05:00+00:00"}]}]
+    assert failed_now(state, ["lib_1", "lib_2"]) == [
+        {"library_id": "lib_1", "kind": "skipped", "files": 1, "causes": [{"cause": "not a picture", "files": 1}],
+         "named": [{"path": "z.jpg", "kind": "skipped", "cause": "not a picture", "error": "not a picture", "tries": 3,
+                    "folder": False, "failed_at": "2026-10-13T08:00:00+00:00", "next_try": None}]},
+        {"library_id": "lib_1", "kind": "retried", "files": 1, "causes": [{"cause": "Drive trouble", "files": 1}],
+         "named": [{"path": "a.mov", "kind": "retried", "cause": "Drive trouble", "error": "Input/output error",
+                    "tries": 0, "folder": False, "failed_at": "2026-10-13T08:00:00+00:00",
+                    "next_try": "2026-10-13T08:05:00+00:00"}]}]
     assert failed_now(None, ["lib_1"]) == []
     # Many: the first few of each, the most common causes first, and the rest of the causes counted together.
     odd = {f"{i:02}.jpg": replace(files["z.jpg"], why=replace(BROKEN, error=f"error {i}")) for i in range(FAILED_NAMED + 3)}
     many = {**odd, **{f"b{i}.jpg": files["z.jpg"] for i in range(40)}, "a.mov": files["a.mov"]}
-    [said] = failed_now(ScanState(failed={"lib_1": Failures(many)}), ["lib_1"])
-    skipped = [c for c in said["causes"] if c["skipped"]]
-    assert skipped[0] == {"cause": "not a picture", "files": 40, "skipped": True}
-    assert skipped[-1] == {"cause": "", "files": 4, "skipped": True} and len(skipped) == FAILED_NAMED + 1
-    assert (said["files"], said["skipped"], len(said["named"])) == (54, 53, FAILED_NAMED + 1)
-    assert sum(c["files"] for c in said["causes"]) == said["files"] and said["named"][-1]["path"] == "a.mov"
+    skipped, retried = failed_now(ScanState(failed={"lib_1": Failures(many)}), ["lib_1"])
+    causes = skipped["causes"]
+    assert causes[0] == {"cause": "not a picture", "files": 40}
+    assert causes[-1] == {"cause": "", "files": 4} and len(causes) == FAILED_NAMED + 1
+    assert (skipped["files"], len(skipped["named"])) == (53, FAILED_NAMED)
+    assert sum(c["files"] for c in causes) == 53 and [f["path"] for f in retried["named"]] == ["a.mov"]
+
+
+@pytest.mark.fast
+def test_what_a_scan_leaves_out_for_its_name_is_said_until_its_renamed(das: Path, tmp_path: Path, caplog) -> None:
+    from src.server.scheduler.scans import failed_now
+
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    odd = ["Day 1/a\nb.jpg", "Caf\udce9/", "back\\slash.jpg"]
+    _, state, _ = _pass(server, scan=MagicMock(return_value=ScanStats(refused_names=odd)))
+    [said] = failed_now(state, ["lib_1"])
+    assert (said["kind"], said["files"]) == ("name", 3)
+    assert [(f["path"], f["cause"], f["folder"], f["failed_at"], f["next_try"]) for f in said["named"]] == [
+        ("Caf\\xe9/", "Name isn't UTF-8 text", True, None, None),
+        ("Day 1/a\\nb.jpg", "Line break or hidden character in the name", False, None, None),
+        ("back\\slash.jpg", "Backslash in the name", False, None, None)]
+    # Kept over a restart: the next full scan may be a while.
+    save_state(tmp_path / "state.json", saved_form(state))
+    assert load_state(tmp_path / "state.json").failed == state.failed
+
+    # A scan of one folder says nothing of the others' names; one of a folder it couldn't list, nothing of its own.
+    server.pending = {"lib_1": [{**CHANGE, "version": 8}]}
+    _, state, _ = _pass(server, state, scan=MagicMock(return_value=ScanStats(unlisted=["Day 1"])))
+    assert len(state.failed["lib_1"].names) == 3
+    server.pending = {"lib_1": [{**CHANGE, "version": 9}]}
+    scan, state, _ = _pass(server, state, scan=MagicMock(return_value=ScanStats()))
+    assert scan.call_args.kwargs["path_prefix"] == "Day 1"
+    assert state.failed["lib_1"].names == ("Caf\udce9/", "back\\slash.jpg")
+    assert sum("because of their names" in r.getMessage() for r in caplog.records) == 1, "once, not at every scan"
 
 
 @pytest.mark.fast
