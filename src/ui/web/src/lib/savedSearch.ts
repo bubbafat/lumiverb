@@ -22,6 +22,12 @@ export function searchToSave(params: URLSearchParams, libraryId?: string): strin
   return saved.toString();
 }
 
+/** Whether two searches, as kept, are the same one, in whatever order their filters were put on. */
+export function sameSearch(a: string, b: string): boolean {
+  const parts = (search: string) => JSON.stringify([...new URLSearchParams(search)].map((part) => part.join("=")).sort());
+  return parts(a) === parts(b);
+}
+
 /** Where a saved search opens: its library's page, in its folder, when it has one; else All photos. */
 export function savedSearchPage(saved: string): string {
   const search = new URLSearchParams(saved);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { savedSearchPage, searchToSave } from "./savedSearch";
+import { sameSearch, savedSearchPage, searchToSave } from "./savedSearch";
 
 const saved = (search: string, libraryId?: string) => searchToSave(new URLSearchParams(search), libraryId);
 const filters = (search: string) => new URLSearchParams(search).getAll("f");
@@ -20,6 +20,16 @@ describe("a saved search", () => {
       .toEqual(["Trips/Año 1", ["query:a & b", "stars:3+"], "iso", "asc"]);
     // Opened, it's the same search: the sidebar marks it.
     expect(searchToSave(opened, "lib_1")).toBe(kept);
+  });
+
+  it("is the same one whatever order its filters came in", () => {
+    // Kept on All photos, narrowed to one library: it opens on that library's page.
+    const kept = "f=media%3Aimage&sort=iso&f=library%3Alib_1";
+    const [page, search] = savedSearchPage(kept).split("?");
+    expect(page).toBe("/libraries/lib_1/browse");
+    expect(sameSearch(searchToSave(new URLSearchParams(search), "lib_1"), kept)).toBe(true);
+    expect(sameSearch("f=media%3Aimage", "f=media%3Avideo")).toBe(false);
+    expect(sameSearch("f=media%3Aimage", "f=media%3Aimage&sort=iso")).toBe(false);
   });
 
   it("can be only a folder, or only a filter", () => {

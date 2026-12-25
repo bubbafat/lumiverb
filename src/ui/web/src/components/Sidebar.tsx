@@ -5,7 +5,7 @@ import { ApiError, getApiKey, listLibraries, listSavedViews, deleteSavedView, up
 import type { SavedViewItem } from "../api/client";
 import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { loadFailure } from "../lib/loadFailure";
-import { savedSearchPage, searchToSave } from "../lib/savedSearch";
+import { sameSearch, savedSearchPage, searchToSave } from "../lib/savedSearch";
 import { useClipActions } from "../lib/useClipActions";
 import { DirectoryTree } from "./DirectoryTree";
 import { AdminAlertDot } from "./HealthDot";
@@ -534,7 +534,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
           {/* Saved searches */}
           {savedViews.map((sv) => {
             const viewPath = savedSearchPage(sv.query_params);
-            const isActive = searchHere === sv.query_params;
+            const isActive = searchHere !== null && sameSearch(searchHere, sv.query_params);
             return (
               <div key={sv.view_id} className="group/sv relative">
                 {renamingViewId === sv.view_id ? (
