@@ -9,6 +9,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -89,6 +90,12 @@ def test_ffmpeg_on_nvidias_own_decoder_may_have_local_sockets_only(outside) -> N
 @pytest.mark.skipif(not MAC, reason="on Linux what the service may write is its unit's")
 def test_on_a_mac_a_program_writes_only_the_file_it_was_asked_for(tmp_path) -> None:
     asked, other = tmp_path / "asked", tmp_path / "other"
+    other.write_text("mine")
+    for way in ("ln", "ln -s", "mv"):  # nor another by the name of the one it may
+        given_up.run(["sh", "-c", f"{way} '{other}' '{asked}'; echo x > '{asked}'"], writes=asked)
+        assert other.read_text() == "mine"
+        asked.unlink(missing_ok=True)
+    other.unlink()
     write = f"echo x > '{asked}'; echo x > '{other}'"
     given_up.run(["sh", "-c", write], writes=asked)
     assert (asked.exists(), other.exists()) == (True, False)
@@ -105,6 +112,25 @@ def _tries_to_get_out(photo: Path, *, jpeg_quality: int) -> tuple[bytes, int, in
 def test_the_process_a_photo_is_opened_in_has_no_way_out(outside) -> None:
     with PhotoProcesses(1, make=_tries_to_get_out) as photos:
         assert _out(photos.preview(FIXTURES / "live.heic")[0].decode()) == set()
+
+
+def _writes(photo: Path, *, jpeg_quality: int) -> tuple[bytes, int, int]:
+    """In a photo's process: which of its own folder, the shared temporary one and another it may write in."""
+    own = Path(tempfile.gettempdir())
+    said = []
+    for name, folder in (("own", own), ("shared", own.parent), ("another", photo.parent)):
+        with contextlib.suppress(PermissionError):
+            (folder / f"lumiverb-test-{os.getpid()}").write_text("x")
+            said.append(name)
+    return f"{own}\n{' '.join(said)}".encode(), 1, 1
+
+
+@pytest.mark.skipif(not MAC, reason="on Linux what the service may write is its unit's")
+def test_on_a_mac_a_photos_process_writes_only_in_a_folder_of_its_own(tmp_path) -> None:
+    with PhotoProcesses(1, make=_writes) as photos:
+        own, said = photos.preview(tmp_path / "a.jpg")[0].decode().split("\n")
+        assert said == "own" and Path(own).is_dir()
+    assert not Path(own).exists()  # gone with it
 
 
 def test_a_library_that_already_has_threads_is_shut_in_with_them(outside) -> None:

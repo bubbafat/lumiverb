@@ -5,7 +5,7 @@ are opened in (src/processing/proxy/photo_process.py). A file made to take one o
   needs local ones, so an ffmpeg using it may have those. What they may write is the service's
   (ProtectSystem=strict: the data folder and its own /tmp).
 - A Mac, where they run as its owner, with all of their files: a sandbox profile. No network, no asking the Mac to
-  open or run something else, and no writing but the one file asked for (a photo's process: the temporary folder).
+  open or run something else, and no writing but the one file asked for (a photo's process: a temporary folder).
   Apple calls the function deprecated, and browsers still use it.
 
 Where the system can't do it (another processor, a container that forbids it), files are read without, and the log
@@ -110,6 +110,8 @@ def works() -> bool:
     import logging
     import subprocess
 
+    from src.shared.secrets_env import without_secrets
+
     global _works
     if _works is None:
         logger = logging.getLogger(__name__)
@@ -118,7 +120,7 @@ def works() -> bool:
             _works = False
         else:
             tried = subprocess.run([sys.executable, "-I", "-S", os.path.abspath(__file__)], capture_output=True,
-                                   text=True, timeout=60, check=False, env={})
+                                   text=True, timeout=60, check=False, env=without_secrets(os.environ))
             _works = tried.returncode == 0
             if not _works:
                 said = tried.stderr.strip().splitlines()

@@ -22,7 +22,7 @@ on.
   never for the time that passes (src/processing/given_up.py).
 - Each has none of the environment's secrets, closes its memory to its user's
   other processes, as the scheduler does (src/shared/secrets_env.py), and has
-  no network (src/processing/sandbox.py).
+  no network and a temporary folder of its own (src/processing/sandbox.py).
 
 Lumiverb's own previews are read where they're used: they were made here.
 """
@@ -87,7 +87,7 @@ def processes_here(most: int) -> int:
     return max(1, min(most, round(memory / MEMORY_EACH)))
 
 
-def _start_child(shut_in: bool) -> None:
+def _start_child(folder: str, shut_in: bool) -> None:
     """The process as it starts: first in line when memory runs out, no secrets, no network, and Ctrl-C left to the
     scan."""
     from src.shared import secrets_env
@@ -97,8 +97,9 @@ def _start_child(shut_in: bool) -> None:
         Path("/proc/self/oom_score_adj").write_text("1000")
     secrets_env.forget()
     secrets_env.not_dumpable()
-    if shut_in:  # libvips puts what doesn't fit in memory in the temporary folder
-        sandbox.shut_in(folder=tempfile.gettempdir())
+    os.environ["TMPDIR"] = tempfile.tempdir = folder  # libvips puts what doesn't fit in memory there
+    if shut_in:
+        sandbox.shut_in(folder=folder)
     pyvips.cache_set_max(0)  # each photo is opened once: what libvips keeps for a second time only holds memory
 
 
@@ -112,9 +113,9 @@ def _limit_computing(seconds: float) -> None:
     resource.setrlimit(resource.RLIMIT_CPU, (limit if hard == resource.RLIM_INFINITY else min(limit, hard), hard))
 
 
-def _child(asked: Connection, make: Make, cpu_sec: float, shut_in: bool) -> None:
+def _child(asked: Connection, make: Make, cpu_sec: float, folder: str, shut_in: bool) -> None:
     """In the process: a preview of each photo asked for, until the scan lets go of it or is gone."""
-    _start_child(shut_in)
+    _start_child(folder, shut_in)
     try:
         asked.send_bytes(MADE)  # started
         while True:
@@ -138,12 +139,14 @@ class _Process:
         # A fresh process, never a fork: this one runs threads.
         context = mp.get_context("spawn")
         self._photos, theirs = context.Pipe()
-        self._process = context.Process(target=_child, args=(theirs, make, cpu_sec, sandbox.works()), name="photo",
-                                        daemon=True)
+        self._folder = tempfile.TemporaryDirectory(prefix="lumiverb-photo-", ignore_cleanup_errors=True)
+        self._process = context.Process(target=_child, name="photo", daemon=True,
+                                        args=(theirs, make, cpu_sec, self._folder.name, sandbox.works()))
         try:
             self._process.start()
         except BaseException:
             self._photos.close()
+            self._folder.cleanup()
             raise
         finally:
             theirs.close()  # only the process holds its end: it gone, reading ours says so
@@ -189,6 +192,7 @@ class _Process:
         if self._process.is_alive():
             self._process.kill()
             self._process.join(CLOSE_SEC)  # one waiting for storage that's gone ends once that's back
+        self._folder.cleanup()
         return self._process.exitcode
 
 
