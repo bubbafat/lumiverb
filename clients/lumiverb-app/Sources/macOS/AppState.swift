@@ -369,11 +369,12 @@ class AppState: ObservableObject {
                     isAuthenticated = true
                     connectionError = nil
                 } catch {
-                    connectionError = "After refresh: \(error)"
+                    connectionError = APIError.said(error)
                 }
-            } else {
-                connectionError = "First attempt: \(firstError)"
+            } else if connectionError == nil {
+                connectionError = APIError.said(firstError)
             }
+            // Already set: the session ended, and said so (sessionEnded).
         }
     }
 }

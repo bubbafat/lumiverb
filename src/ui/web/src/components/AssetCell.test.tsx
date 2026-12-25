@@ -21,6 +21,15 @@ function clip(search_context: SearchContext | null): AssetPageItem {
 const read = { score: 1, hit_type: "asset", snippet: "Dundee Diner Kitchen", start_ms: null, end_ms: null,
                matched_in: "text" };
 
+describe("a thumbnail's name", () => {
+  it("is its file's, or for a visitor, who isn't told it, what it is and its day", () => {
+    const { rerender } = render(<AssetCell asset={clip(null)} onClick={() => {}} />);
+    expect(screen.getByRole("img", { name: "street.jpg" })).toBeTruthy();
+    rerender(<AssetCell asset={{ ...clip(null), rel_path: "", taken_at: "2022-05-23T10:00:00Z" }} onClick={() => {}} isPublic />);
+    expect(screen.getByRole("img", { name: /^Photo, .*2022/ })).toBeTruthy();
+  });
+});
+
 describe("a search result's thumbnail", () => {
   it("is tagged with what found it, and says the words on hover", () => {
     render(<AssetCell asset={clip(read)} onClick={() => {}} />);

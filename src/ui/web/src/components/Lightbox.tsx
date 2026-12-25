@@ -22,9 +22,13 @@ import { basename, formatFileSize, formatDate, formatExposure, formatTakenAt } f
 import { INCOMPLETE_HELP } from "../lib/incomplete";
 import { PREVIEW, THUMBNAIL } from "../lib/names";
 import { useSideways } from "../lib/sideways";
+import { photoName } from "../lib/photoName";
 import { photoTitle, usePhotoTitle } from "../lib/pageTitle";
 import { useFocusBack } from "../lib/useFocusBack";
 import { photoDetail, photoOpenedHere } from "../lib/useOpenPhoto";
+
+/** A button drawn over the photo: white on its own dark disc, so it shows on a white photo too. */
+const OVER_PHOTO = "bg-gray-900/60 text-white transition-colors hover:bg-gray-700/80";
 
 /** How long a running slideshow says how to stop it, from its start or the mouse's last move. */
 export const SLIDESHOW_HINT_MS = 5000;
@@ -43,7 +47,8 @@ interface LightboxProps {
   onNearbyClick?: (lat: number, lon: number) => void;
   /** The page's filters by type (lib/queryFilter), each with the value to narrow to. */
   onFilterClick?: (filters: Record<string, string>) => void;
-  onPathClick?: (path: string) => void;
+  /** A folder of its path; `libraryId`: the library it's in, once known. */
+  onPathClick?: (path: string, libraryId?: string) => void;
   onAddToProject?: (assetId: string) => void;
   /** Archive this clip (out of sight, kept forever). Left out for people who can't. */
   onArchive?: (assetId: string) => void;
@@ -1096,7 +1101,7 @@ export function Lightbox({
         <button
           type="button"
           onClick={toggleFullscreen}
-          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 ${OVER_PHOTO}`}
           aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
         >
           {isFullscreen ? (
@@ -1113,7 +1118,7 @@ export function Lightbox({
         <button
           type="button"
           onClick={onClose}
-          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-2xl text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-2xl leading-none ${OVER_PHOTO}`}
           aria-label="Close"
         >
           ×
@@ -1168,7 +1173,7 @@ export function Lightbox({
               <div className="relative inline-block">
                 <img
                   src={mediaUrl}
-                  alt={filename}
+                  alt={photoName(asset)}
                   className={`max-w-full object-contain ${isFullscreen ? "max-h-[calc(100svh-4rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-4rem)] sideways:max-h-[calc(100svh-5.5rem)]"}`}
                 />
                 {detail?.live_photo && (
@@ -1216,7 +1221,7 @@ export function Lightbox({
                   return (
                     <div
                       key={face.face_id}
-                      className={`absolute border-2 ${borderColor} rounded-sm cursor-pointer`}
+                      className={`absolute border-2 ${borderColor} rounded-sm ${canCorrect || isNamed ? "cursor-pointer" : ""}`}
                       style={{
                         left: `${face.bounding_box.x * 100}%`,
                         top: `${face.bounding_box.y * 100}%`,
@@ -1269,7 +1274,7 @@ export function Lightbox({
                   setSlideshowActive(false);
                   onNavigate(currentIndex - 1);
                 }}
-                className="absolute left-0 top-1/2 -translate-y-1/2 ml-safe rounded-full bg-white/10 p-5 min-h-[44px] min-w-[44px] text-white transition-colors hover:bg-white/20"
+                className={`absolute left-0 top-1/2 -translate-y-1/2 ml-safe rounded-full p-5 min-h-[44px] min-w-[44px] ${OVER_PHOTO}`}
                 aria-label="Previous"
               >
                 <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1284,7 +1289,7 @@ export function Lightbox({
                   setSlideshowActive(false);
                   onNavigate(currentIndex + 1);
                 }}
-                className="absolute right-0 top-1/2 -translate-y-1/2 mr-safe rounded-full bg-white/10 p-5 min-h-[44px] min-w-[44px] text-white transition-colors hover:bg-white/20"
+                className={`absolute right-0 top-1/2 -translate-y-1/2 mr-safe rounded-full p-5 min-h-[44px] min-w-[44px] ${OVER_PHOTO}`}
                 aria-label="Next"
               >
                 <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1373,7 +1378,7 @@ export function Lightbox({
                               {i > 0 && <span className="text-gray-600">/</span>}
                               <button
                                 type="button"
-                                onClick={() => onPathClick(path)}
+                                onClick={() => onPathClick(path, detail?.library_id ?? libraryId)}
                                 className="text-gray-400 hover:text-indigo-300 hover:underline"
                               >
                                 {seg}

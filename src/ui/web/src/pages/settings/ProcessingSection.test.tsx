@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { duration, pauseEnds } from "../../lib/format";
 import ProcessingSection from "./ProcessingSection";
 import { FOREVER, type Producer } from "../../api/client";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, useLocation } from "react-router-dom";
 
 const fetchMock = vi.fn();
 let role = "admin";
@@ -716,17 +716,19 @@ describe("ProcessingSection", () => {
                   error: "the model said nothing", attempts: 1, failed_at: null, retry_at: "2026-10-09T01:10:00Z",
                   given_up: false }];
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // As in the app: the viewer's address needs the browser's own (useSearchParamsBatched).
+    window.history.replaceState(null, "", "/settings/processing");
     function Where() {
       const at = useLocation();
       return <p data-testid="at">{at.pathname + at.search}</p>;
     }
     render(
-      <MemoryRouter initialEntries={["/settings/processing"]}>
+      <BrowserRouter>
         <QueryClientProvider client={client}>
           <ProcessingSection />
           <Where />
         </QueryClientProvider>
-      </MemoryRouter>,
+      </BrowserRouter>,
     );
     const vision = await row("Descriptions and tags");
     fireEvent.click(within(vision).getByRole("button", { name: "Show failures: Descriptions and tags" }));
@@ -734,10 +736,19 @@ describe("ProcessingSection", () => {
     // The clip, in the lightbox over the page.
     const close = await screen.findByRole("button", { name: "Close" });
     await waitFor(() => expect(sent.some((s) => s.url.includes("/assets/ast_1"))).toBe(true));
+    expect(screen.getByTestId("at").textContent).toBe("/settings/processing?asset=ast_1");
+    // Closed: back over its own entry, to the list as it was.
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.getByTestId("at").textContent).toBe("/settings/processing"));
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    const path = within(vision).getByRole("button", { name: "Open Day 1/a.jpg" });
+    expect(document.activeElement).toBe(path);
+    fireEvent.click(path);
+    await screen.findByRole("button", { name: "Close" });
     // Its folder: the library's browse page there.
     fireEvent.click(screen.getByRole("button", { name: "Day 1" }));
     expect(screen.getByTestId("at").textContent).toBe("/libraries/lib_1/browse?path=Day+1");
-    expect(close.isConnected).toBe(false);
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
   it("lets viewers see failures but not try them again", async () => {

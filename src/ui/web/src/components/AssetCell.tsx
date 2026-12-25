@@ -4,6 +4,7 @@ import type { AssetPageItem, AssetRating } from "../api/types";
 import { RatingBadges } from "./RatingControls";
 import { THUMBNAIL, VIDEO_PREVIEW } from "../lib/names";
 import { foundBy, foundByLine } from "../lib/foundBy";
+import { photoName } from "../lib/photoName";
 
 interface AssetCellProps {
   asset: AssetPageItem;
@@ -124,7 +125,7 @@ function AssetCellInner({
         {url && !error && (
           <img
             src={url}
-            alt={filename}
+            alt={photoName(asset)}
             className="h-full w-full object-cover"
           />
         )}
