@@ -85,7 +85,20 @@ def _build_exif_payload(source_path: Path, media_type: str, *, content_hash: str
         "flash_fired": parse_flash_fired(exif_data),
         "orientation": parse_orientation(exif_data),
         "live_photo_id": live_photo_id(exif_data),  # read: None when it has none
+        **_cut_off(source_path),
     }
+
+
+def _cut_off(source_path: Path) -> dict:
+    """Whether the file is missing its end (cut_off: None when its kind doesn't say), or nothing when reading
+    that went wrong: it never fails a file, which the Incomplete files producer then reads."""
+    from src.processing.cut_off import is_cut_off
+
+    try:
+        return {"cut_off": is_cut_off(source_path)}
+    except Exception:  # noqa: BLE001 — a mistake here is no reason to refuse a photo
+        logger.warning("Couldn't tell whether a file is cut off: %s", source_path.name, exc_info=True)
+        return {}
 
 
 def _probe_video_dimensions(source_path: Path) -> tuple[int, int]:

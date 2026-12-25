@@ -23,6 +23,14 @@ When it was taken, in UTC, and its time zone's offset when known, as the file sa
 - **Protocol 1's input:** `capture_time` (a plug-in's manifest says it that way).
 - **Was:** `capture` (lineage's producer `exiftool`).
 
+## `lumiverb.cut_off`
+
+Whether its file is cut off: the end is missing, as when a copy stopped. Empty when its kind of file doesn't say.
+
+- **Fields:** `cut_off` yes or no.
+- **Made by:** Incomplete files (photos and videos).
+- **Made from:** `lumiverb.original`.
+
 ## `lumiverb.image.description`
 
 A photo described, with tags.
@@ -121,7 +129,7 @@ The file itself, in its library, at its path. Never handed to a plug-in: the API
 
 - **Fields:** `file` file.
 - **Made by:** the library.
-- **Read by:** Video facts (probe), Capture time and GPS accuracy, Live Photos (its own clip's and other clips'), Proxies and thumbnails, Video previews, Analysis proxies.
+- **Read by:** Video facts (probe), Capture time and GPS accuracy, Live Photos (its own clip's and other clips'), Incomplete files, Proxies and thumbnails, Video previews, Analysis proxies.
 
 ## `lumiverb.people`
 

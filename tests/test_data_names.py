@@ -46,7 +46,8 @@ REPO = Path(__file__).resolve().parent.parent
 BEFORE = REPO / "tests" / "fixtures" / "producers_before_names.json"
 # Lumiverb's own producers added since the names (ADR-024): named from the start, with no old word and nothing
 # before names to hold them to. A new one is added here on purpose.
-ADDED_SINCE = {"lumiverb.video.description", "lumiverb.live_photo", "lumiverb.video.scene_likeness"}
+ADDED_SINCE = {"lumiverb.video.description", "lumiverb.live_photo", "lumiverb.video.scene_likeness",
+               "lumiverb.cut_off"}
 
 
 def _without_added(now: dict) -> dict:

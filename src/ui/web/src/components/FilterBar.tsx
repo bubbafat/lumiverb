@@ -251,6 +251,7 @@ export function FilterBar({
   const hasGps = getFilterValue(filters, "has_gps") === "yes";
   const includeGuesses = getFilterValue(filters, "include_guesses") === "yes";
   const hasFaces = getFilterValue(filters, "has_faces") === "yes";
+  const incomplete = getFilterValue(filters, "cut_off") === "yes";
   const personId = getFilterValue(filters, "person") ?? null;
   const nearVal = parseNear(getFilterValue(filters, "near"));
   const dateVal = parseDate(getFilterValue(filters, "date"));
@@ -940,6 +941,19 @@ export function FilterBar({
                 className="rounded-sm border-gray-700 bg-gray-800 text-indigo-600 focus:ring-indigo-500"
               />
               Has faces ({facets.has_face_count})
+            </label>
+          )}
+
+          {/* Files missing their end: shown only when there are some (lib/incomplete.ts) */}
+          {!isPublic && ((facets?.cut_off_count ?? 0) > 0 || incomplete) && (
+            <label className="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={incomplete}
+                onChange={(e) => onSetFilter("cut_off", e.target.checked ? "yes" : null)}
+                className="rounded-sm border-gray-700 bg-gray-800 text-indigo-600 focus:ring-indigo-500"
+              />
+              Incomplete files ({facets?.cut_off_count ?? 0})
             </label>
           )}
 

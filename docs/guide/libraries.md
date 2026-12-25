@@ -96,6 +96,7 @@ What a scan does with changes:
 - A clip you put in the trash or archived stays out while its file is unchanged.
 - Files Lumiverb isn't allowed to read are listed in Settings › Processing under Scans. Make them readable and the next scan takes them in.
 - A damaged file is tried three times, then skipped and listed there too ([Skipped files](troubleshooting.md#skipped-files)).
+- A file whose end is missing, because a copy stopped halfway, is taken in and says so ([Incomplete files](troubleshooting.md#incomplete-files)). Copy it again to the same place and the message goes.
 - A folder that's suddenly empty is taken for an unplugged drive, not for every file deleted: the library's work waits for it. The Admin page lists whether each library can be reached.
 
 A big library on a slow network share can be scanned less often: set `LUMIVERB_FULL_SCAN_EVERY_MIN` (minutes, for every library) in the env file, then restart Lumiverb. On a Mac:

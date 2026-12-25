@@ -59,6 +59,7 @@ SCANNING = {
     ("PUT", "/v1/assets/{asset_id}/video-facet"),
     ("PUT", "/v1/assets/{asset_id}/capture"),
     ("PUT", "/v1/assets/{asset_id}/live-photo"),
+    ("PUT", "/v1/assets/{asset_id}/cut-off"),
     ("POST", "/v1/assets/{asset_id}/uploads"),
     ("GET", "/v1/uploads/{upload_id}"),
     ("PUT", "/v1/uploads/{upload_id}"),

@@ -53,18 +53,27 @@ def _work(env, **params) -> dict[str, tuple[list[str], list[str]]]:
             return out
 
 
+def _end_read(env, clip: str, sha: str) -> str:
+    """Whether its file is cut off, as every scan reads: never on these lists."""
+    client, headers, *_ = env
+    r = client.put(f"/v1/assets/{clip}/cut-off", headers=headers,
+                   json={"cut_off": False, "lineage": _want(env, "lumiverb.cut_off", sha)})
+    assert r.status_code == 204, r.text
+    return clip
+
+
 def _photo(env, rel_path: str, *, capture: bool = True) -> tuple[str, str]:
     """A photo as a scan sends it: its preview, and its capture facts read with the EXIF."""
     sha = _sha()
     made = {"lumiverb.preview": _want(env, "lumiverb.preview", sha), **({"lumiverb.capture_time": _want(env, "lumiverb.capture_time", sha)} if capture else {})}
-    return _ingest_with(env, rel_path, sha, made), sha
+    return _end_read(env, _ingest_with(env, rel_path, sha, made), sha), sha
 
 
 def _video(env, rel_path: str, *, capture: bool = True) -> tuple[str, str]:
     """A video whose scan sent its poster and capture facts, but not yet its preview, probe or analysis proxy."""
     sha = _sha()
     made = {"lumiverb.preview": _want(env, "lumiverb.preview", sha), **({"lumiverb.capture_time": _want(env, "lumiverb.capture_time", sha)} if capture else {})}
-    return _ingest_with(env, rel_path, sha, made, media_type="video"), sha
+    return _end_read(env, _ingest_with(env, rel_path, sha, made, media_type="video"), sha), sha
 
 
 def _preview_sent(env, clip: str, sha: str) -> None:

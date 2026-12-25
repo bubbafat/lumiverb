@@ -19,6 +19,7 @@ import { momentLabel, moments } from "../lib/faceMoments";
 import { foundBy } from "../lib/foundBy";
 import { HeartButton, StarPicker, ColorPicker } from "./RatingControls";
 import { basename, formatFileSize, formatDate, formatExposure, formatTakenAt } from "../lib/format";
+import { INCOMPLETE_HELP } from "../lib/incomplete";
 import { PREVIEW, THUMBNAIL } from "../lib/names";
 import { useSideways } from "../lib/sideways";
 import { photoTitle, usePhotoTitle } from "../lib/pageTitle";
@@ -1400,6 +1401,15 @@ export function Lightbox({
                     : null}
                   {detail?.media_type ?? asset.media_type}
                 </div>
+                {detail?.cut_off && (
+                  <p className="mt-2 text-sm text-amber-300">
+                    This file is incomplete: its end is missing. It may still open.{" "}
+                    <a href={INCOMPLETE_HELP} target="_blank" rel="noopener noreferrer"
+                      className="text-indigo-300 hover:text-indigo-200" aria-label="Help: incomplete files">
+                      Help
+                    </a>
+                  </p>
+                )}
                 {found?.flagged && (
                   <section className="mt-2 rounded-md bg-gray-800/70 px-2 py-1.5 text-xs" aria-label="Found by">
                     <div className="font-medium uppercase tracking-wide text-gray-500">Found by</div>

@@ -33,6 +33,7 @@ ORIGINAL = "lumiverb.original"
 METADATA = "lumiverb.metadata"
 CAPTURE_TIME = "lumiverb.capture_time"
 LIVE_PHOTO = "lumiverb.live_photo"
+CUT_OFF = "lumiverb.cut_off"
 PREVIEW = "lumiverb.preview"
 LOCATION = "lumiverb.location"
 LOCATION_PERSON = "lumiverb.location.person"
@@ -146,7 +147,7 @@ RESERVED: frozenset[str] = frozenset({
     "scene_rep", "scene_vision", "scenes", "thumbnail", "transcript", "video_faces", "video_preview", "vision",
     "whisper",
     "capture_time", "image", "metadata", "original", "people", "video",
-    "live_photo",
+    "live_photo", "cut_off",
 })
 
 

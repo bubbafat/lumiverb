@@ -10,6 +10,7 @@ Settings › Processing lists each thing Lumiverb makes, in this order:
 |---|---|---|
 | Video facts (probe) | Videos | Codecs, size, frame rate, timecode, audio |
 | Capture time and GPS accuracy | All | When it was taken |
+| Incomplete files | All | Whether the end of the file is missing ([Incomplete files](troubleshooting.md#incomplete-files)) |
 | Proxies and thumbnails | All | The pictures you browse |
 | Video previews | Videos | The first seconds, as a short video |
 | Analysis proxies | Videos | A smaller full-length copy that the browser plays and that scenes, faces and transcripts are made from |
@@ -25,7 +26,7 @@ Settings › Processing lists each thing Lumiverb makes, in this order:
 
 A plug-in that's on adds its own row, such as Place names ([Plug-ins](plugins.md)).
 
-Scans make the previews. Video facts, capture times and analysis proxies need the original files, so they wait while a library's drive is away; the rest is made from what Lumiverb keeps. Descriptions, text, scene descriptions and video descriptions need an AI machine doing Descriptions & text; without one they wait, and nothing fails ([AI machines](ai-machines.md)). Visual search, faces and transcripts run on the server itself, or on a machine you add ([A second machine for search and faces](ai-worker.md)).
+Scans make the previews. Video facts, capture times, the check for incomplete files and analysis proxies need the original files, so they wait while a library's drive is away; the rest is made from what Lumiverb keeps. Descriptions, text, scene descriptions and video descriptions need an AI machine doing Descriptions & text; without one they wait, and nothing fails ([AI machines](ai-machines.md)). Visual search, faces and transcripts run on the server itself, or on a machine you add ([A second machine for search and faces](ai-worker.md)).
 
 ## In what order
 

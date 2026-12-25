@@ -79,7 +79,7 @@ Beside the search box:
 - **All**, **Photos** or **Videos**.
 - The sort list: **Date Taken** (the default), **Date Added**, **Last Modified**, **File Size**, **ISO**, **Aperture**, **Focal Length** or **Filename**, with the arrow beside it for ascending or descending. Sorting by a date groups clips by that date.
 - The calendar button: **Today**, **Yesterday**, **This week**, **This month**, **This year**, or **Custom** for a range of dates taken.
-- **Filters**: **Camera** and **Model**, **Lens**, ranges for **ISO**, **Aperture (f/)** and **Focal (mm)**, **Has location**, **Includes guesses** (see [Places](places.md)), **Has faces**, **Person...**, and **Rating** (**Favorites**, **Stars** and **Color**). Each shows once there's something to pick.
+- **Filters**: **Camera** and **Model**, **Lens**, ranges for **ISO**, **Aperture (f/)** and **Focal (mm)**, **Has location**, **Includes guesses** (see [Places](places.md)), **Has faces**, **Incomplete files** ([what they are](troubleshooting.md#incomplete-files)), **Person...**, and **Rating** (**Favorites**, **Stars** and **Color**). Each shows once there's something to pick.
 
 Each filter shows as a chip beside the box. Click a chip to remove it, or **Clear filters** to remove them all. Clicking in the viewer filters too: a tag, the date taken, the camera, the lens, a shutter speed, aperture, ISO or focal length.
 

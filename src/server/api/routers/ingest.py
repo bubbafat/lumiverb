@@ -22,6 +22,7 @@ from sqlmodel import Session
 
 from src.producers.names import (
     CAPTURE_TIME,
+    CUT_OFF,
     DESCRIPTION,
     LIKENESS,
     LIVE_PHOTO,
@@ -146,7 +147,7 @@ def _required_lineage(raw: str | None, vision_data: dict | None, embeddings_data
     description with a model, CLIP's vectors, a probe. The capture facts
     sent with the EXIF count as made only when it says how (the Python
     scan does); otherwise the capture producer reads them again. So does a
-    Live Photo identifier, read or found not there (live_photo_id sent)."""
+    Live Photo identifier, read or found not there (live_photo_id sent), and whether the file is cut off."""
     from src.server.api.routers.producers import require_lineage
     from src.shared.producers import CLIP_MODEL_ID
 
@@ -156,6 +157,8 @@ def _required_lineage(raw: str | None, vision_data: dict | None, embeddings_data
         made.append(CAPTURE_TIME)
     if exif_data is not None and "live_photo_id" in exif_data and by_name.get(LIVE_PHOTO) is not None:
         made.append(LIVE_PHOTO)
+    if exif_data is not None and "cut_off" in exif_data and by_name.get(CUT_OFF) is not None:
+        made.append(CUT_OFF)
     if vision_data is not None and vision_data.get("model_id"):
         made.append(DESCRIPTION)
     if embeddings_data and any(e.get("model_id") == CLIP_MODEL_ID for e in embeddings_data):
@@ -241,6 +244,8 @@ def _do_ingest(
             orientation=exif_data.get("orientation"),
             live_photo_id=identifier(exif_data.get("live_photo_id")),
             live_photo_read="live_photo_id" in exif_data,
+            cut_off=exif_data.get("cut_off"),
+            cut_off_read="cut_off" in exif_data,
         )
         # A photo's Live Photo motion, its preview there already, out of sight as part of it; a video's own
         # pairs once its preview is kept (src/server/repository/live_photos.py).
@@ -314,6 +319,12 @@ def _do_ingest(
             from src.server.repository.lineage import forget
 
             forget(session, [asset_id], LIVE_PHOTO, commit=False)
+        if CUT_OFF in lineage_by_kind:
+            record_lineage(session, asset_id, CUT_OFF, lineage_by_kind[CUT_OFF], commit=False)
+        else:
+            from src.server.repository.lineage import forget
+
+            forget(session, [asset_id], CUT_OFF, commit=False)  # the Incomplete files producer reads it
     # Only what was stored: a description with no model is dropped above,
     # and only the CLIP producer's vectors are its artifact.
     if vision_data is not None and vision_data.get("model_id"):
