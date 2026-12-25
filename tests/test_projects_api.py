@@ -1020,6 +1020,33 @@ def test_a_trashed_public_link_stops_working_until_restored(projects_env):
 
 
 @pytest.mark.slow
+def test_a_public_link_that_no_longer_works_says_theres_no_such_project(projects_env):
+    """In the trash, private again, deleted for good or never there: one answer, a 404, which its page says as
+    "Project not found". A 401 would have it offer "Try again", which never helps."""
+    client, api_key, library_id = projects_env
+    api_key = _signed_in(api_key)
+    asset_id = _ingest_asset(client, api_key, library_id, "links/old.jpg")
+    trashed, private, deleted = (_project(client, api_key, name, [asset_id], visibility="public")
+                                 for name in ("Trashed", "Private again", "Deleted"))
+    for project_id in (trashed, private, deleted):
+        assert client.get(f"/v1/public/projects/{project_id}").status_code == 200
+
+    h = _headers(api_key)
+    assert client.patch(f"/v1/projects/{private}", json={"visibility": "private"}, headers=h).status_code == 200
+    for project_id in (trashed, deleted):
+        client.delete(f"/v1/projects/{project_id}", headers=h)
+    assert client.post("/v1/projects/empty-trash", json={"project_ids": [deleted]}, headers=h).json() == {"deleted": 1}
+
+    for project_id in (trashed, private, deleted, "prj_never"):
+        for url in (f"/v1/public/projects/{project_id}", f"/v1/public/projects/{project_id}/assets"):
+            r = client.get(url)
+            assert (r.status_code, r.json()["error"]["code"], r.json()["error"]["message"]) == (
+                404, "not_found", "Project not found"), (url, r.text)
+
+    assert client.get("/v1/projects").status_code == 401  # signing in is what's missing there
+
+
+@pytest.mark.slow
 def test_empty_trash_deletes_only_the_chosen_projects_forever(projects_env):
     client, api_key, library_id = projects_env
     api_key = _signed_in(api_key)
@@ -1038,7 +1065,7 @@ def test_empty_trash_deletes_only_the_chosen_projects_forever(projects_env):
     assert doomed not in trashed and kept in trashed
     assert client.post(f"/v1/projects/{doomed}/restore", headers=_headers(api_key)).status_code == 404
     # Gone from the public index too, so the link can't reach the tenant.
-    assert client.get(f"/v1/public/projects/{doomed}").status_code in (401, 404)
+    assert client.get(f"/v1/public/projects/{doomed}").status_code == 404
     # The clips themselves stay in the library, in sight.
     assert client.get(f"/v1/assets/{asset_id}", headers=_headers(api_key)).status_code == 200
 
