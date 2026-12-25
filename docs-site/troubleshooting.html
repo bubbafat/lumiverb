@@ -234,7 +234,7 @@
 <tbody>
 <tr>
 <td>&quot;source is not in a known format&quot;</td>
-<td>Its content isn't a photo, whatever its name says, or the file is empty.</td>
+<td>Its content isn't a photo, whatever its name says.</td>
 </tr>
 <tr>
 <td>&quot;premature end of JPEG image&quot;, &quot;moov atom not found&quot;</td>
@@ -254,7 +254,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>&quot;3 files had errors and will be retried&quot; needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries.</p>
+<p>&quot;3 files had errors and will be retried&quot; needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries. An empty file (0 bytes) is never added, and isn't listed as an error.</p>
 <p>A library <a href="devices.html">another computer reads</a> follows the same rule, but that computer's own log names the files, not Settings, and its count starts over when it restarts.</p>
 <p>To change how often Lumiverb tries, set these in the env file and restart it: <code>LUMIVERB_FILE_TRIES</code> (3; 0 never skips a file), <code>LUMIVERB_FILE_RETRY_MIN</code> (5, the first wait in minutes) and <code>LUMIVERB_FILE_RETRY_MAX_MIN</code> (1440, the longest).</p>
 <h2 id="an-ai-machine-isnt-working">An AI machine isn't working<a class="anchor" href="#an-ai-machine-isnt-working" aria-label="Link to this section">#</a></h2>

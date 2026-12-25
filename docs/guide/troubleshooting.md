@@ -129,13 +129,13 @@ What the common errors mean:
 
 | The error log says | What it means |
 |---|---|
-| "source is not in a known format" | Its content isn't a photo, whatever its name says, or the file is empty. |
+| "source is not in a known format" | Its content isn't a photo, whatever its name says. |
 | "premature end of JPEG image", "moov atom not found" | Part of the file is missing: a copy or a recording that stopped halfway. |
 | "it crashed the process reading it" | Something in the file breaks the program that opens it. Lumiverb itself isn't harmed. |
 | "reading it never finished" | It took more than 15 minutes of computing. |
 | "most likely as the machine ran out of memory" | The photo is too big for this machine's memory. It may be fine: retry it when the machine is less busy. |
 
-"3 files had errors and will be retried" needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries.
+"3 files had errors and will be retried" needs nothing from you: the first retry is 5 minutes later, and each wait after that is twice as long, up to a day. An unplugged drive, a full disk or a restart never counts toward the three tries. An empty file (0 bytes) is never added, and isn't listed as an error.
 
 A library [another computer reads](devices.md) follows the same rule, but that computer's own log names the files, not Settings, and its count starts over when it restarts.
 
