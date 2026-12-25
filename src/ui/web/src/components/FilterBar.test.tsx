@@ -29,7 +29,7 @@ const facets = {
   has_gps_count: 0, has_face_count: 0,
 };
 
-function renderBar(isPublic: boolean) {
+function renderBar(isPublic: boolean, counts: { cut_off_count?: number } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -41,7 +41,7 @@ function renderBar(isPublic: boolean) {
           onSetFilter={() => {}}
           onSetSort={() => {}}
           onClearAll={() => {}}
-          facets={facets}
+          facets={{ ...facets, ...counts }}
           onSaveAsProject={() => {}}
           isPublic={isPublic}
         />
@@ -54,6 +54,22 @@ function openFilters() {
   const toggle = screen.queryByTitle("Show filters");
   if (toggle) fireEvent.click(toggle);
 }
+
+describe("Incomplete files", () => {
+  it("is offered only when there are some, and never to a visitor", () => {
+    renderBar(false, { cut_off_count: 3 });
+    openFilters();
+    expect(screen.getByLabelText("Incomplete files (3)")).toBeTruthy();
+    cleanup();
+    renderBar(false, { cut_off_count: 0 });
+    openFilters();
+    expect(screen.queryByLabelText(/Incomplete files/)).toBeNull();
+    cleanup();
+    renderBar(true, { cut_off_count: 3 });
+    openFilters();
+    expect(screen.queryByLabelText(/Incomplete files/)).toBeNull();
+  });
+});
 
 describe("FilterBar for a public page's visitor", () => {
   it("offers no rating or people filters, which belong to signed-in people", () => {

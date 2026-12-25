@@ -376,7 +376,7 @@ def test_public_facets_stay_in_the_public_library(public_lib_client):
     assert client.get("/v1/assets/facets", params={"library_id": library_id}).status_code == 403
     both = [("f", f"library:{library_id}"), ("f", f"library:{private_library_id}")]
     assert client.get("/v1/assets/facets", params=both).status_code == 404
-    for private_filter in ("favorite:true", "stars:3+", "person:per_nope"):
+    for private_filter in ("favorite:true", "stars:3+", "person:per_nope", "cut_off:yes"):
         r = client.get("/v1/assets/facets", params=[("f", f"library:{library_id}"), ("f", private_filter)])
         assert r.status_code == 403, (private_filter, r.status_code)
 

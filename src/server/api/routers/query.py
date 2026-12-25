@@ -31,6 +31,7 @@ from src.server.models.query_filter import (
     CameraMake,
     CameraModel,
     Combinator,
+    CutOff,
     ExposureRange,
     FocalLengthRange,
     GroupFilter,
@@ -426,7 +427,8 @@ def guard_public_spec(request: Request, session: Session, spec) -> int | None:
     The middleware authorized one public library (the first library:
     filter). Require that every library in the filter is public, and
     refuse what a visitor has no business filtering by: ratings are a
-    signed-in person's, and who's in a photo isn't for visitors to probe.
+    signed-in person's, who's in a photo isn't for visitors to probe, and
+    a file missing its end is its owner's to know.
     Returns the public playback cap in ms (None if whole videos play, or
     the request isn't public): text search stays within it.
     """
@@ -436,7 +438,7 @@ def guard_public_spec(request: Request, session: Session, spec) -> int | None:
     root = spec.root
     if root.combinator != Combinator.AND or any(isinstance(c, GroupFilter) for c in root.children):
         raise HTTPException(status_code=403, detail="Grouped filters aren't available on public pages")
-    if spec.needs_rating_join or any(isinstance(leaf, PersonFilter) for leaf in spec.leaves):
+    if spec.needs_rating_join or any(isinstance(leaf, (PersonFilter, CutOff)) for leaf in spec.leaves):
         raise HTTPException(status_code=403, detail="That filter isn't available on public pages")
     # Nor where a clip was shot: repeated near searches would find it (any
     # location: the file's, a person's, a guess; ADR-017).

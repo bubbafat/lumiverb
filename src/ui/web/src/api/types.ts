@@ -285,6 +285,8 @@ export interface FacetsResponse {
   /** Clips with a location: the file's or a person's (guesses too with include_guesses). */
   has_gps_count: number;
   has_face_count: number;
+  /** Clips whose file is missing its end (lib/incomplete.ts). 0 on a public page. */
+  cut_off_count?: number;
   /** Clips with an applied guess: the "Includes guesses" toggle shows only when there are some. */
   guess_count?: number;
 }
@@ -387,6 +389,8 @@ export interface AssetDetail {
   face_count?: number | null;
   /** A Live Photo: its playback plays the few seconds around it (its motion, never shown on its own). */
   live_photo?: boolean;
+  /** Its file is missing its end (lib/incomplete.ts). Signed-in only. */
+  cut_off?: boolean;
   /** What the file doesn't say (ADR-017), beside the file's GPS. Signed-in only. */
   location?: AssetLocation | null;
   /** What installed plug-ins' work says of it (ADR-023): each plug-in on here that made it a fact. Signed-in only. */

@@ -31,6 +31,7 @@ class FacetsResponse(BaseModel):
     focal_length_range: list[float | None]  # [min, max]
     has_gps_count: int = 0  # clips with a location: the file's or a person's (guesses with include_guesses)
     has_face_count: int = 0
+    cut_off_count: int = 0  # clips whose file is missing its end; 0 for a visitor
     # Clips with an applied guess (0 until the location producer makes some):
     # whether the "Includes guesses" toggle is worth showing.
     guess_count: int = 0
@@ -94,6 +95,7 @@ def get_facets(
         focal_length_range=[row.fl_min, row.fl_max],
         has_gps_count=row.gps_count or 0,
         has_face_count=row.face_count or 0,
+        cut_off_count=row.cut_off_count or 0,
         guess_count=row.guess_count or 0,
     )
 

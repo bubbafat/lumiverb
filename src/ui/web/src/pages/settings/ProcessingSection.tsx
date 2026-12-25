@@ -33,6 +33,7 @@ import { clipToOpen } from "../../lib/clipToOpen";
 import { about, duration, pauseEnds } from "../../lib/format";
 import { Lightbox } from "../../components/Lightbox";
 import { FailedFiles } from "./FailedFiles";
+import { IncompleteFiles } from "./IncompleteFiles";
 import { NotRunning } from "./NotRunning";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
@@ -477,6 +478,7 @@ const KIND_LABELS: Record<string, [string, string]> = {
   "lumiverb.video.scenes": ["scene detection", "scene detections"],
   "lumiverb.capture_time": ["capture time read", "capture times read"],
   "lumiverb.live_photo": ["Live Photo read", "Live Photos read"],
+  "lumiverb.cut_off": ["check for an incomplete file", "checks for incomplete files"],
   "lumiverb.location.guess": ["location guess", "location guesses"],
   "lumiverb.video.faces": ["video's faces", "videos' faces"],
 };
@@ -701,6 +703,7 @@ function ScansRow({ libraries, admin, readAt }: { libraries: LibraryScans[]; adm
           ))}
         </ul>
       )}
+      <IncompleteFiles />
     </li>
   );
 }

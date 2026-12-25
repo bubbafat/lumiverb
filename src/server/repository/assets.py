@@ -1164,11 +1164,14 @@ class AssetRepository:
         taken_at_offset_min: int | None = None,
         live_photo_id: str | None = None,
         live_photo_read: bool = False,
+        cut_off: bool | None = None,
+        cut_off_read: bool = False,
     ) -> None:
         """Update EXIF fields on asset record: what the file says. GPS that
         isn't a real position ((0, 0): no fix) is stored as none. The Live
         Photo identifier only when the scanner read it (live_photo_read):
-        one that doesn't leaves what's kept."""
+        one that doesn't leaves what's kept. So whether the file is cut off
+        (cut_off_read)."""
         from src.shared.location import is_fix
 
         taken_at_dt: datetime | None = None
@@ -1211,7 +1214,8 @@ class AssetRepository:
                     lens_model = :lens_model,
                     flash_fired = :flash_fired,
                     orientation = :orientation,
-                    live_photo_id = CASE WHEN :live_photo_read THEN :live_photo_id ELSE live_photo_id END
+                    live_photo_id = CASE WHEN :live_photo_read THEN :live_photo_id ELSE live_photo_id END,
+                    cut_off = CASE WHEN :cut_off_read THEN CAST(:cut_off AS boolean) ELSE cut_off END
                 WHERE asset_id = :asset_id
                 RETURNING {located}
                 """
@@ -1238,6 +1242,8 @@ class AssetRepository:
                 "orientation": orientation,
                 "live_photo_read": live_photo_read,
                 "live_photo_id": live_photo_id,
+                "cut_off_read": cut_off_read,
+                "cut_off": cut_off if isinstance(cut_off, bool) else None,
                 "asset_id": asset_id,
             },
         ).mappings().first()
@@ -1269,6 +1275,21 @@ class AssetRepository:
         ), {"a": asset_id, "taken_at": taken_at, "offset": taken_at_offset_min,
             "accuracy": gps_accuracy_m}).mappings().one()
         return dict(before), dict(after)
+
+    def set_cut_off(self, asset_id: str, cut_off: bool | None) -> tuple[str, bool] | None:
+        """Whether a clip's file is missing its end (assets.cut_off, tenant migration f6c2a8d4b1e7: not on the
+        ORM model, as live_photo_id isn't), read by the Incomplete files producer. Returns its library and whether
+        that's news, or None for a clip not in sight. Doesn't commit."""
+        row = self._session.execute(text(
+            "UPDATE assets a SET cut_off = CAST(:cut_off AS boolean) FROM active_assets b"
+            " WHERE a.asset_id = :a AND b.asset_id = a.asset_id"
+            " RETURNING a.library_id, b.cut_off IS TRUE AS before"), {"a": asset_id, "cut_off": cut_off}).first()
+        return None if row is None else (row.library_id, row.before != (cut_off is True))
+
+    def is_cut_off(self, asset_id: str) -> bool:
+        """Its file is missing its end. False too when nobody has looked, or its kind of file doesn't say."""
+        return bool(self._session.execute(text("SELECT cut_off FROM assets WHERE asset_id = :a"),
+                                          {"a": asset_id}).scalar())
 
     def get_by_ids(self, asset_ids: list[str]) -> list[Asset]:
         """Return active (non-trashed) assets for a list of asset_ids. Order not guaranteed."""

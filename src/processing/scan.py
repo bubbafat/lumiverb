@@ -78,6 +78,7 @@ from src.processing.proxy.proxy_cache import ProxyCache
 from src.processing.video.probe import probe_video
 from src.producers.names import (
     CAPTURE_TIME,
+    CUT_OFF,
     LIVE_PHOTO,
     PREVIEW,
     VIDEO_FORMAT,
@@ -261,6 +262,13 @@ def _hashes(f: dict) -> dict:
             "whole_too": bool(f.get("_plan", {}).get("legacy"))}
 
 
+def _made(previews: Previews, f: dict, exif_payload: dict) -> dict[str, dict]:
+    """How each thing a scan sends was made, by its name: the preview, and what came with the EXIF: the capture
+    facts (taken_at, its zone, GPS accuracy), its Live Photo, and whether the file is cut off, when that was read."""
+    sent = [PREVIEW, CAPTURE_TIME, LIVE_PHOTO, *([CUT_OFF] if "cut_off" in exif_payload else [])]
+    return {name: previews.lineage(name, f.get("content_hash")) for name in sent}
+
+
 def _scan_one(
     *,
     client: ApiClient,
@@ -311,10 +319,7 @@ def _scan_one(
             }
             if f.get("file_mtime") is not None:
                 data["file_mtime"] = f["file_mtime"].isoformat()
-            # The capture facts (taken_at, its zone, GPS accuracy) and its Live Photo came with the EXIF.
-            data["lineage"] = json.dumps({PREVIEW: previews.lineage(PREVIEW, f.get("content_hash")),
-                                          CAPTURE_TIME: previews.lineage(CAPTURE_TIME, f.get("content_hash")),
-                                          LIVE_PHOTO: previews.lineage(LIVE_PHOTO, f.get("content_hash"))})
+            data["lineage"] = json.dumps(_made(previews, f, exif_payload))
 
             resp = client.post("/v1/ingest", files=upload, data=data)
             result = resp.json()
@@ -388,9 +393,7 @@ def _scan_one_video(
                 data["file_mtime"] = f["file_mtime"].isoformat()
             # Frame rate, timecode, audio layout for editor exports. A failed
             # probe doesn't block ingest: the scheduler's probe makes it.
-            made = {PREVIEW: previews.lineage(PREVIEW, f.get("content_hash")),
-                    CAPTURE_TIME: previews.lineage(CAPTURE_TIME, f.get("content_hash")),
-                    LIVE_PHOTO: previews.lineage(LIVE_PHOTO, f.get("content_hash"))}
+            made = _made(previews, f, exif_payload)
             try:
                 data["video_facet"] = json.dumps(probe_video(source_path).to_dict())
                 made[VIDEO_FORMAT] = previews.lineage(VIDEO_FORMAT, f.get("content_hash"))

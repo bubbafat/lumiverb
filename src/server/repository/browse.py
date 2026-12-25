@@ -286,7 +286,8 @@ class UnifiedBrowseRepository:
                 bool_or(a.media_type = 'video') AS has_videos,
                 COUNT(*) FILTER (WHERE {has_location_sql()}) AS gps_count,
                 COUNT(*) FILTER (WHERE loc.status = 'applied' AND loc.source <> 'person') AS guess_count,
-                COUNT(*) FILTER (WHERE a.face_count > 0) AS face_count
+                COUNT(*) FILTER (WHERE a.face_count > 0) AS face_count,
+                COUNT(*) FILTER (WHERE a.cut_off) AS cut_off_count
             FROM {from_clause}
             {join_sql}
             WHERE {where_sql}

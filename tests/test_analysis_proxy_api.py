@@ -336,6 +336,9 @@ def test_library_health_counts_videos_waiting_for_a_proxy(env) -> None:
     # Probed, length unknown: nothing else is missing, so only the proxy counts.
     # As a scan sends it: with its EXIF, so its capture facts count as read.
     video = _ingest(env, "health/a.mov", sha="sha256:" + os.urandom(32).hex(), facet={"video_codec": "h264"})
+    r = client.put(f"/v1/assets/{video}/cut-off", headers=headers,
+                   json={"cut_off": False, "lineage": json.loads(made_json("lumiverb.cut_off"))})
+    assert r.status_code == 204, r.text
     assert pending() == before + 1
     _upload(env, video)
     assert pending() == before

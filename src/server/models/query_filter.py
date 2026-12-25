@@ -1254,6 +1254,40 @@ class HasColor(LeafFilter):
         return True
 
 
+# --- The file itself ---
+
+@dataclass(frozen=True)
+class CutOff(LeafFilter):
+    """Its file is missing its end (assets.cut_off). `no` finds the rest: those whole, not looked at, or that don't
+    say. Refused on public requests (routers/query.py guard_public_spec)."""
+    value: bool = True
+
+    @classmethod
+    def prefix(cls) -> str:
+        return "cut_off"
+
+    @classmethod
+    def type_name(cls) -> str:
+        return "cut_off"
+
+    @classmethod
+    def value_kind(cls) -> ValueKind:
+        return ValueKind.BOOLEAN
+
+    def label(self) -> str:
+        return "Incomplete files" if self.value else "Not marked incomplete"
+
+    def to_sql(self, params: dict, counter: list[int]) -> str:
+        return "a.cut_off IS TRUE" if self.value else "a.cut_off IS NOT TRUE"
+
+    def to_url_value(self) -> str:
+        return "yes" if self.value else "no"
+
+    @classmethod
+    def from_url_value(cls, raw: str) -> CutOff:
+        return cls(value=raw.lower() in ("yes", "true", "1"))
+
+
 # --- Face / people filters ---
 
 @dataclass(frozen=True)

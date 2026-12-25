@@ -11,6 +11,7 @@ from sqlmodel import Session
 
 from src.producers.names import (
     CAPTURE_TIME,
+    CUT_OFF,
     DESCRIPTION,
     FACES,
     LIKENESS,
@@ -140,6 +141,8 @@ class AssetResponse(BaseModel):
     # A Live Photo: its playback (GET /v1/assets/{id}/playback) plays the few seconds around it, its
     # motion, which is part of it and never shown on its own (src/server/repository/live_photos.py).
     live_photo: bool = False
+    # Its file is missing its end, as a copy that stopped leaves it (src/processing/cut_off.py). Signed-in only.
+    cut_off: bool = False
 
 
 class BatchTrashRequest(BaseModel):
@@ -329,6 +332,7 @@ def _asset_detail(session: Session, request: Request, asset: Asset) -> AssetResp
 
         response.location = for_asset(session, asset.asset_id)
         response.facts = facts_of(session, asset.asset_id)
+        response.cut_off = AssetRepository(session).is_cut_off(asset.asset_id)
     return response
 
 
@@ -720,6 +724,32 @@ def put_live_photo(
         LibraryRepository(session).bump_revision(library_id)
     session.commit()
     return LivePhotoResponse(hidden=len(hidden))
+
+
+class CutOffSubmit(BaseModel):
+    """Whether a clip's file is missing its end (the Incomplete files producer); null: its kind of file doesn't say."""
+
+    cut_off: bool | None
+    lineage: Any = None  # how it was made (LineageIn): require_lineage judges it
+
+
+@router.put("/{asset_id}/cut-off", status_code=204, dependencies=[Depends(require_reader)])
+@may_call("asset")
+def put_cut_off(
+    asset_id: str,
+    body: CutOffSubmit,
+    session: Annotated[Session, Depends(get_tenant_session)],
+) -> None:
+    """Store whether a clip's file is cut off, read again from it by its library's reader."""
+    made = require_lineage(body.lineage, CUT_OFF)  # before anything is saved
+    stored = AssetRepository(session).set_cut_off(asset_id, body.cut_off)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    library_id, news = stored
+    lineage.record(session, asset_id, CUT_OFF, made, commit=False)
+    if news:
+        LibraryRepository(session).bump_revision(library_id)
+    session.commit()
 
 
 @router.delete("/{asset_id}", status_code=204)
