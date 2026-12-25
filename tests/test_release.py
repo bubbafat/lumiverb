@@ -6,6 +6,7 @@ scripts/audit_release.py; and the script refuses what it can't release."""
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -123,6 +124,97 @@ def test_release_wants_a_version_like_v1_2_3(args):
 def test_release_refuses_an_option_it_doesnt_know(args):
     done = subprocess.run(["bash", str(SCRIPTS / "release.sh"), *args], capture_output=True, text=True)
     assert done.returncode == 1 and "Not an option: --" in done.stderr
+
+
+@pytest.fixture
+def releasing(tmp_path):
+    """A checkout with the real release.sh, its origin and the Homebrew tap; gh, curl, uv and npm stand in."""
+    def git(folder: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True, text=True,
+                              env=env).stdout.strip()
+
+    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
+    origin, tap = tmp_path / "bubbafat" / "lumiverb.git", tmp_path / "bubbafat" / "homebrew-lumiverb.git"
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": "/dev/null",
+           "ORIGIN_REPO": str(origin), "TAP_REPO": str(tap), "CALLS": str(calls),
+           **{f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+              for what, value in (("NAME", "t"), ("EMAIL", "t@example.com"))}}
+    bin_dir.mkdir()
+    calls.write_text("")
+    for name, body in {
+        "gh": """case "$1 $2" in
+  "api repos/bubbafat/homebrew-lumiverb/contents/Formula/lumiverb.rb") git -C "$TAP_REPO" show main:Formula/lumiverb.rb | base64 ;;
+  "release view") grep -q "released $3" "$CALLS" ;;
+  "release create") echo "released $3" >> "$CALLS" ;;
+  "repo clone") git clone -q "$TAP_REPO" "$4" ;;
+  "pr create") [[ -z "${FAIL_AT_TAP:-}" ]] || exit 1; echo "https://example.com/pr/1" ;;
+  *) exit 9 ;;
+esac""",
+        "curl": r"""[[ "$2" =~ tags/(v[0-9.]+)\.tar\.gz$ ]] || exit 9
+git -C "$ORIGIN_REPO" archive --prefix="lumiverb-${BASH_REMATCH[1]#v}/" --format=tar.gz -o "$4" "${BASH_REMATCH[1]}" """,
+        "uv": "exit 9", "npm": "exit 9",
+    }.items():
+        (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+
+    work, tap_work = tmp_path / "work", tmp_path / "tap-work"
+    (work / "scripts").mkdir(parents=True)
+    (work / "src" / "ui" / "web").mkdir(parents=True)
+    (work / "src" / "ui" / "web" / ".node-version").write_text("26.15.1\n")
+    for name in ("release.sh", "bump_formula.py"):
+        (work / "scripts" / name).write_text((SCRIPTS / name).read_text())
+    (work / "scripts" / "audit_release.py").write_text("")  # no advisories
+    (tap_work / "Formula").mkdir(parents=True)
+    (tap_work / "Formula" / "lumiverb.rb").write_text(HEAD_ONLY)
+    for folder, bare in ((work, origin), (tap_work, tap)):
+        bare.parent.mkdir(exist_ok=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True, env=env)
+        git(folder, "init", "-q", "-b", "main")
+        git(folder, "add", "-A")
+        git(folder, "commit", "-qm", "first")
+        git(folder, "remote", "add", "origin", str(bare))
+        git(folder, "push", "-q", "origin", "main")
+
+    def merge(text: str) -> str:
+        (work / "README").write_text(text)
+        git(work, "add", "-A")
+        git(work, "commit", "-qm", text)
+        git(work, "push", "-q", "origin", "main")
+        return git(work, "rev-parse", "HEAD")
+
+    def release(*args: str, **more: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", str(work / "scripts" / "release.sh"), *args], cwd=work, capture_output=True,
+                              text=True, timeout=60, env={**env, **more})
+
+    def at() -> str:
+        return git(origin, "for-each-ref", "--format=%(objectname)", "refs/heads/release")
+
+    return merge, release, at
+
+
+def test_each_release_moves_the_branch_linux_installs_take(releasing):
+    merge, release, at = releasing
+    first = merge("one")
+    out = release("v0.1.1", "--dry-run")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "Would move the release branch to it" in out.stdout and at() == "", "a dry run changes nothing"
+    assert release("v0.1.1").returncode == 0 and at() == first
+    second = merge("two")
+    assert at() == first, "what's merged waits for the next release"
+    out = release("v0.1.2")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert at() == second and "release = v0.1.2" in out.stdout
+
+
+def test_a_release_finished_later_moves_it_to_what_was_released(releasing):
+    # Stopped between the GitHub release and the end, and main moved on before the second run.
+    merge, release, at = releasing
+    released = merge("one")
+    assert release("v0.1.1", FAIL_AT_TAP="1").returncode != 0
+    assert at() == released, "moved before the tap's PR"
+    merge("not in v0.1.1")
+    release("v0.1.1")
+    assert at() == released, "the tag's commit, not main's"
 
 
 def test_the_audit_reads_the_extras_the_formula_installs():

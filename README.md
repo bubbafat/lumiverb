@@ -70,11 +70,11 @@ a domain name already pointing at it (the TLS certificate is checked against
 it):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/main/scripts/deploy-vps.sh \
+curl -fsSL https://raw.githubusercontent.com/bubbafat/lumiverb/release/scripts/deploy-vps.sh \
   | sudo bash -s -- --domain app.example.com --email you@example.com --worker --root-map /srv/photos=/srv/photos
 ```
 
-It installs everything (PostgreSQL 18 with pgvector, nginx with a
+It installs the newest release and everything it needs (PostgreSQL 18 with pgvector, nginx with a
 certificate, Python, Node.js), builds the web app and starts the
 services. `--worker` adds the scheduler, which does all the processing.
 `--root-map` names a folder it may read libraries in, here at the same path

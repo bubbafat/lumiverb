@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Release Lumiverb: tag main, make the GitHub release, and open the Homebrew
-# tap's PR moving the formula to it (merge that PR to ship it: `brew
-# upgrade lumiverb` then finds the new version).
+# Release Lumiverb: tag main, make the GitHub release, move the release branch
+# to it (what Linux installs and updates take), and open the Homebrew tap's PR
+# moving the formula to it (merge that PR to ship it to Macs: `brew upgrade
+# lumiverb` then finds the new version).
 #
 #   scripts/release.sh v0.1.1 [--dry-run] [--accept-advisories]
 #
@@ -12,7 +13,8 @@
 # advisory, unless --accept-advisories says each listed one was judged.
 # Needs git, gh (signed in), uv and npm.
 # Run again after a failure: a version already tagged and released goes
-# straight to the tap's PR, unless the tap has it already. While that PR is
+# straight to the release branch and the tap's PR, unless the tap has it
+# already. While that PR is
 # open, a run stops at the push (its branch exists): merge or close it first.
 set -euo pipefail
 
@@ -50,6 +52,9 @@ if git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null; th
     fail "${VERSION} is released already, and the tap has it"
   fi
   gh release view "$VERSION" --repo "$REPO" >/dev/null 2>&1 || fail "${VERSION} is tagged but has no GitHub release: make it by hand, then run this again"
+  # The tag's commit: main may have moved on since.
+  git fetch -q origin "refs/tags/${VERSION}"
+  COMMIT="$(git rev-parse 'FETCH_HEAD^{commit}')"
   ok "${VERSION} is tagged and released; the tap's PR is still to make"
 else
   ok "${VERSION} = main at $(git log -1 --format='%h %s' "$COMMIT")"
@@ -85,6 +90,7 @@ if ! $TAGGED; then
 fi
 if $DRY_RUN; then
   $TAGGED || ok "Would tag it and make the GitHub release"
+  ok "Would move the release branch to it: Linux installs and updates take it from there"
   ok "Would open a tap PR with ${ARCHIVE}, its sha256 and the Node line its src/ui/web/.node-version pins"
   exit 0
 fi
@@ -96,6 +102,12 @@ if ! $TAGGED; then
   gh release create "$VERSION" --repo "$REPO" --title "Lumiverb ${VERSION}" --generate-notes >/dev/null
   ok "Released ${VERSION}"
 fi
+
+step "The release branch"
+# What Linux installs and updates take (deploy-*.sh, update.sh). Before the tap's PR, so that a run that got as far as
+# the tap has moved it. Never forced: git refuses to take it back to an older release.
+git push -q origin "${COMMIT}:refs/heads/release"
+ok "release = ${VERSION}: Linux installs and updates take it from now on"
 
 step "The tap's PR"
 # GitHub makes the archive on first request: the sha256 is of what Homebrew will download.

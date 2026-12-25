@@ -4,8 +4,11 @@
 #
 #   sudo bash /opt/lumiverb/scripts/update.sh [--branch NAME]
 #
-# --branch moves the install to another branch, remembered for the next
-# update and for deploy-api.sh. Without it, the checkout's branch is updated.
+# An install follows a branch: release, the newest release (scripts/release.sh
+# moves it at each one), unless it was installed with another. --branch moves it
+# to another, remembered for the next update and for deploy-api.sh. One that was
+# installed at an exact version (deploy-api.sh --branch v0.1.189) stays on it: an
+# update stops, saying so.
 #
 # Everything goes to the screen and to /var/log/lumiverb/update-<date>-<time>-<pid>.log;
 # update-latest.log is the newest. The log belongs to whoever ran sudo, so it
@@ -112,7 +115,10 @@ if [[ -z "${LUMIVERB_UPDATE_BEFORE:-}" ]]; then
   LUMIVERB_UPDATE_BEFORE="$(as_svc git rev-parse HEAD)"
   CURRENT="$(as_svc git symbolic-ref -q --short HEAD || true)"
   BRANCH="${BRANCH:-$CURRENT}"
-  [[ -n "$BRANCH" ]] || fail "The checkout isn't on a branch: say which with --branch NAME"
+  if [[ -z "$BRANCH" ]]; then
+    HELD="$(as_svc git describe --tags --always HEAD)"
+    fail "This install stays on ${HELD}: nothing was changed. To follow releases again: sudo bash ${APP_DIR}/scripts/update.sh --branch release"
+  fi
   as_svc git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || fail "Not a branch name: ${BRANCH}"
   as_svc git fetch --prune origin
   as_svc git rev-parse -q --verify "refs/remotes/origin/${BRANCH}" >/dev/null || fail "origin has no branch ${BRANCH}"
@@ -181,6 +187,10 @@ fi
 # ---------------------------------------------------------------------------
 step "Summary"
 AFTER="$(as_svc git rev-parse HEAD)"
+version_of() { as_svc git describe --tags --always "$1"; }
+WAS="$(version_of "$LUMIVERB_UPDATE_BEFORE")"
+NOW="$(version_of "$AFTER")"
+[[ "$WAS" == "$NOW" ]] && echo "  Version: ${NOW}" || echo "  Version: ${WAS} → ${NOW}"
 echo "  Branch: ${BRANCH}"
 echo "  Before: $(as_svc git log -1 --format='%h %s' "$LUMIVERB_UPDATE_BEFORE")"
 echo "  After:  $(as_svc git log -1 --format='%h %s' "$AFTER")"
