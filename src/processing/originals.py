@@ -306,13 +306,13 @@ def _is_refused(path: Path, refused: dict[str, set[tuple[int, int]]]) -> bool:
 
 def _control_named(root: Path, path: Path, refused: list[str] | None = None, *, folder: bool = False) -> bool:
     """A file or folder whose name has a control character (a newline, a
-    tab): never scanned, nor anything in a folder so named. Said once, as a
+    tab) or isn't UTF-8: never scanned, nor anything in a folder so named. Said once, as a
     warning (repr: the name made printable); it isn't a failure to try again.
     Its rel path goes in `refused` when given (a folder's ends in "/")."""
     if not has_control_character(path.name):
         return False
     rel = unicodedata.normalize("NFC", str(path.relative_to(root)))
-    logger.warning("Not scanning %r: its name has a control character", rel)
+    logger.warning("Not scanning %r: its name has a control character or isn't UTF-8", rel)
     if refused is not None:
         refused.append(rel + "/" if folder else rel)
     return True

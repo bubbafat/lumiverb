@@ -7,14 +7,16 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-# C0 controls (U+0000-U+001F: a newline, a tab, NUL) and DEL (U+007F).
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# C0 controls (U+0000-U+001F: a newline, a tab, NUL), DEL (U+007F), and half a character (a surrogate alone): what
+# Python makes of a byte in a name that isn't UTF-8 (Linux allows any), which can't be sent, stored or printed.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
 
 
 def has_control_character(name: str) -> bool:
     """name (a file or folder name, or a path) has a control character: C0
-    (U+0000-U+001F: a newline, a tab, NUL) or DEL (U+007F). No library takes
-    such a name: scans skip it and the server refuses it (check_rel_path)."""
+    (U+0000-U+001F: a newline, a tab, NUL) or DEL (U+007F), or isn't UTF-8.
+    No library takes such a name: scans skip it and the server refuses it
+    (check_rel_path)."""
     return _CONTROL.search(name) is not None
 
 
