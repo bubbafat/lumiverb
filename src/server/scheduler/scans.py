@@ -141,6 +141,9 @@ class ScanState:
     # Each library's files this machine isn't allowed to read (their permissions), as its scans last found them:
     # a person's to fix, so Processing says which (unreadable_now). Found again by the next scan, not saved.
     unreadable: dict[str, list[str]] = field(default_factory=dict)
+    # Libraries whose storage was out of reach at the last look (a drive that's unplugged, a share that's off): looked
+    # for at every pass, and logged when that starts and when it's over.
+    away: set[str] = field(default_factory=set)
 
 
 def load_state(path: Path) -> ScanState:
@@ -428,9 +431,14 @@ def scan_pass(
                 if on_roots is not None:  # the others' looks may be older than the scheduler's since
                     on_roots({library["library_id"]: originals})
         if originals is None:
-            logger.info("scheduler: %s isn't reachable from here; not scanning it", library["name"])
+            if library["library_id"] not in state.away:
+                state.away.add(library["library_id"])
+                logger.info("scheduler: %s isn't reachable from here; not scanning it until it is", library["name"])
             _warn_if_no_root_map()
             continue
+        if library["library_id"] in state.away:
+            state.away.discard(library["library_id"])
+            logger.info("scheduler: %s is reachable again", library["name"])
         failing = state.failing.get(library["library_id"])
         if failing is not None and now < failing.due:
             continue  # its back-off: the scheduler's status says why
