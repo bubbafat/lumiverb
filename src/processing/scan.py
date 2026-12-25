@@ -48,6 +48,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
+from typing import Any
 
 from rich.console import Console
 from rich.markup import escape
@@ -60,15 +61,16 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
+from src.processing import machine
 from src.processing.api import ApiClient
 from src.processing.ingest import (
     _build_exif_payload,
     _extract_video_poster,
-    _generate_proxy_bytes,
     _generate_video_preview,
     _jpeg_to_webp,
 )
 from src.processing.originals import Originals, reach, reader_named, where
+from src.processing.proxy.photo_process import PhotoProcesses, processes_here
 from src.processing.proxy.proxy_cache import ProxyCache
 from src.processing.video.probe import probe_video
 from src.producers.names import (
@@ -265,10 +267,12 @@ def _scan_one(
     progress: Progress,
     task_id: object,
     counter_field: str,
+    photos: PhotoProcesses,
     previews: Previews | None = None,
 ) -> None:
     """Scan a single file: proxy gen → EXIF → upload → cache (when there's one).
-    Its previews are made as previews says (the account's settings).
+    Its previews are made as previews says (the account's settings), from the
+    original in one of photos' processes: one that dies fails this file alone.
 
     Works for both new and changed files.
     """
@@ -278,7 +282,7 @@ def _scan_one(
         with originals.local_file(rel_path) as source_path:
             _readable(source_path)
             # 1. Generate 2048px JPEG proxy
-            jpeg_bytes, width_orig, height_orig = _generate_proxy_bytes(
+            jpeg_bytes, width_orig, height_orig = photos.preview(
                 source_path, jpeg_quality=previews.proxy["jpeg_quality"])
 
             # 2. Extract EXIF, with the content hash (computed while hashing, when it was)
@@ -831,7 +835,8 @@ def _upload(
     previews: Previews | None = None,
 ) -> None:
     """Make and upload the previews of what's new, then what changed,
-    `concurrency` at a time and never more than concurrency * 2 waiting.
+    `concurrency` at a time (more photos on a machine set to open more at
+    once, no more videos) and never more than twice as many waiting.
     to_upload hears how many files are left and their size on disk: all of
     them first (none too), then after each one is done or has failed."""
     total = len(work.new) + len(work.changed)
@@ -850,20 +855,35 @@ def _upload(
             to_upload(*left)
 
     progress = _progress(console, "Scanning", eta=True)
-    with progress, ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="scan") as pool:
+    here = machine.current()
+    at_once = here.photos_at_once or processes_here(concurrency)
+    photos = PhotoProcesses(at_once, cpu_sec=here.photo_computing_min * 60, stall_sec=here.photo_stuck_min * 60)
+    threads = max(concurrency, at_once)
+    videos = threading.BoundedSemaphore(concurrency)
+
+    def scan_one(*, f: dict, **kw: Any) -> None:
+        if f["media_type"] == "video":
+            with videos:
+                _scan_one_video(f=f, **kw)
+        else:
+            _scan_one(f=f, photos=photos, **kw)
+
+    # The threads end before the processes they ask do.
+    with photos, progress, ThreadPoolExecutor(threads, thread_name_prefix="scan") as pool:
+        if any(f["media_type"] != "video" for f in (*work.new, *work.changed)):
+            photos.start()  # a machine where none can start: the scan fails, not each of its photos
         tid = progress.add_task("Scanning", total=total)
         inflight: set[Future] = set()
         for kind, files in (("new", work.new), ("changed", work.changed)):
             for f in files:
-                handler = _scan_one_video if f["media_type"] == "video" else _scan_one
                 fut = pool.submit(
-                    handler, client=client, library_id=library_id, originals=originals, f=f,
+                    scan_one, client=client, library_id=library_id, originals=originals, f=f,
                     proxy_cache=proxy_cache, stats=stats, progress=progress, task_id=tid, counter_field=kind,
                     previews=previews,
                 )
                 sizes[fut] = f.get("file_size") or 0
                 inflight.add(fut)
-                if len(inflight) >= concurrency * 2:
+                if len(inflight) >= threads * 2:
                     finished, inflight = _drain(inflight)
                     done(finished)
         while inflight:

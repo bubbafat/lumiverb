@@ -192,6 +192,8 @@ def test_scheduler_caches_live_in_the_data_dir():
     assert "Environment=XDG_CACHE_HOME=${DATA_DIR}/cache" in unit
     assert "ExecStart=${APP_DIR}/.venv/bin/python -m src.server.scheduler" in unit
     assert "KillMode=mixed" in unit
+    # One photo's process killed for the memory it takes doesn't stop the scheduler (photo_process.py).
+    assert "OOMPolicy=continue" in unit
     assert "lumiverb-worker.service <<UNIT" not in text
 
 
@@ -402,6 +404,8 @@ def test_update_replaces_the_worker_with_the_scheduler(tmp_path):
     assert "After=network-online.target remote-fs.target lumiverb-api.service" in unit
     # Only the scheduler hears a stop: ffmpeg under a job isn't killed mid-clip.
     assert "KillMode=mixed" in unit
+    # One photo's process killed for the memory it takes doesn't stop the scheduler (photo_process.py).
+    assert "OOMPolicy=continue" in unit
     # The worker goes: the two never run together. Its stop reaches only its
     # main process (review round 2): the old code, killed with its ffmpeg,
     # would save an empty transcript one last time.

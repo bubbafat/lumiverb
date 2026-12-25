@@ -50,6 +50,23 @@ def test_each_library_is_scanned_in_full_every_15_minutes_unless_set(monkeypatch
     assert read_settings().machine().full_scan_every_min == 0.5
 
 
+def test_how_photos_are_opened_can_be_set(monkeypatch, tmp_path) -> None:
+    # Robert, Dec 25: a limit that turns out wrong is put right on the machine, without waiting for a release.
+    monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
+    here = read_settings().machine()
+    assert (here.photos_at_once, here.photo_computing_min, here.photo_stuck_min) == (0, 15, 5)
+    monkeypatch.setenv("LUMIVERB_PHOTOS_AT_ONCE", "8")
+    monkeypatch.setenv("LUMIVERB_PHOTO_COMPUTING_MIN", "60")
+    monkeypatch.setenv("LUMIVERB_PHOTO_STUCK_MIN", "0.5")
+    here = read_settings().machine()
+    assert (here.photos_at_once, here.photo_computing_min, here.photo_stuck_min) == (8, 60, 0.5)
+    for name, bad in (("PHOTOS_AT_ONCE", "-1"), ("PHOTO_COMPUTING_MIN", "0"), ("PHOTO_STUCK_MIN", "0.01"),
+                      ("PHOTO_STUCK_MIN", "inf")):
+        with monkeypatch.context() as wrong, pytest.raises(SettingError, match=f"LUMIVERB_{name}"):
+            wrong.setenv(f"LUMIVERB_{name}", bad)
+            read_settings()
+
+
 def test_the_schedulers_caches_have_caps_and_the_clis_previews_none_yet(monkeypatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
     for name in ("LUMIVERB_PREVIEW_CACHE_GB", "LUMIVERB_ANALYSIS_CACHE_GB"):

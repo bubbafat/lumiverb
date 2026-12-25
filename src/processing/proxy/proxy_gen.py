@@ -1,12 +1,10 @@
 """Proxy image generation from source files.
 
-Single code path for all proxy generation: ingest uploads, face detection,
-and repair. Supports RAW (via rawpy + embedded thumbnail optimisation),
+The one place an original photo is decoded, for a scan and only in a process
+of its own (photo_process.py: a file that crashes these libraries takes its
+process with it). Supports RAW (via rawpy + embedded thumbnail optimisation),
 TIFF, BMP (via Pillow) and standard image formats via pyvips, which opens a
 file by its exact name with its trusted loaders only (src/processing/libvips.py).
-
-Target size is configurable — ingest uses 2048px for upload proxies,
-face detection uses 1280px.
 """
 
 from __future__ import annotations

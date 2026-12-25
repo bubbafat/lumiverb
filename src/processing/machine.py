@@ -22,6 +22,11 @@ from dataclasses import dataclass, field
 # on the Mac's own disk walk in 0.4 s, and a full scan finding nothing new
 # takes about 3 s.
 FULL_SCAN_EVERY_MIN = 15.0
+# The most computing one photo may take, and the longest its process may go without any, in minutes, before it's given
+# up on (src/processing/proxy/photo_process.py), unless set (LUMIVERB_PHOTO_COMPUTING_MIN, LUMIVERB_PHOTO_STUCK_MIN).
+# The largest photo opened, a gigapixel, takes seconds.
+PHOTO_COMPUTING_MIN = 15.0
+PHOTO_STUCK_MIN = 5.0
 
 
 def default_render_concurrency() -> int:
@@ -63,6 +68,11 @@ class Machine:
     # How often the scheduler scans each library in full, in minutes. A big
     # library on a network share can take longer to walk: raise it there.
     full_scan_every_min: float = FULL_SCAN_EVERY_MIN
+    # Original photos opened at once by a scan, each in a process of its own; 0: one per 2 GB of memory, at most as
+    # many as the scan's threads (photo_process.processes_here). And when one is given up on.
+    photos_at_once: int = 0
+    photo_computing_min: float = PHOTO_COMPUTING_MIN
+    photo_stuck_min: float = PHOTO_STUCK_MIN
 
     def refused_here(self) -> tuple[str, ...]:
         """Folders never read as a library's, nor walked into inside one:

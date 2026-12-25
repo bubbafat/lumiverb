@@ -126,9 +126,9 @@ def test_video_preview_capped_at_720p():
 @pytest.mark.fast
 @_skip_no_libvips
 def test_generate_proxy_returns_source_dimensions_for_jpeg():
-    from src.processing.ingest import _generate_proxy_bytes
+    from src.processing.proxy.proxy_gen import generate_proxy_bytes
 
-    jpeg_bytes, w, h = _generate_proxy_bytes(SAMPLE_IMAGE)
+    jpeg_bytes, w, h = generate_proxy_bytes(SAMPLE_IMAGE)
 
     assert w == 4000
     assert h == 3000
@@ -140,9 +140,9 @@ def test_generate_proxy_returns_source_dimensions_for_jpeg():
 @pytest.mark.fast
 @_skip_no_libvips
 def test_image_proxy_preserves_aspect_ratio():
-    from src.processing.ingest import _generate_proxy_bytes
+    from src.processing.proxy.proxy_gen import generate_proxy_bytes
 
-    jpeg_bytes, w, h = _generate_proxy_bytes(SAMPLE_IMAGE)
+    jpeg_bytes, w, h = generate_proxy_bytes(SAMPLE_IMAGE)
     source_ratio = w / h
 
     img = pyvips.Image.new_from_buffer(jpeg_bytes, "")
@@ -158,9 +158,10 @@ def test_image_proxy_preserves_aspect_ratio():
 @pytest.mark.fast
 @_skip_no_libvips
 def test_jpeg_to_webp_produces_valid_output():
-    from src.processing.ingest import _generate_proxy_bytes, _jpeg_to_webp
+    from src.processing.ingest import _jpeg_to_webp
+    from src.processing.proxy.proxy_gen import generate_proxy_bytes
 
-    jpeg_bytes, _, _ = _generate_proxy_bytes(SAMPLE_IMAGE)
+    jpeg_bytes, _, _ = generate_proxy_bytes(SAMPLE_IMAGE)
     webp_bytes = _jpeg_to_webp(jpeg_bytes)
 
     # WebP magic: "RIFF" + 4 bytes size + "WEBP"

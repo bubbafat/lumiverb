@@ -42,12 +42,6 @@ def _jpeg_to_webp(jpeg_bytes: bytes, quality: int = PROXY_WEBP_QUALITY) -> bytes
     return img.write_to_buffer(f".webp[Q={quality},{KEEP}]")
 
 
-def _generate_proxy_bytes(source_path: Path, jpeg_quality: int = PROXY_JPEG_QUALITY) -> tuple[bytes, int, int]:
-    """Generate a resized JPEG proxy from a source image. Returns (bytes, width_orig, height_orig)."""
-    from src.processing.proxy.proxy_gen import generate_proxy_bytes
-    return generate_proxy_bytes(source_path, jpeg_quality=jpeg_quality)
-
-
 def _content_hash(source_path: Path) -> str | None:
     try:
         return hash_of(source_path)
