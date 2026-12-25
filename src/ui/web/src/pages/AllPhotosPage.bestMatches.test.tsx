@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 import { BEST_FIRST, BEST_MORE } from "../lib/bestMatches";
 import { stubLayout } from "./scrolledGrid.testutil";
 
@@ -97,7 +97,7 @@ async function renderAt(at: string) {
     <QueryClientProvider client={client}>
       <ScrollContainerContext.Provider value={scroller}>
         <MemoryRouter initialEntries={[at]}>
-          <Routes><Route path="/browse" element={<UnifiedBrowsePage />} /></Routes>
+          <Routes><Route path="/browse" element={<AllPhotosPage />} /></Routes>
         </MemoryRouter>
       </ScrollContainerContext.Provider>
     </QueryClientProvider>,

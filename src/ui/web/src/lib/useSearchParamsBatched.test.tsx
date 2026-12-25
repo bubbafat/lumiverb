@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserRouter, useLocation, useNavigate, useSearchParams, type SetURLSearchParams } from "react-router-dom";
 import { useSearchParamsBatched } from "./useSearchParamsBatched";
+import browseView from "../components/BrowseView.tsx?raw";
+import allPhotosPage from "../pages/AllPhotosPage.tsx?raw";
 import browsePage from "../pages/BrowsePage.tsx?raw";
-import unifiedBrowsePage from "../pages/UnifiedBrowsePage.tsx?raw";
+import useBrowseAddress from "./useBrowseAddress.ts?raw";
 import main from "../main.tsx?raw";
 
 // As the browse pages' handleSetFilter does it: drop the type's "f", then add the new value.
@@ -190,11 +192,14 @@ describe("useSearchParamsBatched", () => {
     expect(screen.getByTestId("state").textContent).toBe("null");
   });
 
-  it("is what both browse pages use, never react-router's own", () => {
-    for (const [page, source] of [["BrowsePage", browsePage], ["UnifiedBrowsePage", unifiedBrowsePage]]) {
-      expect(source, page).toContain("= useSearchParamsBatched();");
-      expect(source, page).not.toMatch(/\buseSearchParams\b/);
+  it("is what the browse pages use, once each, never react-router's own", () => {
+    expect(useBrowseAddress).toContain("= useSearchParamsBatched();");
+    for (const [page, source] of [["BrowsePage", browsePage], ["AllPhotosPage", allPhotosPage]]) {
+      expect(source.match(/= useBrowseAddress\(\);/g), page).toHaveLength(1);
+      expect(source, page).not.toMatch(/\buseSearchParams/);
     }
+    // Handed the page's: one of its own would write the address apart from it.
+    expect(browseView).not.toMatch(/\buseSearchParams|= useBrowseAddress/);
     // It relies on the address changing as soon as the router navigates, as BrowserRouter's does.
     expect(main).toContain("<BrowserRouter>");
     expect(main).not.toMatch(/createBrowserRouter|RouterProvider/);

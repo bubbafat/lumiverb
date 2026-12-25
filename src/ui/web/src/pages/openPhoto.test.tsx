@@ -13,7 +13,7 @@ import BrowsePage from "./BrowsePage";
 import PersonDetailPage from "./PersonDetailPage";
 import ProjectDetailPage from "./ProjectDetailPage";
 import PublicProjectPage from "./PublicProjectPage";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 import { stubLayout } from "./scrolledGrid.testutil";
 
 const api = vi.hoisted(() => ({
@@ -167,7 +167,7 @@ async function load() {
       <ScrollContainerContext.Provider value={scroller}>
         <BrowserRouter>
           <Routes>
-            <Route path="/browse" element={<UnifiedBrowsePage />} />
+            <Route path="/browse" element={<AllPhotosPage />} />
             <Route path="/libraries/:libraryId/browse" element={<BrowsePage />} />
             <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
             <Route path="/public/projects/:projectId" element={<PublicProjectPage />} />

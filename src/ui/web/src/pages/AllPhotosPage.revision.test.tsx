@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 import { clipsWith, firstOnScreen, placeOf, reportScroll, scrollTo, stubLayout, stubScrollTo } from "./scrolledGrid.testutil";
 
 const api = vi.hoisted(() => ({
@@ -140,7 +140,7 @@ function renderPage(at = "/browse", prepareScroller?: (scroller: HTMLElement) =>
       <ScrollContainerContext.Provider value={scroller}>
         <MemoryRouter initialEntries={[at]}>
           <Routes>
-            <Route path="/browse" element={<UnifiedBrowsePage />} />
+            <Route path="/browse" element={<AllPhotosPage />} />
           </Routes>
         </MemoryRouter>
       </ScrollContainerContext.Provider>
@@ -161,7 +161,7 @@ function bump(libraryId: string) {
   );
 }
 
-describe("UnifiedBrowsePage revision polling", () => {
+describe("AllPhotosPage revision polling", () => {
   it("loads the grid once and leaves it alone while no library changes", async () => {
     renderPage();
     await advance(100);
@@ -343,7 +343,7 @@ describe("the grid's width", () => {
   });
 });
 
-describe("UnifiedBrowsePage scrolled grid during a refresh", () => {
+describe("AllPhotosPage scrolled grid during a refresh", () => {
   it("keeps the first clip on screen in place when new clips arrive above it", async () => {
     api.queryAssets.mockImplementation(async () => {
       gridFetches += 1;

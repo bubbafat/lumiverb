@@ -18,7 +18,7 @@ import PersonDetailPage from "./PersonDetailPage";
 import ProjectDetailPage from "./ProjectDetailPage";
 import ProjectsPage from "./ProjectsPage";
 import TrashPage from "./TrashPage";
-import UnifiedBrowsePage from "./UnifiedBrowsePage";
+import AllPhotosPage from "./AllPhotosPage";
 import DevicesSection from "./settings/DevicesSection";
 
 const NOTHING = /not found|no .* yet|no libraries|no dismissed|no matching|no photos|is empty|nothing (here|in|archived)/i;
@@ -71,8 +71,8 @@ describe("while Lumiverb doesn't answer", () => {
     ["a person", <PersonDetailPage />, "/people/:personId", "/people/per_1"],
     ["Projects", <ProjectsPage />, "/", "/"],
     ["a project", <ProjectDetailPage />, "/projects/:projectId", "/projects/prj_1"],
-    ["All photos", <UnifiedBrowsePage />, "/", "/"],
-    ["the favorites", <UnifiedBrowsePage />, "/", "/?favorite=yes"],
+    ["All photos", <AllPhotosPage />, "/", "/"],
+    ["the favorites", <AllPhotosPage />, "/", "/?f=favorite:yes"],
     ["a library", <BrowsePage />, "/libraries/:libraryId/browse", "/libraries/lib_1/browse"],
     ["Manage libraries", <LibrariesPage />, "/", "/"],
     ["the trash", <TrashPage />, "/", "/"],
@@ -96,6 +96,7 @@ describe("while Lumiverb doesn't answer", () => {
 });
 
 describe("Try again", () => {
+  const library = { library_id: "lib_1", name: "Footage", is_public: true };
   const person = { person_id: "per_1", display_name: "Ada", face_count: 0 };
   const project = { project_id: "prj_1", name: "Trip", description: null, asset_count: 0, ownership: "own",
                     visibility: "private", sort_order: "manual", status: "active" };
@@ -107,7 +108,9 @@ describe("Try again", () => {
       { "/people/per_1": person, "/people/per_1/faces": EMPTY_PAGE }, /No photos or videos assigned to this person yet/],
     ["a project", <ProjectDetailPage />, "/projects/:projectId", "/projects/prj_1",
       { "/projects/prj_1": project, "/projects/prj_1/assets": { ...EMPTY_PAGE, sort_order: "manual" } }, /This project is empty/],
-    ["All photos", <UnifiedBrowsePage />, "/", "/", { "/query": EMPTY_PAGE }, /No photos yet/],
+    ["All photos", <AllPhotosPage />, "/", "/", { "/query": EMPTY_PAGE }, /No photos yet/],
+    ["a library", <BrowsePage />, "/libraries/:libraryId/browse", "/libraries/lib_1/browse",
+      { "/libraries/lib_1": library, "/query": EMPTY_PAGE }, /Nothing here yet/],
   ])("loads %s once it answers", async (_name, element, path, at, back, says) => {
     const { baseElement } = show(element, path, at);
     await waitFor(() => expect(baseElement.textContent).toMatch(AWAY));
@@ -118,11 +121,25 @@ describe("Try again", () => {
   });
 });
 
+describe("a library's page", () => {
+  it("keeps its name and filters when only its clips didn't load, and tries them again", async () => {
+    answers["/libraries/lib_1"] = () => json({ library_id: "lib_1", name: "Footage", is_public: true });
+    show(<BrowsePage />, "/libraries/:libraryId/browse", "/libraries/lib_1/browse?f=media:video");
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("Footage")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search ...")).toBeTruthy();
+    answers["/query"] = () => json(EMPTY_PAGE);
+    fireEvent.click(again);
+    expect(await screen.findByText("Nothing matches your filters")).toBeTruthy();
+  });
+});
+
 describe("what the server itself says", () => {
   const gone = () => json({ error: { code: "not_found", message: "Not found" } }, 404);
   it.each([
     ["person", <PersonDetailPage />, "/people/:personId", "/people/per_1", "Person not found."],
     ["project", <ProjectDetailPage />, "/projects/:projectId", "/projects/prj_1", "Project not found"],
+    ["library", <BrowsePage />, "/libraries/:libraryId/browse", "/libraries/lib_1/browse", "Not found"],
   ])("a %s that's gone is still not found", async (_name, element, path, at, says) => {
     otherwise = gone;
     show(element, path, at);
