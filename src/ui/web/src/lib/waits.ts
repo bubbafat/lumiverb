@@ -19,6 +19,8 @@ export const WAIT_REASONS = [
   "given_up",
   "scan_failing",
   "scan_unreadable",
+  "scan_files_failed",
+  "scan_files_set_aside",
 ] as const;
 
 export type WaitReason = (typeof WAIT_REASONS)[number];
@@ -137,6 +139,19 @@ export const WAIT_SENTENCES: Record<WaitReason, (w: ProducerWait, c: WaitContext
       + `${w.reader || "Lumiverb"} isn't allowed to read ${one ? "it" : "them"}${which}. `
       + `Make ${one ? "it" : "them"} readable and the next scan takes ${one ? "it" : "them"} in.`;
   },
+  scan_files_failed: (w) => {
+    const one = w.clips === 1;
+    const what = (w.files ?? []).some((f) => f.folder) ? (one ? "folder" : "files or folders") : one ? "file" : "files";
+    return `${n(w.clips)} ${what} in ${w.library_name || "a library"} failed to scan and `
+      + `${one ? "is" : "are"} tried again later.`;
+  },
+  scan_files_set_aside: (w) => {
+    const one = w.clips === 1;
+    return `${n(w.clips)} ${one ? "file" : "files"} in ${w.library_name || "a library"} `
+      + `${one ? "is set aside: it" : "are set aside: they"} failed too many times. `
+      + `${one ? "It's tried again once it changes" : "They're tried again once they change"}, once Lumiverb is `
+      + "updated, or when someone asks.";
+  },
 };
 
 /** The sentence for a wait; a reason this page doesn't know yet (a newer server) still says how many wait. */
@@ -151,5 +166,5 @@ export function waitSentence(w: ProducerWait, c: WaitContext): string {
 export function waitIsLoud(w: ProducerWait): boolean {
   if (w.reason === "needs" || w.reason === "scan") return !!w.paused;
   return ["paused", "scheduler", "ai_machines", "plugin_down", "storage", "new_version", "given_up", "scan_failing",
-    "scan_unreadable"].includes(w.reason);
+    "scan_unreadable", "scan_files_set_aside"].includes(w.reason);
 }

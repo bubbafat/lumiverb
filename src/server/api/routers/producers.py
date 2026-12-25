@@ -784,6 +784,28 @@ class ScanUnreadable(BaseModel):
     reader: str = ""
 
 
+class FailedFile(BaseModel):
+    """A file a scan couldn't take in (or a folder it couldn't list), by its path in the library."""
+
+    path: str
+    error: str = ""
+    tries: int = 0  # failures of its own in a row; storage that's away or the like isn't counted
+    folder: bool = False
+    failed_at: datetime | None = None
+    next_try: datetime | None = None  # None: set aside
+
+
+class ScanFailedFiles(BaseModel):
+    """A library with files its scans couldn't take in: how many, how many of them are set aside (they failed too
+    often through their own doing: not tried again until they change, Lumiverb does, or someone asks), and the
+    first of them, those set aside first."""
+
+    library_id: str
+    files: int = 0
+    set_aside: int = 0
+    named: list[FailedFile] = Field(default_factory=list)
+
+
 class SchedulerStatus(BaseModel):
     """What the scheduler is doing for the account (written every few seconds)."""
 
@@ -842,6 +864,8 @@ class SchedulerStatus(BaseModel):
     scans_failing: list[ScanFailing] = Field(default_factory=list)
     # Libraries with files it isn't allowed to read: tried again at each scan.
     scans_unreadable: list[ScanUnreadable] = Field(default_factory=list)
+    # Libraries with files that failed to scan: tried again later, or set aside.
+    scans_failed_files: list[ScanFailedFiles] = Field(default_factory=list)
     # How long until things are made (src/server/scheduler/eta.py); None when it isn't running.
     eta: Eta | None = None
 
@@ -953,6 +977,7 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
         status.held = [h for h in status.held if h.library_id in visible]
         status.scans_failing = [f for f in status.scans_failing if f.library_id in visible]
         status.scans_unreadable = [f for f in status.scans_unreadable if f.library_id in visible]
+        status.scans_failed_files = [f for f in status.scans_failed_files if f.library_id in visible]
     return status
 
 

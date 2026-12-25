@@ -20,13 +20,15 @@ from rich.console import Console
 
 from src.processing import roots
 from src.processing import machine
+from src.processing.failures import FileFailure
 from src.processing.machine import Machine
 from src.processing.originals import Folder
 from src.processing.scan import ScanStats
 from src.server.scheduler import runners
 from src.server.scheduler.dispatch import Job
 from src.server.scheduler.scans import (
-    Retry,
+    Failed,
+    Failures,
     ScanState,
     ServiceLock,
     load_state,
@@ -537,8 +539,18 @@ def test_a_scan_that_lost_its_root_keeps_the_changes(das: Path) -> None:
     assert server.acks == []
 
 
-def _failing(*paths: str) -> MagicMock:
-    return MagicMock(return_value=ScanStats(failed=len(paths), failed_paths=list(paths)))
+SEEN = (1, "2026-10-13T08:00:00+00:00")
+BROKEN = FileFailure("not a picture", own=True, seen=SEEN, content_hash="fp1:a")
+AWAY = FileFailure("Input/output error", seen=SEEN)
+
+
+def _failing(*paths: str, why: FileFailure | None = None, waiting: tuple[str, ...] = (), **kw) -> MagicMock:
+    return MagicMock(return_value=ScanStats(failed=len(paths), failed_paths=list(paths), waiting_paths=list(waiting),
+                                            failures={p: why for p in paths} if why else {}, **kw))
+
+
+def _files(state: ScanState) -> dict[str, Failed]:
+    return state.failed["lib_1"].files
 
 
 @pytest.mark.fast
@@ -548,7 +560,7 @@ def test_a_file_that_fails_does_not_hold_up_the_changes(das: Path) -> None:
     server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
     _, state, _ = _pass(server, scan=_failing("Day 1/A001.mov"))
     assert server.acks == [("lib_1", [{"change_id": "chg_1", "version": 7}])]
-    assert state.retries["lib_1"].paths == {"Day 1/A001.mov"}
+    assert set(_files(state)) == {"Day 1/A001.mov"}
 
 
 @pytest.mark.fast
@@ -593,21 +605,19 @@ def test_scans_before_a_retry_is_due_leave_its_files_to_it(das: Path) -> None:
     # with their size and time when they failed (test_scan_failing_files.py
     # has the real scan leave them alone).
     t = 100 * HOUR
-    when = (1, "2026-10-13T08:00:00+00:00")
     server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
-    failing = MagicMock(return_value=ScanStats(failed=1, failed_paths=["Day 1/A001.mov"],
-                                               failed_seen={"Day 1/A001.mov": when}))
+    failing = _failing("Day 1/A001.mov", why=AWAY)
     _, state, _ = _pass(server, now=t, scan=failing, full_scan_every=2 * MIN)
     assert failing.call_args.kwargs["waiting"] == {}
-    retry = state.retries["lib_1"]
-    assert retry.seen == {"Day 1/A001.mov": when} and retry.due == t + 5 * MIN
+    before = _files(state)["Day 1/A001.mov"]
+    assert before.why == AWAY and before.due == t + 5 * MIN
     server.pending = {}
     # A full scan before the retry is due: told the file waits; it left it alone, and the retry stands.
-    left_alone = MagicMock(return_value=ScanStats(waiting_paths=["Day 1/A001.mov"]))
+    left_alone = _failing(waiting=("Day 1/A001.mov",))
     _, state, _ = _pass(server, state, now=t + 2 * MIN, scan=left_alone, full_scan_every=2 * MIN)
     assert left_alone.call_args.kwargs["path_prefix"] is None
-    assert left_alone.call_args.kwargs["waiting"] == {"Day 1/A001.mov": when}
-    assert state.retries["lib_1"] == retry
+    assert left_alone.call_args.kwargs["waiting"] == {"Day 1/A001.mov": AWAY}
+    assert _files(state) == {"Day 1/A001.mov": before}
     # The retry, when due: nothing waits, the file is tried.
     scan, state, _ = _pass(server, state, now=t + 5 * MIN, scan=_failing("Day 1/A001.mov"), full_scan_every=2 * MIN)
     assert scan.call_args.kwargs["waiting"] == {}
@@ -615,17 +625,16 @@ def test_scans_before_a_retry_is_due_leave_its_files_to_it(das: Path) -> None:
 
 @pytest.mark.fast
 def test_a_failed_file_whose_size_and_time_arent_on_record_is_tried_by_the_next_full_scan(das: Path) -> None:
-    # A retry saved before failures were remembered with them (or a file the
-    # scan couldn't name): whether it changed can't be told, so it's tried.
+    # A file this machine isn't allowed to read, say: whether it changed can't be told, so it's tried.
     t = 100 * HOUR
     server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
     _, state, _ = _pass(server, now=t, scan=_failing("Day 1/A001.mov"), full_scan_every=2 * MIN)
     server.pending = {}
     scan, state, _ = _pass(server, state, now=t + 2 * MIN, scan=_failing("Day 1/A001.mov"), full_scan_every=2 * MIN)
     assert scan.call_args.kwargs["path_prefix"] is None and scan.call_args.kwargs["waiting"] == {}
-    assert state.retries["lib_1"].delay == 10 * MIN  # failed again
+    assert _files(state)["Day 1/A001.mov"].delay == 10 * MIN  # failed again
     scan, state, _ = _pass(server, state, now=t + 4 * MIN, full_scan_every=2 * MIN)
-    assert scan.call_args.kwargs["path_prefix"] is None and state.retries == {}  # taken in: its retry ends
+    assert scan.call_args.kwargs["path_prefix"] is None and state.failed == {}  # taken in: its retry ends
 
 
 @pytest.mark.fast
@@ -636,8 +645,9 @@ def test_back_off_stops_growing_at_a_day(das: Path) -> None:
     _pass(server, state, now=t, scan=_failing("Day 1/A001.mov"), full_scan_every=1e9)
     server.pending = {}
     for _ in range(12):
-        _pass(server, state, now=state.retries["lib_1"].due, scan=_failing("Day 1/A001.mov"), full_scan_every=1e9)
-    assert state.retries["lib_1"].delay == 24 * HOUR
+        _pass(server, state, now=_files(state)["Day 1/A001.mov"].due, scan=_failing("Day 1/A001.mov"),
+              full_scan_every=1e9)
+    assert _files(state)["Day 1/A001.mov"].delay == 24 * HOUR
 
 
 @pytest.mark.fast
@@ -647,7 +657,7 @@ def test_a_clean_scan_of_the_folder_ends_the_retries(das: Path) -> None:
     _, state, _ = _pass(server, now=t, scan=_failing("Day 1/A001.mov"))
     # The storage machine reports the file again (fixed, say) before the retry is due.
     _, state, _ = _pass(server, state, now=t + MIN)
-    assert state.retries == {}
+    assert state.failed == {}
     server.pending = {}
     scan, _, _ = _pass(server, state, now=t + HOUR, full_scan_every=1e9)  # no full scan due either
     scan.assert_not_called()
@@ -661,7 +671,191 @@ def test_a_retry_not_yet_due_does_not_widen_other_scans(das: Path) -> None:
     server.pending = {"lib_1": [{**CHANGE, "change_id": "chg_2", "rel_path": "Day 2/B001.mov"}]}
     scan, state, _ = _pass(server, state, now=t + MIN)
     assert scan.call_args.kwargs["path_prefix"] == "Day 2"
-    assert state.retries["lib_1"].paths == {"Day 1/A001.mov"}
+    assert set(_files(state)) == {"Day 1/A001.mov"}
+
+
+# Each file by its own clock, and set aside once it has failed too often through its own doing (Robert, Dec 25).
+
+
+def _keeps_failing(server: FakeServer, state: ScanState, t: float, why: FileFailure, minutes: int = 200) -> list[int]:
+    """The minutes at which the file is tried, by looks a minute apart and no full scan."""
+    tries = []
+    for minute in range(minutes):
+        scan, *_ = _pass(server, state, now=t + minute * MIN, scan=_failing("Day 1/A001.mov", why=why),
+                         full_scan_every=1e9)
+        if scan.called:
+            tries.append(minute)
+        server.pending = {}
+    return tries
+
+
+@pytest.mark.fast
+def test_each_failed_file_waits_by_its_own_clock(das: Path) -> None:
+    # One wait for the whole library doubled with every new failure in it: 320 minutes for a file that failed once.
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    _, state, _ = _pass(server, now=t, scan=_failing("Day 1/A001.mov", why=AWAY))
+    server.pending = {"lib_1": [{**CHANGE, "change_id": "chg_2", "rel_path": "Day 2/B001.mov"}]}
+    _pass(server, state, now=t + 3 * MIN, scan=_failing("Day 2/B001.mov", why=AWAY))
+    assert {p: f.due for p, f in _files(state).items()} == {
+        "Day 1/A001.mov": t + 5 * MIN, "Day 2/B001.mov": t + 8 * MIN}
+    server.pending = {}
+    scan, *_ = _pass(server, state, now=t + 5 * MIN, scan=_failing("Day 1/A001.mov", why=AWAY), full_scan_every=1e9)
+    assert scan.call_args.kwargs["path_prefix"] == "Day 1", "the other isn't due"
+    assert scan.call_args.kwargs["waiting"] == {"Day 2/B001.mov": AWAY}
+    assert {p: f.due for p, f in _files(state).items()} == {
+        "Day 1/A001.mov": t + 15 * MIN, "Day 2/B001.mov": t + 8 * MIN}
+
+
+@pytest.mark.fast
+def test_a_file_that_fails_three_times_through_its_own_doing_is_set_aside(das: Path, caplog) -> None:
+    t = 100 * HOUR
+    server, state = FakeServer([LIB], pending={"lib_1": [CHANGE]}), ScanState(last_full_scan={"lib_1": t})
+    with caplog.at_level("WARNING", logger="src.server.scheduler.scans"):
+        assert _keeps_failing(server, state, t, BROKEN) == [0, 5, 15]
+    assert "Day 1/A001.mov is set aside after failing 3 times (not a picture)" in caplog.records[-1].getMessage()
+    # Full scans leave it alone too, and it stays so: found, neither read nor forgotten.
+    scan, *_ = _pass(server, state, now=t + 48 * HOUR, scan=_failing(waiting=("Day 1/A001.mov",)))
+    assert scan.call_args.kwargs["waiting"] == {"Day 1/A001.mov": BROKEN}
+    assert _files(state)["Day 1/A001.mov"].aside
+
+
+@pytest.mark.fast
+def test_storage_or_the_api_in_trouble_never_sets_a_file_aside(das: Path) -> None:
+    t = 100 * HOUR
+    server, state = FakeServer([LIB], pending={"lib_1": [CHANGE]}), ScanState(last_full_scan={"lib_1": t})
+    assert _keeps_failing(server, state, t, AWAY) == [0, 5, 15, 35, 75, 155]
+    assert _files(state)["Day 1/A001.mov"].tries == 0
+
+
+@pytest.mark.fast
+def test_trouble_that_isnt_the_files_neither_counts_nor_clears_its_own_failures(das: Path) -> None:
+    t = 100 * HOUR
+    server, state = FakeServer([LIB], pending={"lib_1": [CHANGE]}), ScanState(last_full_scan={"lib_1": t})
+    for minute, why, tries in ((0, BROKEN, 1), (5, AWAY, 1), (15, BROKEN, 2), (35, BROKEN, 3)):
+        _pass(server, state, now=t + minute * MIN, scan=_failing("Day 1/A001.mov", why=why), full_scan_every=1e9)
+        server.pending = {}
+        assert _files(state)["Day 1/A001.mov"].tries == tries
+    assert _files(state)["Day 1/A001.mov"].aside
+
+
+def _set_aside(server: FakeServer, t: float, version: str = "v1") -> ScanState:
+    state = ScanState(last_full_scan={"lib_1": t}, version=version)
+    _keeps_failing(server, state, t, BROKEN, 16)
+    assert _files(state)["Day 1/A001.mov"].aside
+    return state
+
+
+@pytest.mark.fast
+def test_a_scan_asked_for_tries_whats_set_aside_once(das: Path) -> None:
+    # Try again on Settings → Processing, or Scan now: once, not three times over.
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    state = _set_aside(server, t)
+    scan, *_ = _pass(server, state, now=t + HOUR, scan=_failing("Day 1/A001.mov", why=BROKEN),
+                     full_scan_every=1e9, scan_now={"lib_1"})
+    assert scan.call_args.kwargs["waiting"] == {}
+    assert (_files(state)["Day 1/A001.mov"].tries, _files(state)["Day 1/A001.mov"].aside) == (4, True)
+    assert _keeps_failing(server, state, t + 2 * HOUR, BROKEN) == []
+    scan, *_ = _pass(server, state, now=t + 9 * HOUR, full_scan_every=1e9, scan_now={"lib_1"})
+    assert state.failed == {}, "it worked this time: taken in"
+
+
+@pytest.mark.fast
+def test_another_version_of_lumiverb_tries_whats_set_aside_once(das: Path) -> None:
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    state = _set_aside(server, t, "v1")
+    state.version = "v2"
+    assert _keeps_failing(server, state, t + HOUR, BROKEN) == [0]
+    assert _files(state)["Day 1/A001.mov"].aside
+
+
+@pytest.mark.fast
+def test_a_file_replaced_by_another_broken_one_starts_over(das: Path) -> None:
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    state = _set_aside(server, t)
+    other = FileFailure("not a picture", own=True, seen=(2, SEEN[1]), content_hash="fp1:b")
+    _pass(server, state, now=t + HOUR, scan=_failing("Day 1/A001.mov", why=other))
+    replaced = _files(state)["Day 1/A001.mov"]
+    assert (replaced.tries, replaced.delay, replaced.aside) == (1, 5 * MIN, False)
+    # The same content with another modified time is the same file still.
+    touched = FileFailure("not a picture", own=True, seen=(2, "2026-10-14T08:00:00+00:00"), content_hash="fp1:b")
+    _pass(server, state, now=t + 2 * HOUR, scan=_failing("Day 1/A001.mov", why=touched))
+    assert _files(state)["Day 1/A001.mov"].tries == 2
+
+
+@pytest.mark.fast
+def test_a_touched_file_is_left_alone_and_its_new_time_kept(das: Path) -> None:
+    # Kept, or every full scan would read it again to find it's the same.
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    state = _set_aside(server, t)
+    now = (SEEN[0], "2026-10-14T08:00:00+00:00")
+    _pass(server, state, now=t + HOUR, scan=_failing(waiting=("Day 1/A001.mov",), touched={"Day 1/A001.mov": now}))
+    assert _files(state)["Day 1/A001.mov"].why.seen == now and _files(state)["Day 1/A001.mov"].aside
+
+
+@pytest.mark.fast
+def test_whats_set_aside_is_forgotten_once_gone_not_while_its_folder_cant_be_listed(das: Path) -> None:
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    state = _set_aside(server, t)
+    _pass(server, state, now=t + HOUR, scan=MagicMock(return_value=ScanStats(settling_paths=["Day 1/A001.mov"])))
+    assert _files(state)["Day 1/A001.mov"].aside, "being written again: not judged yet"
+    _pass(server, state, now=t + 2 * HOUR, scan=MagicMock(return_value=ScanStats(unlisted=["Day 1"])))
+    assert _files(state)["Day 1/A001.mov"].aside
+    _pass(server, state, now=t + 3 * HOUR)
+    assert state.failed == {}
+
+
+@pytest.mark.fast
+def test_a_failed_file_waits_with_a_folder_that_cant_be_listed(das: Path) -> None:
+    # Its own retry due, it would otherwise have the folder scanned at every look.
+    t = 100 * HOUR
+    server = FakeServer([LIB], pending={"lib_1": [CHANGE]})
+    _, state, _ = _pass(server, now=t, scan=_failing("Day 1/A001.mov", why=AWAY))
+    server.pending = {}
+    tries = []
+    for minute in range(1, 40):
+        scan, *_ = _pass(server, state, now=t + minute * MIN, full_scan_every=1e9,
+                         scan=MagicMock(return_value=ScanStats(unlisted=["Day 1"])))
+        if scan.called:
+            tries.append(minute)
+    assert tries == [5, 10, 20]
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize(("tries", "expected"), [(1, [0]), (2, [0, 2]), (0, [0, 2, 6, 14, 24, 34, 44])])
+def test_the_machine_says_how_many_tries_and_how_long_between(das: Path, tries: int, expected: list[int]) -> None:
+    # LUMIVERB_FILE_TRIES (0: never set aside), LUMIVERB_FILE_RETRY_MIN and LUMIVERB_FILE_RETRY_MAX_MIN.
+    from dataclasses import replace
+
+    machine.use(replace(machine.current(), file_tries=tries, file_retry_min=2, file_retry_max_min=10))
+    t = 100 * HOUR
+    server, state = FakeServer([LIB], pending={"lib_1": [CHANGE]}), ScanState(last_full_scan={"lib_1": t})
+    assert _keeps_failing(server, state, t, BROKEN, 50) == expected
+
+
+@pytest.mark.fast
+def test_the_scheduler_says_which_files_failed_those_set_aside_first() -> None:
+    from src.server.scheduler.scans import FAILED_NAMED, failed_now
+
+    at = 1_791_878_400.0  # 2026-10-13 08:00 UTC
+    files = {"a.mov": Failed(AWAY, 0, at, 300.0, at + 300), "z.jpg": Failed(BROKEN, 3, at, 1200.0, at + 1200),
+             "locked.jpg": Failed(FileFailure("This machine isn't allowed to read it"), 0, at, 300.0, at + 300)}
+    state = ScanState(failed={"lib_1": Failures(files), "lib_other": Failures(files)},
+                      unreadable={"lib_1": ["locked.jpg"]})
+    assert failed_now(state, ["lib_1", "lib_2"]) == [{"library_id": "lib_1", "files": 2, "set_aside": 1, "named": [
+        {"path": "z.jpg", "error": "not a picture", "tries": 3, "folder": False,
+         "failed_at": "2026-10-13T08:00:00+00:00", "next_try": None},
+        {"path": "a.mov", "error": "Input/output error", "tries": 0, "folder": False,
+         "failed_at": "2026-10-13T08:00:00+00:00", "next_try": "2026-10-13T08:05:00+00:00"}]}]
+    assert failed_now(None, ["lib_1"]) == []
+    many = ScanState(failed={"lib_1": Failures({f"{i}.jpg": files["z.jpg"] for i in range(FAILED_NAMED + 5)})})
+    [said] = failed_now(many, ["lib_1"])
+    assert (said["files"], said["set_aside"], len(said["named"])) == (FAILED_NAMED + 5, FAILED_NAMED + 5, FAILED_NAMED)
 
 
 # A folder that couldn't be listed: its changes wait, with back-off.
@@ -685,7 +879,7 @@ def test_changes_under_a_folder_that_could_not_be_listed_wait_for_the_retry(das:
     scan, state, _ = _pass(server, state, now=t + 5 * MIN)
     assert scan.call_args.kwargs["path_prefix"] == "Day 1"
     assert server.acks == [("lib_1", [{"change_id": "chg_1", "version": 7}])]
-    assert state.retries == {}
+    assert state.failed == {}
 
 
 @pytest.mark.fast
@@ -708,27 +902,20 @@ def test_a_change_reported_again_does_not_wait_for_the_retry(das: Path) -> None:
 def test_full_scan_times_and_retries_survive_a_restart(tmp_path: Path) -> None:
     # Otherwise every deploy scans every library in full, and files waiting
     # for a retry wait for the next full scan instead.
-    state = ScanState(last_full_scan={"lib_1": 123.0},
-                      retries={"lib_1": Retry({"Day 1/A001.mov", "Locked"}, 600.0, 1234.5, {"chg_1": 7},
-                                              {"Day 1/A001.mov": (5, "2026-10-13T08:00:00+00:00")})})
+    failed = Failures({"Day 1/A001.mov": Failed(BROKEN, 3, 1000.0, 1200.0, 2200.0, "v0.1.190"),
+                       "Locked": Failed(FileFailure("This folder couldn't be listed"), 0, 634.5, 600.0, 1234.5,
+                                        "v0.1.190", folder=True)}, {"chg_1": 7})
+    state = ScanState(last_full_scan={"lib_1": 123.0}, failed={"lib_1": failed})
     path = tmp_path / "worker-state.json"
     save_state(path, saved_form(state))
-    again = load_state(path)
+    again = load_state(path, "v0.1.191")
     assert again.last_full_scan == {"lib_1": 123.0}
-    assert again.retries == state.retries
-
-
-@pytest.mark.fast
-def test_retries_saved_before_failures_kept_their_size_and_time_still_load(tmp_path: Path) -> None:
-    path = tmp_path / "worker-state.json"
-    path.write_text('{"last_full_scan": {}, "retries": {"lib_1": {"paths": ["a.mov"], "delay": 300.0,'
-                    ' "due": 9.0, "held": {}}}}')
-    assert load_state(path).retries == {"lib_1": Retry({"a.mov"}, 300.0, 9.0, {}, {})}
+    assert again.failed == state.failed and again.version == "v0.1.191"
 
 
 @pytest.mark.fast
 @pytest.mark.parametrize("content", ["not json", '["a list"]', '{"last_full_scan": {"lib_1": "soon"}}',
-                                     '{"last_full_scan": {}, "retries": {"lib_1": {"paths": 3}}}'])
+                                     '{"last_full_scan": {}, "failed": {"lib_1": {"files": 3}}}'])
 def test_an_unreadable_state_file_means_full_scans(tmp_path: Path, content: str) -> None:
     path = tmp_path / "worker-state.json"
     path.write_text(content)

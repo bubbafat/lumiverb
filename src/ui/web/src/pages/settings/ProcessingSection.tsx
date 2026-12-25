@@ -32,6 +32,7 @@ import { FACES, LOCATION_GUESS } from "../../lib/names";
 import { clipToOpen } from "../../lib/clipToOpen";
 import { pauseEnds } from "../../lib/format";
 import { Lightbox } from "../../components/Lightbox";
+import { FailedFiles } from "./FailedFiles";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
 const inputClass =
@@ -721,13 +722,14 @@ function ScansRow({ libraries, admin, readAt }: { libraries: LibraryScans[]; adm
                   endsIn={lib.ends_in} readAt={readAt} admin={admin} pause={() => pauseScans([lib.library_id])} resume={() => resumeScans([lib.library_id])}
                   heldBy={lib.held_by} />
               </div>
-              {/* Why its scans wait: they keep failing (lib/waits.ts scan_failing). */}
+              {/* Why its scans wait: they keep failing, or files in it do (lib/waits.ts, the scan_ reasons). */}
               {(lib.waits ?? []).length > 0 && (
                 <ul className="space-y-0.5" aria-label={`Why scans of ${lib.name} wait`}>
-                  {(lib.waits ?? []).map((w) => (
-                    <WaitLine key={waitKey(w)} wait={w}
-                      say={{ title: `Scans of ${lib.name}`, media: [], titleOf: (a) => a, when }} />
-                  ))}
+                  {(lib.waits ?? []).map((w) => {
+                    const say = { title: `Scans of ${lib.name}`, media: [], titleOf: (a: string) => a, when };
+                    return w.files ? <FailedFiles key={waitKey(w)} wait={w} say={say} />
+                      : <WaitLine key={waitKey(w)} wait={w} say={say} />;
+                  })}
                 </ul>
               )}
             </li>

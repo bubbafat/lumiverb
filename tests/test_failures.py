@@ -1,0 +1,74 @@
+"""Whose doing a file's failure is, and how it's said (src/processing/failures.py)."""
+
+from __future__ import annotations
+
+import errno
+import subprocess
+from collections import namedtuple
+from pathlib import Path
+
+import httpx
+import pytest
+
+from src.processing import failures
+from src.processing.api import LumiverbAPIError
+from src.processing.failures import WORDS_UP_TO, in_words, own_doing
+from src.processing.proxy.photo_process import (
+    NoPhotoProcessError,
+    PhotoDiedError,
+    PhotoError,
+    PhotoStoppedError,
+)
+from src.processing.video.ffmpeg_run import StalledError
+
+pytestmark = pytest.mark.fast
+
+FFPROBE = subprocess.CalledProcessError(1, ["/usr/bin/ffprobe", "-v", "error", "/mnt/a/clip.mov"],
+                                        stderr="/mnt/a/clip.mov: Invalid data found\n  when processing input\n")
+
+
+@pytest.mark.parametrize("error", [
+    PhotoError("VipsJpeg: premature end of JPEG image"),
+    PhotoDiedError("No preview made: it crashed the process reading it (SIGSEGV)"),
+    FFPROBE,
+    RuntimeError("ffmpeg made no preview of /mnt/a/clip.mov"),
+    LumiverbAPIError("validation_error", "width: too large", 422),
+    LumiverbAPIError("bad_request", "no", 400),
+])
+def test_what_a_file_does_to_its_reader_is_its_own_doing(error: Exception) -> None:
+    assert own_doing(error)
+
+
+@pytest.mark.parametrize("error", [
+    FileNotFoundError(errno.ENOENT, "No file there in the library"),
+    OSError(errno.EIO, "Input/output error"),
+    FileNotFoundError(errno.ENOENT, "No such file or directory", "ffmpeg"),  # not on this machine
+    MemoryError(),
+    PhotoStoppedError("No preview made: reading it got stuck (nothing computed for 5 minutes)"),
+    NoPhotoProcessError("The process that reads photos didn't start (exit 1)"),
+    StalledError("ffmpeg made no progress for 300 s"),
+    httpx.ConnectError("refused"),
+    httpx.ReadTimeout("slow"),
+    LumiverbAPIError("unknown", "HTTP 502 Bad Gateway", 502),
+    LumiverbAPIError("unknown", "HTTP 413 Request Entity Too Large", 413),  # a proxy's limit: a person's to raise
+    LumiverbAPIError("unauthorized", "no", 401),
+    LumiverbAPIError("internal", "no", 500),
+])
+def test_storage_the_machine_and_the_api_arent(error: Exception) -> None:
+    assert not own_doing(error)
+
+
+def test_nothing_is_a_files_doing_while_the_disk_for_work_files_is_full(monkeypatch: pytest.MonkeyPatch) -> None:
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(failures.shutil, "disk_usage", lambda _: usage(10**12, 10**12, 5 * 1024**2))
+    assert not own_doing(RuntimeError("Failed to extract poster frame"))
+
+
+def test_an_error_is_said_short_with_the_file_by_its_path_in_the_library() -> None:
+    path = Path("/mnt/a/clip.mov")
+    assert in_words(FFPROBE, "Day 1/clip.mov", path) == "Day 1/clip.mov: Invalid data found when processing input"
+    assert in_words(subprocess.CalledProcessError(3, ["/usr/bin/ffprobe", "x"]), "c.mov") == "ffprobe stopped with exit 3"
+    assert in_words(RuntimeError(), "c.mov") == "RuntimeError"
+    assert in_words(RuntimeError("a\x00b"), "c.mov") == "ab"
+    long = in_words(RuntimeError("x" * 5000), "c.mov")
+    assert len(long) == WORDS_UP_TO and long.endswith("…")

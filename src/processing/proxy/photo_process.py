@@ -72,6 +72,15 @@ class PhotoDiedError(PhotoError):
     """The process reading a photo died with it."""
 
 
+class PhotoStoppedError(PhotoDiedError):
+    """The process reading a photo was stopped through no fault of the photo's, most likely: it computed nothing for
+    so long (its storage hangs), or it was told to end (Lumiverb restarting)."""
+
+
+class NoPhotoProcessError(PhotoError):
+    """No process to read photos in could be started: this machine's trouble, no photo's."""
+
+
 def processes_here(most: int) -> int:
     """How many photos are opened at once on this machine: `most`, or fewer on a small one."""
     try:
@@ -139,6 +148,8 @@ def _how(code: int | None) -> str:
         return "the system stopped the process reading it, most likely as the machine ran out of memory"
     if code == -signal.SIGXCPU:
         return "reading it never finished"
+    if code == -signal.SIGTERM:
+        return "the process reading it was told to stop"
     if code is not None and code < 0:
         try:
             name = signal.Signals(-code).name
@@ -167,7 +178,8 @@ class _Process:
         try:
             self._answer()
         except (EOFError, OSError):  # gone, or stuck (a TimeoutError is an OSError)
-            raise PhotoError(f"The process that reads photos didn't start (exit {self.close()})") from None
+            raise NoPhotoProcessError(
+                f"The process that reads photos didn't start (exit {self.close()})") from None
 
     @property
     def alive(self) -> bool:
@@ -191,10 +203,12 @@ class _Process:
         except TimeoutError:
             self._process.kill()
             self.close()
-            raise PhotoDiedError("No preview made: reading it got stuck (nothing computed for "
-                                 f"{self._stall_sec / 60:g} minutes)") from None
+            raise PhotoStoppedError("No preview made: reading it got stuck (nothing computed for "
+                                    f"{self._stall_sec / 60:g} minutes)") from None
         except (EOFError, OSError):
-            raise PhotoDiedError(f"No preview made: {_how(self.close())}") from None
+            code = self.close()
+            died = PhotoStoppedError if code == -signal.SIGTERM else PhotoDiedError
+            raise died(f"No preview made: {_how(code)}") from None
         if answer[:1] != MADE:
             raise PhotoError(answer[1:].decode(errors="replace"))
         return answer[1 + SIZE.size:], *SIZE.unpack_from(answer, 1)

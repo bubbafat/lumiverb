@@ -27,6 +27,12 @@ FULL_SCAN_EVERY_MIN = 15.0
 # The largest photo opened, a gigapixel, takes seconds.
 PHOTO_COMPUTING_MIN = 15.0
 PHOTO_STUCK_MIN = 5.0
+# A file that fails to scan is tried again after this many minutes, doubling up to a day, and set aside after this many
+# failures of its own in a row (src/server/scheduler/scans.py), unless set (LUMIVERB_FILE_RETRY_MIN,
+# LUMIVERB_FILE_RETRY_MAX_MIN, LUMIVERB_FILE_TRIES).
+FILE_TRIES = 3
+FILE_RETRY_MIN = 5.0
+FILE_RETRY_MAX_MIN = 24 * 60.0
 
 
 def default_render_concurrency() -> int:
@@ -73,6 +79,11 @@ class Machine:
     photos_at_once: int = 0
     photo_computing_min: float = PHOTO_COMPUTING_MIN
     photo_stuck_min: float = PHOTO_STUCK_MIN
+    # Failures of its own after which a file is set aside (0: never), and how soon one that failed is tried again,
+    # at first and at most, in minutes: the scheduler's.
+    file_tries: int = FILE_TRIES
+    file_retry_min: float = FILE_RETRY_MIN
+    file_retry_max_min: float = FILE_RETRY_MAX_MIN
 
     def refused_here(self) -> tuple[str, ...]:
         """Folders never read as a library's, nor walked into inside one:

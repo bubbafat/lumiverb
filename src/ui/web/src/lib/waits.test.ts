@@ -16,6 +16,8 @@ const DETAILS: Record<string, Partial<ProducerWait>> = {
                   since: "2026-10-13T13:50:00Z", next_try: "2026-10-13T14:20:00Z" },
   scan_unreadable: { library_id: "lib_2", library_name: "Paris", paths: ["Disneyland/a.MOV", "b.jpg"],
                      reader: "the lumiverb user" },
+  scan_files_failed: { library_id: "lib_2", library_name: "Paris", files: [] },
+  scan_files_set_aside: { library_id: "lib_2", library_name: "Paris", files: [] },
 };
 
 // The Scans row's waits are a library's, not clips (GET /v1/producers/queue, the scans switch's waits).
@@ -61,6 +63,24 @@ describe("Why work waits", () => {
       .toBe("1 file in Paris can't be read: the lumiverb user isn't allowed to read it (b.jpg). Make it readable"
         + " and the next scan takes it in.");
     expect(waitIsLoud({ reason: "scan_unreadable", clips: 1 })).toBe(true);
+  });
+
+  it("says which library's files are set aside or tried again, and what has them tried", () => {
+    const file = { path: "a.jpg", error: "", tries: 3, folder: false, failed_at: null, next_try: null };
+    const paris = DETAILS.scan_files_failed;
+    expect(waitSentence({ reason: "scan_files_set_aside", clips: 2, ...paris }, say)).toBe(
+      "2 files in Paris are set aside: they failed too many times. They're tried again once they change, once Lumiverb"
+      + " is updated, or when someone asks.");
+    expect(waitSentence({ reason: "scan_files_set_aside", clips: 1, ...paris }, say)).toBe(
+      "1 file in Paris is set aside: it failed too many times. It's tried again once it changes, once Lumiverb is"
+      + " updated, or when someone asks.");
+    expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [file] }, say)).toBe(
+      "1 file in Paris failed to scan and is tried again later.");
+    expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [{ ...file, folder: true }] }, say))
+      .toBe("1 folder in Paris failed to scan and is tried again later.");
+    // Set aside waits for a person: amber. Tried again by itself: not.
+    expect(waitIsLoud({ reason: "scan_files_set_aside", clips: 1 })).toBe(true);
+    expect(waitIsLoud({ reason: "scan_files_failed", clips: 1 })).toBe(false);
   });
 
   it("agrees with the count", () => {

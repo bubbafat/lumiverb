@@ -85,6 +85,7 @@ beforeEach(() => {
       }
       return new Response(null, { status: 204 });
     }
+    if (/^\/libraries\/[^/]+\/scan-now$/.test(path) && method === "POST") return new Response(null, { status: 204 });
     if (path === "/projects") return json({ items: [{ project_id: "col_1", name: "Wedding" }] });
     if (path === "/producers") return json({ producers: producers.map((p) => ({ ...p, paused: paused.has(p.artifact) })) });
     if (path === "/producers/queue") return json({ ...switches(), ...queue });
@@ -505,6 +506,46 @@ describe("ProcessingSection", () => {
     expect(within(why).getByText(/keep failing/).getAttribute("data-wait")).toBe("scan_failing");
     expect(screen.queryByRole("list", { name: "Why scans of Stills wait" })).toBeNull();
     expect(screen.queryByRole("list", { name: "Why Upkeep waits" })).toBeNull();
+  });
+
+  const SET_ASIDE = { reason: "scan_files_set_aside", clips: 52, library_id: "lib_1", library_name: "Footage", files: [
+    { path: "Day 1/broken.jpg", error: "VipsJpeg: premature end of JPEG image", tries: 3, folder: false,
+      failed_at: "2026-12-25T13:50:00Z", next_try: null },
+    { path: "Day 1/crash.png", error: "No preview made: it crashed the process reading it (SIGSEGV)", tries: 4,
+      folder: false, failed_at: "2026-12-25T13:51:00Z", next_try: null }] };
+
+  it("names a library's files set aside, why, and tries them again when asked", async () => {
+    scanWaits = [SET_ASIDE,
+                 { reason: "scan_files_failed", clips: 1, library_id: "lib_1", library_name: "Footage", files: [
+                   { path: "Day 2/slow.dng", error: "It got stuck", tries: 0, folder: false,
+                     failed_at: "2026-12-25T13:52:00Z", next_try: "2026-12-25T14:02:00Z" }] } as { library_id: string }];
+    producers = [producer({})];
+    renderSection();
+    const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
+    expect(why.textContent).toContain("52 files in Footage are set aside: they failed too many times.");
+    expect(why.textContent).not.toContain("broken.jpg");
+    fireEvent.click(within(why).getByRole("button", { name: "Show files set aside in Footage" }));
+    const list = within(why).getByRole("list", { name: "The files set aside in Footage" });
+    expect(list.textContent).toContain("Day 1/broken.jpgVipsJpeg: premature end of JPEG imageFailed 3 times, last ");
+    expect(list.textContent).toContain("Set aside.");
+    expect(list.textContent).toContain("and 50 more");
+    expect(list.textContent).not.toContain("slow.dng");
+    fireEvent.click(within(why).getByRole("button", { name: "Show files that failed in Footage" }));
+    expect(within(why).getByRole("list", { name: "The files that failed in Footage" }).textContent)
+      .toMatch(/^Day 2\/slow\.dngIt got stuckFailed, last .+\. Next try .+\.$/);
+
+    fireEvent.click(within(why).getByRole("button", { name: "Try again: files set aside in Footage" }));
+    expect((await within(why).findByRole("status")).textContent).toContain("tried once more, starting within a minute");
+    expect(sent.filter((s) => s.method === "POST").map((s) => s.url)).toEqual(["/v1/libraries/lib_1/scan-now"]);
+  });
+
+  it("a viewer sees what's set aside, without Try again", async () => {
+    role = "viewer";
+    scanWaits = [SET_ASIDE];
+    producers = [producer({})];
+    renderSection();
+    expect(await screen.findByRole("button", { name: "Show files set aside in Footage" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Try again/ })).toBeNull();
   });
 
   it("says why the server refused a pause", async () => {

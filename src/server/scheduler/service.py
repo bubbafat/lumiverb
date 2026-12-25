@@ -504,9 +504,10 @@ class Scheduler:
         use and why (ai_waits), each plug-in's work whose plug-in isn't
         running and why (plugin_waits), each kind whose listing failed
         (unlisted), each library whose scans keep failing (scans_failing:
-        tried again later), and each with files it isn't allowed to read
-        (scans_unreadable: a person's to fix)."""
-        from src.server.scheduler.scans import failing_now, unreadable_now
+        tried again later), each with files it isn't allowed to read
+        (scans_unreadable: a person's to fix), and each with files that
+        failed (scans_failed_files: tried again later, or set aside)."""
+        from src.server.scheduler.scans import failed_now, failing_now, unreadable_now
 
         return {
             "settings_ready": bool(acct.settings_ready),
@@ -516,6 +517,7 @@ class Scheduler:
             "unlisted": dict(self._unlisted.get(tenant_id, {})),
             "scans_failing": failing_now(getattr(acct, "scan_state", None), acct.library_ids(storage=False)),
             "scans_unreadable": unreadable_now(getattr(acct, "scan_state", None), acct.library_ids(storage=False)),
+            "scans_failed_files": failed_now(getattr(acct, "scan_state", None), acct.library_ids(storage=False)),
         }
 
     def _find_new_versions(self, tenant_id: str) -> None:
@@ -1111,6 +1113,7 @@ def main() -> int:
         saved_form,
     )
     from src.server.scheduler.settings import SettingError, read_settings
+    from src.server.version import running
     from src.shared import secrets_env
 
     configure_logging()
@@ -1154,7 +1157,7 @@ def main() -> int:
             logger.info("scheduler: removed the scratch of %d jobs an earlier run left", removed)
         adopt_old_models()
         state_path = cache_dir(STATE_FILE)
-        state = load_state(state_path)
+        state = load_state(state_path, version=running())
         last = [saved_form(state)]
 
         def save() -> None:

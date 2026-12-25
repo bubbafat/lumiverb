@@ -31,7 +31,9 @@ a repeat as it answered the first), so each is tried again
 this one fails before its walk), nor is an upload (a file that fails is
 tried again on its own by the scheduler's back-off). Until then a scan
 leaves it alone (run_scan's waiting): found, so never gone, but neither
-read nor uploaded, unless it changed since it failed.
+read nor uploaded, unless it changed since it failed. Why each file failed,
+and whether that was its own doing, is kept (src/processing/failures.py):
+the scheduler sets aside one that keeps failing.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from rich.console import Console
@@ -63,6 +65,7 @@ from rich.progress import (
 
 from src.processing import machine
 from src.processing.api import ApiClient
+from src.processing.failures import FileFailure, in_words, own_doing
 from src.processing.ingest import (
     _build_exif_payload,
     _extract_video_poster,
@@ -132,10 +135,12 @@ class ScanStats:
     unlisted: list[str] = field(default_factory=list)
     # Clips the server asked about (409 mass_missing) and that weren't archived.
     mass_missing: int = 0
-    # Each failed file's size and modified time as this scan tried it (_as_seen).
-    failed_seen: dict[str, tuple[int, str | None]] = field(default_factory=dict)
-    # Files left for their retry, unchanged since they failed (run_scan's waiting).
+    # Why each of them failed, and what it was then.
+    failures: dict[str, FileFailure] = field(default_factory=dict)
+    # Files left alone, unchanged since they failed (run_scan's waiting).
     waiting_paths: list[str] = field(default_factory=list)
+    # Those of them whose modified time changed and content didn't: their size and modified time now (_as_seen).
+    touched: dict[str, tuple[int, str | None]] = field(default_factory=dict)
     # Files the system wouldn't let this machine read (their permissions): failed too, but said apart, as they're
     # a person's to fix, and tried again at each scan (not left for a retry: trying costs only a refusal).
     unreadable: list[str] = field(default_factory=list)
@@ -278,6 +283,7 @@ def _scan_one(
     """
     rel_path = f["rel_path"]
     previews = previews or Previews()
+    source_path = None
     try:
         with originals.local_file(rel_path) as source_path:
             _readable(source_path)
@@ -325,24 +331,10 @@ def _scan_one(
                     stats.scanned_asset_ids.append(asset_id)
             progress.advance(task_id)
 
-    except UnsafeRelPathError:
-        logger.warning("Skipping %s: escapes library root", rel_path)
-        with stats.lock:
-            stats.failed += 1
-            stats.failed_paths.append(rel_path)
-        progress.advance(task_id)
-    except PermissionError:  # its permissions: said once for the scan, with the others
-        _refused(rel_path, stats)
-        with stats.lock:
-            stats.failed += 1
-            stats.failed_paths.append(rel_path)
-        progress.advance(task_id)
     except Exception as e:
-        logger.exception("Failed to scan %s: %s", rel_path, e)
-        with stats.lock:
-            stats.failed += 1
-            stats.failed_paths.append(rel_path)
-        progress.console.print(f"[red]scan ✗[/red] {_shown(rel_path)}: {escape(str(e))}")
+        _failed(originals, f, stats, e, source_path)
+        if not isinstance(e, (UnsafeRelPathError, PermissionError)):
+            progress.console.print(f"[red]scan ✗[/red] {_shown(rel_path)}: {escape(str(e))}")
         progress.advance(task_id)
 
 
@@ -363,6 +355,7 @@ def _scan_one_video(
     cache. Its previews are made as previews says (the account's settings)."""
     rel_path = f["rel_path"]
     previews = previews or Previews()
+    source_path = None
     try:
         with originals.local_file(rel_path) as source_path:
             _readable(source_path)
@@ -428,24 +421,10 @@ def _scan_one_video(
                     stats.scanned_asset_ids.append(asset_id)
             progress.advance(task_id)
 
-    except UnsafeRelPathError:
-        logger.warning("Skipping %s: escapes library root", rel_path)
-        with stats.lock:
-            stats.failed += 1
-            stats.failed_paths.append(rel_path)
-        progress.advance(task_id)
-    except PermissionError:  # its permissions: said once for the scan, with the others
-        _refused(rel_path, stats)
-        with stats.lock:
-            stats.failed += 1
-            stats.failed_paths.append(rel_path)
-        progress.advance(task_id)
     except Exception as e:
-        logger.exception("Failed to scan video %s: %s", rel_path, e)
-        with stats.lock:
-            stats.failed += 1
-            stats.failed_paths.append(rel_path)
-        progress.console.print(f"[red]scan ✗[/red] {_shown(rel_path)}: {escape(str(e))}")
+        _failed(originals, f, stats, e, source_path)
+        if not isinstance(e, (UnsafeRelPathError, PermissionError)):
+            progress.console.print(f"[red]scan ✗[/red] {_shown(rel_path)}: {escape(str(e))}")
         progress.advance(task_id)
 
 
@@ -719,8 +698,52 @@ def _unread(f: dict, work: _Work, stats: ScanStats, refused: bool = False) -> No
         with stats.lock:
             stats.failed += 1
             stats.failed_paths.append(f["rel_path"])
+            stats.failures[f["rel_path"]] = FileFailure(NOT_ALLOWED)
     else:
         work.new.append(f)
+
+
+NOT_ALLOWED = "This machine isn't allowed to read it"
+
+
+def _failed(originals: Originals, f: dict, stats: ScanStats, exc: Exception, path: Path | None) -> None:
+    """A file that couldn't be taken in (path: where it's read here, when it got that far): counted, said in the
+    log, and why it failed kept. One that seems its own doing is read again: only once its content can be read is
+    it the file's and not its storage's."""
+    rel_path, seen, content = f["rel_path"], _as_seen(f), None
+    if isinstance(exc, PermissionError):  # its permissions: said once for the scan, with the others
+        _refused(rel_path, stats)
+        why = FileFailure(NOT_ALLOWED)
+    elif isinstance(exc, UnsafeRelPathError):
+        logger.warning("Skipping %s: escapes library root", rel_path)
+        why = FileFailure("It leaves the library's folder", seen=seen)
+    else:
+        logger.error("Failed to scan %s: %s", rel_path, exc, exc_info=exc)
+        if own_doing(exc):
+            found = _hashes_of(originals, rel_path)
+            content = None if isinstance(found, Exception) else found[0]
+        why = FileFailure(in_words(exc, rel_path, path), own=content is not None, seen=seen, content_hash=content)
+    with stats.lock:
+        stats.failed += 1
+        stats.failed_paths.append(rel_path)
+        stats.failures[rel_path] = why
+
+
+def _as_it_failed(originals: Originals, f: dict, why: FileFailure | None, stats: ScanStats) -> bool:
+    """Whether a file is still what it was when it failed: its size and modified time, or, when only the time
+    changed (it was copied back, say), its content."""
+    if why is None or why.seen is None:
+        return False
+    seen = _as_seen(f)
+    if seen == why.seen:
+        return True
+    if why.content_hash is None or seen[0] != why.seen[0]:
+        return False
+    found = _hashes_of(originals, f["rel_path"])
+    if isinstance(found, Exception) or found[0] != why.content_hash:
+        return False
+    stats.touched[f["rel_path"]] = seen
+    return True
 
 
 def _readable(path: str | os.PathLike) -> None:
@@ -1027,7 +1050,7 @@ def run_scan(
     thorough: bool = False,
     allow_mass_delete: bool = False,
     force_add: bool = False,
-    waiting: Mapping[str, tuple[int, str | None]] | None = None,
+    waiting: Mapping[str, FileFailure] | None = None,
     cache_previews: bool = False,
     explain: bool = False,
     include_trash: bool = False,
@@ -1053,10 +1076,10 @@ def run_scan(
     clip in the trash or archived back into sight when its content is at its
     path, and a file deleted for good is uploaded as a new clip.
     waiting: files that failed and wait for their retry (the scheduler's
-    back-off), with the size and modified time each had then (_as_seen,
-    ScanStats.failed_seen). One still so is found, so it's never gone, but
-    it's neither read nor uploaded (ScanStats.waiting_paths); one that
-    changed (replaced, say) is tried now.
+    back-off) or are set aside, with why (ScanStats.failures) and what each
+    was then. One that's still so (_as_it_failed) is found, so it's never
+    gone, but it's neither read nor uploaded (ScanStats.waiting_paths); one
+    that changed (replaced, say) is tried now.
     cache_previews: keep each preview made, and every unchanged clip's, in
     this machine's preview cache: the scheduler's, on a machine apart from
     the API (its producers read them there). A client keeps none (ADR-020
@@ -1139,7 +1162,7 @@ def _run(
     client: ApiClient, library: dict, originals: Originals, scan_id: str, stats: ScanStats, *,
     path_prefix: str | None, follow_moves: bool, moves: str, force: bool, media_type_filter: str, dry_run: bool,
     allow_mass_delete: bool, tenant_filters: list, library_filters: list, concurrency: int,
-    waiting: Mapping[str, tuple[int, str | None]], cache_previews: bool, differences: _Differences | None,
+    waiting: Mapping[str, FileFailure], cache_previews: bool, differences: _Differences | None,
     include_trash: bool, to_upload: Callable[[int, int], None] | None, previews: Previews, remakes: bool,
     console: Console,
 ) -> ScanStats:
@@ -1194,8 +1217,8 @@ def _run(
         if planned is None:  # still being written, or empty
             continue
         action = planned["action"]
-        if action in ("upload", "hash") and waiting.get(f["rel_path"]) == _as_seen(f):
-            stats.waiting_paths.append(f["rel_path"])  # unchanged since it failed: its retry tries it
+        if action in ("upload", "hash") and _as_it_failed(originals, f, waiting.get(f["rel_path"]), stats):
+            stats.waiting_paths.append(f["rel_path"])  # its retry tries it, unless it's set aside
             continue
         f["_plan"] = planned
         if action == "upload" and planned["asset_id"]:  # a preview of its clip is missing, or --force
@@ -1219,7 +1242,7 @@ def _run(
     unchanged = len(work.unchanged) if cache_previews else counts["unchanged"]
     stats.unchanged += unchanged
     if stats.waiting_paths:
-        console.print(f"{len(stats.waiting_paths):,} file(s) that failed wait for their retry")
+        console.print(f"{len(stats.waiting_paths):,} file(s) that failed before are left alone")
     console.print(
         f"{len(work.new):,} new, "
         f"{len(to_hash):,} to check, "
@@ -1345,10 +1368,6 @@ def _run(
     proxy_cache = ProxyCache(client=client) if cache_previews else None
     _upload(client, library_id, originals, work, proxy_cache, stats, concurrency=concurrency, console=console,
             to_upload=to_upload, previews=previews)
-    # One it couldn't read isn't left for its retry: trying it costs only a refusal, and its permissions changing
-    # (made readable) changes neither its size nor its time.
-    stats.failed_seen = {p: _as_seen(on_disk[p]) for p in stats.failed_paths
-                         if p in on_disk and p not in stats.unreadable}
     if stats.unreadable:
         stats.unreadable.sort()
         console.print(f"[yellow]{len(stats.unreadable):,} file(s) can't be read: {escape(reader_named())} isn't "
