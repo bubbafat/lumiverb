@@ -55,7 +55,7 @@ if git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null; th
   # The tag's commit: main may have moved on since.
   git fetch -q origin "refs/tags/${VERSION}"
   COMMIT="$(git rev-parse 'FETCH_HEAD^{commit}')"
-  ok "${VERSION} is tagged and released; the tap's PR is still to make"
+  ok "${VERSION} is tagged and released; the release branch and the tap's PR are still to do"
 else
   ok "${VERSION} = main at $(git log -1 --format='%h %s' "$COMMIT")"
 fi

@@ -439,6 +439,8 @@ def test_an_install_at_an_exact_version_stays_there_and_says_how_to_go_on(instal
     assert out.returncode != 0
     assert "stays on v0.1.1: nothing was changed" in out.stdout + out.stderr
     assert "scripts/update.sh --branch release" in out.stdout + out.stderr
+    assert "Result: NOT UPDATED (it stays on v0.1.1)" in _lines(install)
+    assert "run the update again" not in _log(install), "it would only stop there again"
     assert "update-api ran" not in _log(install) and "stop lumiverb-scheduler" not in install["calls"].read_text()
     assert _run(install, "--branch", "release").returncode == 0, "and what it says to run works"
     assert _git(app, "rev-parse", "--short", "HEAD") == newer

@@ -13,7 +13,8 @@
 # Everything goes to the screen and to /var/log/lumiverb/update-<date>-<time>-<pid>.log;
 # update-latest.log is the newest. The log belongs to whoever ran sudo, so it
 # can be read without sudo. It ends with a line "Result: OK" or
-# "Result: FAILED". One update runs at a time.
+# "Result: FAILED" ("Result: NOT UPDATED" where the install stays on an exact
+# version). One update runs at a time.
 set -euo pipefail
 
 GREEN='\033[0;32m'
@@ -89,11 +90,14 @@ if [[ -z "${LUMIVERB_UPDATE_LOG:-}" ]]; then
 fi
 
 DONE=""
+HELD=""  # the exact version the install stays on, when that's why nothing was updated
 finish() {
   local rc=$?
   echo
   if [[ $rc -eq 0 && "$DONE" == 1 ]]; then
     echo "Result: OK"
+  elif [[ -n "$HELD" ]]; then
+    echo "Result: NOT UPDATED (it stays on ${HELD})"
   else
     # Stopped before the pull (below) and started by update-api.sh at its end;
     # never started here, as the code may be half-deployed.

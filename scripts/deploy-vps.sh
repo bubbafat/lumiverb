@@ -82,9 +82,11 @@ done
 # ---------------------------------------------------------------------------
 APP_DIR="/opt/lumiverb"
 if [[ -z "$SCRIPT_DIR" ]]; then
-  # Running via curl-pipe — extract --repo and --branch from args if present
+  # Running via curl-pipe — extract --repo and --branch from args if present. Without --branch, what this machine's
+  # install follows already (a rerun on one that stays on a version runs that version's scripts), as deploy-api.sh does.
   REPO_URL="https://github.com/bubbafat/lumiverb.git"
-  BRANCH="release"
+  BRANCH="$({ grep -m1 '^BRANCH=' "${LUMIVERB_CONF_DIR:-/etc/lumiverb}/env" 2>/dev/null || true; } | cut -d= -f2-)"
+  BRANCH="${BRANCH:-release}"
   set -- "${ALL_ARGS[@]}"
   while [[ $# -gt 0 ]]; do
     case "$1" in

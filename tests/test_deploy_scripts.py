@@ -1076,10 +1076,13 @@ def test_a_dry_run_that_cannot_read_the_settings_says_so(tmp_path, script, locke
     assert "BRANCH=" not in out.stdout
 
 
-@pytest.mark.parametrize(("flags", "branch", "ran"), [
-    ((), "release", "the release's"), (("--branch", "main"), "main", "main's"), (("--branch", "v0.1.1"), "v0.1.1", "v0.1.1's"),
+@pytest.mark.parametrize(("remembered", "flags", "branch", "ran"), [
+    ("", (), "release", "the release's"), ("", ("--branch", "main"), "main", "main's"),
+    ("", ("--branch", "v0.1.1"), "v0.1.1", "v0.1.1's"),
+    # Run again on an install that stays on a version, with that version's scripts; or to follow releases again.
+    ("v0.1.1", (), "v0.1.1", "v0.1.1's"), ("v0.1.1", ("--branch", "release"), "release", "the release's"),
 ])
-def test_the_published_command_installs_a_release(tmp_path, flags, branch, ran):
+def test_the_published_command_installs_a_release(tmp_path, remembered, flags, branch, ran):
     # curl ... | sudo bash -s -- --domain ...: the script alone, which gets the rest itself.
     repo = tmp_path / "repo"
     shutil.copytree(DEPLOY_API.parent, repo / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
@@ -1100,6 +1103,8 @@ def test_the_published_command_installs_a_release(tmp_path, flags, branch, ran):
     commit("main's")
     conf = tmp_path / "conf"
     conf.mkdir()
+    if remembered:
+        (conf / "env").write_text(f"API_PORT=8100\nBRANCH={remembered}\n")
     out = subprocess.run(
         ["bash", "-s", "--", "--domain", "photos.example.org", "--repo", f"file://{repo}", *flags, "--dry-run"],
         input=(DEPLOY_API.parent / "deploy-vps.sh").read_text(), capture_output=True, text=True, timeout=60,
