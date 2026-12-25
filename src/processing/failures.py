@@ -87,6 +87,43 @@ def in_words(exc: BaseException, rel_path: str, path: Path | None = None) -> str
                 if isinstance(exc, subprocess.CalledProcessError) else type(exc).__name__)
     if path is not None:
         text = text.replace(str(path), rel_path)
+        # An odd name (a line break, both kinds of quotes) isn't said as it is: the library's folder still goes.
+        folder = str(path).removesuffix(rel_path)
+        if folder != str(path) and folder.strip("/"):
+            text = text.replace(folder, "")
     lines = (" ".join(line.split()) for line in _FFMPEG_PART.sub("", text.replace("\x00", "")).splitlines())
     text = "; ".join(dict.fromkeys(line for line in lines if line))
     return text if len(text) <= WORDS_UP_TO else text[:WORDS_UP_TO - 1] + "…"
+
+
+# What went wrong, in plain words, by what the readers say: the error log counts files by these, and the guide
+# explains each (docs/guide/troubleshooting.md, Skipped files). The first that fits: a cut-off video is also "invalid".
+CAUSES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Crashes the program that reads it", ("it crashed the process reading it",)),
+    ("Takes too long to read", ("reading it never finished",)),
+    ("Not enough memory", ("ran out of memory", "cannot allocate memory", "out of memory")),
+    ("Folder can't be listed", ("this folder couldn't be listed",)),
+    ("Drive trouble", tuple(os.strerror(e).lower() for e in (errno.EIO, errno.ESTALE, errno.ETIMEDOUT))),
+    ("Disk full", (os.strerror(errno.ENOSPC).lower(),)),
+    ("Part of the file is missing", ("premature end", "moov atom not found", "truncated", "unexpected end")),
+    ("Not a photo or video", ("not in a known format", "not a known file format", "cannot identify image",
+                              "unknown format", "invalid data found when processing input")),
+)
+CAUSE_UP_TO = 100
+
+
+def cause_of(error: str, rel_path: str = "") -> str:
+    """What went wrong, the same words for every file it happened to: one of CAUSES, else what its reader said
+    without the file's name."""
+    said = error.lower()
+    for cause, signs in CAUSES:
+        if any(sign in said for sign in signs):
+            return cause
+    text = error
+    for name in filter(None, (rel_path, rel_path.rpartition("/")[2])):
+        # On its own only: a file named "a" isn't every a in the sentence.
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "the file", text)
+    text = text.removeprefix("the file: ")
+    if not text:
+        return "No reason given"
+    return text if len(text) <= CAUSE_UP_TO else text[:CAUSE_UP_TO - 1] + "…"

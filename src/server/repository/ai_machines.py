@@ -103,6 +103,10 @@ def _license_wait(job: str, title: str) -> str:
     return f"{JOBS[job]} wait until a server admin accepts {title} in Settings → AI."
 
 
+# What the scheduler says of a job before its first look at the job's machines, moments after it starts.
+NOT_CHECKED_YET = "Its machines haven't been checked yet."
+
+
 def said_before_the_yes(job: str, message: str | None) -> bool:
     """Whether what the scheduler last said of the job is that it waits for a license. Where nothing here says so any
     more, it was accepted since the scheduler's last check: the work starts at its next, within a minute."""

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -16,13 +15,14 @@ from src.server.api.dependencies import (
     require_editor,
     require_tenant_admin,
 )
+from src.server.api.downloads import content_disposition, file_name
 from src.server.api.errors import ApiError, DecisionRequiredError
-from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.library_access import edited, names, seen
+from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
-from src.server.repository.control_plane import ApiKeyRepository, PublicProjectRepository
 from src.server.repository.assets import AssetRepository
+from src.server.repository.control_plane import ApiKeyRepository, PublicProjectRepository
 from src.server.repository.libraries import LibraryRepository
 from src.server.repository.projects import ProjectRepository
 
@@ -788,7 +788,6 @@ def reorder_project(
 # ---------------------------------------------------------------------------
 
 _EXPORT_PAGE = 500
-_UNSAFE_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 
 
 def _all_project_assets(col, request: Request, session: Session, user_id: str) -> list:
@@ -804,24 +803,7 @@ def _all_project_assets(col, request: Request, session: Session, user_id: str) -
 
 
 def _export_filename(name: str, extension: str) -> str:
-    return (_UNSAFE_FILENAME_CHARS.sub("_", name).strip() or "project") + extension
-
-
-def _content_disposition(filename: str) -> str:
-    """attachment; ASCII filename for old clients, the real one in filename*.
-
-    HTTP headers are Latin-1: a raw "Mike’s wedding" or "東京" would fail.
-    """
-    import unicodedata
-    from urllib.parse import quote
-
-    stem, dot, extension = filename.rpartition(".")
-    ascii_stem = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode()
-    ascii_stem = ascii_stem.replace('"', "_").replace("\\", "_").strip()
-    if not any(ch.isalnum() for ch in ascii_stem):
-        ascii_stem = "project-export"
-    ascii_name = f"{ascii_stem}{dot}{extension}"
-    return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(filename)}'
+    return (file_name(name) or "project") + extension
 
 
 @router.get("/{project_id}/export")
@@ -920,7 +902,7 @@ def export_project(
         content=body,
         media_type=provider.content_type,
         headers={
-            "Content-Disposition": _content_disposition(filename),
+            "Content-Disposition": content_disposition(filename, otherwise="project-export"),
             "X-Lumiverb-Stills": str(stills),
             "X-Lumiverb-Skipped-No-Duration": str(skipped_no_duration),
             "X-Lumiverb-Unprobed": str(unprobed),

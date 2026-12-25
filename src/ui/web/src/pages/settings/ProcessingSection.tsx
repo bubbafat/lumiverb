@@ -30,9 +30,10 @@ import { WAIT_SENTENCES, waitIsLoud, waitSentence, type WaitContext } from "../.
 import { readerLine } from "../../lib/readers";
 import { FACES, LOCATION_GUESS } from "../../lib/names";
 import { clipToOpen } from "../../lib/clipToOpen";
-import { pauseEnds } from "../../lib/format";
+import { about, duration, pauseEnds } from "../../lib/format";
 import { Lightbox } from "../../components/Lightbox";
 import { FailedFiles } from "./FailedFiles";
+import { NotRunning } from "./NotRunning";
 
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
 const inputClass =
@@ -142,7 +143,7 @@ export default function ProcessingSection() {
         </ul>
       )}
 
-      {status && <NowBox status={status} />}
+      {status && <NowBox status={status} admin={admin} serverAdmin={user?.server_admin === true} />}
 
       <label className="block text-sm text-gray-300">
         <span className="mb-1 block">Counts for</span>
@@ -498,47 +499,11 @@ function jobLabel(kind: string): string {
   return KIND_LABELS[kind]?.[0] ?? kind;
 }
 
-/** A span of time, roughly: "under a minute", "4 min", "2 h 5 min", "13 h", "2 days 3 h". */
-export function duration(seconds: number): string {
-  if (seconds < 60) return "under a minute";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 10) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
-  if (hours < 48) return `${Math.round(minutes / 60)} h`;
-  const days = Math.floor(hours / 24);
-  if (days > 30) return "over a month";
-  return hours % 24 ? `${days} days ${hours % 24} h` : `${days} days`;
-}
-
 const JOBS_SHOWN = 8;
-
-/** The headline: when everything is made, leaving out (and naming) what has no time. */
-function caughtUp(eta: NonNullable<SchedulerStatus["eta"]>): string {
-  const why = { no_machine: "no machine doing them now", license: "waiting for a license to be accepted",
-                not_known_yet: "not known yet", paused: "paused" };
-  const left = (eta.not_counted ?? []).map((n) => `${n.title.charAt(0).toLowerCase()}${n.title.slice(1)} (${why[n.why]})`);
-  if (eta.caught_up === null) {
-    const notCounted = eta.not_counted ?? [];
-    if (notCounted.length > 0 && notCounted.every((n) => n.why === "paused")) {
-      return "Paused.";
-    }
-    return "How long until everything is made isn't known yet: it's learned from the jobs as they finish.";
-  }
-  if (eta.caught_up === 0 && left.length === 0) return "Caught up: everything is made.";
-  const except = left.length ? `, not counting ${left.slice(0, -1).join(", ")}${left.length > 1 ? " and " : ""}${left[left.length - 1]}` : "";
-  return eta.caught_up === 0 ? `Caught up${except}.` : `Caught up in ${about(eta.caught_up)}${except}.`;
-}
 
 /** A video's length: "45 s", "24 min", "1 h 10 min". */
 function videoLength(seconds: number): string {
   return seconds < 60 ? `${Math.round(seconds)} s` : duration(seconds);
-}
-
-/** "about 2 h 5 min", or "under a minute" (no "about" in front of that). */
-function about(seconds: number): string {
-  const span = duration(seconds);
-  return seconds < 60 || span === "over a month" ? span : `about ${span}`;
 }
 
 function listKinds(counts: Record<string, number>): string {
@@ -746,7 +711,7 @@ function ReaderWords({ lib }: { lib: LibraryScans }) {
   return <span className={`ml-2 text-xs ${line.attention ? "text-amber-300" : "text-gray-500"}`}>{line.text}</span>;
 }
 
-function NowBox({ status }: { status: SchedulerStatus }) {
+function NowBox({ status, admin, serverAdmin }: { status: SchedulerStatus; admin: boolean; serverAdmin: boolean }) {
   if (!status.live) {
     return (
       <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
@@ -761,7 +726,7 @@ function NowBox({ status }: { status: SchedulerStatus }) {
   const eta = status.eta;
   return (
     <div className="space-y-1 rounded-md border border-gray-700/60 bg-gray-950/40 px-3 py-2 text-sm" aria-label="Now">
-      {eta && <p className="font-medium text-gray-100">{caughtUp(eta)}</p>}
+      {eta && <NotRunning eta={eta} state={status.state} admin={admin} serverAdmin={serverAdmin} />}
       <p className="text-gray-200">
         <span className="text-gray-400">Now: </span>
         {running || (status.state === "paused" ? "paused" : "nothing to make")}

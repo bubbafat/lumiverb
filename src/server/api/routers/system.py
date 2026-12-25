@@ -228,7 +228,7 @@ def _ai(tenant_id: str, status: Any, now: datetime) -> h.Row:
     for n in (eta.not_counted if eta else []):
         p = PRODUCERS.get(n.artifact)
         if p is not None and p.job:
-            if n.why == "no_machine":
+            if n.why in ("no_machine", "offline", "unusable"):
                 starved.add(p.job)
             elif n.why == "license":
                 unlicensed.add(p.job)

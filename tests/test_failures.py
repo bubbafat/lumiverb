@@ -12,7 +12,7 @@ import pytest
 
 from src.processing import failures
 from src.processing.api import LumiverbAPIError
-from src.processing.failures import WORDS_UP_TO, in_words, own_doing
+from src.processing.failures import CAUSE_UP_TO, CAUSES, WORDS_UP_TO, cause_of, in_words, own_doing
 from src.processing.proxy.photo_process import (
     NoPhotoProcessError,
     PhotoDiedError,
@@ -82,3 +82,48 @@ def test_an_error_is_said_short_with_the_file_by_its_path_in_the_library() -> No
     assert in_words(RuntimeError("a\x00b"), "c.mov") == "ab"
     long = in_words(RuntimeError("x" * 5000), "c.mov")
     assert len(long) == WORDS_UP_TO and long.endswith("…")
+
+
+@pytest.mark.parametrize("name", ["it's.jpg", "both ' and \".jpg", "new\nline.jpg", "back\\slash.jpg", "odd \udcff.jpg"])
+def test_where_a_library_is_on_the_server_is_never_said(name: str) -> None:
+    """Python's own errors spell an odd name another way than it is."""
+    path = Path("/srv/somewhere/photos") / "Day 1" / name
+    for exc in (OSError(5, "Input/output error", str(path)), RuntimeError(f"unable to open {path}"),
+                RuntimeError(f"unable to open {path}.part")):
+        said = in_words(exc, f"Day 1/{name}", path)
+        assert "somewhere" not in said and "Day 1/" in said
+
+
+@pytest.mark.parametrize(("error", "cause"), [
+    # As the readers said them on real damaged files.
+    ("No preview made: it crashed the process reading it (SIGSEGV)", "Crashes the program that reads it"),
+    ("No preview made: reading it never finished", "Takes too long to read"),
+    ("No preview made: the system stopped the process reading it, most likely as the machine ran out of memory",
+     "Not enough memory"),
+    ("unable to call VipsForeignLoadJpegSource; VipsJpeg: premature end of JPEG image", "Part of the file is missing"),
+    # A cut-off video is "invalid" too: missing says more.
+    ("moov atom not found; cut short.mp4: Invalid data found when processing input", "Part of the file is missing"),
+    ("notes.mov: Invalid data found when processing input", "Not a photo or video"),
+    ("unable to call VipsForeignLoad; source is not in a known format", "Not a photo or video"),
+    ("[Errno 5] Input/output error", "Drive trouble"),
+    ("av_interleaved_write_frame(): No space left on device", "Disk full"),
+    ("This folder couldn't be listed", "Folder can't be listed"),
+    # Anything else in its reader's words, without the file's name; numbers stay (an exit code tells one from another).
+    ("ffprobe stopped with exit 3", "ffprobe stopped with exit 3"),
+    ("Day 1/clip.mov: no video stream (HTTP 403)", "no video stream (HTTP 403)"),
+    ("clip.mov has no video stream", "the file has no video stream"),
+    ("", "No reason given"),
+])
+def test_a_cause_is_the_same_words_for_every_file_it_happened_to(error: str, cause: str) -> None:
+    assert cause_of(error, "Day 1/clip.mov") == cause
+
+
+@pytest.mark.parametrize("name", ["a", "1", "Day 1/HTTP"])
+def test_a_short_name_is_taken_out_only_where_it_stands_alone(name: str) -> None:
+    assert cause_of(f"bad header 12 (HTTPS 401) in {name}", name) == "bad header 12 (HTTPS 401) in the file"
+
+
+def test_a_cause_is_short_and_the_guide_explains_each() -> None:
+    assert len(cause_of("x" * 300)) == CAUSE_UP_TO
+    guide = (Path(__file__).parents[1] / "docs/guide/troubleshooting.md").read_text()
+    assert [cause for cause, _ in CAUSES if f"| {cause} |" not in guide] == []

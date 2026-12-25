@@ -47,7 +47,7 @@ from src.server.api.limits import MAX_IDS
 from src.server.api.routers.libraries import CheckedIn
 from src.server.reader_work import FROM_ORIGINALS
 from src.server.repository import lineage
-from src.server.repository.ai_machines import said_before_the_yes, unaddressed
+from src.server.repository.ai_machines import NOT_CHECKED_YET, said_before_the_yes, unaddressed
 from src.shared.producers import (
     PAUSE_AI_VIDEO,
     PAUSE_ALL,
@@ -788,21 +788,32 @@ class FailedFile(BaseModel):
     """A file a scan couldn't take in (or a folder it couldn't list), by its path in the library."""
 
     path: str
-    error: str = ""
+    cause: str = ""  # in plain words, the same for every file it happened to (src/processing/failures.py CAUSES)
+    error: str = ""  # its reader's own words
     tries: int = 0  # failures of its own in a row; storage that's away or the like isn't counted
     folder: bool = False
     failed_at: datetime | None = None
     next_try: datetime | None = None  # None: skipped
 
 
+class FailedCause(BaseModel):
+    """How many of a library's skipped files, or of those tried again, failed for one cause; "" is every cause past
+    the first few."""
+
+    cause: str = ""
+    files: int = 0
+    skipped: bool = False
+
+
 class ScanFailedFiles(BaseModel):
     """A library with files its scans couldn't take in: how many, how many of them are skipped (they failed too
-    often through their own doing: not tried again until they change, Lumiverb does, or someone asks), and the
-    first of the skipped ones and of the rest."""
+    often through their own doing: not tried again until they change, Lumiverb does, or someone asks), how many of
+    each cause, and the first of the skipped ones and of the rest. All of them: GET /v1/libraries/{id}/scan-errors."""
 
     library_id: str
     files: int = 0
     skipped: int = 0
+    causes: list[FailedCause] = Field(default_factory=list)
     named: list[FailedFile] = Field(default_factory=list)
 
 
@@ -883,8 +894,9 @@ class JobLeft(BaseModel):
 class NotCounted(BaseModel):
     artifact: str
     title: str
-    # "no_machine" (none doing its work now) | "license" (its AI job's model has one a server admin hasn't accepted)
-    # | "not_known_yet" (no pace yet) | "paused" (an admin paused it)
+    # Its AI job's work waits, as its row says why: "off" (no model chosen), "license" (its model's hasn't been
+    # accepted by a server admin), "no_machine" (none does it), "offline" (none doing it is online) or "unusable"
+    # (the scheduler can't use them) | "paused" (an admin paused it) | "not_known_yet" (it's made; no pace yet)
     why: str
 
 
@@ -960,13 +972,15 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
                 waits = tenant_ai(request)[1]
                 for n in status.eta.not_counted:
                     name = PRODUCERS[n.artifact].job or ""
-                    job = waits.get(name)
-                    if n.why != "no_machine":
+                    if n.why != "no_machine" or not name:
                         continue
-                    if job is not None and job.why == "license":
+                    said = status.ai_waits.get(name)
+                    if (job := waits.get(name)) is not None:
                         n.why = job.why
-                    elif job is None and said_before_the_yes(name, status.ai_waits.get(name)):
-                        n.why = "not_known_yet"  # accepted since the scheduler's last check: it starts at its next
+                    elif said in (None, NOT_CHECKED_YET) or said_before_the_yes(name, said):
+                        n.why = "not_known_yet"  # nothing's wrong: it starts at the scheduler's next check
+                    else:
+                        n.why = "unusable"  # there's one online, yet the scheduler found none it can use
         except Exception:  # noqa: BLE001 — the time left is extra; what's running is still said
             logger.exception("producers: working out how long is left failed")
     if not admin:  # a machine's address is an account admin's (ai_machines.unaddressed)

@@ -867,23 +867,31 @@ def test_the_machine_says_how_many_tries_and_how_long_between(das: Path, tries: 
 
 
 @pytest.mark.fast
-def test_the_scheduler_says_which_files_failed_those_skipped_first() -> None:
+def test_the_scheduler_says_how_many_files_failed_by_cause_and_the_first_of_them() -> None:
     from src.server.scheduler.scans import FAILED_NAMED, failed_now
 
     at = 1_791_878_400.0  # 2026-10-13 08:00 UTC
     files = {"a.mov": Failed(AWAY, 0, at, 300.0, at + 300), "z.jpg": Failed(BROKEN, 3, at, 1200.0, at + 1200)}
     state = ScanState(failed={"lib_1": Failures(files), "lib_other": Failures(files)})
-    assert failed_now(state, ["lib_1", "lib_2"]) == [{"library_id": "lib_1", "files": 2, "skipped": 1, "named": [
-        {"path": "z.jpg", "error": "not a picture", "tries": 3, "folder": False,
-         "failed_at": "2026-10-13T08:00:00+00:00", "next_try": None},
-        {"path": "a.mov", "error": "Input/output error", "tries": 0, "folder": False,
-         "failed_at": "2026-10-13T08:00:00+00:00", "next_try": "2026-10-13T08:05:00+00:00"}]}]
+    assert failed_now(state, ["lib_1", "lib_2"]) == [{
+        "library_id": "lib_1", "files": 2, "skipped": 1,
+        "causes": [{"cause": "not a picture", "files": 1, "skipped": True},
+                   {"cause": "Drive trouble", "files": 1, "skipped": False}],
+        "named": [
+            {"path": "z.jpg", "cause": "not a picture", "error": "not a picture", "tries": 3, "folder": False,
+             "failed_at": "2026-10-13T08:00:00+00:00", "next_try": None},
+            {"path": "a.mov", "cause": "Drive trouble", "error": "Input/output error", "tries": 0, "folder": False,
+             "failed_at": "2026-10-13T08:00:00+00:00", "next_try": "2026-10-13T08:05:00+00:00"}]}]
     assert failed_now(None, ["lib_1"]) == []
-    # Many skipped don't leave the others unnamed.
-    many = {f"{i}.jpg": files["z.jpg"] for i in range(FAILED_NAMED + 5)} | {"a.mov": files["a.mov"]}
+    # Many: the first few of each, the most common causes first, and the rest of the causes counted together.
+    odd = {f"{i:02}.jpg": replace(files["z.jpg"], why=replace(BROKEN, error=f"error {i}")) for i in range(FAILED_NAMED + 3)}
+    many = {**odd, **{f"b{i}.jpg": files["z.jpg"] for i in range(40)}, "a.mov": files["a.mov"]}
     [said] = failed_now(ScanState(failed={"lib_1": Failures(many)}), ["lib_1"])
-    assert (said["files"], said["skipped"], len(said["named"])) == (FAILED_NAMED + 6, FAILED_NAMED + 5, FAILED_NAMED + 1)
-    assert said["named"][-1]["path"] == "a.mov"
+    skipped = [c for c in said["causes"] if c["skipped"]]
+    assert skipped[0] == {"cause": "not a picture", "files": 40, "skipped": True}
+    assert skipped[-1] == {"cause": "", "files": 4, "skipped": True} and len(skipped) == FAILED_NAMED + 1
+    assert (said["files"], said["skipped"], len(said["named"])) == (54, 53, FAILED_NAMED + 1)
+    assert sum(c["files"] for c in said["causes"]) == said["files"] and said["named"][-1]["path"] == "a.mov"
 
 
 @pytest.mark.fast

@@ -457,7 +457,7 @@ def test_says_how_long_until_each_and_everything_is_made(client):
     result = _run()
     assert result.exit_code == 0, result.output
     flat = " ".join(result.output.split())
-    assert "Caught up in about 2 h 5 min." in flat and "2 h 5 min" in flat.split("Caught up")[0]
+    assert "About 2 h 5 min left." in flat and "2 h 5 min" in flat.split("About")[0]
 
 
 def test_one_library_says_no_time_left_its_the_whole_accounts(client):
@@ -479,26 +479,45 @@ def test_one_library_says_no_time_left_its_the_whole_accounts(client):
     assert "Caught up" not in flat and "Left" not in flat and "Processing: Paused" in flat
 
 
-def test_the_headline_says_paused_work_gets_no_time(client):
-    from src.client.cli.commands.producers import _caught_up
-
-    assert _caught_up({"caught_up": None, "not_counted": [
-        {"artifact": "lumiverb.image.description", "title": "Descriptions and tags", "why": "paused"}]}) == (
-        "Paused.")
-    assert _caught_up({"caught_up": 60.0 * 30, "not_counted": [
-        {"artifact": "lumiverb.image.description", "title": "Descriptions and tags", "why": "paused"}]}) == (
-        "Caught up in about 30 min, not counting descriptions and tags (paused).")
+def _left_out(*which: tuple[str, str]) -> list[dict]:
+    return [{"artifact": title, "title": title, "why": why} for title, why in which]
 
 
+@pytest.mark.parametrize(("caught_up", "left_out", "says"), [
+    (0, [], ["Caught up."]),
+    (None, [], ["Working out how long is left."]),
+    (40 * 86400.0, [], ["Over a month left."]),
+    (20.0, [], ["Under a minute left."]),
+    # Robert's own install, Dec 25.
+    (0, [("Descriptions and tags", "off"), ("Faces", "license"), ("Text in images (OCR)", "off")],
+     ["Caught up. 3 features are off.", "  2 need an AI model: Descriptions and tags, Text in images (OCR)",
+      "  1 needs a license accepted: Faces"]),
+    (7500.0, [("Transcripts", "no_machine")], ["About 2 h 5 min left. 1 feature is off.", "  1 needs a machine: Transcripts"]),
+    (None, [("Faces", "paused")], ["Caught up. 1 feature is paused.", "  1 is paused: Faces"]),
+    # Its work is stuck: nothing says "Caught up."
+    (0, [("Faces", "offline"), ("Transcripts", "unusable")],
+     ["2 features aren't running.", "  1 waits for a machine that's offline: Faces",
+      "  1 has a machine that can't be used: Transcripts"]),
+    (None, [("Faces", "not_known_yet"), ("Transcripts", "off")],
+     ["Working out how long is left. 1 feature is off.", "  1 needs an AI model: Transcripts"]),
+    (600.0, [("Faces", "not_known_yet")], ["About 10 min left.", "  1 has no estimate yet: Faces"]),
+])
+def test_the_headline_says_how_long_is_left_then_what_isnt_running(caught_up, left_out, says) -> None:
+    from src.client.cli.commands.producers import _headline
 
-def test_the_headline_names_what_it_leaves_out(client):
-    from src.client.cli.commands.producers import _caught_up
+    assert _headline({"caught_up": caught_up, "not_counted": _left_out(*left_out)}) == says
+    assert _headline({"caught_up": caught_up, "not_counted": _left_out(*left_out)}, all_paused=True) == ["Paused."]
 
-    assert _caught_up({"caught_up": 7500.0, "not_counted": [
-        {"artifact": "lumiverb.video.transcript", "title": "Transcripts", "why": "no_machine"}]}) == (
-        "Caught up in about 2 h 5 min, not counting transcripts (no machine doing them now).")
-    assert _caught_up({"caught_up": 40 * 86400.0}) == "Caught up in over a month."
-    assert _caught_up({"caught_up": 0}) == "Caught up: everything is made."
+
+def test_the_command_line_and_the_page_give_the_same_reasons() -> None:
+    import re
+    from pathlib import Path
+
+    from src.client.cli.commands.producers import NOT_RUNNING
+
+    page = (Path(__file__).parents[1] / "src/ui/web/src/pages/settings/NotRunning.tsx").read_text()
+    said = re.findall(r'why: "(\w+)", one: "([^"]+)", many: "([^"]+)"', page)
+    assert {why: (one, many) for why, one, many in said if why != "not_known_yet"} == NOT_RUNNING
 
 
 def test_a_paused_producers_left_says_paused(client):
@@ -516,7 +535,7 @@ def test_a_paused_producers_left_says_paused(client):
     result = _run()
     assert result.exit_code == 0, result.output
     assert "Paused" in result.output and "promis" not in result.output  # the Left cell (the title's mark is lowercase)
-    assert "not counting descriptions and tags (paused)" in " ".join(result.output.split())
+    assert "About 30 min left. 1 feature is paused." in " ".join(result.output.split())
 
 
 _FACE_FIELDS = [

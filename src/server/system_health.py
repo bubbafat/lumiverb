@@ -132,8 +132,8 @@ def ai_row(*, machines: Sequence[Mapping[str, Any]], job_models: Mapping[str, st
     """Over the jobs that are on (a model chosen) and the enabled machines doing them.
 
     machines: {name, jobs, enabled, online (None: never checked), error, checked_at}.
-    starved: jobs with work that no machine can do now (the scheduler's
-    eta, "no_machine"). Red for those; yellow when a machine is offline,
+    starved: jobs with work that no machine can do now (the queue's eta:
+    "no_machine", "offline", "unusable"). Red for those; yellow when a machine is offline,
     hasn't been checked in MACHINE_STALE or ever, a job has no machine, or
     one has work waiting for its model's license to be accepted (unlicensed);
     green when every one is online. With the scheduler down nothing checks
