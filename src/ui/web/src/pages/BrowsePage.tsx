@@ -152,7 +152,7 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
           {visitor ? (
             <h1 className="truncate text-xl font-semibold text-gray-100">
               {folder
-                ? <button type="button" onClick={() => setFolder(null)} className="hover:text-indigo-300">{library.name}</button>
+                ? <button type="button" onClick={() => setFolder(null)} className="block w-full truncate hover:text-indigo-300">{library.name}</button>
                 : library.name}
             </h1>
           ) : (
