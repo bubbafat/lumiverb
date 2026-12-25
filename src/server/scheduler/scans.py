@@ -6,10 +6,16 @@ The scheduler looks at each account's libraries every 30 seconds:
    reported changes (or a full scan is due), scan the one folder that
    covers them, then acknowledge the changes the scan saw. A file that
    fails to scan doesn't hold its changes back; it's tried again on its
-   own, after 5 minutes, then 10, 20 and so on up to a day. Until then
-   other scans, full scans too, leave it alone (found, so never missing,
-   but not read), unless its size or modified time changed since it
-   failed: replaced, say, it's tried at once. A folder that can't be listed
+   own, after 5 minutes, then 10, 20 and so on up to a day, each file by
+   its own clock. Until then other scans, full scans too, leave it alone
+   (found, so never missing, but not read), unless its content changed
+   since it failed: replaced, say, it's tried at once. After 3 failures of
+   its own in a row (Robert, Dec 25; a crash, no picture or video a reader
+   understands: src/processing/failures.py, never the storage's or the
+   API's trouble) it's skipped: not tried again until its content
+   changes, another version of Lumiverb runs (once: the fix may be in it),
+   or someone asks (Scan now, or Retry on Settings → Processing, which
+   lists each with why: failed_now). A folder that can't be listed
    (no permission, or the CIFS mount timing out) keeps the changes, which
    wait for the same back-off, and nothing is taken for missing.
 2. Each library's storage is looked at again right before its scan (an
@@ -45,8 +51,9 @@ import json
 import logging
 import os
 import shlex
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -55,7 +62,9 @@ from rich.console import Console
 
 from src.processing.api import LumiverbAPIError
 from src.processing.cache_dir import cache_dir
+from src.processing.failures import FileFailure
 from src.processing.machine import FULL_SCAN_EVERY_MIN
+from src.processing.machine import current as this_machine
 from src.processing.originals import Originals, reach, reader_named
 from src.shared.io_utils import UnsafeRelPathError, is_within
 
@@ -66,13 +75,10 @@ logger = logging.getLogger(__name__)
 
 # Unless the scheduler's setting says otherwise (runners.scan passes it).
 DEFAULT_FULL_SCAN_EVERY_SEC = FULL_SCAN_EVERY_MIN * 60
-# Files that failed to scan are tried again after this, doubling up to a day.
-RETRY_FIRST_SEC = 300.0
-RETRY_MAX_SEC = 24 * 3600.0
 # A library whose scan failed is tried again after this, doubling up to half an hour.
 FAIL_FIRST_SEC = 60.0
 FAIL_MAX_SEC = 30 * 60.0
-# Where the full-scan times and retries are kept (the worker's file, so they
+# Where the full-scan times and failures are kept (the worker's file, so they
 # carry over from it).
 STATE_FILE = "worker-state.json"
 
@@ -101,20 +107,36 @@ def scan_scope(rel_paths: list[str], is_dir: Callable[[str], bool]) -> str | Non
     return "/".join(common) or None
 
 
-@dataclass
-class Retry:
-    """Files and folders a library's scans couldn't take in, and when to try again."""
+@dataclass(frozen=True)
+class Failed:
+    """A file the scans couldn't take in, or a folder they couldn't list: why, and when it's tried again. Never
+    changed, only replaced: the scheduler's status and its save read these while a scan runs."""
 
-    paths: set[str]
+    why: FileFailure
+    tries: int  # failures of its own, in a row
+    at: float  # when it last failed (wall time, as now)
     delay: float
     due: float
-    # Changes kept un-acked meanwhile (change_id -> version): they wait for
-    # the retry instead of being rescanned every cycle.
+    version: str = ""  # the Lumiverb that tried it
+    folder: bool = False
+
+    @property
+    def skipped(self) -> bool:
+        """Failed too many times through its own doing, the last time too: not tried again by itself."""
+        return self.why.own and 0 < this_machine().file_tries <= self.tries
+
+    def is_due(self, now: float, version: str) -> bool:
+        return self.version != version or (not self.skipped and now >= self.due)
+
+
+@dataclass(frozen=True)
+class Failures:
+    """What a library's scans couldn't take in, by path."""
+
+    files: dict[str, Failed] = field(default_factory=dict)
+    # Changes kept un-acked while a folder that couldn't be listed waits (change_id -> version), instead of being
+    # rescanned every cycle.
     held: dict[str, int] = field(default_factory=dict)
-    # Each failed file's size and modified time when it failed: still so, it
-    # waits for this retry whatever scan comes first (a full scan every 15
-    # minutes would otherwise try a broken file 96 times a day).
-    seen: dict[str, tuple[int, str | None]] = field(default_factory=dict)
 
 
 @dataclass
@@ -130,13 +152,13 @@ class Failing:
 
 @dataclass
 class ScanState:
-    """What scanning remembers between passes. Full-scan times and retries
+    """What scanning remembers between passes. Full-scan times and failures
     outlive the process (save_state), so a restart doesn't rescan everything,
     nor forget what's waiting to be tried again. Libraries whose scans keep
     failing don't: a new start (an upgrade with the fix, often) tries each at once."""
 
     last_full_scan: dict[str, float] = field(default_factory=dict)
-    retries: dict[str, Retry] = field(default_factory=dict)
+    failed: dict[str, Failures] = field(default_factory=dict)
     failing: dict[str, Failing] = field(default_factory=dict)
     # Each library's files this machine isn't allowed to read (their permissions), as its scans last found them:
     # a person's to fix, so Processing says which (unreadable_now). Found again by the next scan, not saved.
@@ -144,11 +166,14 @@ class ScanState:
     # Libraries whose storage was out of reach at the last look (a drive that's unplugged, a share that's off): looked
     # for at every pass, and logged when that starts and when it's over.
     away: set[str] = field(default_factory=set)
+    # The Lumiverb running: another than the one that last tried a file tries it once more.
+    version: str = ""
 
 
-def load_state(path: Path) -> ScanState:
-    """Full-scan times and retries as an earlier run saved them; each empty if unreadable."""
-    state = ScanState()
+def load_state(path: Path, version: str = "") -> ScanState:
+    """Full-scan times and failures as an earlier run saved them; each empty if unreadable. version: the Lumiverb
+    running now (ScanState.version)."""
+    state = ScanState(version=version)
     try:
         saved = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -157,24 +182,31 @@ def load_state(path: Path) -> ScanState:
     with contextlib.suppress(*unreadable):
         state.last_full_scan = {str(lib): float(when) for lib, when in saved["last_full_scan"].items()}
     with contextlib.suppress(*unreadable):
-        state.retries = {
-            str(lib): Retry({str(p) for p in r["paths"]}, float(r["delay"]), float(r["due"]),
-                            {str(c): int(v) for c, v in r["held"].items()},
-                            {str(p): (int(size), None if mtime is None else str(mtime))
-                             for p, (size, mtime) in r.get("seen", {}).items()})
-            for lib, r in saved.get("retries", {}).items()
+        state.failed = {
+            str(lib): Failures({str(p): _failed_from(f) for p, f in kept["files"].items()},
+                               {str(c): int(v) for c, v in kept["held"].items()})
+            for lib, kept in saved.get("failed", {}).items()
         }
     return state
 
 
+def _failed_from(saved: dict) -> Failed:
+    why = saved["why"]
+    size, mtime = why["seen"] or (None, None)
+    return Failed(
+        FileFailure(str(why["error"]), bool(why["own"]), None if size is None else (int(size), mtime),
+                    None if why["changed"] is None else float(why["changed"]), why["content_hash"]),
+        int(saved["tries"]), float(saved["at"]), float(saved["delay"]), float(saved["due"]), str(saved["version"]),
+        bool(saved["folder"]))
+
+
 def saved_form(state: ScanState) -> dict:
     # Copied first (one step under the GIL): a scan job changes them meanwhile.
-    retries = dict(state.retries)
+    failed = dict(state.failed)
     return {
         "last_full_scan": dict(state.last_full_scan),
-        "retries": {lib: {"paths": sorted(r.paths), "delay": r.delay, "due": r.due, "held": dict(r.held),
-                          "seen": {p: list(s) for p, s in r.seen.items()}}
-                    for lib, r in retries.items()},
+        "failed": {lib: {"files": {p: asdict(f) for p, f in kept.files.items()}, "held": dict(kept.held)}
+                   for lib, kept in failed.items()},
     }
 
 
@@ -240,36 +272,42 @@ def scan_library(
     cache_previews: bool | None = None,
     to_upload: Callable[[int, int], None] | None = None,
     remakes: bool = True,
+    stopping: threading.Event | None = None,
 ) -> None:
     """Scan what's due in the library: the folder covering its reported
     changes and retries, or all of it when a full scan is due or one was
-    asked for (asked: Scan now). cache_previews: run_scan's; None, the
+    asked for (asked: Scan now, which tries what failed too, skipped or
+    not, once). cache_previews: run_scan's; None, the
     scheduler's way (on a machine apart from the API). to_upload, remakes:
-    run_scan's."""
+    run_scan's. stopping: set once this is told to stop, when what fails
+    may have been stopped with it."""
     library_id = library["library_id"]
     resp = client.get(f"/v1/libraries/{library_id}/changes").json()
     changes: list[dict] = resp.get("changes", [])
-    retry = state.retries.get(library_id)
-    retry_due = retry is not None and now >= retry.due
-    if retry is not None and not retry_due:
-        changes = [c for c in changes if retry.held.get(c["change_id"]) != c["version"]]
+    kept = state.failed.get(library_id) or Failures()
+    due = {p for p, f in kept.files.items() if asked or f.is_due(now, state.version)}
+    # Folders that couldn't be listed and wait: what's in them waits with them, and so do the changes they hold.
+    shut = [p for p, f in kept.files.items() if f.folder and p not in due]
+    due = {p for p in due if not any(is_within(p, folder) for folder in shut)}
+    if shut:
+        changes = [c for c in changes if kept.held.get(c["change_id"]) != c["version"]]
     full_due = asked or now - state.last_full_scan.get(library_id, float("-inf")) >= full_scan_every
-    if not changes and not retry_due and not full_due:
+    if not changes and not due and not full_due:
         return
 
     if full_due or resp.get("truncated"):
         prefix = None
     else:
-        paths = [c["rel_path"] for c in changes] + (sorted(retry.paths) if retry_due else [])
+        paths = [c["rel_path"] for c in changes] + sorted(due)
         prefix = scan_scope(paths, lambda rel: _is_dir(originals, rel))
     logger.info(
         "scheduler: scanning %s%s (%d reported change(s)%s%s)",
         library["name"], f" / {prefix}" if prefix else "", len(changes),
-        ", retrying what failed" if retry_due else "",
+        ", retrying what failed" if due else "",
         ", a scan asked for" if asked else ", full scan due" if full_due else "",
     )
-    # Files waiting for a retry that isn't due are left to it, unless they changed.
-    waiting = {} if retry is None or retry_due else {p: s for p, s in retry.seen.items() if p in retry.paths}
+    # Files skipped, or whose retry isn't due, are left alone, unless they changed.
+    waiting = {p: f.why for p, f in kept.files.items() if p not in due and f.why.seen is not None}
     # When most of a library looks gone the server asks first (409
     # mass_missing, ADR-016): a person answers, never the scheduler.
     if cache_previews is None:
@@ -289,7 +327,8 @@ def scan_library(
                        library["name"], stats.mass_missing, shlex.quote(library["name"]))
     if prefix is None:
         state.last_full_scan[library_id] = now
-    _note_failures(state, library, prefix, stats, changes, now)
+    _note_failures(state, library, prefix, stats, changes, now,
+                   stopped=stopping is not None and stopping.is_set())
     _note_unreadable(state, library, prefix, stats)
     if stats.unlisted:
         logger.warning("scheduler: in %s, %d folder(s) couldn't be listed (%s); changes kept for the retry",
@@ -313,37 +352,67 @@ def scan_library(
 
 def _note_failures(
     state: ScanState, library: dict, prefix: str | None, stats: ScanStats, changes: list[dict], now: float,
+    *, stopped: bool = False,
 ) -> None:
-    """Remember files that failed to scan (with their size and modified time
-    then) and folders that couldn't be listed, to try them again with
-    back-off. A folder that couldn't be listed also holds back the changes
-    the scan covered.
+    """Remember the files that failed to scan, each with why, and the folders
+    that couldn't be listed, to try each again with a back-off of its own; a
+    file that failed too often through its own doing is skipped (Failed.skipped).
+    A folder that couldn't be listed also holds back the changes the scan
+    covered. stopped: Lumiverb is stopping, so no failure counts as a file's own.
 
-    A scan covering a path clears it unless it fails again, or the scan left
-    it for its retry (unchanged since it failed).
+    A scan covering a path clears it (taken in, or gone) unless it fails
+    again, or the scan left it alone, still being written or in a folder it
+    couldn't list.
     """
-    library_id = library["library_id"]
-    failed = set(stats.failed_paths) | set(stats.unlisted)
-    if stats.failed and not stats.failed_paths:
-        failed.add(prefix or "")
-    old = state.retries.pop(library_id, None)
+    library_id, here = library["library_id"], this_machine()
+    old = state.failed.get(library_id) or Failures()
+    left_alone = {*stats.waiting_paths, *stats.settling_paths}
+    files = {p: f for p, f in old.files.items()
+             if not is_within(p, prefix) or p in left_alone or any(is_within(p, u) for u in stats.unlisted)}
+    for path, why in stats.touched.items():
+        if path in files:
+            files[path] = replace(files[path], why=why)
+    failed = {**{p: Failed(FileFailure("This folder couldn't be listed"), 0, now, 0, 0, state.version, folder=True)
+                 for p in stats.unlisted},
+              **{p: Failed(stats.failures.get(p) or FileFailure(), 0, now, 0, 0, state.version)
+                 for p in stats.failed_paths}}
+    first, most = here.file_retry_min * 60, max(here.file_retry_min, here.file_retry_max_min) * 60
+    for path, new in failed.items():
+        before = old.files.get(path)
+        if before is not None and not _same_content(before.why, new.why):
+            before = None  # replaced since: it starts over
+        why = replace(new.why, own=new.why.own and not stopped)
+        if before is not None and why.content_hash is None:
+            why = replace(why, content_hash=before.why.content_hash)
+        delay = first if before is None else min(before.delay * 2, most)
+        files[path] = replace(new, why=why, tries=(before.tries if before else 0) + why.own, delay=delay,
+                              due=now + delay)
     scanned = {c["change_id"] for c in changes}
-    waiting = set(stats.waiting_paths)
-    left = {p for p in old.paths if not is_within(p, prefix) or p in waiting} if old else set()
-    held = {cid: v for cid, v in old.held.items() if cid not in scanned} if old else {}
+    held = {cid: v for cid, v in old.held.items() if cid not in scanned}
     if stats.unlisted:
         held |= {c["change_id"]: c["version"] for c in changes}
-    seen = {**(old.seen if old else {}), **stats.failed_seen}  # as each last failed
-    if failed:
-        delay = min(old.delay * 2, RETRY_MAX_SEC) if old else RETRY_FIRST_SEC
-        paths = left | failed
-        state.retries[library_id] = Retry(paths, delay, now + delay, held,
-                                          {p: s for p, s in seen.items() if p in paths})
-        logger.warning("scheduler: in %s, %d file(s) or folder(s) failed to scan; trying again in %.0f min",
-                       library["name"], len(failed), delay / 60)
-    elif old and (left or held):
-        state.retries[library_id] = Retry(left, old.delay, old.due, held,
-                                          {p: s for p, s in seen.items() if p in left})
+    if files or held:
+        state.failed[library_id] = Failures(files, held)
+    else:
+        state.failed.pop(library_id, None)
+    _say_failed(library, {p: files[p] for p in failed})
+
+
+def _same_content(before: FileFailure, now: FileFailure) -> bool:
+    if before.content_hash is not None and now.content_hash is not None:
+        return before.content_hash == now.content_hash
+    return before.seen == now.seen
+
+
+def _say_failed(library: dict, failed: dict[str, Failed]) -> None:
+    skipped = {p: f for p, f in failed.items() if f.skipped}
+    if again := [f.delay for f in failed.values() if not f.skipped]:
+        logger.warning("scheduler: in %s, %d file(s) or folder(s) failed to scan; the first is tried again in "
+                       "%g min", library["name"], len(again), min(again) / 60)
+    for path, f in list(skipped.items())[:FAILED_NAMED]:
+        logger.warning("scheduler: in %s, %s is skipped from now on: it failed %d times (%s). Retried when it "
+                       "changes, when Lumiverb is updated, or when someone asks",
+                       library["name"], path, f.tries, f.why.error)
 
 
 def _note_unreadable(state: ScanState, library: dict, prefix: str | None, stats: ScanStats) -> None:
@@ -402,6 +471,7 @@ def scan_pass(
     cache_previews: bool | None = None,
     to_upload: Callable[[str, int, int], None] | None = None,
     remakes: bool = True,
+    stopping: threading.Event | None = None,
 ) -> dict[str, Originals | None]:
     """Scan what's due in each library whose storage is reachable; each
     library's originals on this machine (src/processing/originals.py; None:
@@ -449,7 +519,7 @@ def scan_pass(
                          scan_fn=scan_fn, console=console, asked=library["library_id"] in scan_now,
                          cache_previews=cache_previews,
                          to_upload=partial(to_upload, library["library_id"]) if to_upload is not None else None,
-                         remakes=remakes)
+                         remakes=remakes, stopping=stopping)
         except LumiverbAPIError as exc:
             if exc.code != "scans_paused":
                 _scan_failed(state, library, exc, now)
@@ -493,14 +563,36 @@ def unreadable_now(state: ScanState | None, library_ids: list[str]) -> list[dict
             for i in library_ids if (paths := found.get(i))]
 
 
+# The most of a library's skipped files the status names, and of those tried again (it says how many there are).
+FAILED_NAMED = 50
+
+
+def failed_now(state: ScanState | None, library_ids: list[str]) -> list[dict]:
+    """Of these libraries, those with files their scans couldn't take in, or folders they couldn't list: how many,
+    how many of them are skipped, and each of the first with why, its tries, when it last failed and when it's
+    tried again (none: skipped). Those this machine isn't allowed to read are said apart (unreadable_now)."""
+    found = dict(state.failed) if state is not None else {}
+    out = []
+    for i in library_ids:
+        files = sorted((p, f) for p, f in (found.get(i) or Failures()).files.items() if f.folder or f.why.seen)
+        skipped, again = [f for f in files if f[1].skipped], [f for f in files if not f[1].skipped]
+        if files:
+            out.append({"library_id": i, "files": len(files), "skipped": len(skipped),
+                        "named": [{"path": p, "error": f.why.error, "tries": f.tries, "folder": f.folder,
+                                   "failed_at": _iso(f.at), "next_try": None if f.skipped else _iso(f.due)}
+                                  for p, f in (*skipped[:FAILED_NAMED], *again[:FAILED_NAMED])]})
+    return out
+
+
+def _iso(when: float) -> str:
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(when, UTC).isoformat()
+
+
 def failing_now(state: ScanState | None, library_ids: list[str]) -> list[dict]:
     """Of these libraries, those whose scans keep failing: the error, since
     when and the next try (ISO times), as the scheduler's status says them."""
-    from datetime import UTC, datetime
-
-    def iso(when: float) -> str:
-        return datetime.fromtimestamp(when, UTC).isoformat()
-
     failing = dict(state.failing) if state is not None else {}  # a copy: a scan job changes it meanwhile
-    return [{"library_id": i, "error": f.error, "since": iso(f.since), "next_try": iso(f.due)}
+    return [{"library_id": i, "error": f.error, "since": _iso(f.since), "next_try": _iso(f.due)}
             for i in library_ids if (f := failing.get(i)) is not None]

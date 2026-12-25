@@ -1506,6 +1506,19 @@ export interface ProducerWait {
   /** scan_unreadable: the first of the files it isn't allowed to read (clips: how many), and who it reads as. */
   paths?: string[];
   reader?: string;
+  /** scan_files_failed, scan_files_skipped: the first of the files (clips: how many). */
+  files?: FailedFile[];
+}
+
+/** A file a scan couldn't take in (or a folder it couldn't list): its path in the library, why, its failures in a
+ * row through its own doing, and when it's tried again (null: skipped). */
+export interface FailedFile {
+  path: string;
+  error: string;
+  tries: number;
+  folder: boolean;
+  failed_at: string | null;
+  next_try: string | null;
 }
 
 /** Make again what a producer made below its level now (admins): these clips (asset_ids) or every one
@@ -1609,7 +1622,7 @@ export interface LibraryScans {
   ends_in?: number;
   /** The group pause holding its scans ("scans"), if one does: they can't be resumed alone then. */
   held_by?: string | null;
-  /** Why its scans wait: they keep failing. */
+  /** Why its scans wait: they keep failing, or files in it do. */
   waits?: ProducerWait[];
 }
 

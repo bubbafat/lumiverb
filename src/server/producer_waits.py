@@ -44,6 +44,8 @@ from src.shared.waits import (
     RETRY_LATER,
     SCAN,
     SCAN_FAILING,
+    SCAN_FILES_FAILED,
+    SCAN_FILES_SKIPPED,
     SCAN_UNREADABLE,
     SCHEDULER,
     STORAGE,
@@ -162,20 +164,29 @@ def scan_waits(session: Session, status: Any, within: list[str] | None = None) -
     /v1/producers/queue): each library whose scans keep failing, with the
     error, since when and the next try (SCAN_FAILING), and each with files
     the scheduler isn't allowed to read, how many (clips), the first of them
-    and who it reads them as (SCAN_UNREADABLE), while the scheduler runs
-    (only it knows; that it isn't running is said instead). within: only
-    these libraries."""
+    and who it reads them as (SCAN_UNREADABLE), and each with files that
+    failed, how many and the first of them with why: those skipped
+    (SCAN_FILES_SKIPPED) and those tried again later (SCAN_FILES_FAILED),
+    while the scheduler runs (only it knows; that it isn't running is said
+    instead). within: only these libraries."""
     failing = [f for f in status.scans_failing if within is None or f.library_id in within]
     unreadable = [f for f in status.scans_unreadable if within is None or f.library_id in within]
-    if not status.live or not (failing or unreadable):
+    failed = [f for f in status.scans_failed_files if within is None or f.library_id in within]
+    if not status.live or not (failing or unreadable or failed):
         return []
-    names = _library_names(session, [f.library_id for f in (*failing, *unreadable)])
+    names = _library_names(session, [f.library_id for f in (*failing, *unreadable, *failed)])
     return [*({"reason": SCAN_FAILING, "clips": 0, "library_id": f.library_id,
                "library_name": names.get(f.library_id, ""), "message": f.error, "since": f.since,
                "next_try": f.next_try} for f in failing),
             *({"reason": SCAN_UNREADABLE, "clips": f.files, "library_id": f.library_id,
                "library_name": names.get(f.library_id, ""), "paths": f.paths, "reader": f.reader}
-              for f in unreadable)]
+              for f in unreadable),
+            *({"reason": reason, "clips": clips, "library_id": f.library_id,
+               "library_name": names.get(f.library_id, ""),
+               "files": [n.model_dump() for n in f.named if (n.next_try is None) == (reason == SCAN_FILES_SKIPPED)]}
+              for f in failed
+              for reason, clips in ((SCAN_FILES_SKIPPED, f.skipped), (SCAN_FILES_FAILED, f.files - f.skipped))
+              if clips)]
 
 
 def _read_by_devices(session: Session, library_id: str | None) -> dict[str, dict[str, Any]]:

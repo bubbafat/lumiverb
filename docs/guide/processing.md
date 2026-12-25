@@ -104,6 +104,7 @@ Under each row a line says why some of its work waits, amber when someone has to
 | "… wait for Studio Mac, which reads it …" | See [Libraries on another computer](devices.md). |
 | "… failed too many times and aren't tried again until someone asks." | **Show failures**, then **Try again**. |
 | "12 files in Photos can't be read …" | See [Troubleshooting](troubleshooting.md). |
+| "2 files skipped due to repeated errors." | See [Skipped files](troubleshooting.md#skipped-files). |
 
 ## Failures
 

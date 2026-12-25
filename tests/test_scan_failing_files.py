@@ -6,7 +6,8 @@ that won't decode) was read again and failed again, with a traceback in the
 log, by every one of them on top of its own back-off: 96 tries a day. Now a
 scan leaves a failing file to its retry: found, so never taken for missing,
 but neither read nor uploaded, unless it changed since it failed (replaced,
-say), when it's tried at once.
+say), when it's tried at once. Each file waits by its own clock, and one that
+failed three times through its own doing is skipped (Robert, Dec 25).
 
 The scheduler's scan pass with the real run_scan, as the scheduler runs
 them, over a real folder against the real API, on the scheduler's clock.
@@ -21,7 +22,8 @@ from pathlib import Path
 import pytest
 
 from src.processing import scan as scan_module
-from src.server.scheduler.scans import RETRY_FIRST_SEC, ScanState, scan_pass
+from src.processing.machine import FILE_RETRY_MIN
+from src.server.scheduler.scans import Failed, ScanState, scan_pass
 from tests.producer_fakes import scheduler_client
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_scan_outcomes import HOUR, Lib, _ago, _image, _in_sight, _missing, _set_mtime
@@ -30,6 +32,7 @@ pytestmark = pytest.mark.slow
 
 MIN = 60.0
 T = 1000 * HOUR  # the scheduler's clock
+RETRY_FIRST_SEC = FILE_RETRY_MIN * MIN
 
 
 @pytest.fixture(scope="module")
@@ -87,6 +90,10 @@ def _pass(api, lib: Lib, state: ScanState, read: list[str], minute: float) -> se
     return set(read)
 
 
+def _failed(state: ScanState, lib: Lib) -> dict[str, Failed]:
+    return state.failed[lib.id].files
+
+
 def test_a_failing_file_waits_for_its_retry_unless_it_changed_and_is_never_taken_for_missing(env, api, lib, read):
     _image(lib, "a.png", 1)
     _image(lib, "b.png", 2)
@@ -99,25 +106,27 @@ def test_a_failing_file_waits_for_its_retry_unless_it_changed_and_is_never_taken
     os.utime(lib.root / "a.png", (_ago(2 * HOUR), _ago(2 * HOUR)))
     _broken(lib, "broken.jpg", 700)
     assert _pass(api, lib, state, read, 2) == {"a.png", "broken.jpg"}  # a full scan: both fail
-    retry = state.retries[lib.id]
-    assert retry.paths == {"a.png", "broken.jpg"} and retry.due == T + 2 * MIN + RETRY_FIRST_SEC
+    due = T + 2 * MIN + RETRY_FIRST_SEC
+    assert {p: f.due for p, f in _failed(state, lib).items()} == {"a.png": due, "broken.jpg": due}
 
     # Full scans before the retry is due leave them alone: neither read nor
     # uploaded, and a.png's clip stays in sight (its file is there).
+    before = dict(_failed(state, lib))
     assert _pass(api, lib, state, read, 4) == set()
-    assert state.retries[lib.id].due == retry.due and state.retries[lib.id].paths == retry.paths
+    assert _failed(state, lib) == before
     assert _in_sight(env, lib)["a.png"]["asset_id"] == a and _missing(env, lib) == {}
 
     # broken.jpg replaced (its size changes): the next full scan tries it at once, a.png still waits.
     _broken(lib, "broken.jpg", 900)
     assert _pass(api, lib, state, read, 6) == {"broken.jpg"}
-    due = state.retries[lib.id].due  # it failed again: the retry is put off, twice as long
-    assert due == T + 6 * MIN + 2 * RETRY_FIRST_SEC
-    assert _pass(api, lib, state, read, 8) == set()
+    replaced = _failed(state, lib)["broken.jpg"]  # it failed again, another file: it starts over
+    assert (replaced.due, replaced.tries) == (T + 6 * MIN + RETRY_FIRST_SEC, 1)
+    assert _failed(state, lib)["a.png"] == before["a.png"]
 
-    # The retry, when due, tries both.
-    assert _pass(api, lib, state, read, (due - T) / MIN) == {"a.png", "broken.jpg"}
-    assert state.retries[lib.id].paths == {"a.png", "broken.jpg"}
+    # Each is tried when its own retry is due.
+    assert _pass(api, lib, state, read, 7) == {"a.png"}
+    assert _pass(api, lib, state, read, 11) == {"broken.jpg"}
+    assert {p: f.tries for p, f in _failed(state, lib).items()} == {"a.png": 2, "broken.jpg": 2}
     assert _in_sight(env, lib)["a.png"]["asset_id"] == a and _missing(env, lib) == {}
     assert "broken.jpg" not in _in_sight(env, lib)
 
@@ -126,11 +135,80 @@ def test_a_failing_file_waits_for_its_retry_unless_it_changed_and_is_never_taken
     # content would have been a new clip: test_scan_outcomes.py).
     _image(lib, "a.png", 1)
     _image(lib, "broken.jpg", 4)
-    later = (state.retries[lib.id].due - T) / MIN
-    assert _pass(api, lib, state, read, later) == {"a.png", "broken.jpg"}
-    assert lib.id not in state.retries
+    assert _pass(api, lib, state, read, 13) == {"a.png", "broken.jpg"}
+    assert lib.id not in state.failed
     clips = _in_sight(env, lib)
     assert clips["a.png"]["asset_id"] == a and "broken.jpg" in clips and _missing(env, lib) == {}
+
+
+def test_a_file_that_keeps_failing_is_skipped_until_its_content_changes(env, api, lib, read):
+    _image(lib, "a.png", 1)
+    _broken(lib, "broken.jpg", 700)
+    state = ScanState()
+    tried = [minute for minute in range(0, 120, 2) if "broken.jpg" in _pass(api, lib, state, read, minute)]
+    assert len(tried) == 3
+    broken = _failed(state, lib)["broken.jpg"]
+    assert broken.skipped and broken.why.own and "broken.jpg" not in _in_sight(env, lib)
+    assert "not in a known format" in broken.why.error
+    assert str(lib.root) not in broken.why.error  # where it is on this machine is nobody's business
+
+    # Touched (copied back, say): read once to see it's the same, and not again.
+    _set_mtime(lib.root / "broken.jpg", _ago(3 * HOUR))
+    read.clear()
+    scan_pass(api, [lib.library], state, now=T + 200 * MIN, full_scan_every=2 * MIN)
+    assert read == ["broken.jpg"] and _failed(state, lib)["broken.jpg"].tries == 3
+    assert _pass(api, lib, state, read, 202) == set()
+
+    # Asked for (Retry): once.
+    read.clear()
+    scan_pass(api, [lib.library], state, now=T + 203 * MIN, full_scan_every=2 * MIN, scan_now={lib.id})
+    assert "broken.jpg" in read and _failed(state, lib)["broken.jpg"].skipped
+    assert _pass(api, lib, state, read, 206) == set()
+
+    # Mended: the same size as before or not, its content isn't, so the next scan takes it in.
+    _image(lib, "broken.jpg", 4)
+    assert "broken.jpg" in _pass(api, lib, state, read, 208)
+    assert lib.id not in state.failed and "broken.jpg" in _in_sight(env, lib)
+
+
+def test_a_good_copy_put_back_with_the_bad_ones_size_and_time_is_taken_in(env, api, lib, read):
+    # A backup's restore keeps the time, and a damaged file is often the size of the good one.
+    _image(lib, "a.png", 1)
+    path, when = lib.root / "a.png", _ago(HOUR)
+    good = path.read_bytes()
+    path.write_bytes(b"x" * len(good))
+    os.utime(path, (when, when))
+    state = ScanState()
+    for minute in range(0, 60, 2):
+        _pass(api, lib, state, read, minute)
+    assert _failed(state, lib)["a.png"].skipped
+    path.write_bytes(good)
+    os.utime(path, (when, when))
+    assert _pass(api, lib, state, read, 62) == {"a.png"}
+    assert lib.id not in state.failed and "a.png" in _in_sight(env, lib)
+
+
+def test_a_file_whose_storage_fails_is_never_skipped(env, api, lib, read, monkeypatch):
+    # The reader fails, and so does reading the file again to see whether it was the file: a share that dropped.
+    _image(lib, "a.png", 1)
+    away = OSError(5, "Input/output error")
+
+    def gone(*_, **__):
+        raise away
+
+    monkeypatch.setattr("src.processing.proxy.photo_process._Process.preview", _raise_photo_error)
+    monkeypatch.setattr(scan_module, "content_hash", gone)
+    state = ScanState()
+    for minute in range(0, 120, 2):
+        scan_pass(api, [lib.library], state, now=T + minute * MIN, full_scan_every=2 * MIN)
+    assert (_failed(state, lib)["a.png"].tries, _failed(state, lib)["a.png"].skipped) == (0, False)
+    monkeypatch.undo()
+
+
+def _raise_photo_error(self, path, **kw):
+    from src.processing.proxy.photo_process import PhotoError
+
+    raise PhotoError(f"unable to read {path}")
 
 
 def test_a_failing_file_with_markup_in_its_path_fails_alone(env, api, lib, read):
@@ -142,7 +220,7 @@ def test_a_failing_file_with_markup_in_its_path_fails_alone(env, api, lib, read)
 
     assert _pass(api, lib, state, read, 0) == {"a.png", "b].jpg"}
 
-    assert state.retries[lib.id].paths == {"x[/b].jpg"}
+    assert set(_failed(state, lib)) == {"x[/b].jpg"}
     assert "a.png" in _in_sight(env, lib) and _missing(env, lib) == {}
 
 
@@ -173,14 +251,16 @@ def test_a_file_it_isnt_allowed_to_read_is_said_tried_at_each_scan_and_taken_in_
 
         # Not left for its retry, as a broken file is: the next full scan tries it again (it costs a refusal), and
         # it fails again, before its retry was due.
-        assert state.retries[lib.id].seen == {} and state.retries[lib.id].due == T + RETRY_FIRST_SEC
+        failed = _failed(state, lib)["locked.png"]
+        assert failed.why.seen is None and failed.due == T + RETRY_FIRST_SEC
         _pass(api, lib, state, read, 2)
-        assert state.retries[lib.id].delay == 2 * RETRY_FIRST_SEC
+        assert _failed(state, lib)["locked.png"].delay == 2 * RETRY_FIRST_SEC
+        assert _failed(state, lib)["locked.png"].tries == 0
         assert state.unreadable[lib.id] == ["locked.png"]
 
         locked.chmod(0o644)  # made readable: its size and time are as they were
         assert "locked.png" in _pass(api, lib, state, read, 4)
         assert lib.id not in state.unreadable and unreadable_now(state, [lib.id]) == []
-        assert "locked.png" in _in_sight(env, lib) and lib.id not in state.retries
+        assert "locked.png" in _in_sight(env, lib) and lib.id not in state.failed
     finally:
         locked.chmod(0o644)

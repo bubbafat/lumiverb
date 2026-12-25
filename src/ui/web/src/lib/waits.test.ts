@@ -16,6 +16,8 @@ const DETAILS: Record<string, Partial<ProducerWait>> = {
                   since: "2026-10-13T13:50:00Z", next_try: "2026-10-13T14:20:00Z" },
   scan_unreadable: { library_id: "lib_2", library_name: "Paris", paths: ["Disneyland/a.MOV", "b.jpg"],
                      reader: "the lumiverb user" },
+  scan_files_failed: { library_id: "lib_2", library_name: "Paris", files: [] },
+  scan_files_skipped: { library_id: "lib_2", library_name: "Paris", files: [] },
 };
 
 // The Scans row's waits are a library's, not clips (GET /v1/producers/queue, the scans switch's waits).
@@ -61,6 +63,22 @@ describe("Why work waits", () => {
       .toBe("1 file in Paris can't be read: the lumiverb user isn't allowed to read it (b.jpg). Make it readable"
         + " and the next scan takes it in.");
     expect(waitIsLoud({ reason: "scan_unreadable", clips: 1 })).toBe(true);
+  });
+
+  it("says how many of a library's files are skipped, and how many are retried", () => {
+    const file = { path: "a.jpg", error: "", tries: 3, folder: false, failed_at: null, next_try: null };
+    const paris = DETAILS.scan_files_failed;
+    expect(waitSentence({ reason: "scan_files_skipped", clips: 2, ...paris }, say)).toBe(
+      "2 files skipped due to repeated errors.");
+    expect(waitSentence({ reason: "scan_files_skipped", clips: 1, ...paris }, say)).toBe(
+      "1 file skipped due to repeated errors.");
+    expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [file] }, say)).toBe(
+      "1 file had errors and will be retried.");
+    expect(waitSentence({ reason: "scan_files_failed", clips: 1, ...paris, files: [{ ...file, folder: true }] }, say))
+      .toBe("1 folder had errors and will be retried.");
+    // Skipped waits for a person: amber. Retried by itself: not.
+    expect(waitIsLoud({ reason: "scan_files_skipped", clips: 1 })).toBe(true);
+    expect(waitIsLoud({ reason: "scan_files_failed", clips: 1 })).toBe(false);
   });
 
   it("agrees with the count", () => {

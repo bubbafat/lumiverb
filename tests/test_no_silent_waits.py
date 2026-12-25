@@ -194,7 +194,8 @@ class Harness:
     scan job scans nothing until a gate gives it a library (scan_library):
     then the real scan pass, whose scan of that library records it (scanned)
     or fails (scan_error), finding the files it's told it can't read
-    (unreadable; clean, the scans that found none)."""
+    (unreadable; clean, the scans that found none) or that fail (broken;
+    tried, those it read)."""
 
     def __init__(self, tenant_id: str, library_id: str, root: Path) -> None:
         from src.producers import pools
@@ -212,6 +213,8 @@ class Harness:
         self.scanned: list[str] = []
         self.unreadable: list[str] = []
         self.clean: list[str] = []
+        self.broken: list[str] = []
+        self.tried: list[str] = []
         self.plugins_said: dict | None = {}  # what the plug-in runner says of each plug-in
         self._lock = threading.Lock()
 
@@ -236,6 +239,7 @@ class Harness:
             scan_pass(acct.client, [self.scan_library], acct.scan_state, now=now, scan_fn=self._scan_one)
 
     def _scan_one(self, client, library: dict, **kw: Any):
+        from src.processing.failures import FileFailure
         from src.processing.scan import ScanStats
 
         with self._lock:
@@ -245,8 +249,14 @@ class Harness:
         if not self.unreadable:
             with self._lock:
                 self.clean.append(library["library_id"])
+        tried = [] if "a.jpg" in kw["waiting"] else ["a.jpg"]
+        with self._lock:
+            self.tried += tried
+        if self.broken and tried:
+            why = FileFailure("not a picture", own=True, seen=(1, None), content_hash="fp1:a")
+            return ScanStats(failed=1, failed_paths=tried, failures={"a.jpg": why})
         return ScanStats(failed=len(self.unreadable), failed_paths=list(self.unreadable),
-                         unreadable=list(self.unreadable))
+                         unreadable=list(self.unreadable), waiting_paths=list(kw["waiting"]))
 
     def _runner(self, base: str) -> Callable:
         def run_(acct, job):
@@ -492,6 +502,41 @@ def _lift_scan_unreadable(case: Case) -> None:
     case.h.unreadable = []  # made readable: the next scan takes it in
 
 
+def _hold_scan_file_failed(case: Case) -> None:
+    """A file no preview can be made of: tried, and not again until its retry is due."""
+    _hold_scan_unreadable(case)
+    case.h.unreadable, case.h.broken = [], ["a.jpg"]
+    case.h.run()
+    assert case.h.tried == ["a.jpg"]
+    case.h.tried.clear()
+
+
+def _hold_scan_file_skipped(case: Case) -> None:
+    """One that failed that way three times: not tried again, however long."""
+    from src.server.scheduler.kinds import SCAN_EVERY_SEC
+
+    _hold_scan_file_failed(case)
+    for _ in range(2):
+        case.h.now += 3600
+        case.h.run()
+    assert case.h.tried == ["a.jpg"] * 2
+    case.h.tried.clear()
+    case.h.now += 48 * 3600 + SCAN_EVERY_SEC
+
+
+def _lift_scan_file_failed(case: Case) -> None:
+    case.h.broken = []  # its cause mended
+
+
+def _lift_scan_file_skipped(case: Case) -> None:
+    case.h.broken = []
+    case.h.acct.scan_state.version = "another"  # updated
+
+
+def _tried(case: Case) -> bool:
+    return "a.jpg" in case.h.tried
+
+
 def _read_all(case: Case) -> bool:
     return case.clip in case.h.clean
 
@@ -558,6 +603,11 @@ GATES: dict[str, Gate] = {
     # The Scans row's too: files the scan isn't allowed to read, until they're made readable.
     "scan_unreadable": Gate("scans", _hold_scan_unreadable, _lift_scan_unreadable, clip=lambda lib: lib[2],
                             ran=_read_all, said=_scans_row),
+    # And files that fail to scan: until their retry is due, or, skipped, until something changes.
+    "scan_files_failed": Gate("scans", _hold_scan_file_failed, _lift_scan_file_failed, clip=lambda lib: lib[2],
+                              ran=_tried, said=_scans_row),
+    "scan_files_skipped": Gate("scans", _hold_scan_file_skipped, _lift_scan_file_skipped,
+                                 clip=lambda lib: lib[2], ran=_tried, said=_scans_row),
 }
 
 

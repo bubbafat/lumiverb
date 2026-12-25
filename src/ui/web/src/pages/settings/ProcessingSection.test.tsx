@@ -21,6 +21,8 @@ let paused = new Set<string>();
 let ends: Record<string, number> = {};
 // Why a library's scans wait, as the queue says it on the library's row (each names its library_id).
 let scanWaits: { library_id: string }[] = [];
+// The library a scan of the whole of was asked for, and hasn't started.
+let scanAskedFor = "";
 const LIBS = [{ library_id: "lib_1", name: "Footage" }, { library_id: "lib_2", name: "Stills" }];
 // A library a device reads, when a test adds one (its reader and latest check-in, as the queue says them).
 let deviceLibs: Record<string, unknown>[] = [];
@@ -74,7 +76,8 @@ beforeEach(() => {
     sent.push({ method, url, body });
     const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
     if (path === "/me") return json({ email: "a@b.c", role });
-    if (path === "/libraries") return json(LIBS.map((l) => ({ ...l, root_path: "/f", status: "active" })));
+    if (path === "/libraries") return json(LIBS.map((l) => ({ ...l, root_path: "/f", status: "active",
+      scan_requested_at: scanAskedFor === l.library_id ? "2026-12-25T14:00:00Z" : null })));
     const scans = path.match(/^\/libraries\/scans\/(pause|resume)$/);
     if (scans && method === "POST") {
       const next = answers.shift();
@@ -83,6 +86,13 @@ beforeEach(() => {
         if (scans[1] === "pause") paused.add(`scans:${id}`);
         else paused.delete(`scans:${id}`);
       }
+      return new Response(null, { status: 204 });
+    }
+    const scanNow = path.match(/^\/libraries\/([^/]+)\/scan-now$/);
+    if (scanNow && method === "POST") {
+      const next = answers.shift();
+      if (next) return next;
+      scanAskedFor = scanNow[1];
       return new Response(null, { status: 204 });
     }
     if (path === "/projects") return json({ items: [{ project_id: "col_1", name: "Wedding" }] });
@@ -143,6 +153,7 @@ afterEach(() => {
   ends = {};
   vi.useRealTimers();
   scanWaits = [];
+  scanAskedFor = "";
   sent.length = 0;
 });
 
@@ -505,6 +516,61 @@ describe("ProcessingSection", () => {
     expect(within(why).getByText(/keep failing/).getAttribute("data-wait")).toBe("scan_failing");
     expect(screen.queryByRole("list", { name: "Why scans of Stills wait" })).toBeNull();
     expect(screen.queryByRole("list", { name: "Why Upkeep waits" })).toBeNull();
+  });
+
+  const SKIPPED = { reason: "scan_files_skipped", clips: 52, library_id: "lib_1", library_name: "Footage", files: [
+    { path: "Day 1/broken.jpg", error: "VipsJpeg: premature end of JPEG image", tries: 3, folder: false,
+      failed_at: "2026-12-25T13:50:00Z", next_try: null },
+    { path: "Day 1/crash.png", error: "No preview made: it crashed the process reading it (SIGSEGV)", tries: 4,
+      folder: false, failed_at: "2026-12-25T13:51:00Z", next_try: null }] };
+
+  it("says how many of a library's files are skipped, with their errors, a retry and help", async () => {
+    scanWaits = [SKIPPED,
+                 { reason: "scan_files_failed", clips: 1, library_id: "lib_1", library_name: "Footage", files: [
+                   { path: "Day 2/slow.dng", error: "It got stuck", tries: 0, folder: false,
+                     failed_at: "2026-12-25T13:52:00Z", next_try: "2026-12-25T14:02:00Z" }] } as { library_id: string }];
+    producers = [producer({})];
+    renderSection();
+    const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
+    expect(why.textContent).toContain("52 files skipped due to repeated errors.");
+    expect(why.textContent).not.toContain("broken.jpg");
+    fireEvent.click(within(why).getByRole("button", { name: "View error log: skipped files in Footage" }));
+    const list = within(why).getByRole("list", { name: "Error log: skipped files in Footage" });
+    expect(list.textContent).toContain("Day 1/broken.jpgVipsJpeg: premature end of JPEG imageFailed 3 times, last ");
+    expect(list.textContent).not.toContain("Next try");
+    expect(list.textContent).toContain("and 50 more");
+    expect(list.textContent).not.toContain("slow.dng");
+    fireEvent.click(within(why).getByRole("button", { name: "View error log: files with errors in Footage" }));
+    expect(within(why).getByRole("list", { name: "Error log: files with errors in Footage" }).textContent)
+      .toMatch(/^Day 2\/slow\.dngIt got stuckFailed, last .+\. Next try .+\.$/);
+
+    expect(within(why).getByRole("link", { name: "Help: skipped files" }).getAttribute("href"))
+      .toBe("https://docs.lumiverb.io/troubleshooting.html#skipped-files");
+
+    fireEvent.click(within(why).getByRole("button", { name: "Retry: skipped files in Footage" }));
+    expect((await within(why).findByRole("status")).textContent).toContain("Retrying everything that failed in Footage, starting within a minute");
+    expect(sent.filter((s) => s.method === "POST").map((s) => s.url)).toEqual(["/v1/libraries/lib_1/scan-now"]);
+    expect((within(why).getByRole("button", { name: "Retry: skipped files in Footage" }) as HTMLButtonElement)
+      .disabled).toBe(true);
+  });
+
+  it("says why the server won't retry skipped files", async () => {
+    scanWaits = [SKIPPED];
+    producers = [producer({})];
+    answers = [err(409, "scans_paused", "This library's scans are paused.")];
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry: skipped files in Footage" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This library's scans are paused.");
+    expect(screen.queryByText(/^Retrying/)).toBeNull();
+  });
+
+  it("a viewer sees what's skipped, without Retry", async () => {
+    role = "viewer";
+    scanWaits = [SKIPPED];
+    producers = [producer({})];
+    renderSection();
+    expect(await screen.findByRole("button", { name: "View error log: skipped files in Footage" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Retry/ })).toBeNull();
   });
 
   it("says why the server refused a pause", async () => {

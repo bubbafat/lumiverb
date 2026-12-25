@@ -86,6 +86,18 @@ def test_every_link_leads_somewhere():
                     )
 
 
+def test_every_link_the_app_has_to_the_guide_leads_somewhere():
+    ids = {p.name: {a["id"] for _, a in _tags(p) if "id" in a} for p in _pages()}
+    web = REPO / "src" / "ui" / "web" / "src"
+    links = {link for p in web.rglob("*.ts*") for link in re.findall(r"https://docs\.lumiverb\.io/[\w./#-]*", p.read_text())}
+    assert "https://docs.lumiverb.io/troubleshooting.html#skipped-files" in links
+    for link in links:
+        parts = urlsplit(link)
+        page = parts.path.lstrip("/") or "index.html"
+        assert page in ids, f"{link}: no such page"
+        assert not parts.fragment or parts.fragment in ids[page], f"{link}: no such heading"
+
+
 def test_it_loads_nothing_from_another_host():
     for page in _pages():
         for tag, a in _tags(page):
