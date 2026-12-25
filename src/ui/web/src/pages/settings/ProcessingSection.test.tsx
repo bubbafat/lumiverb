@@ -604,10 +604,13 @@ describe("ProcessingSection", () => {
       files: [{ ...odd, path: "Day 1/a\\nb.jpg", folder: false }, { ...odd, path: "Old\\x1b/", folder: true }],
     } as { library_id: string }];
     producers = [producer({})];
+    scanAskedFor = "lib_1";
     renderSection();
     const why = await screen.findByRole("list", { name: "Why scans of Footage wait" });
     expect(why.textContent).toContain("2 files or folders skipped because of their names.");
     expect(within(why).queryByRole("button", { name: /^Retry/ })).toBeNull();
+    await waitFor(() => expect(client.getQueryData(["libraries"])).toBeTruthy());
+    expect(why.textContent).not.toContain("Retrying");
     expect(within(why).getByRole("link", { name: "Help: files skipped for their names" }).getAttribute("href"))
       .toBe("https://docs.lumiverb.io/troubleshooting.html#names-lumiverb-cant-use");
     fireEvent.click(within(why).getByRole("button", { name: "View error log: files skipped for their names in Footage" }));

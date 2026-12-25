@@ -64,7 +64,7 @@ export function FailedFiles({ wait, say }: { wait: ProducerWait; say: WaitContex
           Help
         </a>
       </div>
-      {asked && (
+      {retry && asked && (
         <p role="status" className="text-emerald-300">
           Retrying everything that failed in {name}, starting within a minute.
         </p>

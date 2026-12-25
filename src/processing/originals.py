@@ -253,7 +253,8 @@ class Folder:
         for p in sorted(found):
             # Only files the scan would take are stat'ed: one that can't be
             # checked holds back deletions in its folder.
-            ext = p.suffix.lower()
+            # "a.jpg" and a line break is a photo with an odd name too.
+            ext = "".join(c for c in p.suffix if not has_control_character(c)).lower()
             if ext not in SUPPORTED_EXTENSIONS:
                 continue
 
