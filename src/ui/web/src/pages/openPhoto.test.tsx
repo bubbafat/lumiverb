@@ -522,6 +522,27 @@ describe("a saved search", () => {
     await wait(10);
     expect(api.createSavedView).toHaveBeenCalledWith("Photos", "f=media%3Aimage");
   });
+
+  it("on a library's page keeps the library and folder too, and is offered for either", async () => {
+    await visit(LIBRARY);
+    expect(screen.queryByRole("button", { name: "Save search" })).toBeNull();  // the whole library is in the sidebar
+    cleanup();
+    await visit(`${LIBRARY}?path=Trips&f=media:image`);
+    fireEvent.click(screen.getByRole("button", { name: "Save search" }));
+    fireEvent.change(within(screen.getByRole("dialog")).getByRole("textbox"), { target: { value: "Trips" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
+    await wait(10);
+    expect(api.createSavedView).toHaveBeenLastCalledWith("Trips", "f=library%3Alib_1&f=path%3ATrips&f=media%3Aimage");
+    cleanup();
+    await visit(`${LIBRARY}?path=Trips`);
+    expect(screen.getByRole("button", { name: "Save search" })).toBeTruthy();
+  });
+
+  it("isn't offered on a library's page to someone trying the demo", async () => {
+    api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: true });
+    await visit(`${LIBRARY}?f=media:image`);
+    expect(screen.queryByRole("button", { name: "Save search" })).toBeNull();
+  });
 });
 
 describe.each([["a library's page", LIBRARY], ["a project's page", PROJECT]])("%s", (_, at) => {
@@ -596,6 +617,7 @@ describe("a library's page", () => {
     await wait(50);
     expect(shown()).toBe("far.jpg");
     expect(api.getAsset.mock.calls).toEqual([["ast_far", "lib_1", undefined]]);
+    expect(screen.queryByRole("button", { name: "Save search" })).toBeNull();
   });
 
   it("asks a visitor to sign in for a private library's photo, and comes back to it", async () => {

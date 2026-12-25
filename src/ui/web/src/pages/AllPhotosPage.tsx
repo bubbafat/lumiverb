@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listLibraries } from "../api/client";
 import { BrowseView } from "../components/BrowseView";
 import { EmptyBrowse } from "../components/EmptyBrowse";
-import { SaveSearchModal } from "../components/SaveSearchModal";
+import { SaveSearchButton } from "../components/SaveSearchButton";
 import { ZoomControl } from "../components/ZoomControl";
 import { DEFAULT_ZOOM } from "../lib/gridLayout";
 import { usePageTitle } from "../lib/pageTitle";
+import { searchToSave } from "../lib/savedSearch";
 import { useBrowseAddress } from "../lib/useBrowseAddress";
 import { useIsDemo } from "../lib/useCanEdit";
 import { useLocalStorage } from "../lib/useLocalStorage";
-import { withoutPhoto } from "../lib/useOpenPhoto";
 import { useRevisionRefresh } from "../lib/useRevisionRefresh";
 
 /** Every library's clips together: All photos, Favorites, and the searches people save. */
@@ -18,7 +18,6 @@ export default function AllPhotosPage() {
   const address = useBrowseAddress();
   const { filters, params } = address;
   const [zoom, setZoom] = useLocalStorage("lv_grid_zoom", DEFAULT_ZOOM);
-  const [savingSearch, setSavingSearch] = useState(false);
   const demo = useIsDemo();
 
   // Follow every library's revision, from the library list (the sidebar's
@@ -60,21 +59,10 @@ export default function AllPhotosPage() {
           <span className="text-gray-300 truncate">{title}</span>
         </div>
         <div className="flex items-center gap-2">
-          {filters.length > 0 && !demo && (
-            <button
-              type="button"
-              onClick={() => setSavingSearch(true)}
-              className="rounded-md bg-gray-700 px-2.5 py-1 text-xs font-medium text-gray-200 hover:bg-gray-600"
-            >
-              Save search
-            </button>
-          )}
+          {filters.length > 0 && !demo && <SaveSearchButton search={searchToSave(params)} />}
           <ZoomControl value={zoom} onChange={setZoom} />
         </div>
       </div>
-      {savingSearch && (
-        <SaveSearchModal queryParams={withoutPhoto(params)} onClose={() => setSavingSearch(false)} />
-      )}
 
       <BrowseView address={address} zoom={zoom} empty={empty} />
     </div>

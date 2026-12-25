@@ -57,7 +57,7 @@ Two-layer Postgres architecture:
 - `asset_metadata` — metadata_id, asset_id, model_id, model_version, generated_at, data (JSONB)
 - `asset_embeddings` — embedding_id, asset_id, model_id, model_version, embedding_vector vector(512), created_at
 - `asset_ratings` — user_id (text), asset_id FK (ON DELETE CASCADE), favorite (bool, default false), stars (int 0-5, default 0), color (text, nullable; red|orange|yellow|green|blue|purple), updated_at. PK: (user_id, asset_id). User-scoped ratings — each user has their own independent ratings per asset.
-- `saved_views` — view_id (sv_+ULID), name, query_params (URL query string), icon (nullable), owner_user_id, position (int), created_at, updated_at. User-scoped bookmarked filter presets. Navigates to `/browse?{query_params}`.
+- `saved_views` — view_id (sv_+ULID), name, query_params (URL query string), icon (nullable), owner_user_id, position (int), created_at, updated_at. User-scoped bookmarked filter presets. The web app opens one at `/browse?{query_params}`, or, when its filters name one library (`f=library:<id>`, saved on that library's page), at that library's page, in its folder (`f=path:<folder>`) when they name one (`src/ui/web/src/lib/savedSearch.ts`).
 - `system_metadata` — key, value, updated_at
 - `faces` — face_id, asset_id, bounding_box_json, embedding_vector vector(512), detection_confidence, detection_model, detection_model_version, created_at. Populated by CLI face detection (InsightFace). HNSW index on embedding_vector for future clustering.
 - `people` — person_id, display_name, created_by_user, centroid_vector vector(512), confirmation_count, representative_face_id FK, created_at. Populated via People API and cluster management UI.
