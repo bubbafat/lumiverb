@@ -10,6 +10,7 @@ the model.
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -167,3 +168,54 @@ def test_a_clip_caught_in_a_model_change_isnt_charged_and_vision_goes_on():
         error.model_changed = True
         assert guard.charges(error) is False
     assert not guard.down
+
+
+def _said(caplog) -> list[tuple[str, str]]:
+    said = [(r.levelname, r.getMessage()) for r in caplog.records]
+    caplog.clear()
+    return said
+
+
+def test_why_a_job_is_on_hold_is_logged_when_it_changes_and_once_when_its_over(caplog):
+    client = _client(machines=())
+    _, guard = _guard(client)
+    answer = client.get.return_value.json.return_value
+    with _offers(*[(QWEN,)] * 2), caplog.at_level(logging.INFO, logger="src.processing.job_guard"):
+        guard.check()
+        assert _said(caplog) == [("WARNING", "vision: on hold. No machine does descriptions & text. An admin adds one "
+                                             "in Settings → AI.")]
+        guard.check()
+        assert _said(caplog) == [], "nothing changed"
+        answer["waits"] = "It waits for a yes."
+        guard.check()
+        guard.check()
+        assert _said(caplog) == [("WARNING", "vision: on hold. It waits for a yes.")]
+        answer.update(waits="", machines=[GAMING_PC])
+        assert guard.check() and guard.check()
+        assert _said(caplog) == [("INFO", "vision: no longer on hold")]
+
+
+def test_a_server_that_doesnt_answer_is_logged_once(caplog):
+    client = _client()
+    _, guard = _guard(client)
+    working = client.get.return_value
+    with _offers((QWEN,)), caplog.at_level(logging.INFO, logger="src.processing.job_guard"):
+        client.get.side_effect = OSError("no answer")
+        assert not guard.check() and not guard.check()
+        [(level, line)] = _said(caplog)
+        assert level == "WARNING" and "Couldn't read the descriptions & text settings: no answer" in line
+        client.get.side_effect, client.get.return_value = None, working
+        assert guard.check()
+        assert _said(caplog) == [("INFO", "vision: no longer on hold")]
+
+
+def test_work_a_failed_machine_stopped_is_logged_and_so_is_its_going_on(caplog):
+    client = _client()
+    _, guard = _guard(client)
+    with _offers((QWEN,), (QWEN,)), caplog.at_level(logging.INFO, logger="src.processing.job_guard"):
+        guard.check()
+        assert guard.charges(CaptionError("Gaming PC answered 500.", endpoint_fault=True)) is False
+        assert guard.charges(CaptionError("Gaming PC answered 500.", endpoint_fault=True)) is False
+        assert _said(caplog) == [("WARNING", "vision: on hold. Gaming PC answered 500.")]
+        assert guard.check()
+        assert _said(caplog) == [("INFO", "vision: no longer on hold")]

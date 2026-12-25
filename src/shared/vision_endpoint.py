@@ -64,8 +64,12 @@ def _blocked(host: str, port: int) -> bool:
 
 
 def _unreachable(url: str, why: str) -> VisionEndpointError:
-    logger.warning("AI machine %s: %s", url, why)
     return VisionEndpointError(UNREACHABLE, f"{url}: {why}")
+
+
+def _log(e: VisionEndpointError) -> None:
+    if e.detail:
+        logger.warning("AI machine %s", e.detail)
 
 
 SAID_UP_TO = 200
@@ -111,6 +115,14 @@ def _asked_with(hostname: str | None, api_key: str | None) -> tuple[dict, dict]:
 def allowed(api_url: str) -> str:
     """The URL, checked, when the server may ask it: a plain http(s) URL whose host resolves to no link-local or
     metadata address. Raises VisionEndpointError."""
+    try:
+        return _allowed(api_url)
+    except VisionEndpointError as e:
+        _log(e)
+        raise
+
+
+def _allowed(api_url: str) -> str:
     url = check_url(api_url)
     parts = urlsplit(url)
     try:
@@ -137,10 +149,20 @@ def untrusted(e: requests.RequestException) -> bool:
 
 
 def list_models(api_url: str, api_key: str | None = None, *, fingerprint: str = "",
-                timeout: float = TIMEOUT_SEC) -> list[str]:
+                timeout: float = TIMEOUT_SEC, log: bool = True) -> list[str]:
     """The model ids GET {api_url}/models lists, sorted. fingerprint: the certificate the machine was added with
-    (ai_requests). Raises VisionEndpointError."""
-    url = allowed(api_url)
+    (ai_requests). log: False when the caller logs what went wrong itself (the error's detail). Raises
+    VisionEndpointError."""
+    try:
+        return _list_models(api_url, api_key, fingerprint, timeout)
+    except VisionEndpointError as e:
+        if log:
+            _log(e)
+        raise
+
+
+def _list_models(api_url: str, api_key: str | None, fingerprint: str, timeout: float) -> list[str]:
+    url = _allowed(api_url)
     parts = urlsplit(url)
     headers, params = _asked_with(parts.hostname, api_key)
     try:
@@ -157,7 +179,6 @@ def list_models(api_url: str, api_key: str | None = None, *, fingerprint: str = 
         raise _unreachable(url, f"no answer within {timeout:.0f} seconds") from None
     except requests.exceptions.SSLError as e:
         if untrusted(e):
-            logger.warning("AI machine %s: %s", url, failed(e))
             raise VisionEndpointError(UNTRUSTED, f"{url}: {failed(e)}") from None
         raise _unreachable(url, failed(e)) from None
     except requests.RequestException as e:

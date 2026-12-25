@@ -9,6 +9,9 @@ problem, not any clip's, so no clip is charged a failure. An item's failure
 is charged to the clip only when no machine was at fault (the machine
 answered, but not usefully) and a check started after the failure finds a
 machine offering the model.
+
+The checks run every minute. The log says why a job is on hold when that
+starts or changes, and once more when it's over.
 """
 
 from __future__ import annotations
@@ -33,6 +36,8 @@ class JobGuard:
         self.job = job
         self.label = self.pool.label
         self.error: str | None = None
+        # Why it's on hold, as last logged.
+        self._logged: str | None = None
         # The account's model for the job has been read (a check got its
         # settings): until then `model` says nothing, "" included.
         self.model_read = False
@@ -56,14 +61,25 @@ class JobGuard:
         try:
             self.pool.check()
         except Exception as e:  # noqa: BLE001 — the server didn't answer: none of the job's work this time
-            self.error = f"Couldn't read the {self.label.lower()} settings: {e}"
-            logger.warning("%s: %s", self.job, self.error)
-            return False
-        self.model_read = True
-        self.error = self.pool.error
-        if self.error:
-            logger.warning("%s: %s %s waits until it's fixed.", self.job, self.error, self.label)
+            error = f"Couldn't read the {self.label.lower()} settings: {e}"
+        else:
+            self.model_read = True
+            error = self.pool.error
+        self._hold(self.missing_here() or error)
         return not self.down
+
+    def missing_here(self) -> str:
+        """Why this computer can't do its own part of the job, whichever machine does the rest ("": it can)."""
+        return ""
+
+    def _hold(self, error: str | None) -> None:
+        """The job is on hold for this reason (None: it goes ahead); logged only when that's news."""
+        self.error = error
+        before, self._logged = self._logged, error
+        if error and error != before:
+            logger.warning("%s: on hold. %s", self.job, error)
+        elif before and not error:
+            logger.info("%s: no longer on hold", self.job)
 
     def describe(self) -> str:
         return self.pool.describe()
@@ -83,15 +99,14 @@ class JobGuard:
         if getattr(error, "endpoint_fault", False):
             with self._lock:
                 if not self.down:
-                    self.error = str(error)
-                    logger.warning("%s: %s %s waits until it's fixed.", self.job, self.error, self.label)
+                    self._hold(str(error))
             return False
         failed_at = self._clock()
         with self._lock:
             if not self.down and (self._checked_at is None or self._checked_at <= failed_at):
                 self._checked_at = self._clock()
                 self.pool.recheck()
-                self.error = self.pool.error
+                self._hold(self.pool.error)
         if self.down:
             return False
         # The machine that served it, found down since: its doing, not the clip's.

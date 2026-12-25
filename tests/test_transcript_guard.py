@@ -156,6 +156,16 @@ def test_without_faster_whisper_here_the_speech_cant_be_found_so_nothing_starts(
     one.assert_not_called()
 
 
+def test_a_computer_that_cant_find_speech_says_so_in_the_log_once(caplog):
+    guard = TranscriptGuard(_client([_speaches()]))
+    with patch("src.processing.workers.transcripts.local.unavailable", return_value="faster-whisper isn't installed."), \
+            patch("src.processing.ai_pool.list_models", return_value=["Systran/faster-whisper-small"]), \
+            caplog.at_level("INFO", logger="src.processing.job_guard"):
+        assert not guard.check() and not guard.check()
+    [line] = [r.getMessage() for r in caplog.records]
+    assert line == "transcripts: on hold. This worker can't find the speech in clips: faster-whisper isn't installed."
+
+
 def test_clips_go_to_every_online_machine_as_many_at_once_as_they_take(library):
     """Each machine up to its own limit; meanwhile more clips get their speech ready."""
     from src.processing.workers.transcripts.base import Heard

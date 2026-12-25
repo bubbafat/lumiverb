@@ -24,18 +24,13 @@ class TranscriptGuard(JobGuard):
     def __init__(self, client: Any, clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(client, "transcripts", clock)
 
-    def check(self) -> bool:
+    def missing_here(self) -> str:
         from src.processing.workers.transcripts.local import unavailable
 
-        # Checked and reported either way: without faster-whisper here, Settings
-        # shows the built-in Whisper offline, saying why.
-        ok = super().check()
+        # Every machine hears only the speech, and it's found here. The machines are checked and
+        # reported either way: without faster-whisper, Settings shows the built-in Whisper offline, saying why.
         why = unavailable()
-        if why:
-            # Every machine hears only the speech, and it's found here.
-            self.error = f"This worker can't find the speech in clips: {why}"
-            return False
-        return ok
+        return f"This worker can't find the speech in clips: {why}" if why else ""
 
     def transcriber(self) -> Transcriber:
         """Transcribes speech on whichever online machine is free, by the name it knows the model by."""
