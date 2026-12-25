@@ -170,7 +170,7 @@ describe("PeoplePage cluster actions", () => {
     renderPage();
     expect((await screen.findByText("Name 2 of 5")).title).toBe("Name the 2 faces in libraries you edit as one person");
     expect(screen.queryByText(/^Name all/)).toBeNull();
-    expect(screen.getAllByText("Dismiss")).toHaveLength(1); // the other group has none of theirs
+    expect(screen.getAllByText(/^Dismiss/).map((b) => b.textContent)).toEqual(["Dismiss 2 of 5"]); // none of the other group is theirs
   });
 
   it("hides them from a viewer: the server would refuse", async () => {

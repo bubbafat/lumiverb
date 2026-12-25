@@ -65,7 +65,7 @@ final class PersonItemTests: XCTestCase {
                     "representative_face_id": "face_1",
                     "representative_asset_id": "ast_1",
                     "confirmation_count": 3,
-            "can_edit": true
+                    "can_edit": true
                 },
                 {
                     "person_id": "per_2",
@@ -74,7 +74,7 @@ final class PersonItemTests: XCTestCase {
                     "representative_face_id": null,
                     "representative_asset_id": null,
                     "confirmation_count": 0,
-            "can_edit": true
+                    "can_edit": true
                 }
             ],
             "next_cursor": "cursor_abc"

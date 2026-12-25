@@ -202,7 +202,7 @@ describe("the recent changes", () => {
   it("is an editor's: a viewer isn't shown the way there, and asks the server for nothing", async () => {
     role = "viewer";
     open("/people/changes");
-    expect(await screen.findByText("Only editors and admins can undo changes.")).toBeTruthy();
+    expect(await screen.findByText("Only someone who edits a library can undo changes.")).toBeTruthy();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/people/changes"))).toBe(false);
     cleanup();
     open("/people");
@@ -217,7 +217,7 @@ describe("the recent changes", () => {
     cleanup();
     [role, here] = ["editor", "viewer"];
     open("/people/changes");
-    expect(await screen.findByText("Only editors and admins can undo changes.")).toBeTruthy();
+    expect(await screen.findByText("Only someone who edits a library can undo changes.")).toBeTruthy();
   });
 
   it("is linked from People for an editor", async () => {

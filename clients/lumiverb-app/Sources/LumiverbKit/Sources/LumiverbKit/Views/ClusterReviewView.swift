@@ -337,7 +337,7 @@ struct ClusterCardView: View {
                 Button(role: .destructive) {
                     Task { await state.dismissCluster(cluster.clusterId) }
                 } label: {
-                    Label("Dismiss", systemImage: "trash")
+                    Label(cluster.editable == cluster.size ? "Dismiss" : "Dismiss \(cluster.editableCount)", systemImage: "trash")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.bordered)
@@ -362,7 +362,7 @@ struct ClusterCardView: View {
                 Button(role: .destructive) {
                     Task { await state.dismissCluster(cluster.clusterId) }
                 } label: {
-                    Label("Dismiss", systemImage: "trash")
+                    Label(cluster.editable == cluster.size ? "Dismiss" : "Dismiss \(cluster.editableCount)", systemImage: "trash")
                 }
                 .controlSize(.small)
             }

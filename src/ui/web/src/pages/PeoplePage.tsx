@@ -296,13 +296,15 @@ function ClusterCard({
 
   // Naming, adding to someone and dismissing take the faces in libraries you edit.
   const whole = cluster.editable === cluster.size;
+  const partly = `${cluster.editable} of ${cluster.size}`;
+  const taken = whole ? "the group" : `${partly} faces`;
   const these = whole ? `all ${cluster.size} faces in this cluster` : `the ${cluster.editable} faces in libraries you edit`;
 
   const nameMutation = useMutation({
     mutationFn: (name: string) =>
       nameCluster(cluster.cluster_id, { displayName: name }),
     onSuccess: (r) => {
-      onProcessed(cluster.cluster_id, { text: `Named the group ${r.display_name}.`, changeId: r.change_id });
+      onProcessed(cluster.cluster_id, { text: `Named ${taken} ${r.display_name}.`, changeId: r.change_id });
     },
   });
 
@@ -310,14 +312,14 @@ function ClusterCard({
     mutationFn: (personId: string) =>
       nameCluster(cluster.cluster_id, { personId, displayName: "" }),
     onSuccess: (r) => {
-      onProcessed(cluster.cluster_id, { text: `Added the group to ${r.display_name}.`, changeId: r.change_id });
+      onProcessed(cluster.cluster_id, { text: `Added ${taken} to ${r.display_name}.`, changeId: r.change_id });
     },
   });
 
   const dismissMutation = useMutation({
     mutationFn: () => dismissCluster(cluster.cluster_id),
     onSuccess: (r) => {
-      onProcessed(cluster.cluster_id, { text: "Dismissed the group.", changeId: r.change_id });
+      onProcessed(cluster.cluster_id, { text: `Dismissed ${taken}.`, changeId: r.change_id });
     },
   });
 
@@ -390,29 +392,29 @@ function ClusterCard({
           <button
             type="button"
             onClick={() => setMode("name")}
-            className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+            className="flex-1 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
             title={`Name ${these} as one person`}
           >
-            Name {whole ? `all ${cluster.size}` : `${cluster.editable} of ${cluster.size}`}
+            Name {whole ? `all ${cluster.size}` : partly}
           </button>
           {people.length > 0 && (
             <button
               type="button"
               onClick={() => setMode("assign")}
-              className="flex-1 rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700"
+              className="flex-1 whitespace-nowrap rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700"
               title={`Merge ${these} into an existing person`}
             >
-              {whole ? `All ${cluster.size}` : `${cluster.editable} of ${cluster.size}`} are...
+              {whole ? `All ${cluster.size}` : partly} are...
             </button>
           )}
           <button
             type="button"
             onClick={() => dismissMutation.mutate()}
             disabled={dismissMutation.isPending}
-            className="rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-red-400 hover:border-red-800"
-            title="Dismiss — hide this cluster permanently"
+            className="flex-1 rounded-lg border border-gray-600 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-red-400 hover:border-red-800"
+            title={`Dismiss — hide ${these} permanently`}
           >
-            {dismissMutation.isPending ? "..." : "Dismiss"}
+            {dismissMutation.isPending ? "..." : whole ? "Dismiss" : `Dismiss ${partly}`}
           </button>
         </div>
       )}

@@ -37,7 +37,7 @@ export default function PeopleChangesPage() {
         the trash.
       </p>
 
-      {canEdit === false && <p className="text-sm text-gray-500">Only editors and admins can undo changes.</p>}
+      {canEdit === false && <p className="text-sm text-gray-500">Only someone who edits a library can undo changes.</p>}
       {changesQuery.isError && !changesQuery.data && (
         <LoadFailed what="the recent changes" error={changesQuery.error} onRetry={() => void changesQuery.refetch()} />
       )}
