@@ -1,15 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { Picking } from "../lib/useSelection";
 import { SelectionToolbar } from "./SelectionToolbar";
 
 afterEach(cleanup);
 
-function toolbar() {
+const remove = vi.fn();
+const clear = vi.fn();
+const fetchNextPage = vi.fn();
+
+function show({ picking = null, loading = false, failed = false }: { picking?: Picking | null; loading?: boolean; failed?: boolean }) {
   render(
-    <SelectionToolbar count={1} onClear={vi.fn()}>
-      <button type="button">Remove from project</button>
+    <SelectionToolbar
+      selection={{ count: 1, clear, picking }}
+      list={{ hasNextPage: true, isFetching: loading, isFetchingNextPage: loading, isFetchNextPageError: failed, fetchNextPage }}
+    >
+      <button type="button" onClick={remove}>Remove from project</button>
     </SelectionToolbar>,
   );
+}
+
+function toolbar() {
+  show({});
   return screen.getByText("1 selected").closest(".fixed") as HTMLElement;
 }
 
@@ -31,5 +43,29 @@ describe("SelectionToolbar", () => {
     const classes = row.className.split(/\s+/);
     expect(classes).toEqual(expect.arrayContaining(["flex-wrap", "whitespace-nowrap"]));
     expect(classes).not.toContain("overflow-x-auto");
+  });
+
+  const day = { day: "Friday, May 1, 2026", had: new Set(["a"]) };
+
+  it("does nothing to a part of a day while the rest of it loads, but lets go of it", () => {
+    show({ picking: day, loading: true });
+    expect(screen.getByText("Selecting… 1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove from project" }).matches(":disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(clear).toHaveBeenCalled();
+  });
+
+  it("says when the rest of the day didn't load, and tries again", () => {
+    show({ picking: day, failed: true });
+    expect(screen.getByRole("alert").textContent).toContain("The rest didn't load.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(fetchNextPage).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove from project" })); // what it says is what it does it to
+    expect(remove).toHaveBeenCalled();
+  });
+
+  it("says nothing of a page that didn't load when no day is being picked", () => {
+    show({ failed: true });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

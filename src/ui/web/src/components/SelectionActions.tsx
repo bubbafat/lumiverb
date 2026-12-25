@@ -1,4 +1,5 @@
 import type { useClipActions } from "../lib/useClipActions";
+import type { NextPage } from "../lib/useLoadMore";
 import type { RatingUpdate } from "../lib/useRatings";
 import type { UseSelectionReturn } from "../lib/useSelection";
 import { ColorPicker, HeartButton, StarPicker } from "./RatingControls";
@@ -6,6 +7,8 @@ import { SelectionToolbar } from "./SelectionToolbar";
 
 interface SelectionActionsProps {
   selection: UseSelectionReturn;
+  /** The list they're picked from. */
+  list: NextPage;
   /** Rating is a person's own, whatever their role; not trying it as a viewer. */
   canRate: boolean;
   /** Projects are the account's editors' (the API's require_editor, naming no library). */
@@ -22,11 +25,11 @@ const PLAIN = "rounded-lg border border-gray-600 px-3 py-1.5 text-sm font-medium
 
 /** What a browse page can do with the clips picked, at the foot of the screen while there are any. */
 export function SelectionActions({
-  selection, canRate, canAddToProject, canEditClips, clipActions, onRate, onAddToProject, onSetLocation,
+  selection, list, canRate, canAddToProject, canEditClips, clipActions, onRate, onAddToProject, onSetLocation,
 }: SelectionActionsProps) {
   const rate = (update: RatingUpdate) => onRate(selection.toArray(), update);
   return (
-    <SelectionToolbar count={selection.count} onClear={selection.clear}>
+    <SelectionToolbar selection={selection} list={list}>
       {canRate && (
         <>
           <HeartButton favorite={false} onClick={() => rate({ favorite: true })} size="sm" />

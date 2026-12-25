@@ -194,13 +194,46 @@ describe.each([ALL, LIBRARY])("%s", (at) => {
 });
 
 describe.each([ALL, LIBRARY])("%s, as the other browse page does", (at) => {
-  it("picks the rest of a picked day as it loads", async () => {
-    const { scroller } = visit(at, 5000);
+  it("loads the rest of a day that's picked, and picks it", async () => {
+    visit(at, 5000);
     fireEvent.click(await screen.findByRole("button", { name: /April 9, 2026/ }));
+    expect(screen.getByText("1+")).toBeTruthy(); // how many the day has isn't known yet
+    expect(screen.getByText("Selecting… 1")).toBeTruthy();
+    expect(await screen.findByText("3 selected")).toBeTruthy(); // from both pages left, without scrolling
+    expect(screen.queryByText("1+")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /April 9, 2026/ }));
+    expect(screen.queryByText(/selected/)).toBeNull();
+  });
+
+  it("doesn't call a day picked whole when the rest of it didn't load, and a click on it tries again", async () => {
+    visit(at, 5000);
+    const header = await screen.findByRole("button", { name: /April 9, 2026/ });
+    api.queryAssets.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.click(header);
+    expect((await screen.findByRole("alert")).textContent).toContain("The rest didn't load.");
     expect(screen.getByText("1 selected")).toBeTruthy();
-    scroller.scrollTop = 4900;
-    fireEvent.scroll(scroller);
-    expect(await screen.findByText("3 selected")).toBeTruthy(); // both pages left: they fit on the screen
+    expect(header.querySelector("svg")).toBeNull(); // not ticked
+    fireEvent.click(header);
+    expect(await screen.findByText("3 selected")).toBeTruthy();
+    expect(header.querySelector("svg")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["its header again", () => screen.getByRole("button", { name: /April 9, 2026/ })],
+    ["the only clip of it there is", () => screen.getByRole("checkbox", { name: "Select" })],
+  ])("loads no more of a day let go of while it loads, by %s", async (_by, again) => {
+    visit(at, 5000);
+    const header = await screen.findByRole("button", { name: /April 9, 2026/ });
+    let second: (page: unknown) => void = () => {};
+    api.queryAssets.mockImplementation(() => new Promise((r) => { second = r; }));
+    fireEvent.click(header);
+    fireEvent.click(again());
+    const asked = api.queryAssets.mock.calls.length;
+    await act(async () => second({ items: [clip(2)], next_cursor: "p3" }));
+    await waitFor(() => expect(photos()).toHaveLength(2));
+    expect(screen.queryByText(/select/i)).toBeNull();
+    expect(api.queryAssets.mock.calls.length).toBe(asked);
   });
 
   it("keeps its clips when asking for them again fails", async () => {

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type CSSProperties } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { AssetPageItem } from "../api/types";
 import { searchRows } from "../lib/bestMatches";
 import { gridLayout, ROW_GAP } from "../lib/gridLayout";
 import type { DateGroup } from "../lib/groupByDate";
 import type { BestMatches } from "../lib/useBestMatches";
-import { useLoadMore, type NextPage } from "../lib/useLoadMore";
+import { loadNextPage, useLoadMore, type NextPage } from "../lib/useLoadMore";
 import { useScrollAnchor } from "../lib/useScrollAnchor";
 import type { UseSelectionReturn } from "../lib/useSelection";
 import { withoutEmptyHeaders, type VirtualRowKind } from "../lib/virtualRows";
@@ -91,14 +91,33 @@ export function ClipGrid({
   const { newAbove, showNewAbove } = useScrollAnchor(scroller, gridEl, rows, groups, asked);
   useLoadMore(scroller, list, height);
 
-  // A day picked whole: its clips that come with a later page are picked too.
-  const known = useRef(0);
-  const pickForDays = selection?.autoSelectForDates;
+  // The clips come a page at a time, so the last day loaded may go on.
+  const goesOn = (group: DateGroup) => !!list.hasNextPage && group === days[days.length - 1];
+  // Picked whole, a day that goes on has the rest of it loaded, and picked as it comes.
+  const pickDay = (day: DateGroup, clipIds: string[]) => {
+    selection?.pick(clipIds);
+    if (!goesOn(day)) return;
+    selection?.setPicking({ day: day.label, had: new Set(clipIds) });
+    loadNextPage(list);
+  };
+  const unpickDay = (day: DateGroup, clipIds: string[]) => {
+    selection?.unpick(clipIds);
+    if (selection?.picking?.day === day.label) selection.setPicking(null);
+  };
   useEffect(() => {
-    const clips = days.flatMap((day) => day.assets);
-    if (clips.length > known.current) pickForDays?.(clips.slice(known.current));
-    known.current = clips.length;
-  }, [days, pickForDays]);
+    if (!selection?.picking) return;
+    const { day: label, had } = selection.picking;
+    const day = days.find((one) => one.label === label);
+    if (!day || !selection.isActive) { // gone, or every clip of it let go of
+      selection.setPicking(null);
+      return;
+    }
+    const came = day.assets.map((clip) => clip.asset_id).filter((id) => !had.has(id));
+    if (came.length) selection.pick(came);
+    if (!goesOn(day)) selection.setPicking(null);
+    else if (came.length) selection.setPicking({ day: label, had: new Set([...had, ...came]) });
+    else if (!list.isFetching && !list.isFetchNextPageError) loadNextPage(list);
+  }); // looked at after every render: it's nothing to do but while a day is being picked
 
   return (
     <div ref={onGridEl} tabIndex={-1} className="outline-hidden" style={{ width: "100%" }}>
@@ -113,15 +132,21 @@ export function ClipGrid({
           };
 
           if (row.type === "header") {
+            const clipIds = group.assets.map((clip) => clip.asset_id);
+            const more = goesOn(group);
+            // A day whose rest didn't load isn't picked whole: a click on it tries again.
+            const coming = selection?.picking?.day === group.label && (list.isFetchingNextPage || !list.isFetchNextPageError);
+            const picked = !!selection && clipIds.every((id) => selection.has(id)) && (!more || coming);
             return (
               <div key={key} style={place} className="flex items-end">
                 <GridHeader
                   label={row.label}
                   day={row.dateIso}
-                  count={row.count ?? group.assets.length}
-                  clipIds={group.assets.map((clip) => clip.asset_id)}
+                  count={more ? `${clipIds.length}+` : row.count ?? clipIds.length}
                   onDay={onDay}
-                  selection={selection}
+                  picked={picked}
+                  picking={selection?.isActive}
+                  onPick={selection && (() => (picked ? unpickDay : pickDay)(group, clipIds))}
                 />
               </div>
             );
@@ -189,30 +214,34 @@ export function ClipGrid({
   );
 }
 
-interface GridHeaderProps extends Pick<ClipGridProps, "onDay" | "selection"> {
+interface GridHeaderProps extends Pick<ClipGridProps, "onDay"> {
   label: string;
   /** The day it's for, to browse alone; null for the best matches, a day that isn't known, or another sort. */
   day: string | null;
-  count: number;
-  clipIds: string[];
+  /** How many it has: "100+" while more of it may come. */
+  count: number | string;
+  picked: boolean;
+  /** Whether anything is picked: every header then shows its box. */
+  picking?: boolean;
+  /** Pick the whole day, or let go of it. None: the clips are only looked at. */
+  onPick?: () => void;
 }
 
-function GridHeader({ label, day, count, clipIds, onDay, selection }: GridHeaderProps) {
-  const allSelected = !!selection && clipIds.length > 0 && clipIds.every((id) => selection.has(id));
+function GridHeader({ label, day, count, onDay, picked, picking, onPick }: GridHeaderProps) {
   return (
     <div className="flex items-center gap-1">
-      {selection ? (
+      {onPick ? (
         <button
           type="button"
-          onClick={() => selection.selectGroup(clipIds, day)}
+          onClick={onPick}
           className="group flex items-center gap-2 px-1 py-2 text-sm font-semibold text-gray-400 hover:text-gray-200"
         >
           <span className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-all ${
-            allSelected
+            picked
               ? "border-indigo-500 bg-indigo-600"
               : "border-gray-600 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-          } ${selection.isActive ? "opacity-100" : ""}`}>
-            {allSelected && (
+          } ${picking ? "opacity-100" : ""}`}>
+            {picked && (
               <svg className="h-2.5 w-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <polyline points="20 6 9 17 4 12" />
               </svg>
