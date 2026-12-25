@@ -204,7 +204,11 @@ class Folder:
     def walk(self, scope: str | None = None, *, tenant_filters: list[PathFilter] | None = None,
              library_filters: list[PathFilter] | None = None, unlisted: list[str] | None = None,
              filtered: list[str] | None = None, refused_names: list[str] | None = None) -> list[dict]:
-        """Hidden files are listed; links aren't followed, and the server's
+        """A name with a control character (a newline, a tab), or that isn't
+        UTF-8, isn't a failure to try again: whoever asked says so (the scan,
+        Settings → Processing).
+
+        Hidden files are listed; links aren't followed, and the server's
         own folders (its data and previews, which may be on a library's
         drive, even inside its folder) are never gone into."""
         root = self._root
@@ -236,7 +240,13 @@ class Folder:
         for folder, dirs, names in os.walk(walk_root, onerror=unreadable):
             if refused:
                 dirs[:] = [d for d in dirs if not _is_refused(Path(folder, d), refused)]
-            dirs[:] = [d for d in dirs if not _control_named(root, Path(folder, d), refused_names, folder=True)]
+            for d in [d for d in dirs if has_control_character(d)]:
+                dirs.remove(d)
+                inside = unicodedata.normalize("NFC", str(Path(folder, d).relative_to(root))) + "/"
+                # One the filters leave out anyway needn't be renamed.
+                if refused_names is not None and any(
+                        is_path_included_merged(f"{inside}_{ext}", t_filters, l_filters) for ext in SUPPORTED_EXTENSIONS):
+                    refused_names.append(inside)
             found.extend(Path(folder, name) for name in names)
 
         results = []
@@ -256,7 +266,9 @@ class Folder:
                 if filtered is not None:
                     filtered.append(rel_path)
                 continue
-            if _control_named(root, p, refused_names):
+            if has_control_character(p.name):
+                if refused_names is not None:
+                    refused_names.append(rel_path)
                 continue
 
             try:
@@ -305,17 +317,3 @@ def _is_refused(path: Path, refused: dict[str, set[tuple[int, int]]]) -> bool:
     except OSError:
         return False
     return (st.st_dev, st.st_ino) in same_name
-
-
-def _control_named(root: Path, path: Path, refused: list[str] | None = None, *, folder: bool = False) -> bool:
-    """A file or folder whose name has a control character (a newline, a
-    tab) or isn't UTF-8: never scanned, nor anything in a folder so named. Its
-    rel path goes in `refused` when given (a folder's ends in "/"): whoever
-    asked says so (the scan, Settings → Processing). It isn't a failure to
-    try again."""
-    if not has_control_character(path.name):
-        return False
-    if refused is not None:
-        rel = unicodedata.normalize("NFC", str(path.relative_to(root)))
-        refused.append(rel + "/" if folder else rel)
-    return True

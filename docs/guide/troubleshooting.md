@@ -160,7 +160,7 @@ Under the library in Settings › Processing › Scans: "2 files or folders skip
 | Name looks like a drive letter | It starts like `C:`, at the top of the library. |
 | Path is too long | The folders and the name together are over 4,096 characters. |
 
-A file one of the library's [path filters](libraries.md#path-filters) leaves out isn't listed.
+A file or folder that one of the library's [path filters](libraries.md#path-filters) leaves out isn't listed.
 
 ## Incomplete files
 
