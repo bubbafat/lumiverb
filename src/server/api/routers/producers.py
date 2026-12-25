@@ -859,7 +859,9 @@ class JobLeft(BaseModel):
 class NotCounted(BaseModel):
     artifact: str
     title: str
-    why: str  # "no_machine" (none doing its work now) | "not_known_yet" (no pace yet) | "paused" (an admin paused it)
+    # "no_machine" (none doing its work now) | "license" (its AI job's model has one a server admin hasn't accepted)
+    # | "not_known_yet" (no pace yet) | "paused" (an admin paused it)
+    why: str
 
 
 class Eta(BaseModel):
@@ -930,6 +932,12 @@ def scheduler_status(request: Request, session: Annotated[Session, Depends(get_t
         try:
             status.eta = Eta(**eta(status.model_dump(), _work_left(request, session, status.storage_waits), now=now,
                                    paused=held_producers))
+            if any(n.why == "no_machine" for n in status.eta.not_counted):
+                waits = tenant_ai(request)[1]
+                for n in status.eta.not_counted:
+                    job = waits.get(PRODUCERS[n.artifact].job or "")
+                    if n.why == "no_machine" and job is not None and job.why == "license":
+                        n.why = job.why
         except Exception:  # noqa: BLE001 — the time left is extra; what's running is still said
             logger.exception("producers: working out how long is left failed")
     if not admin:  # a machine's address is an account admin's (ai_machines.unaddressed)

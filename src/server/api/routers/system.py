@@ -223,14 +223,18 @@ def _ai(tenant_id: str, status: Any, now: datetime) -> h.Row:
         every = [{"name": m.name, "jobs": list(m.jobs), "enabled": m.enabled, "online": m.online,
                   "error": m.status_error, "checked_at": m.checked_at} for m in machines(ctrl, tenant_id)]
         models = job_models(ctrl.get(Tenant, tenant_id))
-    starved = set()
+    starved, unlicensed = set(), set()
     eta = status.eta if status else None
     for n in (eta.not_counted if eta else []):
         p = PRODUCERS.get(n.artifact)
-        if n.why == "no_machine" and p is not None and p.job:
-            starved.add(p.job)
+        if p is not None and p.job:
+            if n.why == "no_machine":
+                starved.add(p.job)
+            elif n.why == "license":
+                unlicensed.add(p.job)
     live = bool(status and status.at and now - status.at < h.SCHEDULER_SILENT)
-    return h.ai_row(machines=every, job_models=models, starved=starved, now=now, scheduler_live=live)
+    return h.ai_row(machines=every, job_models=models, starved=starved, unlicensed=unlicensed, now=now,
+                    scheduler_live=live)
 
 
 def _search(session: Session, tenant_id: str, now: datetime) -> h.Row:

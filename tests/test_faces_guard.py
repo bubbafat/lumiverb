@@ -94,13 +94,14 @@ def _worker(faces: FakeFaces) -> Iterator[str]:
 
 
 @contextmanager
-def _machines(*machines: Machine, model: str = "buffalo_l") -> Iterator[None]:
+def _machines(*machines: Machine, model: str = "buffalo_l", waits: str = "") -> Iterator[None]:
     prior = MachinePool.load
 
     def load(pool) -> None:
         if pool.job != "faces":
             return prior(pool)
         pool.model = model
+        pool.waits = waits
         pool.machines = list(machines)
 
     with patch("src.processing.ai_pool.MachinePool.load", load):
@@ -167,6 +168,27 @@ def test_no_machine_left_waits_and_charges_no_clip() -> None:
         with pytest.raises(FaceError) as raised:
             guard.detector(_models(FakeFaces())).detect(_png(), SETTINGS)
         assert raised.value.endpoint_fault is True and guard.charges(raised.value) is False
+
+
+def test_until_the_models_license_is_accepted_no_machine_is_asked_for_a_face() -> None:
+    """The built-in machine and a worker, both online and offering it: neither is sent a picture (which is when each
+    fetches and loads the model), and no clip is charged. Accepted, the next check of the machines starts the work."""
+    why = "Faces wait until a server admin accepts InsightFace's license in Settings → AI."
+    ours, theirs = FakeFaces(), FakeFaces()
+    with _worker(theirs) as url:
+        worker = Machine("aim_worker", "Worker", url, KEY, 2)
+        with _machines(_built_in(), worker, waits=why):
+            guard = FacesGuard(Client())
+            assert guard.check() is False and guard.down and guard.error == why
+            assert guard.pool.capacity() == 0
+            with pytest.raises(FaceError, match="accepts InsightFace's license") as raised:
+                guard.detector(_models(ours)).detect(_png(), SETTINGS)
+            assert raised.value.endpoint_fault is True and guard.charges(raised.value) is False
+            assert (ours.calls, theirs.calls) == ([], [])
+            assert all(m.online for m in guard.pool.machines), "each still says it's there: asking that loads nothing"
+        with _machines(_built_in(), worker):
+            assert guard.check() is True and guard.error is None
+            assert guard.detector(_models(ours)).detect(_png(), SETTINGS)["faces"] == FOUND["faces"]
 
 
 def test_the_built_in_machine_says_why_it_cant() -> None:

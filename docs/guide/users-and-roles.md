@@ -91,7 +91,7 @@ lumiverb user libraries --email them@example.com --only-given
 
 ## Server admins
 
-What belongs to the whole install rather than one account is a server admin's: the accounts on it, where previews are kept (Settings › Storage), the network (Settings › Network), backups (Settings › Backups) and the log (Admin › Logs). The admin made when Lumiverb was set up is one.
+What belongs to the whole install rather than one account is a server admin's: the accounts on it, where previews are kept (Settings › Storage), the network (Settings › Network), backups (Settings › Backups), the log (Admin › Logs) and accepting [the face model's license](people.md#the-face-models-license) (Settings › AI). The admin made when Lumiverb was set up is one.
 
 A server admin adds others in **Admin › Accounts**, under **Server admins**: type the email of someone who signs in here and click **Make server admin**. **Remove** takes it away; the last one can't be removed there, nor deleted, nor their account. One in a deleted account doesn't count: they can't sign in.
 

@@ -144,12 +144,13 @@ describe("PeoplePage cluster order", () => {
 });
 
 describe("PeoplePage cluster actions", () => {
-  function as(role: string, found: object = clusters) {
+  function as(role: string, found: object = clusters, ai?: object) {
     fetchMock.mockImplementation(async (url: string) => {
       const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
       if (path === "/me") return new Response(JSON.stringify({ user_id: "u", email: "e", role }));
       if (path === "/people") return new Response(JSON.stringify({ items: [], next_cursor: null }));
       if (path === "/faces/clusters") return new Response(JSON.stringify(found));
+      if (path === "/ai" && ai) return new Response(JSON.stringify(ai));
       return new Response("{}", { status: 404 });
     });
   }
@@ -184,6 +185,19 @@ describe("PeoplePage cluster actions", () => {
       await new Promise((r) => setTimeout(r, 50));
       expect(screen.queryByText(/Use face clustering below/) !== null).toBe(role === "editor");
       empty.unmount();
+    }
+  });
+
+  it("says faces wait for the license where there are none yet, to those who'd look for them", async () => {
+    for (const role of ["editor", "viewer"]) {
+      as(role, { ...clusters, clusters: [] }, { machines: [], jobs: [{ job: "faces", license: { title: "InsightFace's license", accepted: false } }] });
+      const page = renderPage();
+      await screen.findByText(/No named people yet\./);
+      await new Promise((r) => setTimeout(r, 50));
+      const link = screen.queryByRole("link", { name: "Settings → AI" });
+      expect(link?.getAttribute("href") ?? null).toBe(role === "editor" ? "/settings/ai" : null);
+      expect(screen.queryByText(/Use face clustering below/)).toBeNull();
+      page.unmount();
     }
   });
 });

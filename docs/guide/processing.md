@@ -97,6 +97,7 @@ Under each row a line says why some of its work waits, amber when someone has to
 | "… wait until it's resumed." | Resume it. |
 | "… wait for the scheduler, which isn't running." | See [Troubleshooting](troubleshooting.md). |
 | "… Its AI machines can't be used. Settings → AI shows why." | Settings › AI says what's wrong. |
+| "Faces wait until a server admin accepts InsightFace's license …" | See [The face model's license](people.md#the-face-models-license). |
 | "… wait for its plug-in …" | Settings › Plug-ins says why. |
 | "… wait for Scenes first." | Look at that row. |
 | "… in Photos wait for its drive …" | Plug the drive in, or mount the share. |

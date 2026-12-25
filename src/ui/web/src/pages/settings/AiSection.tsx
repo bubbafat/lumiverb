@@ -19,8 +19,10 @@ import {
   type MachineFields,
   type MachineTry,
 } from "../../api/client";
+import { ModelLicense } from "../../components/ModelLicense";
 import { AI_PRESETS, CUSTOM, presetOf } from "../../lib/aiPresets";
 import { AI_WORKER_GUIDE, OLLAMA_GUIDE } from "../../lib/guides";
+import { AI_QUERY_KEY, waitsForLicense } from "../../lib/aiSettings";
 
 const inputClass =
   "w-full rounded-md border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100 disabled:opacity-50";
@@ -37,8 +39,6 @@ function OllamaGuide({ children = "How to set up Ollama" }: { children?: string 
   );
 }
 
-export const AI_QUERY_KEY = ["ai-settings"];
-
 /** "3 minutes ago", for when a machine was last checked. */
 export function ago(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return "";
@@ -51,9 +51,14 @@ export function ago(iso: string | null | undefined, now: number = Date.now()): s
   return new Date(iso).toLocaleString();
 }
 
-/** A job that has a model but can't run: no machine does it, or none doing it is online. */
+function day(at: string | null): string {
+  return at ? new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+}
+
+/** A job that has a model but can't run: no machine does it, or none doing it is online. One waiting for its model's
+ * license isn't down: that's a choice, shown on its own. */
 function jobDown(ai: AiSettings, job: AiJob): boolean {
-  if (!job.model) return false;
+  if (!job.model || waitsForLicense(job)) return false;
   if (job.machines === 0) return true;
   const doing = ai.machines.filter((m) => m.enabled && m.jobs.includes(job.job));
   return job.offering === 0 && doing.some((m) => m.status);
@@ -97,6 +102,19 @@ export default function AiSection() {
 
       {ai.jobs.map((job) => (
         <JobBanner key={job.job} ai={ai} job={job} />
+      ))}
+      {ai.jobs.filter((job) => job.license).map((job) => (
+        <ModelLicense key={job.job} job={job}>
+          <p>
+            Until then no new faces are found. Those already found, and their names, stay.
+            {admin && (
+              <>
+                {" "}Don&apos;t want faces? Turn them off in{" "}
+                <Link to="/settings/processing" className="underline hover:opacity-80">Settings → Processing</Link>.
+              </>
+            )}
+          </p>
+        </ModelLicense>
       ))}
 
       <section className="space-y-3" aria-labelledby="ai-machines">
@@ -766,6 +784,17 @@ function JobModel({
         )}
       </div>
       {job.fixed && <p className="text-xs text-gray-500">{job.fixed}</p>}
+      {job.license?.accepted && (
+        <p className="text-xs text-gray-500">
+          {job.license.title} accepted {day(job.license.accepted_at)}
+          {job.license.accepted_by && ` by ${job.license.accepted_by}`}.{" "}
+          {job.license.links.map((link) => (
+            <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-300">
+              {link.label}
+            </a>
+          ))}
+        </p>
+      )}
       {changing && (
         <form
           className="space-y-3"

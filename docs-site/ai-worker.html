@@ -124,6 +124,7 @@
 <p>The AI worker holds no library, no account and no files. The server sends it each photo's preview (and frames of videos, for faces) and it sends back what it found. It uses the same models as the server, so a photo comes out the same whichever machine did it. It uses an NVIDIA GPU, or a Mac's own GPU, when there is one.</p>
 <p>It does visual search and faces only. Descriptions, text in photos and transcripts are other AI machines' work: see <a href="ai-machines.html">AI machines</a>.</p>
 <p>The first photos it gets download its models once, into its own data folder.</p>
+<p>Faces use InsightFace's <code>buffalo_l</code> model, which isn't part of Lumiverb and isn't covered by its license. InsightFace license it for non-commercial research only, and you're responsible for using it within <a href="https://github.com/deepinsight/insightface/tree/master/model_zoo">their license</a>. The worker is sent nothing to find faces in, and doesn't download that model, until a server admin accepts the license on your server (<a href="people.html#the-face-models-license">People and faces</a>). That one yes covers its workers too.</p>
 <h2 id="on-a-mac">On a Mac<a class="anchor" href="#on-a-mac" aria-label="Link to this section">#</a></h2>
 <p>Install Lumiverb with Homebrew, as for a server:</p>
 <div class="cmd"><pre><code>brew trust --tap bubbafat/lumiverb</code></pre></div>

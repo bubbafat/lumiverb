@@ -23,6 +23,11 @@ can be renamed, given more at once or turned off, not removed. The server
 can't reach it: it offers the models faster-whisper knows, and only the
 worker says whether it's online. A faster-whisper model is known by one
 name, whatever a server lists it as (src/shared/whisper_models.py).
+
+A model Lumiverb fetches but doesn't own (faces') has a license a server
+admin accepts first, once for the server (src/shared/model_licenses.py):
+until then no machine is asked for it, the built-in one or any other, so
+it's downloaded nowhere.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ from src.server.api.dependencies import (
     get_current_user_id,
     get_tenant_session,
     require_editor,
+    require_server_admin,
     require_signed_in,
     require_tenant_admin,
     signed_in_only,
@@ -61,6 +67,7 @@ from src.server.repository.ai_machines import (
     machines,
     set_key,
     unaddressed,
+    why_license_waits,
 )
 from src.server.repository.ai_machines import set_job_model as _store_model
 from src.shared.ai_jobs import AI_JOBS, BUILT_IN_JOBS, JOBS
@@ -102,6 +109,26 @@ class MachineOut(BaseModel):
     status: MachineStatus | None = None
 
 
+class LicenseLink(BaseModel):
+    label: str
+    url: str
+
+
+class LicenseOut(BaseModel):
+    """The license of a job's model, when Lumiverb doesn't own it (src/shared/model_licenses.py): shown in full, and
+    accepted by a server admin (PUT /v1/ai/jobs/{job}/license) before the model is downloaded or used."""
+
+    model: str
+    version: str
+    title: str
+    text: str
+    links: list[LicenseLink] = []
+    accepted: bool = False
+    accepted_at: datetime | None = None
+    # Who accepted it, by email, for an account admin (None for anyone else, or once they're gone).
+    accepted_by: str | None = None
+
+
 class JobOut(BaseModel):
     job: str
     label: str
@@ -115,6 +142,8 @@ class JobOut(BaseModel):
     built_in: bool = False
     # Why its model can't be changed (CLIP's: one model for a library's vectors); None when it can.
     fixed: str | None = None
+    # Its model's license, which a server admin accepts first; None for a model without one.
+    license: LicenseOut | None = None
 
 
 class AiSettings(BaseModel):
@@ -256,6 +285,13 @@ class WorkerJob(BaseModel):
     job: str
     model: str
     machines: list[WorkerMachine]
+    # Why no machine may be asked for the model yet: its license isn't accepted on this server. "" when they may.
+    waits: str = ""
+
+
+class LicenseIn(BaseModel):
+    # The version of the license accepted, as it was shown.
+    accepted: str | None = Field(default=None, max_length=64)
 
 
 def _url(api_url: str) -> str:
@@ -320,6 +356,21 @@ def _admin(request: Request) -> bool:
     return getattr(request.state, "role", None) == "admin"
 
 
+def _license(ctrl: Session, model: str, admin: bool) -> LicenseOut | None:
+    from src.server.repository.control_plane import UserRepository
+    from src.server.repository.model_licenses import accepted
+    from src.shared.model_licenses import MODEL_LICENSES
+
+    ack = MODEL_LICENSES.get(model)
+    if ack is None:
+        return None
+    yes = accepted(ctrl, model)
+    by = UserRepository(ctrl).get_by_id(yes.by) if yes and admin else None
+    return LicenseOut(model=model, version=ack.version, title=ack.title, text=ack.text,
+                      links=[LicenseLink(label=link.label, url=link.url) for link in ack.links],
+                      accepted=yes is not None, accepted_at=yes.at if yes else None, accepted_by=by.email if by else None)
+
+
 def _settings(ctrl: Session, request: Request) -> AiSettings:
     """Settings › AI as the caller may read it: each machine's address an account admin's."""
     tenant_id, admin = request.state.tenant_id, _admin(request)
@@ -332,7 +383,8 @@ def _settings(ctrl: Session, request: Request) -> AiSettings:
         offering = sum(1 for m in doing if m.online and model and model in _offers(m, job))
         choices = sorted({x for m in doing for x in _offers(m, job)})
         jobs.append(JobOut(job=job, label=label, model=model, machines=len(doing), offering=offering,
-                           choices=choices, built_in=job in BUILT_IN_JOBS, fixed=AI_JOBS[job].fixed or None))
+                           choices=choices, built_in=job in BUILT_IN_JOBS, fixed=AI_JOBS[job].fixed or None,
+                           license=_license(ctrl, model, admin)))
     return AiSettings(
         machines=[MachineOut(machine_id=m.machine_id, name=m.name, api_url=address_for(m, admin),
                              has_key=bool(m.api_key), key_readable=key_of(m) is not None,
@@ -733,19 +785,46 @@ def set_job_model(job: str, body: JobModelIn, request: Request,
         return _settings(ctrl, request)
 
 
+@router.put("/jobs/{job}/license", response_model=AiSettings, dependencies=[Depends(require_server_admin)])
+def accept_license(job: str, body: LicenseIn, request: Request,
+                   user_id: Annotated[str, Depends(get_current_user_id)]) -> AiSettings:
+    """Accept the license of the job's model for this whole server: every account, and every machine doing the job.
+    409 acknowledgment_required with its text and version (details) unless accepted is that version. Kept for good,
+    with who and when; accepted already, nothing changes. The job's work starts at the scheduler's next check of its
+    machines (within a minute), and the model is downloaded then. 404 for a job whose model has none to accept."""
+    from src.server.repository.model_licenses import accept
+    from src.shared.model_licenses import MODEL_LICENSES
+
+    with _control() as ctrl:
+        model = _job_model(ctrl.get(Tenant, request.state.tenant_id), job)
+        ack = MODEL_LICENSES.get(model)
+        if ack is None:
+            raise HTTPException(status_code=404, detail="That job has no license to accept")
+        if body.accepted != ack.version:
+            raise DecisionRequiredError(
+                "acknowledgment_required",
+                f"{JOBS[job]} ask you to read and accept {ack.title} first; then send accepted: \"{ack.version}\".",
+                {"job": job, "model": model, "version": ack.version, "title": ack.title, "text": ack.text,
+                 "links": [{"label": link.label, "url": link.url} for link in ack.links]})
+        accept(ctrl, model, version=ack.version, by=user_id, now=utcnow())
+        ctrl.commit()
+        return _settings(ctrl, request)
+
+
 @router.get("/jobs/{job}", response_model=WorkerJob, dependencies=[Depends(require_editor)])
 def job_machines(job: str, request: Request) -> WorkerJob:
     """For the scheduler: a job's model and the enabled machines doing it, in
     order (built_in: it does it itself), with their keys for the scheduler's
     own key alone (write-only otherwise) and their addresses for an account
-    admin's (the scheduler's is one). It checks each before sending it work."""
+    admin's (the scheduler's is one). It checks each before sending it work, and
+    sends none while waits says why not (the model's license isn't accepted)."""
     if job not in JOBS:
         raise HTTPException(status_code=404, detail="Unknown job")
     tenant_id = request.state.tenant_id
     scheduler, admin = getattr(request.state, "scheduler", False), _admin(request)
     with _control() as ctrl:
-        tenant = ctrl.get(Tenant, tenant_id)
-        return WorkerJob(job=job, model=_job_model(tenant, job), machines=[
+        model = _job_model(ctrl.get(Tenant, tenant_id), job)
+        return WorkerJob(job=job, model=model, waits=why_license_waits(ctrl, job, model), machines=[
             WorkerMachine(machine_id=m.machine_id, name=m.name, api_url=address_for(m, admin),
                           api_key=key_for(m, scheduler), fingerprint=m.fingerprint,
                           at_once=m.at_once, built_in=m.built_in, shares_gpu=m.shares_gpu or m.built_in)

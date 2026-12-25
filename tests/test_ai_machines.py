@@ -202,7 +202,7 @@ def test_machines_each_with_their_jobs_and_how_many_at_once(env, none):
     assert studio["status"]["online"] is True and studio["status"]["models"] == [LLAVA, QWEN]
     assert _job(ai, "vision") == {"job": "vision", "label": "Descriptions & text", "model": "",
                                   "machines": 2, "offering": 0, "choices": [LLAVA, QWEN],
-                                  "built_in": False, "fixed": None}
+                                  "built_in": False, "fixed": None, "license": None}
     assert not gaming_pc["built_in"] and not studio["built_in"]
 
 
@@ -265,7 +265,7 @@ def test_a_jobs_model_must_be_offered_by_a_machine_doing_it(env, none):
     ai = r.json()
     assert _job(ai, "vision") == {"job": "vision", "label": "Descriptions & text", "model": QWEN,
                                   "machines": 2, "offering": 1, "choices": [LLAVA, QWEN],
-                                  "built_in": False, "fixed": None}
+                                  "built_in": False, "fixed": None, "license": None}
     # What saving found is each machine's status until the worker checks.
     assert _machine(ai, "Gaming PC")["status"]["online"] is True
     studio = _machine(ai, "Studio")["status"]
@@ -311,7 +311,7 @@ def test_the_scheduler_gets_a_jobs_machines_with_their_keys(env, none):
         _model(env, "vision", QWEN)
     gaming_pc, studio = (_machine(_ai(env), name)["machine_id"] for name in ("Gaming PC", "Studio"))
     scheduler = scheduler_client(env[4])
-    assert scheduler.get("/v1/ai/jobs/vision").json() == {"job": "vision", "model": QWEN, "machines": [
+    assert scheduler.get("/v1/ai/jobs/vision").json() == {"job": "vision", "model": QWEN, "waits": "", "machines": [
         {"machine_id": gaming_pc, "name": "Gaming PC", "api_url": GAMING_PC, "api_key": "sk-1", "fingerprint": "",
          "at_once": 2, "built_in": False, "shares_gpu": False},
         {"machine_id": studio, "name": "Studio", "api_url": STUDIO, "api_key": "", "fingerprint": "", "at_once": 4,
@@ -1004,11 +1004,12 @@ def test_every_account_starts_with_the_built_in_whisper_doing_transcripts(env, n
         "enabled": True, "status": None}
     assert _job(ai, "transcripts") == {"job": "transcripts", "label": "Transcripts", "model": "small",
                                        "machines": 1, "offering": 0, "choices": BUILT_IN_MODELS,
-                                       "built_in": True, "fixed": None}
+                                       "built_in": True, "fixed": None, "license": None}
     # CLIP too (ADR-022): the scheduler's own, its one model fixed.
     assert _job(ai, "clip") == {"job": "clip", "label": "Visual search (CLIP)", "model": "ViT-B-32",
                                 "machines": 1, "offering": 0, "choices": ["ViT-B-32"], "built_in": True,
-                                "fixed": "Another model makes every photo's vectors again; not offered yet."}
+                                "fixed": "Another model makes every photo's vectors again; not offered yet.",
+                                "license": None}
 
 
 @pytest.mark.slow

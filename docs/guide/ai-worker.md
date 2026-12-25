@@ -10,6 +10,8 @@ It does visual search and faces only. Descriptions, text in photos and transcrip
 
 The first photos it gets download its models once, into its own data folder.
 
+Faces use InsightFace's `buffalo_l` model, which isn't part of Lumiverb and isn't covered by its license. InsightFace license it for non-commercial research only, and you're responsible for using it within [their license](https://github.com/deepinsight/insightface/tree/master/model_zoo). The worker is sent nothing to find faces in, and doesn't download that model, until a server admin accepts the license on your server ([People and faces](people.md#the-face-models-license)). That one yes covers its workers too.
+
 ## On a Mac
 
 Install Lumiverb with Homebrew, as for a server:

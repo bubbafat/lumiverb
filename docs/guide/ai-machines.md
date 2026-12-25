@@ -19,7 +19,7 @@ Everyone can see Settings › AI: each machine's name, its jobs and how it's doi
 
 ## The Built in machine
 
-Every account has a machine called **Built in**: the server's own computer, doing transcripts, visual search and faces with nothing to set up. **Edit** renames it, changes its **Requests at once**, unticks jobs, or turns it off (**Use this machine**). It can't be removed.
+Every account has a machine called **Built in**: the server's own computer, doing transcripts, visual search and faces with nothing to set up (faces once a server admin accepts [the face model's license](people.md#the-face-models-license)). **Edit** renames it, changes its **Requests at once**, unticks jobs, or turns it off (**Use this machine**). It can't be removed.
 
 On a Mac, its transcripts run on the processor, not the GPU. To transcribe faster, run an OpenAI-compatible Whisper server (such as [speaches](https://speaches.ai)) on a computer with an NVIDIA GPU, download the job's model into it, and add it as a machine doing **Transcripts**. For visual search and faces on another computer, see [A second machine for search and faces](ai-worker.md).
 

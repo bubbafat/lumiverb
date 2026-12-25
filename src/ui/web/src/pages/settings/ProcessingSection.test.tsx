@@ -728,11 +728,12 @@ describe("ProcessingSection", () => {
   it("says a producer's time isn't known yet, and caught up not counting what no machine is doing", async () => {
     queue = { live: true, at: new Date().toISOString(), running: {}, waiting: {}, pools: {}, gpu_hold: 0,
               eta: { producers: { "lumiverb.image.text": null, "lumiverb.video.transcript": null }, pools: {}, caught_up: 0, jobs: [],
-                     not_counted: [{ artifact: "lumiverb.video.transcript", title: "Transcripts", why: "no_machine" }] } };
+                     not_counted: [{ artifact: "lumiverb.video.transcript", title: "Transcripts", why: "no_machine" },
+                                   { artifact: "lumiverb.image.faces", title: "Faces", why: "license" }] } };
     producers = [producer({ artifact: "lumiverb.image.text", title: "Text in images (OCR)" })];
     renderSection();
     expect((await screen.findByLabelText("Now")).textContent).toContain(
-      "Caught up, not counting transcripts (no machine doing them now).");
+      "Caught up, not counting transcripts (no machine doing them now) and faces (waiting for a license to be accepted).");
     expect((await row("Text in images (OCR)")).textContent).not.toContain("not known yet");
     cleanup();
     queue = { ...(queue as object), eta: { producers: { "lumiverb.image.text": null }, pools: {}, caught_up: null, jobs: [],

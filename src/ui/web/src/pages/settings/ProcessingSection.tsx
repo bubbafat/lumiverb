@@ -514,7 +514,8 @@ const JOBS_SHOWN = 8;
 
 /** The headline: when everything is made, leaving out (and naming) what has no time. */
 function caughtUp(eta: NonNullable<SchedulerStatus["eta"]>): string {
-  const why = { no_machine: "no machine doing them now", not_known_yet: "not known yet", paused: "paused" };
+  const why = { no_machine: "no machine doing them now", license: "waiting for a license to be accepted",
+                not_known_yet: "not known yet", paused: "paused" };
   const left = (eta.not_counted ?? []).map((n) => `${n.title.charAt(0).toLowerCase()}${n.title.slice(1)} (${why[n.why]})`);
   if (eta.caught_up === null) {
     const notCounted = eta.not_counted ?? [];

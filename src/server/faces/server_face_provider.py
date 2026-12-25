@@ -92,12 +92,15 @@ def detect_faces_in_image(image_bytes: bytes) -> list[FaceDetection]:
     finds them (its default settings), each with its embedding. NotAnImageError
     (before any model) unless it's an image the server reads. RuntimeError
     when the child couldn't look at it, and the producer's Died when it died
-    or hung: the search falls back to the picture's look."""
+    or hung: the search falls back to the picture's look. LicenseNotAcceptedError
+    (before the model is fetched) until a server admin accepted its license."""
     global _last_used
-    from src.processing.workers.faces.insightface_provider import FaceDetection
+    from src.processing.workers.faces.insightface_provider import MODEL_VERSION, FaceDetection
     from src.server.images import rgb
+    from src.server.repository.model_licenses import require_accepted
 
     rgb(image_bytes).close()  # refused here, never handed to the child
+    require_accepted(MODEL_VERSION)
     detector = _the_detector()
     try:
         found = detector.detect(image_bytes, {})
