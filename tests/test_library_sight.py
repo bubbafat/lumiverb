@@ -145,6 +145,19 @@ def test_no_list_says_anything_of_a_library_they_cant_see(env, hidden):
 
 
 @pytest.mark.slow
+def test_a_link_to_a_replaced_file_says_nothing_to_someone_without_the_library(env):
+    library = _library(env)
+    old = _scan(env, library, [File("a.jpg", "one")], headers=env.admin).uploaded["a.jpg"]
+    new = _scan(env, library, [File("a.jpg", "two")], headers=env.admin).uploaded["a.jpg"]
+    sees, doesnt = (_person(env, f"{who}-{uuid.uuid4().hex[:8]}@example.com", "viewer") for who in ("sees", "doesnt"))
+    _set(env, library, doesnt, "none")
+    r = env.client.get(f"/v1/assets/{old}", headers=_key(env, sees, "viewer"))
+    assert r.status_code == 404 and r.json()["error"]["details"] == {"asset_id": new}
+    r = env.client.get(f"/v1/assets/{old}", headers=_key(env, doesnt, "viewer"))
+    assert r.status_code == 404 and r.json()["error"]["code"] != "replaced" and new not in r.text
+
+
+@pytest.mark.slow
 def test_search_finds_only_what_they_can_see(env, hidden):
     for path in ("/v1/query", "/v1/assets/facets"):
         for f in ([f"query:{hidden.word}"], [], [f"library:{hidden.c}"], [f"library:{hidden.a}"],

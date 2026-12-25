@@ -12,6 +12,7 @@ from datetime import datetime
 from sqlalchemy import and_, bindparam, column, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import InvalidRequestError
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql import text as sa_text
 from sqlmodel import Session, select
 
@@ -134,6 +135,14 @@ class AssetRepository:
     def get_by_id(self, asset_id: str) -> Asset | None:
         """Return active (non-trashed) asset by id or None."""
         stmt = select(Asset).where(Asset.asset_id == asset_id).where(Asset.deleted_at.is_(None))
+        return self._session.exec(stmt).first()
+
+    def at_the_path_of(self, asset_id: str) -> Asset | None:
+        """The clip in sight at this clip's path, whether or not this one is in sight itself; or None."""
+        this = aliased(Asset)
+        stmt = (select(Asset)
+                .join(this, and_(this.library_id == Asset.library_id, this.rel_path == Asset.rel_path))  # type: ignore[arg-type]
+                .where(this.asset_id == asset_id, Asset.deleted_at.is_(None)))  # type: ignore[union-attr]
         return self._session.exec(stmt).first()
 
     def path_date_media(self, asset_ids: list[str]) -> dict[str, tuple]:

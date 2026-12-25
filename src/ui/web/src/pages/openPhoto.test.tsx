@@ -85,6 +85,14 @@ function holds(...names: string[]) {
     new Response(JSON.stringify(url.includes("/assets") ? inProject : PROJECT_DETAILS))));
 }
 
+/** One photo's file was changed or replaced: the server names the photo at its path now. */
+function replaced(id: string, by: string) {
+  api.getAsset.mockImplementation(async (asked: string) => {
+    if (asked === id) throw new ApiError(404, "Another file is at this clip's path now", "replaced", { asset_id: by });
+    return details(asked);
+  });
+}
+
 class FakeResizeObserver {
   constructor(private cb: ResizeObserverCallback) {}
   observe(target: Element) {
@@ -314,6 +322,30 @@ describe.each(EVERY_PAGE)("%s", (_, at) => {
     expect([viewer(), search(), added()]).toEqual([null, "?f=media:image", 0]);
     expect(api.getAsset).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(document.body);  // nothing was closed, so the focus stays where it was
+  });
+
+  it("goes on to what's at a linked photo's path now, when its file was changed or replaced", async () => {
+    replaced("ast_old", "ast_new");
+    await visit(`${at}?f=media:image&asset=ast_old`);
+    await settle();
+    expect(shown()).toBe("new.jpg");
+    expect([search(), added()]).toEqual(["?f=media:image&asset=ast_new", 0]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await press("Close");
+    await settle();
+    expect([viewer(), search()]).toEqual([null, "?f=media:image"]);
+  });
+
+  it("goes on to the new photo when the open one's file is changed", async () => {
+    await visit(at);
+    await openTile("2");
+    replaced("ast_2", "ast_new");
+    await wait(10_100);
+    await settle();
+    expect(shown()).toBe("new.jpg");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await back();
+    expect([viewer(), search()]).toEqual([null, ""]);
   });
 
   it("keeps a linked photo's address when the server can't be reached, and says so", async () => {

@@ -567,6 +567,21 @@ def batch_trash_assets(
     return BatchTrashResponse(trashed=trashed_ids, not_found=not_found_ids, handed_over=handed_over)
 
 
+def _at_its_path_now(request: Request, session: Session, asset_id: str) -> str | None:
+    """The clip in sight at the path of one that isn't: a link is to what's
+    at the path (Robert, Dec 24). None when there is none, or a public page's
+    visitor couldn't open it there. (Whoever is signed in sees the library:
+    library_access.gate asked for the clip that's gone.)"""
+    now = AssetRepository(session).at_the_path_of(asset_id)
+    if now is None:
+        return None
+    try:
+        _check_public_request(request, session, now)
+    except HTTPException:
+        return None
+    return now.asset_id
+
+
 @router.get("/{asset_id}", response_model=AssetResponse)
 def get_asset(
     asset_id: str,
@@ -574,13 +589,15 @@ def get_asset(
     session: Annotated[Session, Depends(get_tenant_session)],
     public_library_id: str | None = None,
 ) -> AssetResponse:
-    """Return a single asset by id. 404 if not found or trashed. A public page's visitor's is the clip opened
-    there, counted (ADR-025)."""
+    """Return a single asset by id. 404 if not found or trashed: `replaced`, naming the clip at its path now, if
+    there's one the caller can see. A public page's visitor's is the clip opened there, counted (ADR-025)."""
     from src.server import visits
 
     asset_repo = AssetRepository(session)
     asset = asset_repo.get_by_id(asset_id)
     if asset is None or asset.deleted_at is not None:
+        if now := _at_its_path_now(request, session, asset_id):
+            raise ApiError(404, "replaced", "Another file is at this clip's path now", {"asset_id": now})
         raise HTTPException(status_code=404, detail="Asset not found")
     _check_public_request(request, session, asset)
     response = _asset_detail(session, request, asset)

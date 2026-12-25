@@ -70,6 +70,7 @@ interface OpenPhotoOptions extends Through {
  * - × and Escape, and archiving or trashing it, go Back over that entry. A photo opened by its link has no page
  *   behind it: they stay on this one.
  * - Leaving by a click that narrows the page (a tag, a date) replaces the entry (LEAVING).
+ * - A photo whose file was changed or replaced is a new one: the address goes on to what's at its path now.
  */
 export function useOpenPhoto({
   address: [searchParams, setSearchParams], photos, hasMore, gridEl, fromBest = false, ready = true, say, ...through
@@ -174,17 +175,24 @@ export function useOpenPhoto({
   // The server's no, to a link or to the open viewer's next look: the same words whether it's gone or not theirs to
   // see, so they don't say which.
   const failed = id !== null && !detail.isFetching ? detail.error : null;
-  const gone = answered(failed, 403, 404);
-  const unopened = failed !== null && !gone && photo === null ? failed.message : null;
+  const now = failed instanceof ApiError && failed.code === "replaced" ? failed.details?.asset_id : undefined;
+  const replacedBy = typeof now === "string" ? now : null;
+  const gone = replacedBy === null && answered(failed, 403, 404);
+  const unopened = failed !== null && replacedBy === null && !gone && photo === null ? failed.message : null;
   useEffect(() => {
-    if (gone) {
+    if (replacedBy !== null) {
+      stopWaiting();
+      wanted.current = replacedBy;
+      setStepped(null);
+      write(replacedBy, { replace: true, state: latest.current.state });
+    } else if (gone) {
       say("That photo isn't available.");
       close();
     } else if (unopened !== null) {
       // Its address stays: a reload, or the network coming back, tries again.
       say(`Couldn't open the photo: ${unopened}`);
     }
-  }, [id, gone, unopened, say, close]);
+  }, [id, replacedBy, gone, unopened, say, close, stopWaiting, write]);
 
   // Closed, however it was: focus goes to the photo's tile, for the keyboard and VoiceOver to carry on from. The grid
   // keeps only the rows near the screen, so it may be the one first opened, or the grid itself.

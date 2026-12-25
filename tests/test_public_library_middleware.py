@@ -426,6 +426,26 @@ def test_a_trashed_clips_artifacts_arent_public(public_lib_client):
 
 
 @pytest.mark.slow
+def test_a_visitors_link_goes_on_to_a_replaced_file_only_where_its_page_shows_it(public_lib_client):
+    client, api_key, library_id, private_library_id = public_lib_client
+    old, new = (_ingest(client, api_key, library_id, "links/a.jpg", media_type="image") for _ in range(2))
+    r = client.get(f"/v1/assets/{old}", params={"public_library_id": library_id})
+    assert (r.status_code, r.json()["error"]["code"]) == (404, "replaced")
+    assert r.json()["error"]["details"] == {"asset_id": new}
+    # A public project of a private library's clip: the file that took its place isn't in the project.
+    auth = {"Authorization": f"Bearer {api_key}"}
+    old = _ingest(client, api_key, private_library_id, "links/b.jpg", media_type="image")
+    r = client.post("/v1/projects", json={"name": "Links", "asset_ids": [old], "visibility": "public"}, headers=unasked(auth))
+    assert r.status_code == 201, r.text
+    through = {"public_project_id": r.json()["project_id"]}
+    assert client.get(f"/v1/assets/{old}", params=through).status_code == 200
+    new = _ingest(client, api_key, private_library_id, "links/b.jpg", media_type="image")
+    for r in (client.get(f"/v1/assets/{old}", params=through),
+              client.get(f"/v1/assets/{old}", params={"public_library_id": library_id})):
+        assert r.status_code == 404 and r.json()["error"]["code"] != "replaced" and new not in r.text
+
+
+@pytest.mark.slow
 def test_scene_frames_past_the_public_cap_arent_public(public_lib_client, spoken):
     client, _, library_id, _ = public_lib_client
     r = client.get(f"/v1/assets/{spoken}/artifacts/lumiverb.video.scenes.picture",
