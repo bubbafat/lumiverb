@@ -58,12 +58,12 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
   const visitor = !signedIn && library?.is_public === true;
   const mayLook = signedIn || visitor;
 
-  // Signed out, and the library isn't public: to sign in, and back here.
+  // Signing in comes back here. Signed out, and the library isn't public: straight to it.
+  const signIn = `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
   const mustSignIn = !signedIn && error instanceof ApiError && error.status === 401;
   useEffect(() => {
-    if (!mustSignIn) return;
-    navigate(`/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`, { replace: true });
-  }, [mustSignIn, location.pathname, location.search, navigate]);
+    if (mustSignIn) navigate(signIn, { replace: true });
+  }, [mustSignIn, signIn, navigate]);
 
   // Poll the library's revision every 10 seconds: the server bumps it when
   // the library's clips change (another tab, another person, a scan). Then
@@ -103,14 +103,16 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
   // One that was there stays when only asking again failed.
   if (error && (!library || isGone(error))) {
     return (
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2 text-sm text-gray-400">
-          <Link to="/" className="hover:text-gray-300">
-            Libraries
-          </Link>
-          <span>/</span>
-          <span className="text-gray-300">{library?.name ?? libraryId}</span>
-        </div>
+      <div className="flex flex-col gap-4 p-6">
+        {signedIn && (
+          <div className="flex items-center gap-2 text-sm text-gray-400">
+            <Link to="/" className="hover:text-gray-300">
+              Libraries
+            </Link>
+            <span>/</span>
+            <span className="text-gray-300">{library?.name ?? libraryId}</span>
+          </div>
+        )}
         {isGone(error)
           ? <p role="alert" className="text-sm text-red-400">{error.message}</p>
           : <LoadFailed what="this library" error={error} onRetry={() => void refetch()} />}
@@ -129,20 +131,11 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
 
   return (
     <div className="flex flex-col gap-4 px-6 py-6">
-      {visitor && (
-        <div className="flex items-center gap-2 text-xs text-gray-500">
-          <span>🔒 Viewing as public guest</span>
-          <span>·</span>
-          <Link to="/login" className="text-indigo-400 hover:text-indigo-300">
-            Sign in
-          </Link>
-        </div>
-      )}
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 text-sm text-gray-400 min-w-0">
           <button
             type="button"
-            className="md:hidden sideways:flex -ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-gray-100"
+            className="md:hidden sideways:flex -ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-gray-100"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open folder browser"
           >
@@ -156,11 +149,21 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
               />
             </svg>
           </button>
-          <Link to="/" className="hover:text-gray-300 shrink-0">
-            Libraries
-          </Link>
-          <span>/</span>
-          <span className="text-gray-300 truncate">{library?.name ?? ""}</span>
+          {visitor ? (
+            <h1 className="truncate text-xl font-semibold text-gray-100">
+              {folder
+                ? <button type="button" onClick={() => setFolder(null)} className="hover:text-indigo-300">{library.name}</button>
+                : library.name}
+            </h1>
+          ) : (
+            <>
+              <Link to="/" className="hover:text-gray-300 shrink-0">
+                Libraries
+              </Link>
+              <span>/</span>
+              <span className="text-gray-300 truncate">{library?.name ?? ""}</span>
+            </>
+          )}
           {folder && (
             <>
               <span>/</span>
@@ -168,7 +171,14 @@ function LibraryBrowse({ libraryId }: { libraryId: string }) {
             </>
           )}
         </div>
-        <ZoomControl value={zoom} onChange={setZoom} />
+        <div className="flex shrink-0 items-center gap-4">
+          <ZoomControl value={zoom} onChange={setZoom} />
+          {visitor && (
+            <Link to={signIn} className="text-sm text-indigo-400 hover:text-indigo-300">
+              Sign in
+            </Link>
+          )}
+        </div>
       </div>
 
       <BrowseView

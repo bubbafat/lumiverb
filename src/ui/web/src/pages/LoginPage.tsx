@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { FormEvent } from "react";
 import { signedIn } from "../api/client";
 import { signInNext } from "../lib/signInNext";
-import { fetchSetupStatus } from "./SetupPage";
+import { fetchSetupStatus } from "../lib/setupStatus";
 import { usePageTitle } from "../lib/pageTitle";
 
 export default function LoginPage() {

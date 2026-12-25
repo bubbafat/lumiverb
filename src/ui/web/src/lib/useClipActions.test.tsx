@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   trashClips: vi.fn(),
   restoreClips: vi.fn(),
   getTenantSettings: vi.fn(),
+  getApiKey: () => "token",
 }));
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
