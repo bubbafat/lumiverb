@@ -93,11 +93,12 @@ export function ClipGrid({
 
   // A day picked whole: its clips that come with a later page are picked too.
   const known = useRef(0);
+  const pickForDays = selection?.autoSelectForDates;
   useEffect(() => {
     const clips = days.flatMap((day) => day.assets);
-    if (clips.length > known.current) selection?.autoSelectForDates(clips.slice(known.current));
+    if (clips.length > known.current) pickForDays?.(clips.slice(known.current));
     known.current = clips.length;
-  }, [days, selection]);
+  }, [days, pickForDays]);
 
   return (
     <div ref={onGridEl} tabIndex={-1} className="outline-hidden" style={{ width: "100%" }}>

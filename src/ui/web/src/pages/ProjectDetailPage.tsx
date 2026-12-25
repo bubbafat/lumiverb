@@ -143,9 +143,9 @@ export default function ProjectDetailPage() {
     [shownAssets],
   );
   const selection = useSelection(orderedAssetIds);
-  // Nothing stays picked on another project.
+  // Nothing stays picked on another project, or in another sort (its days may have no headers there).
   const clearSelection = selection.clear;
-  useEffect(() => clearSelection(), [projectId, clearSelection]);
+  useEffect(() => { clearSelection(); }, [projectId, clipsSort, clearSelection]);
   const [pickerAssetIds, setPickerAssetIds] = useState<string[] | null>(null);
 
   // The open photo, in the address (lib/useOpenPhoto).

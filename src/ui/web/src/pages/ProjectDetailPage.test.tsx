@@ -661,6 +661,16 @@ describe("ProjectDetailPage's sort", () => {
     expect(api.getProject.mock.calls.length).toBe(projectAsked + 1); // the page's first load only
   });
 
+  it("keeps nothing picked once its clips come in another sort", async () => {
+    await saveSettings(() => {
+      fireEvent.click(screen.getAllByRole("checkbox")[0]);
+      expect(screen.getByText("1 selected")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
+    });
+    await screen.findByText("Thursday, April 9, 2026");
+    expect(screen.queryByText("1 selected")).toBeNull();
+  });
+
   it("shows the saved settings when they're opened again straight after", async () => {
     await saveSettings(() => {
       fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "taken_at" } });
