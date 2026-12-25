@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { API_KEY_STORAGE_KEY } from "../api/client";
 import SettingsPage from "./SettingsPage";
 
@@ -63,5 +63,31 @@ describe("Settings' sections", () => {
       expect(screen.getByRole("link", { name })).toBeTruthy();
     }
     expect(asked).not.toContain("/ai");
+  });
+
+  it("open by their address, but not what a demo server doesn't answer", async () => {
+    const opened = vi.fn();
+    const Processing = () => { opened(); return <p>Processing itself</p>; };
+    const show = () => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/settings/processing"]}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />}>
+              <Route path="account" element={<p>Account itself</p>} />
+              <Route path="processing" element={<Processing />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    me = { user_id: "u2", email: "demo@example.com", role: "viewer", server_admin: false, demo: true };
+    show();
+    expect(await screen.findByText("Account itself")).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
+    cleanup();
+
+    me = { ...me, demo: false };
+    show();
+    expect(await screen.findByText("Processing itself")).toBeTruthy();
   });
 });

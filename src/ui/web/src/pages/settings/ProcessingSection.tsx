@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -31,6 +31,9 @@ import { readerLine } from "../../lib/readers";
 import { FACES, LOCATION_GUESS } from "../../lib/names";
 import { clipToOpen } from "../../lib/clipToOpen";
 import { about, duration, pauseEnds } from "../../lib/format";
+import { useNotice } from "../../lib/useNotice";
+import { LEAVING, useOpenPhoto } from "../../lib/useOpenPhoto";
+import { useSearchParamsBatched } from "../../lib/useSearchParamsBatched";
 import { Lightbox } from "../../components/Lightbox";
 import { FailedFiles } from "./FailedFiles";
 import { IncompleteFiles } from "./IncompleteFiles";
@@ -86,6 +89,18 @@ export default function ProcessingSection() {
     : libraryScans.length > 0 && libraryScans.every((l) => l.paused);
   const canRetry = user?.role === "admin" || user?.role === "editor";
 
+  // The failing clip that's open, in the address (lib/useOpenPhoto); its path leads to its folder in its library.
+  const navigate = useNavigate();
+  const { say, ui: notice } = useNotice();
+  const [sectionEl, setSectionEl] = useState<HTMLDivElement | null>(null);
+  const [opened, setOpened] = useState<FailingClip | null>(null);
+  const photos = useMemo(() => (opened ? [clipToOpen(opened)] : []), [opened]);
+  const openPhoto = useOpenPhoto({ address: useSearchParamsBatched(), photos, hasMore: false, gridEl: sectionEl, say });
+  const openClip = (clip: FailingClip) => {
+    setOpened(clip);
+    openPhoto.open(clipToOpen(clip));
+  };
+
   // What can hold a switch (a group pause, Pause all) and how long each has left, as the queue said.
   const holds = {
     ends: { ...(status?.groups ?? {}), ...(status?.paused_all ? { all: status.ends_in } : {}) },
@@ -94,7 +109,7 @@ export default function ProcessingSection() {
 
   return (
     <HoldsContext.Provider value={holds}>
-    <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-6">
+    <div ref={setSectionEl} className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-6">
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 className="text-lg font-semibold text-gray-100">Processing</h2>
@@ -187,6 +202,7 @@ export default function ProcessingSection() {
               producer: q,
               admin,
               canRetry,
+              onOpen: openClip,
               paused: held.get(q.artifact) ?? q.paused,
               pausedEndsIn: ends.has(q.artifact) ? ends.get(q.artifact) : q.ends_in,
               pausedReadAt: ends.has(q.artifact) ? statusReadAt : producersReadAt,
@@ -213,6 +229,19 @@ export default function ProcessingSection() {
         </ul>
       )}
       {user && !admin && <p className="text-sm text-gray-500">Only admins can pause processing or choose what's remade.</p>}
+      {openPhoto.photo && (
+        <Lightbox
+          asset={openPhoto.photo}
+          assets={openPhoto.photos}
+          onClose={openPhoto.close}
+          onNavigate={() => {}}
+          libraryId={opened?.asset_id === openPhoto.photo.asset_id ? opened.library_id : undefined}
+          onPathClick={(path, libraryId) => {
+            if (libraryId) navigate(`/libraries/${encodeURIComponent(libraryId)}/browse?${new URLSearchParams({ path })}`, LEAVING);
+          }}
+        />
+      )}
+      {notice}
     </div>
     </HoldsContext.Provider>
   );
@@ -237,6 +266,7 @@ function ProducerRow({
   producer,
   admin,
   canRetry,
+  onOpen,
   paused,
   pausedEndsIn,
   pausedReadAt,
@@ -254,6 +284,8 @@ function ProducerRow({
   producer: Producer;
   admin: boolean;
   canRetry: boolean;
+  // Opens a failing clip over the page.
+  onOpen: (clip: FailingClip) => void;
   paused: boolean;
   // How long its pause has left (the API's ends_in): 0 running, FOREVER until someone resumes it, else seconds.
   pausedEndsIn?: number;
@@ -369,7 +401,7 @@ function ProducerRow({
           {showFailures ? "Hide failures" : "Show failures"}
         </button>
       )}
-      {showFailures && <FailureList producer={producer} canRetry={canRetry} libraryId={libraryId} />}
+      {showFailures && <FailureList producer={producer} canRetry={canRetry} libraryId={libraryId} onOpen={onOpen} />}
       {c && c.stale > 0 && <RedoLine producer={producer} stale={c.stale} admin={admin} paused={paused} say={say} />}
       {!nested && hasLevel && <DetailControl producer={producer} admin={admin} libraryId={libraryId}
         canRedo={canRedoBelow} />}
@@ -772,7 +804,9 @@ function when(iso: string | null): string {
 }
 
 /** A producer's failing clips: why, how many tries, when the next one is; Try again (editors and admins). */
-function FailureList({ producer, canRetry, libraryId }: { producer: Producer; canRetry: boolean; libraryId?: string }) {
+function FailureList({ producer, canRetry, libraryId, onOpen }: {
+  producer: Producer; canRetry: boolean; libraryId?: string; onOpen: (clip: FailingClip) => void;
+}) {
   const queryClient = useQueryClient();
   const key = ["failures", producer.artifact, libraryId ?? "all"];
   const { data, isLoading, error } = useQuery({
@@ -792,10 +826,6 @@ function FailureList({ producer, canRetry, libraryId }: { producer: Producer; ca
     },
   });
   const items: FailingClip[] = data?.items ?? [];
-  // The clip a path opens, over the page; the lightbox's own path leads to its folder in its library.
-  const [opened, setOpened] = useState<FailingClip | null>(null);
-  const navigate = useNavigate();
-  const openedClip = opened ? clipToOpen(opened) : null;
   return (
     <div className="space-y-2 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm" aria-label={`Failures: ${producer.title}`}>
       {isLoading && <p className="text-gray-400">Loading…</p>}
@@ -828,7 +858,8 @@ function FailureList({ producer, canRetry, libraryId }: { producer: Producer; ca
                   type="button"
                   className="wrap-anywhere text-left text-gray-200 underline decoration-gray-600 underline-offset-2 hover:text-white hover:decoration-gray-300"
                   aria-label={`Open ${f.rel_path}`}
-                  onClick={() => setOpened(f)}
+                  data-asset-id={f.asset_id}
+                  onClick={() => onOpen(f)}
                 >
                   {f.rel_path}
                 </button>{" "}
@@ -859,19 +890,6 @@ function FailureList({ producer, canRetry, libraryId }: { producer: Producer; ca
         ))}
       </ul>
       {data?.next_cursor && <p className="text-xs text-gray-500">Showing the 50 most recent.</p>}
-      {opened && openedClip && (
-        <Lightbox
-          asset={openedClip}
-          assets={[openedClip]}
-          onClose={() => setOpened(null)}
-          onNavigate={() => {}}
-          libraryId={opened.library_id}
-          onPathClick={(path) => {
-            setOpened(null);
-            navigate(`/libraries/${encodeURIComponent(opened.library_id)}/browse?${new URLSearchParams({ path })}`);
-          }}
-        />
-      )}
     </div>
   );
 }

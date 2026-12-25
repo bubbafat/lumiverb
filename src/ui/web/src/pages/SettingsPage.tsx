@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getAiSettings, getBackups, getCurrentUser, getStorageInfo } from "../api/client";
 import { AI_QUERY_KEY } from "../lib/aiSettings";
@@ -56,6 +56,10 @@ export default function SettingsPage() {
   const isEditorOrAbove =
     isPending || user?.role === "admin" || user?.role === "editor";
 
+  // An address typed or kept: a section a demo server doesn't answer isn't opened there, nor before we know.
+  const { pathname } = useLocation();
+  const unanswered = NAV_ITEMS.some((item) => item.notInDemo && item.to === pathname);
+
   return (
     <div className="mx-auto max-w-4xl px-6 py-6">
       <h1 className="text-2xl font-semibold text-gray-100">Settings</h1>
@@ -105,7 +109,7 @@ export default function SettingsPage() {
           })}
         </nav>
         <div className="min-w-0 flex-1">
-          <Outlet />
+          {unanswered && demo ? <Navigate to="/settings/account" replace /> : unanswered && isPending ? null : <Outlet />}
         </div>
       </div>
     </div>

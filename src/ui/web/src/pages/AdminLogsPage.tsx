@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, getServiceLog, type LogEntry, type ServiceLog } from "../api/client";
 import { usePageTitle } from "../lib/pageTitle";
+import { saveFile } from "../lib/saveFile";
 
 const PAGE = 200;
 const FOLLOW_EVERY_MS = 5_000;
@@ -38,12 +39,7 @@ function asText(entries: LogEntry[]): string {
 }
 
 function download(entries: LogEntry[]) {
-  const url = URL.createObjectURL(new Blob([asText(entries)], { type: "text/plain" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "lumiverb-log.txt";
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile({ blob: new Blob([asText(entries)], { type: "text/plain" }), filename: "lumiverb-log.txt" });
 }
 
 export default function AdminLogsPage() {
