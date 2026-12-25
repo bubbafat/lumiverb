@@ -1,4 +1,4 @@
-import { useMemo, useRef, useEffect, useState, useLayoutEffect } from "react";
+import { useCallback, useMemo, useRef, useEffect, useState, useLayoutEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery, useMutation, useMutationState, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import {
@@ -17,6 +17,7 @@ import { ExportButton } from "../components/ExportButton";
 import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
 import { LoadFailed } from "../components/LoadFailed";
+import { RatePicked } from "../components/SelectionActions";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem, ProjectAssetsResponse, ProjectItem } from "../api/types";
@@ -28,10 +29,11 @@ import { isGone } from "../lib/loadFailure";
 import { DEFAULT_ZOOM } from "../lib/gridLayout";
 import { loadNextPage } from "../lib/useLoadMore";
 import { useLocalStorage } from "../lib/useLocalStorage";
-import { useRole } from "../lib/useCanEdit";
+import { useIsDemo, useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
 import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
+import { useRatings } from "../lib/useRatings";
 import { useSearchParamsBatched } from "../lib/useSearchParamsBatched";
 
 /** What a failed change to the project says, as a failed save does (lib/saveFailure in PR 478): the server's
@@ -158,6 +160,14 @@ export default function ProjectDetailPage() {
     say: notice.say,
   });
   const { photos: lightboxAssets, step: stepInViewer } = openPhoto;
+
+  // The person's own ratings of the clips here, and of the open one (a similar clip needn't be in the project).
+  const openId = openPhoto.photo?.asset_id;
+  const rated = useMemo(() => (openId ? [...orderedAssetIds, openId] : orderedAssetIds), [orderedAssetIds, openId]);
+  const canRate = !useIsDemo();
+  const { say } = notice;
+  const ratingFailed = useCallback((what: string, err: unknown) => say(actionFailure(what, err)), [say]);
+  const { ratingsMap, rate, rateSelection } = useRatings(rated, canRate, ratingFailed);
 
   const handleLightboxNavigate = (index: number) => {
     const asset = lightboxAssets[index];
@@ -470,6 +480,12 @@ export default function ProjectDetailPage() {
             onGridEl={setGridEl}
             asked={JSON.stringify([projectId, clipsSort])}
             list={clipsQuery}
+            tile={(clip) => ({
+              rating: ratingsMap[clip.asset_id],
+              onFavoriteToggle: canRate && ratingsMap[clip.asset_id]
+                ? (id) => rate(id, { favorite: !ratingsMap[id]?.favorite })
+                : undefined,
+            })}
             onOpen={openPhoto.open}
             selection={selection}
           />
@@ -484,6 +500,8 @@ export default function ProjectDetailPage() {
           hasMore={openPhoto.hasMore}
           onClose={openPhoto.close}
           onNavigate={handleLightboxNavigate}
+          rating={ratingsMap[openPhoto.photo.asset_id]}
+          onRatingChange={canRate && ratingsMap[openPhoto.photo.asset_id] ? rate : undefined}
           onAddToProject={(assetId) => setPickerAssetIds([assetId])}
           onSimilarClick={(similarAsset, startAt) => {
             setSimilarStart(startAt != null ? { assetId: similarAsset.asset_id, startAt } : null);
@@ -495,6 +513,12 @@ export default function ProjectDetailPage() {
 
       {/* Selection toolbar */}
       <SelectionToolbar selection={selection} list={clipsQuery}>
+        {canRate && (
+          <>
+            <RatePicked onRate={(update) => void rateSelection(selection.toArray(), update)} />
+            <div className="h-4 w-px bg-gray-700" />
+          </>
+        )}
         <button
           type="button"
           onClick={() => setPickerAssetIds(selection.toArray())}

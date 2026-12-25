@@ -1,15 +1,17 @@
 /**
- * Whose ratings the two browse pages show: every clip on them, however far down, a search's best matches and
- * the open one, though the days haven't reached them. A clip is offered for rating once its own is known.
+ * Whose ratings the two browse pages and a project's show: every clip on them, however far down, a search's best
+ * matches and the open one, though the days haven't reached them. A clip is offered for rating once its own is known.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ApiError } from "../api/client";
 import type { AssetPageItem, AssetRating } from "../api/types";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import BrowsePage from "./BrowsePage";
 import AllPhotosPage from "./AllPhotosPage";
+import ProjectDetailPage from "./ProjectDetailPage";
 import { gridHeight, scrollTo, stubLayout } from "./scrolledGrid.testutil";
 
 const api = vi.hoisted(() => ({
@@ -22,6 +24,9 @@ const api = vi.hoisted(() => ({
   getFilteredFacets: vi.fn(),
   lookupRatings: vi.fn(),
   rateAsset: vi.fn(),
+  batchRateAssets: vi.fn(),
+  getProject: vi.fn(),
+  listProjectAssets: vi.fn(),
   getCurrentUser: vi.fn(),
   getTenantSettings: vi.fn(),
   listProjects: vi.fn(),
@@ -91,6 +96,15 @@ beforeEach(() => {
     ratings: Object.fromEntries(ids.filter((id) => id in RATED).map((id) => [id, RATED[id]])),
   }));
   api.rateAsset.mockResolvedValue({});
+  api.batchRateAssets.mockResolvedValue({});
+  api.getProject.mockResolvedValue({
+    project_id: "prj_1", name: "Boats", description: null, cover_asset_id: null, owner_user_id: "usr_1",
+    visibility: "private", ownership: "own", sort_order: "manual", asset_count: 600,
+    created_at: "2026-10-07T00:00:00Z", updated_at: "2026-10-07T00:00:00Z", status: "active",
+  });
+  api.listProjectAssets.mockImplementation(async () => ({
+    items: Array.from({ length: 600 }, (_, i) => clip(String(i + 1))), next_cursor: null, sort_order: "manual",
+  }));
   api.getCurrentUser.mockResolvedValue({ role: "editor" });
   api.getTenantSettings.mockResolvedValue({});
   api.listProjects.mockResolvedValue([]);
@@ -117,6 +131,7 @@ async function open(at: string) {
           <Routes>
             <Route path="/browse" element={<AllPhotosPage />} />
             <Route path="/libraries/:libraryId/browse" element={<BrowsePage />} />
+            <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
           </Routes>
         </MemoryRouter>
       </ScrollContainerContext.Provider>
@@ -129,7 +144,11 @@ async function open(at: string) {
 
 const tile = (name: string) => screen.getByAltText(`${name}.jpg`).closest("button")!;
 
-describe.each([["every library's page", "/browse"], ["a library's page", "/libraries/lib_1/browse"]])("%s", (_, at) => {
+const EVERY_LIBRARY = ["every library's page", "/browse"];
+const A_LIBRARY = ["a library's page", "/libraries/lib_1/browse"];
+const A_PROJECT = ["a project's page", "/projects/prj_1"];
+
+describe.each([EVERY_LIBRARY, A_LIBRARY, A_PROJECT])("%s", (_, at) => {
   it("shows the 600th clip's heart, and takes it away when it's tapped", async () => {
     const scroller = await open(at);
     await scrollTo(scroller, gridHeight());
@@ -138,12 +157,6 @@ describe.each([["every library's page", "/browse"], ["a library's page", "/libra
     await wait(10);
     expect(api.rateAsset).toHaveBeenCalledWith("ast_600", { favorite: false });
     expect(within(tile("600")).getByRole("button", { name: "Add to favorites" })).toBeTruthy();
-  });
-
-  it("shows a best match's heart, though the days haven't reached it", async () => {
-    await open(`${at}?f=query:dundee`);
-    expect(within(tile("best0")).getByRole("button", { name: "Remove from favorites" })).toBeTruthy();
-    expect(within(tile("best1")).getByRole("button", { name: "Add to favorites" })).toBeTruthy();
   });
 
   it("offers a clip for rating once its own is known", async () => {
@@ -161,8 +174,34 @@ describe.each([["every library's page", "/browse"], ["a library's page", "/libra
   });
 });
 
-it("a library's page shows the rating of a similar clip opened from another, asking only about it", async () => {
-  await open("/libraries/lib_1/browse");
+it.each([EVERY_LIBRARY, A_LIBRARY])("%s shows a best match's heart, though the days haven't reached it", async (_, at) => {
+  await open(`${at}?f=query:dundee`);
+  expect(within(tile("best0")).getByRole("button", { name: "Remove from favorites" })).toBeTruthy();
+  expect(within(tile("best1")).getByRole("button", { name: "Add to favorites" })).toBeTruthy();
+});
+
+it.each([EVERY_LIBRARY, A_PROJECT])("%s rates the clips picked, and says so when that fails", async (_, at) => {
+  await open(at);
+  for (const name of ["1", "2"]) fireEvent.click(within(tile(name)).getByLabelText("Select"));
+  const bar = () => screen.getByText("2 selected").parentElement!;
+  fireEvent.click(within(bar()).getByRole("button", { name: "3 stars" }));
+  await wait(10);
+  expect(api.batchRateAssets).toHaveBeenCalledWith(["ast_1", "ast_2"], { stars: 3 });
+  api.batchRateAssets.mockRejectedValueOnce(new ApiError(500, "The database didn't answer"));
+  fireEvent.click(within(bar()).getByRole("button", { name: "Add to favorites" }));
+  await wait(10);
+  expect(screen.getByRole("alert").textContent).toContain("Couldn't rate 2 clips: The database didn't answer");
+});
+
+it("a project's page offers no rating to someone trying the demo, and asks for none", async () => {
+  api.getCurrentUser.mockResolvedValue({ role: "viewer", demo: true });
+  await open("/projects/prj_1");
+  expect(within(tile("1")).queryByRole("button", { name: /favorites/ })).toBeNull();
+  expect(api.lookupRatings).not.toHaveBeenCalled();
+});
+
+it.each([A_LIBRARY, A_PROJECT])("%s shows the rating of a similar clip opened from another, asking only about it", async (_, at) => {
+  await open(at);
   fireEvent.click(tile("1"));
   await wait(10);
   fireEvent.click(screen.getByRole("button", { name: "similar" }));
