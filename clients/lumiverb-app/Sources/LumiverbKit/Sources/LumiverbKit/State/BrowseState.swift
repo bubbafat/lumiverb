@@ -12,8 +12,11 @@ public enum BrowseMode: Equatable, Sendable {
 public enum BrowseScope: Sendable {
     /// The open library's clips; a search covers every library (the Mac app).
     case libraryButSearchesAll
-    /// The open library, searches too (the iPhone's Photos tab).
+    /// The open library, searches too (a library's page on the iPhone).
     case openLibrary
+    /// Several libraries as one list, searches too (the iPhone's Photos tab
+    /// with more than one): `list(only:)` says which.
+    case librariesTogether
     /// Every library the person sees; none is open (the iPhone's Search tab).
     case everyLibrary
 }
@@ -39,6 +42,14 @@ public class BrowseState: ObservableObject {
     /// `BrowseWindow`, which runs one tick later and off the binding
     /// write code path. See `BrowseState.handleSelectedLibraryChange()`.
     @Published public var selectedLibraryId: String?
+
+    /// For `.librariesTogether`: the ones it lists and searches. Nil: every
+    /// one the person sees.
+    @Published public private(set) var onlyLibraries: [String]?
+
+    /// What's listed goes by when it was taken alone: a file with no date of
+    /// its own is left out, where a `date:` filter finds it by its last change.
+    public var leavesOutUndated = false
 
     /// One-shot scroll command sent from keyboard handlers in
     /// `BrowseWindow` to the active grid view. The grid view observes
@@ -621,6 +632,36 @@ public class BrowseState: ObservableObject {
         }
     }
 
+    /// List these libraries together (nil: every one), with the words and
+    /// filters that are on, or with these filters.
+    public func list(only libraries: [String]?, filters: BrowseFilter? = nil) {
+        if let filters {
+            isResetting = true // one list, not one for the filters too
+            self.filters = filters
+            isResetting = false
+        }
+        onlyLibraries = libraries
+        clearSelection() // some of it may not be listed any more
+        if mode == .search {
+            Task { await executeSearch() }
+        } else {
+            reloadAssets()
+        }
+    }
+
+    /// What the `library:` filter says; nil when the list is every library's.
+    private var librariesListed: String? {
+        scope == .librariesTogether ? onlyLibraries?.joined(separator: ",") : selectedLibraryId
+    }
+
+    /// A page of the list, and where the next begins.
+    private func listed(in page: QueryResponse) -> (clips: [AssetPageItem], next: String?) {
+        let clips = page.items.map { $0.toPageItem() }
+        guard leavesOutUndated, clips.contains(where: { $0.takenAt == nil }) else { return (clips, page.nextCursor) }
+        // They come last: nothing with a date follows.
+        return (clips.filter { $0.takenAt != nil }, nil)
+    }
+
     /// Async pull-to-refresh entry point. Re-fetches the first page
     /// without going through `loadNextPage` so iOS's `.refreshable`
     /// awaits the actual network call. We can't use `loadNextPage`
@@ -642,7 +683,7 @@ public class BrowseState: ObservableObject {
         }
         do {
             let items = filters.queryItems(
-                libraryId: selectedLibraryId,
+                libraryId: librariesListed,
                 pathPrefix: selectedPath,
                 after: nil,
                 limit: 100
@@ -651,13 +692,13 @@ public class BrowseState: ObservableObject {
                 "/v1/query", queryItems: items
             )
             guard listing == mine else { return }
-            let pageItems = response.items.map { $0.toPageItem() }
+            let page = listed(in: response)
             // Atomic swap — never empty the array, so the grid sentinel
             // doesn't re-fire mid-refresh.
-            assets = pageItems
-            listed(pageItems.map(\.assetId))
-            nextCursor = response.nextCursor
-            hasMoreAssets = response.nextCursor != nil
+            assets = page.clips
+            listed(page.clips.map(\.assetId))
+            nextCursor = page.next
+            hasMoreAssets = page.next != nil
             error = nil
             libraryChangeError = nil // a first page that failed has come now
             isChangingLibrary = false
@@ -682,13 +723,21 @@ public class BrowseState: ObservableObject {
         currentLoadTask = Task { await loadNextPage() }
     }
 
-    /// There's a library open; or, across all of them, a filter to list by
-    /// (the Search tab lists nothing until something is chosen).
+    /// There's a library open, or several together; or, across all of them, a
+    /// filter to list by (the Search tab lists nothing until something is
+    /// chosen).
     private var listsSomething: Bool {
-        scope == .everyLibrary ? filters.hasActiveFilters : selectedLibraryId != nil
+        switch scope {
+        case .everyLibrary: filters.hasActiveFilters
+        case .librariesTogether: true
+        case .openLibrary, .libraryButSearchesAll: selectedLibraryId != nil
+        }
     }
 
     public func loadNextPage(limit: Int = 100) async {
+        // A list that started over before this ran is another load's to fill:
+        // this one would only hold it up.
+        guard !Task.isCancelled else { return }
         guard let client, listsSomething else { return }
         guard !isLoadingAssets, hasMoreAssets else { return }
         let mine = listing
@@ -702,7 +751,7 @@ public class BrowseState: ObservableObject {
 
         do {
             let items = filters.queryItems(
-                libraryId: selectedLibraryId,
+                libraryId: librariesListed,
                 pathPrefix: selectedPath,
                 after: nextCursor,
                 limit: limit
@@ -732,12 +781,12 @@ public class BrowseState: ObservableObject {
             // fast enough that cancellation loses the race.
             guard listing == mine else { return }
 
-            let pageItems = response.items.map { $0.toPageItem() }
-            assets.append(contentsOf: pageItems)
-            listed(pageItems.map(\.assetId))
-            autoSelectNewAssets(pageItems)
-            nextCursor = response.nextCursor
-            hasMoreAssets = response.nextCursor != nil
+            let page = listed(in: response)
+            assets.append(contentsOf: page.clips)
+            listed(page.clips.map(\.assetId))
+            autoSelectNewAssets(page.clips)
+            nextCursor = page.next
+            hasMoreAssets = page.next != nil
         } catch is CancellationError {
             // Library change cancelled this load — nothing to report. A load
             // the view gave up on isn't under way any more.
@@ -1001,15 +1050,15 @@ public class BrowseState: ObservableObject {
             // The filter algebra sends ALL structured filters alongside
             // the text search, eliminating the old search/browse gap.
             //
-            // A search covers every library unless it was started on a
-            // library's own page (`.openLibrary`), where the place says
-            // what it covers. Anywhere else, someone who types "Cards"
-            // wants their card photos, not those in whichever library
-            // happens to be open. selectedPath goes with the library: a
-            // folder only makes sense inside one.
-            let inLibrary = scope == .openLibrary
+            // A search covers every library unless it was started where the
+            // place says what it covers: a library's own page
+            // (`.openLibrary`), or the libraries listed together. Anywhere
+            // else, someone who types "Cards" wants their card photos, not
+            // those in whichever library happens to be open. selectedPath
+            // goes with the library: a folder only makes sense inside one.
+            let inLibrary = scope == .openLibrary || scope == .librariesTogether
             let items = filters.queryItems(
-                libraryId: inLibrary ? selectedLibraryId : nil,
+                libraryId: inLibrary ? librariesListed : nil,
                 pathPrefix: inLibrary ? selectedPath : nil,
                 searchQuery: query,
                 limit: 500

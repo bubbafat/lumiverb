@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.sql import text as sa_text
 from sqlmodel import Session, select
 
@@ -179,8 +179,8 @@ class LibraryRepository:
         return self._session.exec(stmt).first()
 
     def list_all(self, include_trashed: bool = False) -> list[Library]:
-        """Return all libraries. By default exclude status='trashed'; if include_trashed=True return all."""
-        stmt = select(Library)
+        """Return all libraries, by name. By default exclude status='trashed'; if include_trashed=True return all."""
+        stmt = select(Library).order_by(func.lower(Library.name), Library.library_id)
         if not include_trashed:
             stmt = stmt.where(Library.status != "trashed")
         return list(self._session.exec(stmt).all())

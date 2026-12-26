@@ -27,10 +27,10 @@ from src.server.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-# (method, the route's path) a visitor's pages call: the sign-in page's, trying it as a viewer and its
-# session's, browsing, search, a clip's detail and files, people, a public project's. Never typed
-# sign-in or a password's reset, nor Settings' AI, Processing and Network (the web app hides them from a
-# demo session): what a visitor doesn't need isn't there.
+# (method, the route's path) a visitor's pages, and the iPhone app trying the demo, call: the sign-in
+# page's, trying it as a viewer and its session's, browsing, search, a clip's detail and files, people, a
+# public project's. Never typed sign-in or a password's reset, nor Settings' AI, Processing and Network
+# (the web app hides them from a demo session): what a visitor doesn't need isn't there.
 DEMO: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/health"),
     ("GET", "/v1/setup"),
@@ -43,7 +43,7 @@ DEMO: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/v1/libraries"), ("GET", "/v1/libraries/health"),
     ("GET", "/v1/libraries/{library_id}"), ("GET", "/v1/libraries/{library_id}/revision"),
     ("GET", "/v1/libraries/{library_id}/directories"),
-    ("GET", "/v1/query"), ("GET", "/v1/assets/facets"), ("GET", "/v1/similar"),
+    ("GET", "/v1/query"), ("GET", "/v1/query/around"), ("GET", "/v1/assets/facets"), ("GET", "/v1/similar"),
     ("GET", "/v1/assets/{asset_id}"), ("GET", "/v1/assets/{asset_id}/artifacts/{artifact_type}"),
     ("GET", "/v1/assets/{asset_id}/playback"), ("GET", "/v1/stream/{token}"),
     ("GET", "/v1/assets/{asset_id}/faces"), ("GET", "/v1/faces/{face_id}/crop"),

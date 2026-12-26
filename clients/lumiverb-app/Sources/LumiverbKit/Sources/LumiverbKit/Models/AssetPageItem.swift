@@ -27,6 +27,7 @@ public struct AssetPageItem: Decodable, Identifiable, Sendable, Equatable {
     public let gpsLon: Double?
     public let faceCount: Int?
     public let createdAt: String?
+    public let libraryName: String?
 
     public var id: String { assetId }
 

@@ -15,11 +15,22 @@ public struct Library: Decodable, Identifiable, Equatable, Sendable {
     public let reader: String?
     /// No new or changed files are found in it until scans are resumed.
     public let scansPaused: Bool?
+    /// What its reader last said; nil before it has.
+    public let checkedIn: CheckedIn?
+
+    public struct CheckedIn: Decodable, Equatable, Sendable {
+        /// "scanning", "idle", "paused" or "away" (its files can't be reached).
+        public let state: String
+        public let lastFullScanAt: String?
+    }
 
     public var id: String { libraryId }
 
     /// Its folder is the server's own, not one a registered device sees.
     public var isReadByServer: Bool { reader == nil || reader == "server" }
+
+    /// Its folder is being read for the first time: more photos are coming.
+    public var isReadingIn: Bool { checkedIn?.state == "scanning" && checkedIn?.lastFullScanAt == nil }
 }
 
 /// `GET /v1/libraries/{id}/revision`: how many photos and videos it has.

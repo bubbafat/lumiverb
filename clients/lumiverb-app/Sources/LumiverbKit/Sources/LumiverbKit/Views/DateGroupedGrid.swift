@@ -56,6 +56,8 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     public let listed: DaysListed
     /// Chooses a day, or lets go of it. Nil: what's listed of it is chosen.
     public let chooseDay: ((DateBucket<Item>) -> Void)?
+    /// Where a day's photos are from, said beside its name.
+    public let from: ((DateBucket<Item>) -> String)?
     /// Optional caption rendered below each cell. Used by search to
     /// surface the matched AI description so users can see *why* a
     /// result came back without tapping into every photo. Default nil
@@ -73,6 +75,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
 
     /// The demo can't do anything with what's chosen: there's no choosing.
     @Environment(\.readsOnly) private var readsOnly
+    @Environment(\.gridHeader) private var header
     @Environment(\.gridFooter) private var footer
     @State private var width: CGFloat = 0
 
@@ -88,6 +91,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         isLoading: Bool = false,
         listed: DaysListed = .all,
         chooseDay: ((DateBucket<Item>) -> Void)? = nil,
+        from: ((DateBucket<Item>) -> String)? = nil,
         onTap: @escaping (Item) -> Void,
         onLastItemAppear: @escaping (Item) -> Void = { _ in },
         caption: ((Item) -> AttributedString?)? = nil,
@@ -104,6 +108,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         self.isLoading = isLoading
         self.listed = listed
         self.chooseDay = chooseDay
+        self.from = from
         self.onTap = onTap
         self.onLastItemAppear = onLastItemAppear
         self.caption = caption
@@ -157,11 +162,13 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         let lastId = items.last.map(assetId)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MediaGridLayoutConstants.spacing) {
+                if !items.isEmpty, let header { header }
                 ForEach(rows(of: items)) { row in
                     switch row.kind {
                     case .day(let day):
                         DateBucketHeader(
                             label: day.label,
+                            from: from?(day),
                             assetIds: day.assetIds,
                             isWhole: listed.isWhole(day.dateISO),
                             isChosen: browseState.hasChosen(
@@ -283,11 +290,12 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     }
 }
 
-/// A day's name above its photos, with how many it has once they've all been
-/// listed. While choosing, it has a circle for the whole day (holding the
+/// A day's name above its photos, with where they're from, or how many it has
+/// once they've all been listed. While choosing, it has a circle for the whole day (holding the
 /// name chooses it too).
 struct DateBucketHeader: View {
     let label: String
+    var from: String?
     let assetIds: [String]
     /// All of the day has been listed.
     let isWhole: Bool
@@ -305,11 +313,16 @@ struct DateBucketHeader: View {
                     .foregroundColor(isChosen ? .accentColor : .secondary)
             }
 
-            Text(label)
-                .font(.headline)
-                .foregroundColor(.primary)
-
-            if isWhole {
+            if let from {
+                // Beside the day's name, or under it when they don't both fit.
+                ViewThatFits(in: .horizontal) {
+                    HStack { name; said(from) }
+                    VStack(alignment: .leading, spacing: 0) { name; said(from) }
+                }
+            } else {
+                name
+            }
+            if from == nil, isWhole {
                 Text("\(assetIds.count)")
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -318,7 +331,7 @@ struct DateBucketHeader: View {
             Spacer()
         }
         .padding(.horizontal, 8)
-        .frame(height: MediaGridLayoutConstants.headerHeight)
+        .frame(minHeight: MediaGridLayoutConstants.headerHeight)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -335,15 +348,37 @@ struct DateBucketHeader: View {
             }
         }
     }
+
+    private var name: some View {
+        Text(label)
+            .font(.headline)
+            .foregroundColor(.primary)
+    }
+
+    private func said(_ from: String) -> some View {
+        Text(from)
+            .font(.subheadline)
+            .foregroundColor(.secondary)
+    }
 }
 
 #endif
+
+private struct GridHeaderKey: EnvironmentKey {
+    static var defaultValue: AnyView? { nil }
+}
 
 private struct GridFooterKey: EnvironmentKey {
     static var defaultValue: AnyView? { nil }
 }
 
 public extension EnvironmentValues {
+    /// Shown above a grid's first photo, and scrolls away with it.
+    var gridHeader: AnyView? {
+        get { self[GridHeaderKey.self] }
+        set { self[GridHeaderKey.self] = newValue }
+    }
+
     /// Shown after a grid's last photo, once they've all been listed.
     var gridFooter: AnyView? {
         get { self[GridFooterKey.self] }

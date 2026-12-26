@@ -116,17 +116,16 @@ def test_create_library_duplicate_name(libraries_client: tuple[TestClient, str])
 
 @pytest.mark.slow
 def test_list_libraries(libraries_client: tuple[TestClient, str]) -> None:
-    """Create two libraries, GET /v1/libraries returns both."""
+    """Create two libraries, GET /v1/libraries returns both, by name."""
     client, api_key = libraries_client
     auth = {"Authorization": f"Bearer {api_key}"}
-    client.post("/v1/libraries", json={"name": "ListA", "root_path": "/a"}, headers=auth)
     client.post("/v1/libraries", json={"name": "ListB", "root_path": "/b"}, headers=auth)
+    client.post("/v1/libraries", json={"name": "listA", "root_path": "/a"}, headers=auth)
     r = client.get("/v1/libraries", headers=auth)
     assert r.status_code == 200
     libraries = r.json()
-    names = {lib["name"] for lib in libraries}
-    assert "ListA" in names
-    assert "ListB" in names
+    names = [lib["name"] for lib in libraries if lib["name"].lower().startswith("list")]
+    assert names == ["listA", "ListB"]
     for lib in libraries:
         assert "library_id" in lib
         assert lib["library_id"].startswith("lib_")
