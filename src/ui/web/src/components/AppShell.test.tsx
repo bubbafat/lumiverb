@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../api/client", async (importOriginal) => {
   const real = await importOriginal<typeof import("../api/client")>();
-  return { ...real, getApiKey: () => "token", getCurrentUser: vi.fn() };
+  return { ...real, getApiKey: () => "token", getCurrentUser: vi.fn(), listProjects: vi.fn(async () => []) };
 });
 vi.mock("./Sidebar", () => ({ Sidebar: () => null }));
 vi.mock("./CommandPalette", () => ({ CommandPalette: () => null }));
@@ -15,7 +15,8 @@ vi.mock("../lib/useSystemHealth", () => ({
   healthAlert: () => null,
 }));
 
-import { getCurrentUser } from "../api/client";
+import { getCurrentUser, listProjects } from "../api/client";
+import type { ProjectItem } from "../api/types";
 import AppShell from "./AppShell";
 
 afterEach(() => {
@@ -70,7 +71,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
   });
 
-  it("says nothing of the kind to a viewer signed in as themselves, and offers them no projects (an editor's)", async () => {
+  it("says nothing of the kind to a viewer signed in as themselves, and offers them no projects while none are shared", async () => {
     vi.mocked(getCurrentUser).mockReset().mockResolvedValue(
       { user_id: "u3", email: "ana@example.com", role: "viewer", server_admin: false, demo: false });
     renderShell();
@@ -78,6 +79,14 @@ describe("AppShell", () => {
     await act(async () => {});
     expect(screen.queryByText(/trying Lumiverb as a viewer/)).toBeNull();
     expect(screen.queryByRole("link", { name: "Projects" })).toBeNull();
+  });
+
+  it("offers a viewer projects once one is shared with them", async () => {
+    vi.mocked(getCurrentUser).mockReset().mockResolvedValue(
+      { user_id: "u3", email: "ana@example.com", role: "viewer", server_admin: false, demo: false });
+    vi.mocked(listProjects).mockResolvedValueOnce([{ project_id: "prj_1" } as ProjectItem]);
+    renderShell();
+    expect(await screen.findByRole("link", { name: "Projects" })).toBeTruthy();
   });
 
   it("offers projects to an editor", async () => {

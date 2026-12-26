@@ -335,7 +335,7 @@ def list_producers(
     models, waits = tenant_ai(request)
     asset_ids = None
     if counts and project_id:
-        require_editor(request)  # like every project route
+        require_editor(request)
         asset_ids = _project_clips(request, session, user_id, project_id)
     admin = _admin(request)
     paused = lineage.pauses(session)

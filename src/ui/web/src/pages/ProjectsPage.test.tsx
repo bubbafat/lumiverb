@@ -244,3 +244,23 @@ describe("ProjectsPage", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/Archive failed/);
   });
 });
+
+describe("a viewer's projects", () => {
+  it("lists what's shared with them, and offers nothing that would be refused", async () => {
+    api.getCurrentUser.mockResolvedValue({ email: "v@b.c", role: "viewer" });
+    api.listProjects.mockResolvedValue([project({ name: "The trip", ownership: "shared", trashed_asset_count: 2 })]);
+    renderPage();
+    expect((await screen.findByRole("link", { name: "The trip" })).getAttribute("href")).toBe("/projects/prj_1");
+    for (const name of ["New project", "Trash", "Archived", "Archive", "Delete"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByText("2 in trash")).toBeNull();
+  });
+
+  it("says when nothing is", async () => {
+    api.getCurrentUser.mockResolvedValue({ email: "v@b.c", role: "viewer" });
+    api.listProjects.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText("Nothing has been shared with you yet.")).toBeTruthy();
+  });
+});

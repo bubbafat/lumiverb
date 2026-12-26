@@ -3,10 +3,11 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, getApiKey, listLibraries, listSavedViews, deleteSavedView, updateSavedView, logout } from "../api/client";
 import type { SavedViewItem } from "../api/client";
-import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
+import { useCanEditClips, useIsDemo } from "../lib/useCanEdit";
 import { loadFailure } from "../lib/loadFailure";
 import { sameSearch, savedSearchPage, searchToSave } from "../lib/savedSearch";
 import { useClipActions } from "../lib/useClipActions";
+import { useShowsProjects } from "../lib/useShowsProjects";
 import { DirectoryTree } from "./DirectoryTree";
 import { AdminAlertDot } from "./HealthDot";
 
@@ -184,9 +185,9 @@ export interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAlert = null, showAdmin = false }: SidebarProps) {
-  const canEdit = useCanEdit(Boolean(getApiKey()));
   // Trying it as a viewer: no archive, trash or favorites, which a demo server doesn't answer.
   const demo = useIsDemo(Boolean(getApiKey()));
+  const showsProjects = useShowsProjects(Boolean(getApiKey()));
   const folderActions = useClipActions();
   const { libraryId } = useParams<{ libraryId: string }>();
   const canEditClips = useCanEditClips(libraryId, Boolean(getApiKey()));
@@ -448,8 +449,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
             {photoStackIcon()}
             {showLabels && <span>Manage libraries</span>}
           </Link>
-          {/* Projects are an editor's (the API's require_editor): a viewer, the demo's included, isn't offered them. */}
-          {canEdit && !demo && (
+          {showsProjects && (
             <Link
               to="/projects"
               className={`flex items-center gap-2 rounded-lg px-2 py-3 text-sm transition-colors duration-150 ${

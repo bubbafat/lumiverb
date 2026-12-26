@@ -9,6 +9,7 @@ import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import PasswordWindow from "./PasswordWindow";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import { fetchPages } from "../lib/loadPage";
+import { useShowsProjects } from "../lib/useShowsProjects";
 import { healthAlert, useSystemHealth } from "../lib/useSystemHealth";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
@@ -66,6 +67,7 @@ export default function AppShell() {
     refetchInterval: (query) => (query.state.status === "error" ? 5_000 : false),
   });
   const isAdmin = me?.role === "admin";
+  const showsProjects = useShowsProjects();
   const health = useSystemHealth(undefined, isAdmin);
   const adminAlert = isAdmin ? healthAlert(health.data, health.isError) : null;
 
@@ -100,7 +102,7 @@ export default function AppShell() {
       </ScrollContainerContext.Provider>
       {/* Projects are an editor's (the API's require_editor): never a viewer's, the demo's included. */}
       <BottomNav adminAlert={adminAlert} showAdmin={isAdmin}
-                 showProjects={(me?.role === "admin" || me?.role === "editor") && !me?.demo} />
+                 showProjects={showsProjects} />
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <KeyboardShortcuts

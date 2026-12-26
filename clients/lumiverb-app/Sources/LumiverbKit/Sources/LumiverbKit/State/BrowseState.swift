@@ -323,6 +323,29 @@ public class BrowseState: ObservableObject {
         selectedAssetIds = Set(inSight(assets, id: \.assetId).map(\.assetId))
     }
 
+    /// The days what's selected was taken, as a person says them: "Dec 19 – 21,
+    /// 2026". Nil when it isn't listed here with a date.
+    public var daysOfSelected: String? {
+        let listed = mode == .search
+            ? searchResults.map { ($0.assetId, $0.takenAt) }
+            : assets.map { ($0.assetId, $0.takenAt) }
+        let days = listed.filter { selectedAssetIds.contains($0.0) }.compactMap { $0.1?.prefix(10) }.map(String.init)
+        var between = BrowseFilter()
+        between.dateFrom = days.min()
+        between.dateTo = days.max()
+        return between.datesSaid
+    }
+
+    /// The library's address with what's listed now: the words, the filters
+    /// and the folder. Nil with no library.
+    public var linkToList: URL? {
+        guard let client, let libraryId = selectedLibraryId else { return nil }
+        return ClipLink.library(
+            server: client.baseURL, libraryId: libraryId,
+            filters: filters.toLeafFilters(searchQuery: wordsSearched),
+            folder: selectedPath, sort: filters.sortField, direction: filters.sortDirection)
+    }
+
     /// Start choosing, with nothing chosen yet (Select photos).
     public func startSelecting() {
         clearSelection()

@@ -16,6 +16,7 @@ struct LibraryPage: View {
 
     @Environment(\.readsOnly) private var readsOnly
     @State private var people: [PersonItem] = []
+    @State private var isSharing = false
 
     /// Words or filters are on.
     private var isNarrowed: Bool {
@@ -44,6 +45,7 @@ struct LibraryPage: View {
         .navigationTitle(library.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
+        .sharesSelected($isSharing, browseState: browseState, client: appState.client)
         .task(id: isSearchOpen) {
             if isSearchOpen { await loadPeople() }
         }
@@ -87,16 +89,35 @@ struct LibraryPage: View {
                     }
                     .disabled(browseState.assets.isEmpty && browseState.searchResults.isEmpty)
                 }
-                if let server = appState.client?.baseURL {
-                    ShareLink(item: ClipLink.library(server: server, libraryId: library.libraryId)) {
-                        Label("Share link", systemImage: "square.and.arrow.up")
-                    }
-                }
+                share
                 Button(action: openDetails) {
                     Label("Library details", systemImage: "info.circle")
                 }
             } label: {
                 Label("More", systemImage: "ellipsis")
+            }
+        }
+    }
+
+    /// What's selected; with nothing selected, the library as it's narrowed now.
+    @ViewBuilder
+    private var share: some View {
+        let chosen = browseState.selectedAssetIds.count
+        let isTooMany = chosen > 1 && !browseState.canAddToProjects
+        if chosen > 0 {
+            Button { isSharing = true } label: {
+                Label(chosen == 1 ? "Share photo" : "Share \(chosen) photos", systemImage: "square.and.arrow.up")
+                if isTooMany {
+                    Text("Viewers can share one at a time")
+                }
+            }
+            .disabled(browseState.isCompletingSelection || isTooMany)
+        } else if let link = browseState.linkToList {
+            ShareLink(item: link) {
+                Label(isNarrowed ? "Share this search" : "Share link", systemImage: "square.and.arrow.up")
+                if browseState.filters.goesByRatings {
+                    Text("Others see their own favorites, stars and colors")
+                }
             }
         }
     }

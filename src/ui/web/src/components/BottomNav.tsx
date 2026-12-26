@@ -96,7 +96,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
   }`;
 
 /** adminAlert: a yellow or red dot on Admin when the system needs a look (AppShell asks).
- * showAdmin: the Admin link, for admins only. showProjects: an editor's and an admin's only. */
+ * showAdmin: the Admin link, for admins only. showProjects: whether there's anything there for them (lib/useShowsProjects). */
 export function BottomNav({ adminAlert = null, showAdmin = false, showProjects = true }: {
   adminAlert?: "yellow" | "red" | null; showAdmin?: boolean; showProjects?: boolean;
 } = {}) {

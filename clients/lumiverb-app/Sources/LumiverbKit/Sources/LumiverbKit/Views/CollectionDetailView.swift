@@ -8,6 +8,7 @@ public struct CollectionDetailView: View {
 
     @State private var showRenameSheet = false
     @State private var showDeleteConfirm = false
+    @State private var isSharing = false
 
     public init(
         collectionsState: CollectionsState,
@@ -26,7 +27,7 @@ public struct CollectionDetailView: View {
                 collectionHeader(col)
 
                 if browseState.isSelecting {
-                    SelectionToolbarView(browseState: browseState, client: client)
+                    SelectionToolbarView(browseState: browseState, client: client, nameToShare: col.name)
                 }
 
                 Divider()
@@ -64,6 +65,11 @@ public struct CollectionDetailView: View {
                     collectionId: col.projectId,
                     currentName: col.name
                 )
+            }
+        }
+        .sheet(isPresented: $isSharing) {
+            if let col = collectionsState.openCollection {
+                ShareSheet(.project(col), name: col.name, client: client, collectionsState: collectionsState)
             }
         }
         .confirmationDialog(
@@ -114,6 +120,8 @@ public struct CollectionDetailView: View {
 
             Spacer()
 
+            shareButton(col)
+
             if col.isOwn {
                 Menu {
                     Button("Rename...") { showRenameSheet = true }
@@ -133,6 +141,19 @@ public struct CollectionDetailView: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    /// Its link; for one that's private, first the question whether to share it.
+    @ViewBuilder
+    private func shareButton(_ col: Project) -> some View {
+        let label = Label("Share", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+        if col.parsedVisibility == .private {
+            Button { isSharing = true } label: { label }
+                .buttonStyle(.borderless)
+        } else if let client {
+            ShareLink(item: ClipLink.project(server: client.baseURL, col)) { label }
+                .buttonStyle(.borderless)
+        }
     }
 
     private var isWholeListed: Bool { collectionsState.nextCursor == nil }

@@ -6,7 +6,7 @@ Everyone signs in with their own email and password, and has a role that says wh
 
 | Role | Can |
 |---|---|
-| Viewer | Browse, search and play what they can see, and keep their own ratings, favorites and saved searches |
+| Viewer | Browse, search and play what they can see, open projects shared with the account, and keep their own ratings, favorites and saved searches |
 | Editor | All of that, and change clips: descriptions, tags, locations, people's names, archive and trash. Make projects. Change a library's path filters, ask for a scan, move a library to the trash and restore it. Make API keys |
 | Admin | All of that, and invite people and set their roles, add libraries, run every library, set the path filters every library starts with, delete for good, make a library public, and change Settings › AI, Processing, Files, Playback, Devices and Plug-ins |
 

@@ -14,7 +14,8 @@ vi.mock("../api/client", async (importOriginal) => {
     updateSavedView: vi.fn(),
   };
 });
-vi.mock("../lib/useCanEdit", () => ({ useCanEdit: () => true, useIsDemo: () => false, useCanEditClips: () => true }));
+vi.mock("../lib/useCanEdit", () => ({ useIsDemo: () => false, useCanEditClips: () => true }));
+vi.mock("../lib/useShowsProjects", () => ({ useShowsProjects: () => true }));
 vi.mock("../lib/useClipActions", () => ({ useClipActions: () => ({}) }));
 vi.mock("./DirectoryTree", () => ({ DirectoryTree: () => null }));
 

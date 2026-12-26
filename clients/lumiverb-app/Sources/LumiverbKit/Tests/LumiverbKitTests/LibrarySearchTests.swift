@@ -309,6 +309,52 @@ final class LibrarySearchTests: XCTestCase {
                        "https://photos.example/libraries/l1/settings")
     }
 
+    /// As the web app writes them (useBrowseAddress.ts), so it lists the same.
+    func testTheLinkToWhatsListedKeepsTheWordsFiltersFolderAndOrder() async throws {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        XCTAssertEqual(state.linkToList?.absoluteString, "https://photos.example/libraries/l1/browse")
+        state.selectedPath = "Trips/A & B"
+        state.filters.mediaType = "video"
+        state.filters.isoMin = 400
+        state.filters.dateFrom = "2024-06-01"
+        state.filters.dateTo = "2024-06-04"
+        state.filters.sortDirection = "asc"
+        await state.search(for: "red car")
+        let link = try XCTUnwrap(state.linkToList)
+        XCTAssertFalse(link.absoluteString.contains("+"), "a space to a web page")
+        let parts = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.path, "/libraries/l1/browse")
+        XCTAssertEqual(parts.queryItems?.map { "\($0.name)=\($0.value ?? "")" }, [
+            "path=Trips/A & B", "f=query:red car", "f=media:video", "f=iso:400+", "f=date:2024-06-01,2024-06-04",
+            "dir=asc"])
+        XCTAssertTrue(link.absoluteString.contains("A%20%26%20B"))
+        XCTAssertNil(self.state(.everyLibrary).linkToList, "no library, no page of its own")
+    }
+
+    func testFiltersByRatingAreEachPersonsOwn() {
+        var filter = BrowseFilter()
+        filter.mediaType = "image"
+        XCTAssertFalse(filter.goesByRatings)
+        filter.starMin = 4
+        XCTAssertTrue(filter.goesByRatings)
+    }
+
+    func testWhatsSelectedIsNamedAfterItsDays() async throws {
+        server.answer = { _ in ([("a", "2026-12-19"), ("b", "2026-12-20"), ("c", "2026-12-21")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        XCTAssertNil(state.daysOfSelected)
+        state.toggleSelection(assetId: "a")
+        var days = BrowseFilter()
+        (days.dateFrom, days.dateTo) = ("2026-12-19", "2026-12-19")
+        XCTAssertEqual(state.daysOfSelected, days.datesSaid)
+        state.toggleSelection(assetId: "c")
+        days.dateTo = "2026-12-21"
+        XCTAssertEqual(state.daysOfSelected, days.datesSaid)
+        XCTAssertNotNil(days.datesSaid)
+    }
+
     func testAVideosLength() {
         XCTAssertEqual([0, 34.6, 725, 3723, -1, .nan].map(clipLength),
                        ["0:00", "0:34", "12:05", "1:02:03", "0:00", "0:00"])

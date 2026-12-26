@@ -16,7 +16,7 @@ from sqlmodel import Session
 
 from src.server.api.dependencies import get_current_user_id, get_tenant_session
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
-from src.server.api.library_access import names, role_here, seen
+from src.server.api.library_access import names, seen
 from src.server.api.routers.projects import _can_view, my_ids
 from src.server.database import get_control_session, get_engine_for_url
 from src.server.models.control_plane import NamedLink
@@ -95,8 +95,6 @@ def _library(request: Request, session: Session, library_id: str | None):
 
 def _project(request: Request, session: Session, project_id: str):
     """A project the caller can open in the app, as GET /v1/projects/{id}; or None."""
-    if role_here(request) not in ("admin", "editor"):
-        return None
     repo = ProjectRepository(session, within=seen(request, session))
     project = repo.get_by_id(project_id)
     mine = my_ids(request, get_current_user_id(request))

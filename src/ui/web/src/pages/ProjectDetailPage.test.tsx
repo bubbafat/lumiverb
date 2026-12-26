@@ -230,6 +230,19 @@ describe("someone else's project", () => {
     }
   });
 
+  it("lets a viewer look and rate, and nothing else", async () => {
+    withProject({ ownership: "shared", owner_user_id: "usr_2", visibility: "shared", trashed_asset_count: 2 });
+    api.getCurrentUser.mockResolvedValue({ email: "a@b.c", role: "viewer" });
+    renderPage();
+    await select(1);
+    expect(await screen.findByText("1 selected")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Link to this project" })).toBeTruthy();
+    for (const name of [/Export/, "Settings", "Visits", "Make private", "Add to project", "Remove from project",
+      "Restore them"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
   it("lets an admin make it private, saying first what that does, and goes to the list", async () => {
     open("admin", "public");
     fireEvent.click(await screen.findByRole("button", { name: "Make private" }));

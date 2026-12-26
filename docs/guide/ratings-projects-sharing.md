@@ -23,7 +23,7 @@ A search with a rating filter can be kept with **Save search** (see [Saved searc
 
 ## Projects
 
-A project is a list of clips you choose, from any of your libraries: the picks for a client, a film's footage, a family album. Projects are for editors and admins; viewers don't have them. Clips in a project stay where they are in their libraries, and the files are never touched.
+A project is a list of clips you choose, from any of your libraries: the picks for a client, a film's footage, a family album. Editors and admins make projects; viewers can open the ones that are shared. Clips in a project stay where they are in their libraries, and the files are never touched.
 
 To make one:
 
@@ -67,12 +67,34 @@ The file points at your original files by their paths on the server. If the edit
 | Visibility | Who sees it |
 |---|---|
 | **Private (only you)** | You. New projects start private. |
-| **Shared (all team members)** | Every editor and admin in your account who can see at least one of its clips. They can open and export it, not change it. |
+| **Shared (all team members)** | Everyone in your account who can see at least one of its clips. They can open it, not change it; editors and admins can export it too. |
 | **Public (anyone with link)** | Anyone with its link, without signing in. |
 
 Only an admin can make a project public. Its owner can take it back to private or shared, which ends the link. An admin can make anyone's shared or public project private, or take photos out of it: see [Taking something down](users-and-roles.md#taking-something-down).
 
 A project's clips show only to people who can see their library, and a public project's visitors see only the clips its owner can still see. See [Users and roles](users-and-roles.md).
+
+## Send someone a link
+
+Any page's address can be sent to someone else in your account: a photo, a project, or a library with the search and filters you have on. **It gives nobody access**: they sign in, and see only the photos they can see already.
+
+What the link opens:
+
+- **A photo or a project**: that photo, or that project. A private project opens only for you: choose **Shared** in its **Settings** first.
+- **A library with a search or filters**: what matches when they open it, so new photos show up too. Favorites, stars and colors are each person's own: with those filters on, others see what *they* rated.
+
+### Share from the iPhone or Mac app
+
+Select photos and tap **Share**:
+
+- **One photo**: you get its link.
+- **More than one** (editors and admins): they become a shared project, named after the days they were taken unless you type another name, and you get its link. Everyone in your account finds it under **Projects**. It holds the photos you chose and doesn't change unless you change it.
+
+On a project's page, **Share** gives you its link. For one that's private, it asks first, and makes it shared.
+
+On the iPhone, a library's **⋯** menu has **Share link** too: it sends the library as you see it, with the search and filters you have on.
+
+To stop sharing a project, open it in the web app and choose **Private** in its **Settings**.
 
 ## Named links
 

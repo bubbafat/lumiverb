@@ -12,18 +12,24 @@ public struct SelectionToolbarView: View {
     /// the grid reflects the mutation immediately. Views that read
     /// directly from `browseState.assets` don't need it.
     public let onBatchUpdated: (() -> Void)?
+    /// What a project of what's selected is called, to begin with: the name of
+    /// what's on screen. Nil in a library's photos: the days they were taken.
+    public let nameToShare: String?
 
     @Environment(\.collectionsState) private var collectionsState
     @State private var showAddToCollection = false
+    @State private var isSharing = false
     @State private var batchRating = Rating.empty
 
     public init(
         browseState: BrowseState,
         client: APIClient?,
+        nameToShare: String? = nil,
         onBatchUpdated: (() -> Void)? = nil
     ) {
         self.browseState = browseState
         self.client = client
+        self.nameToShare = nameToShare
         self.onBatchUpdated = onBatchUpdated
     }
 
@@ -48,6 +54,8 @@ public struct SelectionToolbarView: View {
                 Text(chosen == 0 ? "Select photos" : "\(chosen)")
                     .font(.subheadline.weight(.semibold))
                     .accessibilityLabel(chosen == 0 ? "Select photos" : "\(chosen) selected")
+                    .lineLimit(1)
+                    .fixedSize()
 
                 // The rest of a day chosen whole is on its way: acting now
                 // would act on part of it.
@@ -76,6 +84,19 @@ public struct SelectionToolbarView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Add to a project")
                         }
+
+                        // More than one goes as a project, which takes an
+                        // editor to make.
+                        if chosen == 1 || browseState.canAddToProjects {
+                            Button {
+                                isSharing = true
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.title3)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Share")
+                        }
                     }
                     .disabled(browseState.isCompletingSelection)
                     .opacity(browseState.isCompletingSelection ? 0.4 : 1)
@@ -95,6 +116,7 @@ public struct SelectionToolbarView: View {
                     )
                 }
             }
+            .sharesSelected($isSharing, browseState: browseState, client: client, name: nameToShare)
             #if os(macOS)
             .onKeyPress(.escape) {
                 browseState.clearSelection()

@@ -41,19 +41,21 @@ def test_a_name_is_kept_as_lowercase_letters_numbers_and_hyphens(typed, kept):
 
 @pytest.fixture(scope="module")
 def place(env):
-    """A library everyone sees with two photos and a shared project of one, a library Vera can't see, and the people:
-    Ed (an editor), Vera (a viewer) and the account's admin."""
+    """A library everyone sees with two photos and a shared project of one, the admin's own private project, a library
+    Vera can't see, and the people: Ed (an editor), Vera (a viewer) and the account's admin."""
     seen, hidden = _library(env), _library(env)
     clips = _scan(env, seen, [File("trip/one.jpg", "one"), File("trip/two.jpg", "two")], headers=env.admin).uploaded
     secret = _scan(env, hidden, [File("secret.jpg", "secret")], headers=env.admin).uploaded["secret.jpg"]
     project = _ok(env.client.post("/v1/projects", headers=env.admin, json={
         "name": "The trip", "visibility": "shared", "asset_ids": [clips["trip/one.jpg"]]}), 201)["project_id"]
+    private = _ok(env.client.post("/v1/projects", headers=env.admin, json={
+        "name": "Not yet", "asset_ids": [clips["trip/one.jpg"]]}), 201)["project_id"]
     word = uuid.uuid4().hex[:8]
     ed, vera = _person(env, f"ed-{word}@example.com", "editor"), _person(env, f"vera-{word}@example.com", "viewer")
     for user_id in (ed, vera):
         _set(env, hidden, user_id, "none")
     return SimpleNamespace(seen=seen, hidden=hidden, one=clips["trip/one.jpg"], two=clips["trip/two.jpg"],
-                           secret=secret, project=project, ed_email=f"ed-{word}@example.com",
+                           secret=secret, project=project, private=private, ed_email=f"ed-{word}@example.com",
                            ed=_key(env, ed, "editor"), vera=_key(env, vera, "viewer"))
 
 
@@ -89,9 +91,10 @@ def test_a_link_stays_the_same_while_what_it_opens_changes(env, place, name):
 
     # Another kind of thing.
     assert _ok(_save(env, place.ed, name, project_id=place.project, replace=True))["title"] == "The trip"
-    assert _ok(_open(env, name, place.ed)) == {
-        "name": name, "kind": "project", "asset_id": None, "library_id": None, "project_id": place.project,
-        "public_page": False}
+    for headers in (place.ed, place.vera):
+        assert _ok(_open(env, name, headers)) == {
+            "name": name, "kind": "project", "asset_id": None, "library_id": None, "project_id": place.project,
+            "public_page": False}
     _ok(_save(env, place.ed, name, library_id=place.seen, replace=True))
     assert _ok(_open(env, name, place.vera)) == {**opens, "kind": "library", "asset_id": None}
 
@@ -107,11 +110,11 @@ def test_a_link_gives_nobody_access(env, place):
     they're told of a name nobody has."""
     links = {f"{kind}-{uuid.uuid4().hex[:8]}": what for kind, what in (
         ("photo", {"asset_id": place.secret}), ("library", {"library_id": place.hidden}))}
-    links[f"project-{uuid.uuid4().hex[:8]}"] = {"project_id": place.project}
+    links[f"project-{uuid.uuid4().hex[:8]}"] = {"project_id": place.private}
     for link, what in links.items():
         _ok(_save(env, env.admin, link, **what), 201)
         _ok(_open(env, link, env.admin))
-        # Vera sees neither the library nor, being a viewer, any project.
+        # Vera sees neither the library nor someone's private project.
         for headers in (place.vera, env.other, None):
             r, unknown = _open(env, link, headers), _open(env, "nobody-has-this", headers)
             assert (r.status_code, r.json()) == (unknown.status_code, unknown.json()), (link, headers)
@@ -121,8 +124,8 @@ def test_a_link_gives_nobody_access(env, place):
 
 @pytest.mark.slow
 def test_whats_public_opens_for_anyone(env, place, name):
-    """Signed out, a public library, a photo in it and a public project open; a viewer, who can't open projects in the
-    app, and someone from another account get the project's public page."""
+    """Signed out, a public library, a photo in it and a public project open; someone from another account gets the
+    project's public page, and those who can open it in the app, a viewer too, get it there."""
     library = _library(env)
     clip = _scan(env, library, [File("p.jpg", f"public {name}")], headers=env.admin).uploaded["p.jpg"]
     project = _ok(env.client.post("/v1/projects", headers=env.admin, json={
@@ -137,10 +140,11 @@ def test_whats_public_opens_for_anyone(env, place, name):
 
     assert _ok(_open(env, f"{name}-lib"))["library_id"] == library
     assert _ok(_open(env, f"{name}-photo"))["asset_id"] == clip
-    for headers in (None, place.vera, env.other):
+    for headers in (None, env.other):
         opened = _ok(_open(env, f"{name}-proj", headers))
         assert (opened["project_id"], opened["public_page"]) == (project, True)
-    assert _ok(_open(env, f"{name}-proj", place.ed))["public_page"] is False, "in the app, for who can open it there"
+    for headers in (place.ed, place.vera):
+        assert _ok(_open(env, f"{name}-proj", headers))["public_page"] is False
     # Only a name's look-up is let through signed out.
     assert env.client.get("/v1/links").status_code == 401
     assert env.client.delete(f"/v1/links/{name}-lib").status_code == 401
@@ -150,7 +154,7 @@ def test_whats_public_opens_for_anyone(env, place, name):
 @pytest.mark.slow
 def test_a_link_is_made_only_to_what_its_maker_can_open(env, place, name):
     for headers, what in ((place.vera, {"asset_id": place.secret}), (place.vera, {"library_id": place.hidden}),
-                          (place.vera, {"project_id": place.project}), (place.ed, {"asset_id": place.secret}),
+                          (place.vera, {"project_id": place.private}), (place.ed, {"asset_id": place.secret}),
                           (place.ed, {"asset_id": "ast_none"}), (env.admin, {"library_id": "lib_none"}),
                           (env.admin, {"project_id": "prj_none"}), (env.other, {"asset_id": place.one})):
         assert _save(env, headers, name, **what).status_code == 404, what
