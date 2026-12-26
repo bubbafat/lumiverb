@@ -20,9 +20,14 @@ final class ClusterFacesTests: XCTestCase {
     private nonisolated static func face(_ n: Int) -> String { #"{"face_id": "f\#(n)", "asset_id": "a\#(n)"}"# }
 
     /// Answers `/v1/faces/clusters/…/faces` in pages, as the server does.
-    private func review(_ asked: Asked, total: Int, status: Int = 200) -> ClusterReviewState {
+    private func review(_ asked: Asked, total: Int, status: Int = 200, clusters: String = "") -> ClusterReviewState {
         MockURLProtocol.requestHandler = { @Sendable request in
             asked.add(request.url!)
+            if request.url!.path.hasSuffix("/clusters") {
+                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                        headerFields: ["Content-Type": "application/json"])!,
+                        Data(#"{"clusters": [\#(clusters)], "truncated": false, "max_cluster_size": 250, "computed_at": null, "pending": false}"#.utf8))
+            }
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
             let limit = Int(query.first { $0.name == "limit" }?.value ?? "50")!
             let start = query.first { $0.name == "after" }.map { Int($0.value!.dropFirst())! + 1 } ?? 0
@@ -31,7 +36,7 @@ final class ClusterFacesTests: XCTestCase {
             let next = end < total ? "\"f\(end - 1)\"" : "null"
             let body = status == 200
                 ? #"{"items": [\#(items)], "total": \#(total), "next_cursor": \#(next)}"#
-                : #"{"error": {"code": "cluster_changed", "message": "This group has changed.", "details": {}}}"#
+                : #"{"error": {"code": "refused", "message": "The reason.", "details": {}}}"#
             return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                     headerFields: ["Content-Type": "application/json"])!, Data(body.utf8))
         }
@@ -88,12 +93,21 @@ final class ClusterFacesTests: XCTestCase {
         XCTAssertEqual(state.facesLeft(of: cluster), 0)
     }
 
-    func testAGroupThatChangedSaysSo() async throws {
-        let state = review(Asked(), total: 31, status: 409)
+    /// A group that isn't there any more takes its "+23" with it.
+    func testAGroupThatChangedShowsTheGroupsAsTheyAre() async throws {
+        let state = review(Asked(), total: 31, status: 409,
+                           clusters: #"{"cluster_id": "fc_b", "size": 4, "editable": 4, "faces": []}"#)
+        await state.loadMoreFaces(of: try cluster(size: 31, sample: [0]))
+        XCTAssertEqual(state.clusters.map(\.clusterId), ["fc_b"])
+        XCTAssertEqual(state.error, "That group has changed. Here are the groups as they are now.")
+        XCTAssertTrue(state.loadingFaces.isEmpty)
+    }
+
+    func testAnotherFailureSaysWhyAndKeepsTheGroup() async throws {
+        let state = review(Asked(), total: 31, status: 500)
         let cluster = try cluster(size: 31, sample: [0])
         await state.loadMoreFaces(of: cluster)
-        XCTAssertEqual(state.error, "Couldn't show the other faces: This group has changed.")
-        XCTAssertEqual(state.faces(of: cluster).count, 1)
-        XCTAssertTrue(state.loadingFaces.isEmpty)
+        XCTAssertEqual(state.error, "Couldn't show the other faces: The reason.")
+        XCTAssertEqual(state.facesLeft(of: cluster), 30)
     }
 }

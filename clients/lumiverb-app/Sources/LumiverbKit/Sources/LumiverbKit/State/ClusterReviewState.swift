@@ -125,7 +125,13 @@ public final class ClusterReviewState: ObservableObject {
             nextFaces[id] = page.nextCursor.map(NextFaces.after) ?? .end
         } catch {
             if Self.isCancellation(error) { return }
-            self.error = "Couldn't show the other faces: \(APIError.said(error))"
+            if case APIError.serverError(statusCode: 409, _) = error {
+                // The group isn't there any more: show the ones that are.
+                await loadClusters()
+                self.error = self.error ?? "That group has changed. Here are the groups as they are now."
+            } else {
+                self.error = "Couldn't show the other faces: \(APIError.said(error))"
+            }
         }
     }
 

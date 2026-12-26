@@ -184,7 +184,9 @@ struct ClusterCardView: View {
 
     @State private var nameInput: String = ""
     /// Showing all its faces, in rows, instead of the first few in one.
-    @State private var expanded = false
+    @State private var opened = false
+    /// Refresh lets go of what was loaded, so the card folds.
+    private var expanded: Bool { opened && state.faces(of: cluster).count > cluster.faces.count }
 
     private var isPending: Bool {
         state.pendingMutations.contains(cluster.clusterId)
@@ -243,7 +245,7 @@ struct ClusterCardView: View {
                 }
                 if expanded {
                     Spacer(minLength: 0)
-                    Button("Show fewer") { expanded = false }
+                    Button("Show fewer") { opened = false }
                         .font(.caption)
                         .buttonStyle(.borderless)
                 }
@@ -329,7 +331,7 @@ struct ClusterCardView: View {
                 if expanded || state.faces(of: cluster).count == cluster.faces.count {
                     await state.loadMoreFaces(of: cluster)
                 }
-                if state.faces(of: cluster).count > cluster.faces.count { expanded = true }
+                opened = true
             }
         } label: {
             Color.gray.opacity(0.1)
@@ -339,6 +341,7 @@ struct ClusterCardView: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Text("+\(hidden)").font(.callout).foregroundColor(.accentColor)
+                            .lineLimit(1).minimumScaleFactor(0.5).padding(2)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4))
