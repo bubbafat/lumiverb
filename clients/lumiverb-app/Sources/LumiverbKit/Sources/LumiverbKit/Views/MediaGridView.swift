@@ -33,7 +33,7 @@ public enum MediaGridLayoutConstants {
 /// Justified-row grid of asset thumbnails with date-section headers,
 /// multi-select, and infinite scroll.
 ///
-/// Assets are grouped by date (taken_at with created_at fallback) and
+/// Assets are grouped by date (when they were taken) and
 /// rendered in sections with date headers. Each header shows the date
 /// label, asset count, and a select-all checkbox. Cells support both
 /// browse mode (tap → lightbox) and select mode (tap → toggle selection,
@@ -114,14 +114,15 @@ public struct MediaGridView<ScrollIntrospector: View>: View {
             browseState: browseState,
             items: browseState.assets,
             client: client,
-            dateString: { $0.takenAt ?? $0.createdAt },
+            dateString: { $0.takenAt },
             assetId: { $0.assetId },
             isVideo: { $0.isVideo },
             seconds: { $0.durationSec },
             shape: { $0.aspectRatio },
             isLoading: browseState.isLoadingAssets,
             listed: browseState.dayStillLoading.map { .upTo($0) } ?? .all,
-            chooseDay: { browseState.selectGroup($0.assetIds, dateISO: $0.dateISO) },
+            chooseDay: { browseState.selectGroup($0.assetIds, dateISO: $0.dateISO ?? "") },
+            rail: browseState.rail,
             from: browseState.scope == .librariesTogether
                 ? { day in
                     Set(day.items.compactMap(\.libraryName))
@@ -137,6 +138,7 @@ public struct MediaGridView<ScrollIntrospector: View>: View {
                 Task { await browseState.loadNextPage() }
             }
         )
+        .task(id: browseState.listing) { await browseState.loadRail() }
         .sheet(isPresented: Binding(
             get: { addToCollectionAssetId != nil },
             set: { if !$0 { addToCollectionAssetId = nil } }
@@ -213,7 +215,7 @@ struct DateHeaderView: View {
     var body: some View {
         let groupIds = group.assets.map(\.assetId)
         // The day the list ends in may have more to come: no count yet.
-        let isWhole = group.dateISO == nil || group.dateISO != browseState.dayStillLoading
+        let isWhole = (group.dateISO ?? "") != browseState.dayStillLoading
         let allSelected = browseState.hasChosen(groupIds, day: group.dateISO, isWhole: isWhole)
 
         HStack {
@@ -242,7 +244,7 @@ struct DateHeaderView: View {
         .contentShape(Rectangle())
         .zIndex(1)
         .onTapGesture {
-            browseState.selectGroup(groupIds, dateISO: group.dateISO)
+            browseState.selectGroup(groupIds, dateISO: group.dateISO ?? "")
         }
         .padding(.top, 8)
     }

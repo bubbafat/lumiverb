@@ -63,7 +63,6 @@ class UnifiedBrowseRepository:
 
         conditions: list[str] = []
         params: dict[str, object] = {"limit": limit}
-        counter = [0]
 
         # --- Candidate set from text search ---
         # When in relevance mode we sort the candidate id list by score
@@ -130,40 +129,9 @@ class UnifiedBrowseRepository:
                 params["cursor_value"] = cursor_value
                 params["cursor_id"] = cursor_id
 
-        # --- Apply structured filters from the QuerySpec tree ---
-        join_ratings = False
-        join_metadata = False
-
-        for leaf in spec.structured_filters:
-            sql_frag = leaf.to_sql(params, counter)
-            if sql_frag and sql_frag != "TRUE":
-                conditions.append(sql_frag)
-            if leaf.needs_rating_join:
-                join_ratings = True
-            if leaf.needs_metadata_join:
-                join_metadata = True
-
-        if join_ratings and rating_user_id:
-            params["rating_user_id"] = rating_user_id
-        else:
-            join_ratings = False
-
-        # --- Build query ---
+        # --- Apply structured filters from the QuerySpec tree, and build the query ---
+        joins = self._narrow(spec, rating_user_id, conditions, params)
         where_sql = " AND ".join(conditions) if conditions else "TRUE"
-
-        lateral_join = ""
-        if join_metadata:
-            lateral_join = _corr.TAGS_JOIN  # the tags a person sees
-        if spec.needs_location_join:
-            from src.server.models.query_filter import LOCATION_JOIN
-
-            lateral_join += f"\n            {LOCATION_JOIN}\n"
-
-        rating_join_sql = ""
-        if join_ratings:
-            rating_join_sql = """
-            LEFT JOIN asset_ratings r ON r.asset_id = a.asset_id AND r.user_id = :rating_user_id
-            """
 
         if relevance_order:
             # Sort by the candidate's position in the relevance-ordered
@@ -180,14 +148,49 @@ class UnifiedBrowseRepository:
         id_sql = f"""
             SELECT a.asset_id
             FROM active_assets a
-            {lateral_join}
-            {rating_join_sql}
+            {joins}
             WHERE {where_sql}
             ORDER BY {order_clause}
             LIMIT :limit
         """
         result = self._session.execute(text(id_sql).bindparams(**params))
         return [row[0] for row in result.all()]
+
+    @staticmethod
+    def _narrow(spec: "QuerySpec", rating_user_id: str | None, conditions: list[str], params: dict[str, object]) -> str:
+        """The spec's filters, but for its text search, added to a query's conditions and params; the joins they
+        read, as SQL. A rating filter is the caller's ratings (rating_user_id)."""
+        counter = [0]
+        for leaf in spec.structured_filters:
+            sql = leaf.to_sql(params, counter)
+            if sql and sql != "TRUE":
+                conditions.append(sql)
+        joins: list[str] = []
+        if any(leaf.needs_metadata_join for leaf in spec.structured_filters):
+            joins.append(_corr.TAGS_JOIN)  # the tags a person sees
+        if spec.needs_location_join:
+            from src.server.models.query_filter import LOCATION_JOIN
+
+            joins.append(LOCATION_JOIN)
+        if spec.needs_rating_join and rating_user_id:
+            params["rating_user_id"] = rating_user_id
+            joins.append("LEFT JOIN asset_ratings r ON r.asset_id = a.asset_id AND r.user_id = :rating_user_id")
+        return "\n            ".join(joins)
+
+    def days(self, spec: "QuerySpec", rating_user_id: str | None = None) -> list[tuple[date | None, int]]:
+        """How many of the spec's clips were taken on each day that has any, the latest first; those with no date
+        last (None), as the list has them."""
+        conditions: list[str] = []
+        params: dict[str, object] = {}
+        joins = self._narrow(spec, rating_user_id, conditions, params)
+        rows = self._session.execute(text(f"""
+            SELECT CAST(a.taken_at AT TIME ZONE 'UTC' AS date) AS day, COUNT(*)
+            FROM active_assets a
+            {joins}
+            WHERE {" AND ".join(conditions) if conditions else "TRUE"}
+            GROUP BY day ORDER BY day DESC NULLS LAST
+        """), params).all()
+        return [(day, count) for day, count in rows]
 
     def query_page(
         self,

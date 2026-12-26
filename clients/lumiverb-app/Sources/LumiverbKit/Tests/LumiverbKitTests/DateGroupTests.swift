@@ -96,13 +96,23 @@ final class DateGroupTests: XCTestCase {
         XCTAssertEqual(groups[1].label, "Unknown date")
     }
 
-    func testCreatedAtFallback() {
+    /// Not under the day it was added: the server lists it last.
+    func testOneWithoutADateTakenGoesLast() {
         let assets = [
-            makeAsset(id: "a1", createdAt: "2024-08-01T12:00:00Z"),
+            makeAsset(id: "a1", takenAt: "2024-06-04T10:00:00Z"),
+            makeAsset(id: "a2", createdAt: "2024-08-01T12:00:00Z"),
         ]
         let groups = groupAssetsByDate(assets)
-        XCTAssertEqual(groups.count, 1)
-        XCTAssertEqual(groups[0].dateISO, "2024-08-01")
+        XCTAssertEqual(groups.map(\.dateISO), ["2024-06-04", nil])
+        XCTAssertEqual(groups[1].label, "Unknown date")
+    }
+
+    func testTheDayIsTheCamerasOwn() {
+        XCTAssertEqual(dayKey("2024-06-04T23:59:59+00:00"), "2024-06-04")
+        XCTAssertEqual(dayKey("2024-06-04T23:59:59.5Z"), "2024-06-04")
+        XCTAssertEqual(dayKey("2024-06-04T23:00:00-02:00"), "2024-06-05", "not written as the server does")
+        XCTAssertNil(dayKey("some day, Z"))
+        XCTAssertNil(dayKey(""))
     }
 
     func testTakenAtTakesPriorityOverCreatedAt() {

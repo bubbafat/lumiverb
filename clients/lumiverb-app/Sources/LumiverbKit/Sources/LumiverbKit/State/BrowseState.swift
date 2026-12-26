@@ -122,7 +122,7 @@ public class BrowseState: ObservableObject {
     private var nextCursor: String?
     /// Goes up when the list starts over (another library, a filter): an
     /// answer asked for before that is dropped.
-    private var listing = 0
+    public private(set) var listing = 0
     /// The same for searches: the last one asked for is the one shown.
     private var searching = 0
 
@@ -291,8 +291,9 @@ public class BrowseState: ObservableObject {
         if selectedAssetIds.isEmpty { clearSelection() }
     }
 
-    /// The day the list ends in, while there's more to list: the rest of it
-    /// may still come, so its count isn't known. Nil when every day is whole.
+    /// The day the list ends in ("" among those with no date), while there's
+    /// more to list: the rest of it may still come, so its count isn't known.
+    /// Nil when every day is whole.
     public var dayStillLoading: String? {
         guard mode == .library, hasMoreAssets, let last = assets.last else { return nil }
         return Self.dateKey(for: last)
@@ -303,18 +304,48 @@ public class BrowseState: ObservableObject {
         guard !isCompletingSelection else { return }
         daysAskedFor += 1
         defer { daysAskedFor -= 1 }
-        while dayStillLoading == key, selectedDateKeys.contains(key) {
+        await listOn { dayStillLoading == key && selectedDateKeys.contains(key) }
+        if dayStillLoading == key, selectedDateKeys.contains(key) {
+            selectedDateKeys.remove(key)
+            notice = Self.partOfTheDay
+        }
+    }
+
+    /// List on while that's wanted: to the end, or until a page doesn't come.
+    func listOn(while isWanted: () -> Bool) async {
+        while hasMoreAssets, !Task.isCancelled, isWanted() {
             if isLoadingAssets { // a page the grid asked for
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(50))
                 continue
             }
-            let before = assets.count
+            let before = nextCursor
             await loadNextPage(limit: 500)
-            if assets.count == before, dayStillLoading == key {
-                selectedDateKeys.remove(key)
-                notice = Self.partOfTheDay
-            }
+            if nextCursor == before, hasMoreAssets { return }
         }
+    }
+
+    // MARK: - Jumping to a day
+
+    /// Where the list's days are along the edge its handle moves on. Nil: no
+    /// handle, as there's nothing to jump between, or it isn't by day.
+    @Published public private(set) var rail: DaysRail?
+
+    /// Ask how many clips each day of the list has, for its handle. Not when
+    /// all of it came at once, nor for a list in another order.
+    public func loadRail() async {
+        guard let client, listsSomething, mode == .library, hasMoreAssets || rail != nil,
+              filters.sortField == "taken_at", filters.sortDirection == "desc" else { return }
+        struct Days: Decodable { let days: [DaysRail.Day] }
+        let mine = listing
+        let found: Days? = try? await client.get(
+            "/v1/query/days", queryItems: filters.queryItems(libraryId: librariesListed, pathPrefix: selectedPath))
+        // Without an answer there's no handle; the list is as it was.
+        if listing == mine, let found { rail = DaysRail(found.days) }
+    }
+
+    /// The day (YYYY-MM-DD) is listed to its end, if it has any.
+    func hasListed(_ day: String) -> Bool {
+        !hasMoreAssets || (assets.last.map { Self.dateKey(for: $0) } ?? day) < day
     }
 
     /// Called after new assets are appended. Auto-selects any that belong
@@ -322,7 +353,7 @@ public class BrowseState: ObservableObject {
     private func autoSelectNewAssets(_ newAssets: [AssetPageItem]) {
         guard !selectedDateKeys.isEmpty else { return }
         for asset in newAssets {
-            if let key = Self.dateKey(for: asset), selectedDateKeys.contains(key) {
+            if selectedDateKeys.contains(Self.dateKey(for: asset)) {
                 selectedAssetIds.insert(asset.assetId)
             }
         }
@@ -601,6 +632,7 @@ public class BrowseState: ObservableObject {
         // `loadNextPage()` at the end of the reset.
         isResetting = true
         assets = []
+        rail = nil
         nextCursor = nil
         hasMoreAssets = true
         // Reset explicitly because the cancelled task may not have
@@ -716,6 +748,7 @@ public class BrowseState: ObservableObject {
         listing += 1
         isLoadingAssets = false
         assets = []
+        rail = nil
         nextCursor = nil
         hasMoreAssets = true
         focusedIndex = 0
@@ -886,13 +919,10 @@ public class BrowseState: ObservableObject {
 
     // MARK: - Date group completion
 
-    /// Extract the calendar date (YYYY-MM-DD) from an asset's takenAt or
-    /// createdAt, matching the grouping logic in `groupAssetsByDate`.
-    private static func dateKey(for asset: AssetPageItem) -> String? {
-        guard let dateStr = asset.takenAt ?? asset.createdAt else { return nil }
-        // Quick parse: ISO8601 dates start with "YYYY-MM-DD"
-        guard dateStr.count >= 10 else { return nil }
-        return String(dateStr.prefix(10))
+    /// The day a clip is listed under (YYYY-MM-DD), "" when it has no date: as
+    /// `groupAssetsByDate` has them.
+    private static func dateKey(for asset: AssetPageItem) -> String {
+        asset.takenAt.flatMap(dayKey) ?? ""
     }
 
     // MARK: - Asset detail
