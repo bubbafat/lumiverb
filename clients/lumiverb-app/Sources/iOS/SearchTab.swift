@@ -273,6 +273,7 @@ struct SearchTab: View {
                     Text(error)
                         .font(.caption)
                         .foregroundColor(.red)
+                        .copiesWhenHeld(error)
                         .padding(.horizontal, 16)
                 }
 

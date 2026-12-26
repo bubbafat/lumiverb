@@ -51,6 +51,45 @@ final class BoundedDiskCacheTests: XCTestCase {
         XCTAssertTrue(cache.has("ast_d"))
     }
 
+    /// The limit in Settings, changed while the app runs.
+    func testACapChangedWhileItRunsIsKeptTo() throws {
+        final class Limit: @unchecked Sendable { var bytes = 100 }
+        let limit = Limit()
+        let cache = BoundedDiskCache(directory: dir) { limit.bytes }
+        for (n, id) in ["ast_a", "ast_b", "ast_c"].enumerated() {
+            cache.put(id, data: Data(repeating: 1, count: 30))
+            try used(cache, id, secondsAgo: Double(300 - n * 100))
+        }
+        cache.settle()
+        XCTAssertEqual(cache.size(), 90)
+        limit.bytes = 70
+        cache.trimNow()  // down to 63
+        XCTAssertEqual(cache.size(), 60)
+        XCTAssertFalse(cache.has("ast_a"))
+        limit.bytes = 200
+        for id in ["ast_d", "ast_e", "ast_f"] { cache.put(id, data: Data(repeating: 1, count: 30)) }
+        cache.settle()
+        XCTAssertEqual(cache.size(), 150, "room for more: nothing goes")
+    }
+
+    /// The total it keeps between listings: writes over the same entries
+    /// don't make it drop anything, and it still stops at the cap.
+    func testManyWritesStayUnderTheCap() {
+        let cache = BoundedDiskCache(directory: dir, highWatermarkBytes: 1000)
+        for _ in 0..<50 { cache.put("ast_same", data: Data(repeating: 1, count: 90)) }
+        cache.settle()
+        XCTAssertEqual(cache.size(), 90)
+        for n in 0..<100 { cache.put("ast_\(n)", data: Data(repeating: 1, count: 90)) }
+        cache.settle()
+        XCTAssertLessThanOrEqual(cache.size(), 1000)
+        XCTAssertGreaterThan(cache.size(), 800)
+        cache.removeAll()
+        XCTAssertEqual(cache.size(), 0)
+        cache.put("ast_1", data: Data(repeating: 1, count: 90))
+        cache.settle()
+        XCTAssertTrue(cache.has("ast_1"))
+    }
+
     func testAReadKeepsAnEntry() throws {
         let cache = BoundedDiskCache(directory: dir, highWatermarkBytes: 100, lowWatermarkBytes: 60)
         for (n, id) in ["ast_a", "ast_b", "ast_c"].enumerated() {

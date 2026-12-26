@@ -80,7 +80,7 @@ public struct AddToCollectionSheet: View {
             if done != nil || problem != nil {
                 Section {
                     if let done { Text(done) }
-                    if let problem { Text(problem).foregroundStyle(.red) }
+                    if let problem { Text(problem).foregroundStyle(.red).copiesWhenHeld(problem) }
                 }
                 .font(.subheadline)
             }

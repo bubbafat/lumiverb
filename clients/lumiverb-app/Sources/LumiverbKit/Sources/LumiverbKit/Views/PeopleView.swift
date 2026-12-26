@@ -87,6 +87,7 @@ public struct PeopleView: View {
                     Text(error)
                         .foregroundColor(.red)
                         .font(.caption)
+                        .copiesWhenHeld(error)
                         .padding()
                 }
             }

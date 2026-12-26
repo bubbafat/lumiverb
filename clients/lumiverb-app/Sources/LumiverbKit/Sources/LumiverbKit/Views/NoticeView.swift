@@ -18,6 +18,7 @@ public struct NoticeView: View {
                 Text(notice.text)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
+                    .copiesWhenHeld(notice.isProblem ? notice.text : nil)
                 Spacer(minLength: 0)
                 if let id = notice.undoTrashOf {
                     Button("Undo") { Task { await browseState.undoTrash(of: id) } }

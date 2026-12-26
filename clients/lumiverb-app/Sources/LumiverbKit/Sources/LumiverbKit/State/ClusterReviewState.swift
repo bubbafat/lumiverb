@@ -29,6 +29,16 @@ public final class ClusterReviewState: ObservableObject {
     @Published public var nearestPeople: [String: [NearestPersonItem]] = [:]
     private var inFlightNearest: Set<String> = []
 
+    // MARK: - The rest of a cluster's faces
+
+    /// Faces past the sample a card starts with, keyed by `clusterId`:
+    /// loaded by its "+N". Cleared with the suggestions.
+    @Published public private(set) var moreFaces: [String: [PersonFaceItem]] = [:]
+    @Published public private(set) var loadingFaces: Set<String> = []
+    /// Where each cluster's next page starts; its last page leaves `.end`.
+    private var nextFaces: [String: NextFaces] = [:]
+    private enum NextFaces { case after(String), end }
+
     // MARK: - Per-cluster mutation state
 
     /// Clusters currently being named/dismissed. Drives spinners
@@ -66,6 +76,8 @@ public final class ClusterReviewState: ObservableObject {
         defer { isLoading = false }
 
         nearestPeople = [:]
+        moreFaces = [:]
+        nextFaces = [:]
 
         do {
             let response: ClustersResponse = try await client.get(
@@ -83,6 +95,43 @@ public final class ClusterReviewState: ObservableObject {
         } catch {
             if Self.isCancellation(error) { return }
             self.error = "Failed to load clusters: \(error)"
+        }
+    }
+
+    // MARK: - All of a cluster's faces
+
+    /// The faces loaded so far: the sample first, as the card showed it.
+    func faces(of cluster: ClusterItem) -> [PersonFaceItem] {
+        cluster.faces + (moreFaces[cluster.clusterId] ?? [])
+    }
+
+    /// How many of its faces aren't loaded yet; 0 once the server has no more.
+    func facesLeft(of cluster: ClusterItem) -> Int {
+        if case .end = nextFaces[cluster.clusterId] { return 0 }
+        return max(0, cluster.size - faces(of: cluster).count)
+    }
+
+    /// The next faces of a cluster, 100 at a time.
+    func loadMoreFaces(of cluster: ClusterItem) async {
+        let id = cluster.clusterId
+        guard let client, facesLeft(of: cluster) > 0, loadingFaces.insert(id).inserted else { return }
+        defer { loadingFaces.remove(id) }
+        var query = ["limit": "100"]
+        if case .after(let face) = nextFaces[id] { query["after"] = face }
+        do {
+            let page: ClusterFacesResponse = try await client.get("/v1/faces/clusters/\(id)/faces", query: query)
+            let shown = Set(faces(of: cluster).map(\.faceId))
+            moreFaces[id, default: []] += page.items.filter { !shown.contains($0.faceId) }
+            nextFaces[id] = page.nextCursor.map(NextFaces.after) ?? .end
+        } catch {
+            if Self.isCancellation(error) { return }
+            if case APIError.serverError(statusCode: 409, _) = error {
+                // The group isn't there any more: show the ones that are.
+                await loadClusters()
+                self.error = self.error ?? "That group has changed. Here are the groups as they are now."
+            } else {
+                self.error = "Couldn't show the other faces: \(APIError.said(error))"
+            }
         }
     }
 
@@ -218,6 +267,8 @@ public final class ClusterReviewState: ObservableObject {
     private func removeCluster(_ clusterId: String) {
         clusters.removeAll { $0.clusterId == clusterId }
         nearestPeople.removeValue(forKey: clusterId)
+        moreFaces.removeValue(forKey: clusterId)
+        nextFaces.removeValue(forKey: clusterId)
     }
 
     private static func isCancellation(_ error: Error) -> Bool {

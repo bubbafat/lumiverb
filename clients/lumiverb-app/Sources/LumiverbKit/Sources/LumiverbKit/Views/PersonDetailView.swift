@@ -64,6 +64,7 @@ struct PersonDetailView: View {
                             .foregroundColor(.red)
                         Text(error)
                             .font(.callout)
+                            .copiesWhenHeld(error)
                         Spacer()
                         Button("Dismiss") { peopleState.mutationError = nil }
                             .controlSize(.small)
@@ -269,6 +270,7 @@ struct PersonDetailView: View {
             Text(error)
                 .foregroundColor(.red)
                 .font(.caption)
+                .copiesWhenHeld(error)
                 .padding()
         }
     }

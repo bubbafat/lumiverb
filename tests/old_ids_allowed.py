@@ -41,6 +41,7 @@ ALLOWED: dict[str, dict[str, tuple[str, ...]]] = {
             'tests/test_location_producer.py',
         ),
         'faces': (
+            'clients/lumiverb-app/Sources/LumiverbKit/Tests/LumiverbKitTests/ClusterFacesTests.swift',
             'clients/lumiverb-app/Sources/LumiverbKit/Tests/LumiverbKitTests/FaceClusterTests.swift',
             'clients/lumiverb-app/Sources/LumiverbKit/Tests/LumiverbKitTests/FaceListItemTests.swift',
             'docs/cursor-api.md', 'src/processing/ai_worker_client.py', 'src/producers/faces/detect.py',

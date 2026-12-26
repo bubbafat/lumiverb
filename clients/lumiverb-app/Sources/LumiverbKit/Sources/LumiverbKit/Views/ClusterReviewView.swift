@@ -124,6 +124,7 @@ public struct ClusterReviewView: View {
             Text(message)
                 .font(.callout)
                 .lineLimit(2)
+                .copiesWhenHeld(message)
             Spacer()
             Button("Dismiss") { state.error = nil }
                 .controlSize(.small)
@@ -182,6 +183,10 @@ struct ClusterCardView: View {
     let client: APIClient?
 
     @State private var nameInput: String = ""
+    /// Showing all its faces, in rows, instead of the first few in one.
+    @State private var opened = false
+    /// Refresh lets go of what was loaded, so the card folds.
+    private var expanded: Bool { opened && state.faces(of: cluster).count > cluster.faces.count }
 
     private var isPending: Bool {
         state.pendingMutations.contains(cluster.clusterId)
@@ -238,8 +243,30 @@ struct ClusterCardView: View {
                         .font(.caption2)
                         .foregroundColor(.secondary.opacity(0.7))
                 }
+                if expanded {
+                    Spacer(minLength: 0)
+                    Button("Show fewer") { opened = false }
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                }
             }
 
+            if expanded { allFaces } else { firstFaces }
+        }
+    }
+
+    /// Every face loaded so far, wrapped into rows, and a way to the rest.
+    private var allFaces: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 56, maximum: 80), spacing: 6)], alignment: .leading, spacing: 6) {
+            ForEach(state.faces(of: cluster)) { face in
+                faceButton(face)
+            }
+            if hidden > 0 { moreButton }
+        }
+    }
+
+    private var firstFaces: some View {
+        Group {
             #if os(iOS)
             // Horizontal scroll keeps the strip from overflowing the
             // card on narrow iPhone screens. macOS has plenty of width
@@ -256,39 +283,73 @@ struct ClusterCardView: View {
     private var facesRow: some View {
         HStack(spacing: 6) {
             ForEach(cluster.faces.prefix(8)) { face in
-                Button {
-                    openLightbox(for: face)
-                } label: {
-                    FaceThumbnailView(faceId: face.faceId, client: client)
-                        .frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                        .background(Color.gray.opacity(0.1))
-                        .overlay(alignment: .bottomLeading) {
-                            // A video's face: the moment it's from.
-                            if face.isVideo {
-                                Text("▶" + (face.frameMs.map { " " + FaceMoments.clock($0) } ?? ""))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 3)
-                                    .background(Color.black.opacity(0.7))
-                                    .cornerRadius(3)
-                                    .padding(3)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-                .help(face.isVideo ? "Open this video where the face is, to tag just this face"
-                                   : "Open this photo to tag just this face")
+                faceButton(face).frame(width: 64, height: 64)
             }
-            if cluster.size > cluster.faces.count {
-                Text("+\(cluster.size - cluster.faces.count)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .frame(width: 64, height: 64)
-                    .background(Color.gray.opacity(0.1))
-                    .cornerRadius(4)
+            if hidden > 0 {
+                moreButton.frame(width: 64, height: 64)
             }
         }
+    }
+
+    private func faceButton(_ face: PersonFaceItem) -> some View {
+        Button {
+            openLightbox(for: face)
+        } label: {
+            Color.gray.opacity(0.1)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay { FaceThumbnailView(faceId: face.faceId, client: client) }
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay(alignment: .bottomLeading) {
+                    // A video's face: the moment it's from.
+                    if face.isVideo {
+                        Text("▶" + (face.frameMs.map { " " + FaceMoments.clock($0) } ?? ""))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 3)
+                            .background(Color.black.opacity(0.7))
+                            .cornerRadius(3)
+                            .padding(3)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(face.isVideo ? "Open this video where the face is, to tag just this face"
+                           : "Open this photo to tag just this face")
+    }
+
+    /// How many of its faces the card isn't showing.
+    private var hidden: Int {
+        let loaded = state.faces(of: cluster).count
+        return loaded - (expanded ? loaded : cluster.faces.count) + state.facesLeft(of: cluster)
+    }
+
+    /// "+23": shows the faces that aren't on the card yet.
+    private var moreButton: some View {
+        Button {
+            Task {
+                if expanded || state.faces(of: cluster).count == cluster.faces.count {
+                    await state.loadMoreFaces(of: cluster)
+                }
+                opened = true
+            }
+        } label: {
+            Color.gray.opacity(0.1)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if state.loadingFaces.contains(cluster.clusterId) {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("+\(hidden)").font(.callout).foregroundColor(.accentColor)
+                            .lineLimit(1).minimumScaleFactor(0.5).padding(2)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show \(hidden) more faces")
+        .help("Show the other faces in this group")
     }
 
     /// Open the existing lightbox on the face's owning asset, with the
@@ -303,8 +364,9 @@ struct ClusterCardView: View {
         // chains the highlight face from this list as the user steps
         // forward, so each cluster asset opens with its specific face
         // highlighted and the assign popover auto-armed.
-        browseState.displayedAssetIdsOverride = cluster.faces.map(\.assetId)
-        browseState.displayedFaceIdsOverride = cluster.faces.map(\.faceId)
+        let faces = expanded ? state.faces(of: cluster) : cluster.faces
+        browseState.displayedAssetIdsOverride = faces.map(\.assetId)
+        browseState.displayedFaceIdsOverride = faces.map(\.faceId)
         browseState.pendingHighlightFaceId = face.faceId
         // A video opens at the moment the face is from.
         let start = face.isVideo ? face.frameMs.map { Double($0) / 1000 } : nil

@@ -1,9 +1,13 @@
 import SwiftUI
 import LumiverbKit
 
-/// Settings tab: user info, server, the privacy policy, logout.
+/// Settings tab: user info, server, the pictures kept here, the privacy
+/// policy, logout.
 struct iOSSettingsView: View {
     @ObservedObject var appState: iOSAppState
+    @AppStorage(PictureRoom.key) private var roomMB = PictureRoom.usualMB
+    /// Nil until it's counted.
+    @State private var kept: Int?
 
     var body: some View {
         List {
@@ -22,13 +26,28 @@ struct iOSSettingsView: View {
             }
 
             Section {
+                LabeledContent("Downloaded Pictures") {
+                    if let kept {
+                        Text(PictureRoom.said(kept)).monospacedDigit()
+                    } else {
+                        ProgressView()
+                    }
+                }
+                Picker("Keep Up To", selection: $roomMB) {
+                    ForEach(PictureRoom.choicesMB, id: \.self) { mb in
+                        Text(PictureRoom.said(mb * 1_000_000)).tag(mb)
+                    }
+                }
                 Button("Clear Downloaded Pictures") {
                     iOSAppState.clearDownloads()
+                    // Not counted again: the system's own cache tells its
+                    // old size for a moment after it's emptied.
+                    kept = 0
                 }
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Kept on this device so they show faster. Signing out clears them too.")
+                Text("Kept on this device so they show faster. The ones you haven't seen for longest go first. Signing out clears them all.")
             }
 
             Section("About") {
@@ -41,5 +60,17 @@ struct iOSSettingsView: View {
                 }
             }
         }
+        .task { await count() }
+        .onChange(of: roomMB) { Task { await count(trimming: true) } }
+    }
+
+    /// Everything Clear Downloaded Pictures would free, counted off the main
+    /// thread; after a lower limit, once it's down to it.
+    private func count(trimming: Bool = false) async {
+        kept = await Task.detached(priority: .userInitiated) {
+            let thumbnails = IOSThumbnailDiskCache()
+            if trimming { thumbnails.trimNow() }
+            return thumbnails.size() + KeptDownloads.size()
+        }.value
     }
 }
