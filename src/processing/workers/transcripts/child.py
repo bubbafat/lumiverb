@@ -87,9 +87,11 @@ def _language(whisper, wav: str) -> tuple[str, float]:
     transcribing does itself: under two places' worth of speech, or a model of English alone."""
     from faster_whisper.audio import decode_audio
 
+    if not whisper.model.is_multilingual:
+        return "", 0.0
     audio = decode_audio(wav, sampling_rate=RATE)
     places = min(PLACES, len(audio) // PLACE)
-    if places < 2 or not whisper.model.is_multilingual:
+    if places < 2:
         return "", 0.0
     chances: dict[str, float] = {}
     for i in range(places):

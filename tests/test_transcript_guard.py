@@ -48,8 +48,10 @@ def library(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _client(machines: list[dict], model: str = "small") -> MagicMock:
-    listing = {"producers": [{"artifact": a, "settings": P.effective_settings(a)} for a in P.ARTIFACTS]}
+def _client(machines: list[dict], model: str = "small", chosen: dict | None = None) -> MagicMock:
+    """chosen: what transcripts' settings were changed to."""
+    of = {"lumiverb.video.transcript": chosen or {}}
+    listing = {"producers": [{"artifact": a, "settings": P.effective_settings(a, of.get(a))} for a in P.ARTIFACTS]}
     job = {"job": "transcripts", "model": model, "machines": machines}
     client = MagicMock()
 
@@ -207,6 +209,13 @@ def test_clips_go_to_every_online_machine_as_many_at_once_as_they_take(library):
     assert most["all"] == 3  # the built-in's one and the server's two
     assert most[BuiltInWhisper] == 1 and most[OpenAITranscriber] == 2
     assert set(_transcripts(client)) == set(clips) and preparing[0] == len(clips)
+
+
+@pytest.mark.parametrize("chosen, told", [({}, False), ({"several_places": True}, True)])
+def test_the_language_is_told_from_several_places_only_once_chosen(library, chosen, told):
+    with patch("src.producers.transcript.work.transcribe", return_value=("", "")) as one:
+        _run(_client([BUILT_IN], chosen=chosen), library, _clips("ast_a"))
+    assert [c.kwargs["several_places"] for c in one.call_args_list] == [told]
 
 
 def test_no_machine_left_stops_transcription_without_charging_a_clip(library):

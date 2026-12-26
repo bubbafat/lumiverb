@@ -67,7 +67,8 @@ def test_a_setting_added_since_is_left_out_until_its_used():
     assert off == P.effective_settings("lumiverb.video.transcript") and "several_places" not in off
     on = P.effective_settings("lumiverb.video.transcript", {"several_places": True})
     assert on == {**off, "several_places": True}
-    assert P.checked("lumiverb.video.transcript", on) == on and P.checked("lumiverb.video.transcript", off) == off
+    for told, meant in ((on, on), (off, off), ({**off, "several_places": False}, off)):
+        assert P.checked("lumiverb.video.transcript", told) == meant
 
 
 def test_lineage_names_the_producer_version_settings_and_source():

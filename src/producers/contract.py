@@ -315,7 +315,7 @@ class ProducerSpec:
 
     @property
     def defaults(self) -> Mapping[str, Any]:
-        """The output-affecting settings' defaults: what lineage hashes, but for those `added` since."""
+        """The output-affecting settings' defaults: what lineage hashes, leaving out those `added` since (Setting)."""
         return {s.key: s.default for s in self.settings if s.remakes}
 
     @property
