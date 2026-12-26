@@ -601,11 +601,12 @@ def restore_commands(path: Path) -> list[str]:
 
 
 def _backups(request: Request) -> Backups:
-    from src.server import backups
+    from src.server import backups, nightly
     from src.server.api.client_address import on_this_machine
     from src.server.config import get_settings
 
     data = Path(get_settings().data_dir)
+    at = nightly.parse(get_settings().lumiverb_nightly_at)
     state = backups.read_state(data)
     running = state.get("running") if backups.running(data) else None
     made = backups.list_backups(backups.folder(data))
@@ -616,7 +617,7 @@ def _backups(request: Request) -> Backups:
         changeable_here=on_this_machine(request),
         running=BackupRunning(**running) if isinstance(running, dict) else None,
         last_error=state.get("last_error"), last_failed_at=failed,
-        next_at=backups.next_at(made[0].made_at if made else None, utcnow(), failed),
+        next_at=backups.next_at(at, made[0].made_at if made else None, utcnow(), failed),
         backups=[BackupItem(name=b.name, made_at=b.made_at, kind=b.kind, bytes=b.bytes, accounts=b.accounts,
                             restore=restore_commands(b.path))
                  for b in made],

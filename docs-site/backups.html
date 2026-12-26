@@ -135,12 +135,21 @@
 <p>A backup holds password hashes, so its files are readable only by the user Lumiverb runs as.</p>
 <h2 id="when-backups-are-made">When backups are made<a class="anchor" href="#when-backups-are-made" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>Nightly</strong>: after 03:00 each night. A Mac asleep then makes it when it wakes.</li>
+<li><strong>Nightly</strong>: at 03:00 by the clock of the computer Lumiverb is installed on, or <a href="#choose-the-nightly-time">when you choose</a>. A Mac asleep then makes it when it wakes.</li>
 <li><strong>Before an upgrade</strong>: a Mac's service backs up before an upgrade changes its databases. A Linux update does too, when the new version has database changes.</li>
 <li><strong>By hand</strong>: <strong>Back up now</strong> in Settings › Backups, or the command line (below).</li>
 <li><strong>Before a restore</strong>: a restore backs up what's there first, so it can be undone.</li>
 </ul>
 <p>Kept: every backup from the last 7 days, one a week for 4 weeks, and the last 3 before an upgrade and before a restore. The newest is always kept. Only folders Lumiverb made are ever removed from the backups folder.</p>
+<h2 id="choose-the-nightly-time">Choose the nightly time<a class="anchor" href="#choose-the-nightly-time" aria-label="Link to this section">#</a></h2>
+<p>The backup and Lumiverb's nightly cleanup run at 03:00. To change that, add a line to the env file:</p>
+<pre><code>LUMIVERB_NIGHTLY_AT=04:00 America/New_York</code></pre>
+<p>The time is on a 24-hour clock. The time zone is optional: without one, it's the clock of the computer Lumiverb is installed on, which on a server is often UTC. A named zone keeps the same local time when the clocks change.</p>
+<p>Then, on a Mac, restart Lumiverb:</p>
+<div class="cmd"><pre><code>brew services restart lumiverb</code></pre></div>
+<p>On Linux, run the update, which sets the cleanup's timer too:</p>
+<div class="cmd"><pre><code>sudo bash /opt/lumiverb/scripts/update.sh</code></pre></div>
+<p>If the new time has already gone by today and no backup was made since, one is made within a few minutes.</p>
 <h2 id="settings--backups">Settings › Backups<a class="anchor" href="#settings--backups" aria-label="Link to this section">#</a></h2>
 <p>A server admin sees <strong>Settings › Backups</strong>:</p>
 <ul>
@@ -197,7 +206,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/backups.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#whats-in-a-backup">What&#x27;s in a backup</a></li><li><a href="#when-backups-are-made">When backups are made</a></li><li><a href="#settings--backups">Settings › Backups</a></li><li><a href="#where-backups-go">Where backups go</a></li><li><a href="#keep-a-copy-of-the-env-file">Keep a copy of the env file</a></li><li><a href="#backing-up-from-the-command-line">Backing up from the command line</a></li><li><a href="#restoring-a-backup">Restoring a backup</a></li><li><a href="#restoring-on-another-computer">Restoring on another computer</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#whats-in-a-backup">What&#x27;s in a backup</a></li><li><a href="#when-backups-are-made">When backups are made</a></li><li><a href="#choose-the-nightly-time">Choose the nightly time</a></li><li><a href="#settings--backups">Settings › Backups</a></li><li><a href="#where-backups-go">Where backups go</a></li><li><a href="#keep-a-copy-of-the-env-file">Keep a copy of the env file</a></li><li><a href="#backing-up-from-the-command-line">Backing up from the command line</a></li><li><a href="#restoring-a-backup">Restoring a backup</a></li><li><a href="#restoring-on-another-computer">Restoring on another computer</a></li></ul></nav>
   </div>
 </body>
 </html>

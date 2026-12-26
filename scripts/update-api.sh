@@ -107,6 +107,23 @@ data_dir_shape() {
   [[ -z "$1" ]] || [[ "$1" == /* && "$1" != *[[:space:][:cntrl:]\"\'\`\$%\;\\]* ]] \
     || fail "DATA_DIR must be one full path, without spaces, quotes or any of \$ % ; \\: $(printf '%q' "$1")"
 }
+# When the cleanup runs each night, as its timer's OnCalendar: the env file's LUMIVERB_NIGHTLY_AT, "04:00" or
+# "04:00 America/New_York", else 03:00 on this machine's clock. The API reads the same line for the backup
+# (src/server/nightly.py). It goes into a unit root runs: only a time and a zone systemd knows.
+# Held to the same text in deploy-api.sh and update-api.sh.
+nightly_on() {
+  local at
+  # Spaces around the name and the value don't count, as systemd reads them.
+  at="$(sed -nE 's/^[[:space:]]*LUMIVERB_NIGHTLY_AT[[:space:]]*=[[:space:]]*(.*[^[:space:]])?[[:space:]]*$/\1/p' \
+    "$ENV_FILE" 2>/dev/null | tail -n 1 || true)"
+  [[ "$at" != \"*\" && "$at" != \'*\' ]] || at="${at:1:${#at}-2}"
+  at="${at:-03:00}"
+  [[ "$at" =~ ^([01][0-9]|2[0-3]):[0-5][0-9](\ [A-Za-z][A-Za-z0-9_+/-]*)?$ ]] \
+    || fail "LUMIVERB_NIGHTLY_AT in ${ENV_FILE} isn't a time: write it as 04:00, or with a time zone as 04:00 America/New_York"
+  NIGHTLY_ON="*-*-* ${at:0:5}:00${at:5}"
+  systemd-analyze calendar "$NIGHTLY_ON" >/dev/null 2>&1 \
+    || fail "LUMIVERB_NIGHTLY_AT in ${ENV_FILE}: this machine knows no time zone called${at:5}. They're named as America/New_York is"
+}
 read_data_dir() {
   local count
   count="$(grep -c '^DATA_DIR=' "$ENV_FILE" || true)"
@@ -153,8 +170,9 @@ fi
 # ---------------------------------------------------------------------------
 step "Updating Python dependencies"
 EXTRAS=(--extra cli --extra embeddings --extra face_recognition)
-# Before anything changes: a DATA_DIR that isn't one full path stops here.
+# Before anything changes: a DATA_DIR that isn't one full path stops here, and a nightly time that isn't one.
 read_data_dir
+nightly_on
 # uv sync removes what the extras don't list, so keep processing's (the
 # scheduler's, or the worker's it replaces).
 PROCESSING=false
@@ -649,10 +667,10 @@ DAILY_SVC
 
 cat > /etc/systemd/system/lumiverb-upkeep-daily.timer <<DAILY_TMR
 [Unit]
-Description=Run Lumiverb daily maintenance at 3am
+Description=Run Lumiverb daily maintenance each night
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+OnCalendar=${NIGHTLY_ON}
 AccuracySec=5min
 Persistent=true
 
@@ -662,6 +680,7 @@ DAILY_TMR
 
 systemctl daemon-reload
 systemctl enable --now lumiverb-upkeep.timer lumiverb-upkeep-daily.timer
+systemctl restart lumiverb-upkeep-daily.timer  # so a changed nightly time counts at once
 ok "Upkeep timers installed and started"
 
 # ---------------------------------------------------------------------------

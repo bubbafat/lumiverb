@@ -410,7 +410,7 @@ A backup at newer revisions mustn't be restored with the older version installed
 
 ## Backups
 
-The API backs up every database each night (the 5-minute upkeep timer starts it once it's past 03:00 and none was made since), into `DATA_DIR/backups` (here `/mnt/ssd2/lumiverb/backups`): pg_dump archives, one folder a backup (`src/server/backups.py`). Settings › Backups lists them and makes one now; the Admin page's Backups row turns red with none for 2 days. The API's unit may write only under `DATA_DIR` (`ProtectSystem=strict`), so a folder elsewhere is refused until the unit allows it. It uses the `pg_dump` on the PATH (PostgreSQL 18's, installed with the server), or `PG_BIN`'s.
+The API backs up every database each night (the 5-minute upkeep timer starts it once it's past the nightly time and none was made since: 03:00 on the server's clock, or `LUMIVERB_NIGHTLY_AT` in the env file, such as `04:00 America/New_York`, which the next update also writes into the cleanup's timer), into `DATA_DIR/backups` (here `/mnt/ssd2/lumiverb/backups`): pg_dump archives, one folder a backup (`src/server/backups.py`). Settings › Backups lists them and makes one now; the Admin page's Backups row turns red with none for 2 days. The API's unit may write only under `DATA_DIR` (`ProtectSystem=strict`), so a folder elsewhere is refused until the unit allows it. It uses the `pg_dump` on the PATH (PostgreSQL 18's, installed with the server), or `PG_BIN`'s.
 
 To put one back (Settings › Backups › Restore… gives these with the backup's folder):
 

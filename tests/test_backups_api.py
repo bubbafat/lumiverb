@@ -18,6 +18,7 @@ from src.server import backups, data_folder
 from src.server.api.main import app
 from src.server.api.routers import upkeep
 from src.server.config import get_settings
+from src.server.nightly import Nightly
 from tests.test_backups_slow import PG_BIN
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
@@ -236,8 +237,9 @@ def test_only_admins(install, role):
 def test_upkeep_for_every_account_starts_the_nightly_one_and_one_account_s_doesnt():
     calls = []
 
-    def due(data_dir, url, *, pg_bin=None):
+    def due(data_dir, url, at, *, pg_bin=None):
         calls.append(url)
+        assert at == Nightly()
         return "started"
 
     quiet = {"synced": 0, "failed": 0, "scenes_synced": 0, "scenes_failed": 0,

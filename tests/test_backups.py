@@ -17,10 +17,12 @@ import pytest
 from src.server import backups, data_folder
 from src.server import system_health as h
 from src.server.backups import Backup, BackupError
+from src.server.nightly import Nightly
 
 pytestmark = pytest.mark.fast
 
 
+AT_THREE = Nightly()  # unset: 03:00 on the machine's clock
 TEN = "ten_01JA0000000000000000000000"  # an account's id as Lumiverb makes one
 
 
@@ -181,45 +183,40 @@ def test_nightly_is_due_once_a_day_after_three_in_the_morning():
     at_two = _local(2026, 10, 11, 2, 0)
     at_four = _local(2026, 10, 11, 4, 0)
     last_night = _local(2026, 10, 10, 3, 1)
-    assert not backups.nightly_due(last_night, at_two)  # tonight's 03:00 hasn't come
-    assert backups.nightly_due(last_night, at_four)
-    assert not backups.nightly_due(_local(2026, 10, 11, 3, 2), at_four)
-    assert backups.nightly_due(None, at_two)  # none yet: now
+    assert not backups.nightly_due(AT_THREE, last_night, at_two)  # tonight's 03:00 hasn't come
+    assert backups.nightly_due(AT_THREE, last_night, at_four)
+    assert not backups.nightly_due(AT_THREE, _local(2026, 10, 11, 3, 2), at_four)
+    assert backups.nightly_due(AT_THREE, None, at_two)  # none yet: now
 
 
 def test_a_mac_asleep_at_three_backs_up_on_waking():
     woke = _local(2026, 10, 11, 9, 30)
-    assert backups.nightly_due(_local(2026, 10, 9, 23, 0), woke)
+    assert backups.nightly_due(AT_THREE, _local(2026, 10, 9, 23, 0), woke)
 
 
 def test_one_that_failed_is_tried_again_an_hour_later_not_every_upkeep():
     now = _local(2026, 10, 11, 4, 0)
-    assert not backups.nightly_due(None, now, last_failed_at=now - timedelta(minutes=10))
-    assert backups.nightly_due(None, now, last_failed_at=now - timedelta(minutes=61))
-
-
-def test_the_next_nightly_is_the_next_three_in_the_morning():
-    assert backups.next_nightly(_local(2026, 10, 11, 2, 0)) == _local(2026, 10, 11, 3, 0)
-    assert backups.next_nightly(_local(2026, 10, 11, 3, 0)) == _local(2026, 10, 12, 3, 0)
+    assert not backups.nightly_due(AT_THREE, None, now, last_failed_at=now - timedelta(minutes=10))
+    assert backups.nightly_due(AT_THREE, None, now, last_failed_at=now - timedelta(minutes=61))
 
 
 def test_next_is_now_when_due_an_hour_after_a_failure_else_three_in_the_morning():
     now = _local(2026, 10, 11, 9, 0)
-    assert backups.next_at(None, now) == now
-    assert backups.next_at(None, now, last_failed_at=now - timedelta(minutes=20)) == now + timedelta(minutes=40)
-    assert backups.next_at(_local(2026, 10, 11, 3, 1), now) == _local(2026, 10, 12, 3, 0)
+    assert backups.next_at(AT_THREE, None, now) == now
+    assert backups.next_at(AT_THREE, None, now, last_failed_at=now - timedelta(minutes=20)) == now + timedelta(minutes=40)
+    assert backups.next_at(AT_THREE, _local(2026, 10, 11, 3, 1), now) == _local(2026, 10, 12, 3, 0)
 
 
 def test_upkeep_starts_it_only_when_due_and_not_running(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(backups, "start", lambda *a, **k: started.append(a[2]))
     now = datetime.now(UTC)
-    assert backups.start_nightly_if_due(tmp_path, "postgresql://x/y", now=now) == "started"
+    assert backups.start_nightly_if_due(tmp_path, "postgresql://x/y", AT_THREE, now=now) == "started"
     assert started == ["nightly"]
     _backup(backups.folder(tmp_path), now)
-    assert backups.start_nightly_if_due(tmp_path, "postgresql://x/y", now=now) == "not due"
+    assert backups.start_nightly_if_due(tmp_path, "postgresql://x/y", AT_THREE, now=now) == "not due"
     with backups._one_at_a_time(tmp_path):
-        assert backups.start_nightly_if_due(tmp_path, "postgresql://x/y", now=now) == "running"
+        assert backups.start_nightly_if_due(tmp_path, "postgresql://x/y", AT_THREE, now=now) == "running"
     assert started == ["nightly"]
 
 
