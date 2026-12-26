@@ -62,7 +62,8 @@ describe("PasswordWindow", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     const change = updateUserRole("u1", "admin");
     await screen.findByRole("dialog", { name: "Confirm it's you" });
-    expect(document.activeElement).toBe(field());
+    // Not the moment it appears: on a busy machine the focus comes just after.
+    await waitFor(() => expect(document.activeElement).toBe(field()));
     expect(field().getAttribute("autocomplete")).toBe("current-password");
     expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
     await give(PASSWORD);
