@@ -118,6 +118,8 @@ A slow machine isn't an offline one: Lumiverb waits for a photo's answer as long
 LUMIVERB_AI_SILENT_MIN=15
 ```
 
+On some photos a model says the same thing over and over. Lumiverb stops it there, and keeps what it read before that. See [Failures](processing.md#failures).
+
 The reason is in Lumiverb's words, such as "refused the key" or "answered 500", as everyone signed in can see it. What the machine itself answered is in the server's log, **Admin › Logs**, for the server's admin.
 
 Lumiverb sends a machine's work, and its key, only to the address you gave it. A machine that answers with a redirect to somewhere else is offline: Lumiverb doesn't follow it. The address is checked again at every request, as when the machine was added: this computer and your network are fine; link-local and cloud metadata addresses never are.

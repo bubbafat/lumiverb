@@ -15,6 +15,7 @@ import requests
 from src.processing import machine
 from src.processing.workers.captions.base import CaptionError
 from src.processing.workers.captions.openai_caption import OpenAICompatibleCaptionProvider
+from src.processing.workers.captions.repeats import said_once
 from tests.ai_machine_server import LocalMachine, Written, local_machine
 
 SILENT_SEC = 1.0
@@ -74,6 +75,96 @@ def test_an_answer_that_runs_long_is_asked_again_with_twice_the_room(photo) -> N
     with local_machine(answer) as server:
         assert _provider(server).extract_text(photo) == "A MENU"
     assert [asked["max_tokens"] for asked in _asked(server)] == [1000, 2000]
+
+
+def _again_and_again(start: str, again: str) -> Written:
+    """An answer that says `again` until its room is used up, a few words at a time, as the photos' ones did."""
+    return Written(start, *[again] * 200, finish="length")
+
+
+@pytest.mark.parametrize("answer, text", [
+    pytest.param(_again_and_again('{"text": ["HARBOR CAFÉ", "Open late", "No. 7"', ', "No. 7"'),
+                 "HARBOR CAFÉ\nOpen late\nNo. 7", id="one text of its list"),
+    pytest.param(_again_and_again('{\n  "text": [\n    "MENU"', ',\n    "Soup",\n    "Bread"'), "MENU\nSoup\nBread",
+                 id="a few of them in turn"),
+    pytest.param(_again_and_again("HARBOR CAFÉ\n", "Open late\n"), "HARBOR CAFÉ\nOpen late", id="lines, not a list"),
+    pytest.param(_again_and_again("HARBOR CAFÉ\n", "Open late "), "HARBOR CAFÉ\nOpen late Open late", id="within a line"),
+])
+def test_an_answer_that_repeats_itself_is_stopped_and_what_it_read_before_is_kept(photo, answer, text) -> None:
+    with local_machine((200, answer, {})) as server:
+        assert _provider(server).extract_text(photo) == text
+        assert len(server.sent) == 1, "not asked again, with twice the room to repeat itself in"
+
+
+def test_no_more_of_it_is_waited_for(photo) -> None:
+    """Closing the request is what stops the model: the words still to come would have taken 20 seconds."""
+    slowly = [part for _ in range(200) for part in (', "No. 7"', 0.1)]
+    with local_machine((200, Written('{"text": ["No. 7"', ', "No. 7"' * 100, *slowly), {})) as server:
+        started = time.monotonic()
+        assert _provider(server).extract_text(photo) == "No. 7"
+        assert time.monotonic() - started < 5
+
+
+def test_so_is_a_description_and_one_sent_whole(photo) -> None:
+    tags = '{"description": "A beach at dusk.", "tags": ["beach"' + ', "sea"' * 200
+    with local_machine((200, Written(tags, finish="length"), {})) as server:
+        assert _provider(server).describe(photo) == {"description": "A beach at dusk.", "tags": ["beach", "sea"]}
+        assert len(server.sent) == 1
+    details = '{"gist": "A day out", "details": ["They swim."' + ', "They eat."' * 200
+    with local_machine((200, Written(details, finish="length"), {})) as server:
+        assert _provider(server).describe(photo) == {"description": "A day out. They swim. They eat.", "tags": []}
+    whole = {"choices": [{"message": {"content": '{"text": ["No. 7"' + ', "No. 7"' * 200}, "finish_reason": "length"}]}
+    with local_machine((200, whole, {})) as server:
+        assert _provider(server).extract_text(photo) == "No. 7"
+        assert len(server.sent) == 1
+
+
+@pytest.mark.parametrize("ask, answer", [
+    pytest.param("extract_text", Written(*["no no "] * 300), id="text"),
+    pytest.param("extract_text", Written('```json\n{"lines": ["No. 7"', *[', "No. 7"'] * 200), id="not as asked"),
+    pytest.param("extract_text", Written(*[{"choices": [{"delta": {"reasoning_content": "Wait. "}, "finish_reason": None}]}]
+                                         * 300), id="its thinking"),
+    pytest.param("describe", Written('{"description": "A beach', *[", a beach"] * 200), id="description"),
+])
+def test_with_nothing_to_keep_it_failed_and_isnt_asked_again(photo, ask, answer) -> None:
+    with local_machine((200, answer, {})) as server:
+        with pytest.raises(CaptionError, match="It repeated itself instead of answering.") as e:
+            getattr(_provider(server), ask)(photo)
+        assert (e.value.endpoint_fault, e.value.answered) == (False, True), "the clip's failure: skipped after three"
+        assert len(server.sent) == 1
+
+
+def test_a_long_answer_that_doesnt_repeat_itself_is_never_stopped(photo) -> None:
+    """A price list, a timetable, a page of the same few words: long, alike, and all of it there."""
+    prices = [f"Item {n} $4.99" for n in range(200)]
+    seats = ["Row A", "Row B"] * 20 + ["Exit"]
+    for texts in (prices, seats):
+        with local_machine((200, Written(*[json.dumps({"text": texts})[at:at + 7] for at in range(0, 9000, 7)]), {})) as server:
+            assert _provider(server).extract_text(photo) == "\n".join(dict.fromkeys(texts))
+
+
+def test_how_soon_its_stopped_can_be_set_and_turned_off(photo) -> None:
+    def answer(asked: dict) -> tuple:
+        return 200, _again_and_again('{"text": ["No. 7"', ', "No. 7"'), {}
+
+    machine.use(machine.Machine(ai_silent_min=SILENT_SEC / 60, ai_repeats_chars=0))
+    with local_machine(answer) as server:
+        with pytest.raises(CaptionError, match="ran out of room"):
+            _provider(server).extract_text(photo)
+        assert [asked["max_tokens"] for asked in _asked(server)] == [1000, 2000]
+
+
+@pytest.mark.parametrize("text, once", [
+    ("abc" + "xy" * 50, "abcxyxy"),
+    ("abc" + "xy" * 50 + "x", "abcxyxy"),  # in the middle of saying it again
+    ("a" * 100, "aa"),
+    ("abc" + "xy" * 49 + "!", None),  # it went on to something else
+    ("abc" + "xy" * 20, None),  # not for long enough
+    ("A long passage, said whole four times. " * 4, None),
+    ("", None),
+])
+def test_what_was_said_once(text: str, once: str | None) -> None:
+    assert said_once(text, 60) == once
 
 
 @pytest.mark.parametrize("answer", [

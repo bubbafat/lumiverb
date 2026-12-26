@@ -137,9 +137,11 @@ Under each row a line says why some of its work waits, amber when someone has to
 
 A clip whose work fails is tried again after 5 minutes, then waiting twice as long each time, up to a day. After 10 tries it's skipped. **Show failures** lists each clip with its error, its tries and the next one. Editors and admins click **Try again**, or **Try all again**, which starts over. Work waiting for something else (an AI machine down, a drive away) never counts as failing.
 
-**Descriptions and text in photos are skipped sooner.** Sometimes the model answers, but not with anything usable: on a photo full of small print, say, it can repeat itself until it runs out of room. Asking again rarely helps and keeps the machine from the next photo. So after 3 tries in a row with the same error, Lumiverb skips that work for that clip. With a temperature of 0, when the answer is the same every time, 1 try is enough. The clip and everything else about it stay as they are.
+**Descriptions and text in photos are skipped sooner.** Sometimes the model answers, but not with anything usable: it repeats itself from the start, say, or runs out of room on a photo full of small print. Asking again rarely helps and keeps the machine from the next photo. So after 3 tries in a row with the same error, Lumiverb skips that work for that clip. With a temperature of 0, when the answer is the same every time, 1 try is enough. The clip and everything else about it stay as they are.
 
-Lumiverb tries a skipped one again by itself when something changes: the model, its settings, or the file. After changing something on the AI machine itself, click **Try all again**. **Longest answer** under the producer's settings helps when a clip "ran out of room" with a lot to say; one where the model repeats itself needs another model.
+Lumiverb tries a skipped one again by itself when something changes: the model, its settings, or the file. After changing something on the AI machine itself, click **Try all again**. **Longest answer** under the producer's settings helps when a clip "ran out of room" with a lot to say; one that says "It repeated itself instead of answering" needs another model.
+
+**A model that repeats itself is stopped.** On some photos it reads a few texts, then says the last one again and again. Lumiverb stops it after 600 characters of that and keeps what came before, each text once. To change the 600, set `LUMIVERB_AI_REPEATS_CHARS` in the env file and restart Lumiverb (100 or more; 0 never stops it).
 
 To change the 3, set `LUMIVERB_AI_TRIES` in the env file and restart Lumiverb (0 tries 10 times, like other work).
 
