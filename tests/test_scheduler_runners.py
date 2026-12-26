@@ -520,6 +520,54 @@ def test_whose_an_error_is() -> None:
     assert runner.whose(RuntimeError("boom")) == "crash"
 
 
+def _answers(acct, *gone: str) -> None:
+    """The API as it answers for a clip out of sight: 404 to whatever is saved for it, and to itself."""
+
+    def asked(path, **kwargs):
+        if any(asset_id in path for asset_id in gone):
+            raise LumiverbAPIError("not_found", "Asset not found", 404)
+        return MagicMock()
+
+    acct.client.get.side_effect = acct.client.put.side_effect = asked
+
+
+def test_a_clip_gone_while_its_worked_on_is_no_crash_and_the_rest_go_on(acct, monkeypatch, tmp_path, caplog) -> None:
+    """A Live Photo's video goes out of sight once it's paired with its photo, whatever is being made for it. Two in
+    a row counted as crashes, which put the rest of the job off for an hour."""
+    ids = ("ast_1", "ast_2", "ast_3")
+    for asset_id in ids:
+        (tmp_path / f"{asset_id}.jpg").write_bytes(b"x")
+    monkeypatch.setattr("src.processing.video.probe.probe_video", lambda source: MagicMock(to_dict=lambda: {}))
+    _answers(acct, "ast_1", "ast_2")
+    with caplog.at_level("INFO"):
+        assert _run(acct, "lumiverb.video.format", *ids) is None
+    assert [c.args[0] for c in acct.client.put.call_args_list][-1] == "/v1/assets/ast_3/video-facet"
+    assert _charged(acct) == []
+    assert [r.levelname for r in caplog.records if "gone" in r.message] == ["INFO", "INFO"]
+    assert not any(r.exc_info for r in caplog.records), "one line each, no traceback"
+
+
+def test_so_is_one_gone_before_it_could_be_made(acct) -> None:
+    class Asks(runner.Work):
+        artifact = "lumiverb.location.guess"
+
+        def make(self, clip):
+            self.acct.client.get(f"/v1/assets/locations/context/{clip['asset_id']}")
+
+    _answers(acct, "ast_1")
+    assert run(Asks, acct, _job("lumiverb.location.guess", "ast_1")) is None
+
+
+def test_a_404_about_a_clip_thats_there_is_still_a_crash(acct, monkeypatch, tmp_path) -> None:
+    (tmp_path / "ast_1.jpg").write_bytes(b"x")
+    monkeypatch.setattr("src.processing.video.probe.probe_video", lambda source: MagicMock(to_dict=lambda: {}))
+    acct.client.put.side_effect = LumiverbAPIError("not_found", "Not Found", 404)
+    for clip in (None, LumiverbAPIError("unavailable", "x", 503)):  # it's there; nobody can say
+        acct.client.get.side_effect = clip
+        with pytest.raises(Crashed):
+            _run(acct, "lumiverb.video.format", "ast_1")
+
+
 def test_this_machines_trouble_saving_isnt_the_clips(acct, monkeypatch, tmp_path) -> None:
     (tmp_path / "ast_1.jpg").write_bytes(b"x")
 
