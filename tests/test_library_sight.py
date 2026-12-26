@@ -226,6 +226,48 @@ def test_projects_show_only_the_clips_they_can_see(env, hidden):
 
 
 @pytest.mark.slow
+def test_a_viewer_opens_what_is_shared_and_changes_nothing(env, hidden):
+    """The link to a shared project opens for everyone in the account: each sees the clips they can see already."""
+    word = uuid.uuid4().hex[:8]
+    user_id = _person(env, f"looks-{word}@example.com", "viewer")
+    _set(env, hidden.c, user_id, "none")
+    looks = _key(env, user_id, "viewer")
+    private = _ok(env.client.post("/v1/projects", headers=env.admin, json={
+        "name": f"private {word}", "asset_ids": [hidden.a1]}), 201)["project_id"]
+
+    r = env.client.get("/v1/projects", headers=looks)
+    listed = {p["project_id"]: p for p in _ok(r)["items"]}
+    assert listed[hidden.mixed]["ownership"] == "shared" and listed[hidden.mixed]["asset_count"] == 1
+    assert private not in listed and hidden.only_c not in listed
+    _says_nothing_of(r, hidden.marks)
+    assert _ok(env.client.get("/v1/projects", params={"status": "trashed"}, headers=looks))["items"] == []
+
+    project = f"/v1/projects/{hidden.mixed}"
+    opened = env.client.get(project, headers=looks)
+    assert _ok(opened)["asset_count"] == 1
+    clips = env.client.get(f"{project}/assets", headers=looks)
+    assert [c["asset_id"] for c in _ok(clips)["items"]] == [hidden.a1]
+    for r in (opened, clips):
+        _says_nothing_of(r, hidden.marks)
+    for theirs_not in (private, hidden.only_c):
+        for path in (f"/v1/projects/{theirs_not}", f"/v1/projects/{theirs_not}/assets"):
+            assert env.client.get(path, headers=looks).status_code == 404, path
+    for path in ("/v1/projects", project, f"{project}/assets"):
+        assert env.client.get(path).status_code == 401, (path, "signed out")
+
+    clip = {"asset_ids": [hidden.a1]}
+    for method, path, body in (
+            ("POST", "/v1/projects", {"name": "mine"}), ("PATCH", project, {"name": "mine now"}),
+            ("DELETE", project, None), ("POST", f"{project}/restore", None), ("POST", "/v1/projects/empty-trash", None),
+            ("POST", f"{project}/restore-clips", None), ("POST", f"{project}/assets", clip),
+            ("DELETE", f"{project}/assets", clip), ("PATCH", f"{project}/reorder", clip),
+            ("GET", f"{project}/export?format=fcpxml", None)):
+        r = env.client.request(method, path, json=body, headers=looks)
+        assert r.status_code == 403, (method, path, r.status_code, r.text)
+    _ok(env.client.delete(f"/v1/projects/{private}", headers=env.admin), 204)
+
+
+@pytest.mark.slow
 def test_their_reorder_leaves_what_they_cant_see_in_its_place(env, hidden):
     _ok(env.client.patch(f"/v1/projects/{hidden.theirs}/reorder", headers=hidden.key,
                          json={"asset_ids": [hidden.a2, hidden.a1]}))

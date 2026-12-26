@@ -111,6 +111,29 @@ public final class CollectionsState: ObservableObject {
         }
     }
 
+    /// Make a project of these clips that everyone in the account can open, for
+    /// its link to be sent. In the order they were taken: they come from a
+    /// selection, which has none.
+    public func share(_ assetIds: [String], as name: String) async throws -> Project {
+        guard let client else { throw CollectionsError.noClient }
+        let created = try await client.createProject(body: CreateProjectRequest(
+            name: name, sortOrder: .takenAt, visibility: .shared, assetIds: assetIds))
+        collections.insert(created, at: 0)
+        return created
+    }
+
+    /// Let everyone in the account open one of the person's own projects.
+    public func share(_ project: Project) async throws -> Project {
+        guard let client else { throw CollectionsError.noClient }
+        let shared = try await client.updateProject(
+            id: project.projectId, body: UpdateProjectRequest(visibility: .shared))
+        if let index = collections.firstIndex(where: { $0.projectId == shared.projectId }) {
+            collections[index] = shared
+        }
+        if openCollection?.projectId == shared.projectId { openCollection = shared }
+        return shared
+    }
+
     /// Save a search as a project: it holds the clips the search matches
     /// now and doesn't follow the search afterwards.
     public func createFromSearch(name: String, search: SavedQueryV2) async throws -> Project {

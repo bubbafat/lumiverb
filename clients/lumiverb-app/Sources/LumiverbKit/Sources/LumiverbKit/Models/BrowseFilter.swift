@@ -61,6 +61,12 @@ public struct BrowseFilter: Equatable, Sendable {
         dateFrom != nil || dateTo != nil
     }
 
+    /// Limited by favorites, stars or colors: each person has their own, so
+    /// others see something else with the same filters.
+    public var goesByRatings: Bool {
+        favorite != nil || starMin != nil || starMax != nil || color != nil || hasRating != nil || hasColor != nil
+    }
+
     /// Each active filter as a displayable chiclet with a label and
     /// a mutating closure that clears just that filter.
     public struct ActiveFilter: Identifiable {

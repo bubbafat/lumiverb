@@ -13,6 +13,7 @@ from src.server.api.dependencies import (
     get_current_user_id,
     get_tenant_session,
     require_editor,
+    require_signed_in,
     require_tenant_admin,
 )
 from src.server.api.downloads import content_disposition, file_name
@@ -298,10 +299,10 @@ def _can_view(col, mine: frozenset[str], repo: ProjectRepository) -> bool:
 
 def guard_project_filters(request: Request, session: Session, spec) -> None:
     """A search's project filters (in / not in a project) ask who put what in
-    a project, so they're for whoever may open it: an editor (like every
-    project route; 403 otherwise, and on a public page) who can see the
-    project, as GET /v1/projects/{id} (404 for one they can't, one in the
-    trash, or no id). Every route that runs a search calls this first."""
+    a project, so they're for whoever may open it: someone signed in (403 on a
+    public page) who can see the project, as GET /v1/projects/{id} (404 for
+    one they can't, one in the trash, or no id). Every route that runs a
+    search calls this first."""
     from src.server.models.query_filter import PROJECT_FILTERS
 
     leaves = [leaf for leaf in spec.leaves if isinstance(leaf, PROJECT_FILTERS)]
@@ -309,7 +310,6 @@ def guard_project_filters(request: Request, session: Session, spec) -> None:
         return
     if getattr(request.state, "is_public_request", False):
         raise HTTPException(status_code=403, detail="Project filters aren't available on public pages")
-    require_editor(request)
     mine = my_ids(request, get_current_user_id(request))
     repo = ProjectRepository(session, within=seen(request, session))
     for leaf in leaves:
@@ -374,15 +374,16 @@ def create_project(
 def list_projects(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-    _: Annotated[None, Depends(require_editor)],
+    _: Annotated[None, Depends(require_signed_in)],
     mine: Mine,
     status: Literal["active", "archived", "all", "trashed"] = "active",
 ) -> ProjectListResponse:
     """List projects owned by user + shared projects, the ones the caller
-    sees for their clips. Active only unless status says otherwise; "all"
-    is active and archived. "trashed" is the caller's own trash (an account
-    admin's has the projects nobody owns too), and trashed projects appear
-    nowhere else."""
+    sees for their clips. A viewer's too: they open what's shared, and change
+    nothing (every route that does is an editor's). Active only unless status
+    says otherwise; "all" is active and archived. "trashed" is the caller's
+    own trash (an account admin's has the projects nobody owns too), and
+    trashed projects appear nowhere else."""
     repo = ProjectRepository(session, within=seen(request, session))
     if status == "trashed":
         projects = repo.list_trashed(mine, nobodys=_account_admin(request))
@@ -439,7 +440,7 @@ def get_project(
     project_id: str,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-    _: Annotated[None, Depends(require_editor)],
+    _: Annotated[None, Depends(require_signed_in)],
     mine: Mine,
 ) -> ProjectItem:
     """Get project detail. Must be owner or project must be shared."""
@@ -731,7 +732,7 @@ def list_project_assets(
     project_id: str,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-    _: Annotated[None, Depends(require_editor)],
+    _: Annotated[None, Depends(require_signed_in)],
     mine: Mine,
     after: str | None = Query(None, description="Pagination cursor"),
     limit: int = Query(200, ge=1, le=MAX_PAGE),

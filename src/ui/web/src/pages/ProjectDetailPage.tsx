@@ -31,7 +31,7 @@ import { isGone } from "../lib/loadFailure";
 import { DEFAULT_ZOOM } from "../lib/gridLayout";
 import { loadNextPage } from "../lib/useLoadMore";
 import { useLocalStorage } from "../lib/useLocalStorage";
-import { useIsDemo, useMayLink, useRole } from "../lib/useCanEdit";
+import { useCanEdit, useIsDemo, useMayLink, useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
 import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
@@ -344,7 +344,9 @@ export default function ProjectDetailPage() {
   const role = useRole();
   const isAdmin = role === "admin";
   // Changed by its owner; one from before ownership, which nobody owns, by an account admin (the server's rule).
-  const isOwner = project?.owner_user_id == null ? isAdmin : project?.ownership !== "shared";
+  // A viewer changes none, one they made while they were an editor included.
+  const canEdit = useCanEdit();
+  const isOwner = canEdit && (project?.owner_user_id == null ? isAdmin : project?.ownership !== "shared");
   // Someone else's is an admin's to take down, not to change (the server's rule): photos out of it, or all of it.
   const takesDown = isAdmin && !isOwner;
   const wasPublic = project?.visibility === "public";
@@ -402,7 +404,7 @@ export default function ProjectDetailPage() {
         </div>
         <div className="flex items-center gap-2">
           <ZoomControl value={zoomLevel} onChange={setZoomLevel} />
-          <ExportButton projectId={project.project_id} />
+          {canEdit && <ExportButton projectId={project.project_id} />}
           {(isOwner || isAdmin) && (
             <button
               type="button"
@@ -453,8 +455,8 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-      {/* Clips still in the project but not shown: trashed, or files missing */}
-      {(trashedClips > 0 || missingClips > 0 || libraryTrashedClips > 0 || archivedClips > 0) && (
+      {/* Clips still in the project but not shown: trashed, or files missing. For whoever can do something about it. */}
+      {canEdit && (trashedClips > 0 || missingClips > 0 || libraryTrashedClips > 0 || archivedClips > 0) && (
         <div className="shrink-0 border-b border-amber-900/40 bg-amber-950/30 px-4 py-2 text-sm text-amber-200/90">
           <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {trashedClips > 0 && (
@@ -550,7 +552,7 @@ export default function ProjectDetailPage() {
           onNavigate={handleLightboxNavigate}
           rating={ratingsMap[openPhoto.photo.asset_id]}
           onRatingChange={canRate && ratingsMap[openPhoto.photo.asset_id] ? rate : undefined}
-          onAddToProject={(assetId) => setPickerAssetIds([assetId])}
+          onAddToProject={canEdit ? (assetId) => setPickerAssetIds([assetId]) : undefined}
           onSimilarClick={(similarAsset, startAt) => {
             setSimilarStart(startAt != null ? { assetId: similarAsset.asset_id, startAt } : null);
             stepInViewer(similarAsset);
@@ -561,19 +563,19 @@ export default function ProjectDetailPage() {
 
       {/* Selection toolbar */}
       <SelectionToolbar selection={selection} list={clipsQuery}>
-        {canRate && (
+        {canRate && <RatePicked onRate={(update) => void rateSelection(selection.toArray(), update)} />}
+        {canEdit && (
           <>
-            <RatePicked onRate={(update) => void rateSelection(selection.toArray(), update)} />
             <div className="h-4 w-px bg-gray-700" />
+            <button
+              type="button"
+              onClick={() => setPickerAssetIds(selection.toArray())}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
+            >
+              Add to project
+            </button>
           </>
         )}
-        <button
-          type="button"
-          onClick={() => setPickerAssetIds(selection.toArray())}
-          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
-        >
-          Add to project
-        </button>
         {(isOwner || takesDown) && (
           <button
             type="button"

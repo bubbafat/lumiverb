@@ -4,7 +4,7 @@ search (POST /v1/projects from_search).
 
 What's in a project is its owner's business unless they share it, so each
 route checks the caller can see the project (projects.guard_project_filters):
-an editor (like every project route) who owns it or was shared it; 404 for
+someone signed in, a viewer too, who owns it or was shared it; 404 for
 anything else, including a project in the trash or no id at all.
 """
 
@@ -207,10 +207,16 @@ def test_another_users_private_project_is_not_found_until_shared(env):
 
 
 @pytest.mark.slow
-def test_viewers_cant_filter_by_project(env):
-    """Every project route is an editor's."""
-    r = _query(env, env["viewer"], f"project:{env['project_id']}")
-    assert r.status_code == 403, r.text
+def test_a_viewer_filters_by_a_project_shared_with_them(env):
+    """As they open it: not one that's private to someone else."""
+    client, project = env["client"], f"/v1/projects/{env['project_id']}"
+    assert _query(env, env["viewer"], f"project:{env['project_id']}").status_code == 404
+    try:
+        assert client.patch(project, json={"visibility": "shared"}, headers=_headers(env["owner"])).status_code == 200
+        r = _query(env, env["viewer"], f"project:{env['project_id']}")
+        assert r.status_code == 200 and len(r.json()["items"]) == 2, r.text
+    finally:
+        client.patch(project, json={"visibility": "private"}, headers=_headers(env["owner"]))
 
 
 @pytest.mark.slow

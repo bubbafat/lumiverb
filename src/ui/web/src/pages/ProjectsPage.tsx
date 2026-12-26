@@ -17,7 +17,7 @@ import { SkeletonRow } from "../components/SkeletonRow";
 import type { ProjectItem } from "../api/types";
 import { loadFailure } from "../lib/loadFailure";
 import { THUMBNAIL } from "../lib/names";
-import { useRole } from "../lib/useCanEdit";
+import { useCanEdit, useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
 
 type Tab = Exclude<ProjectView, "all">;
@@ -58,7 +58,8 @@ function CoverImage({ project }: { project: ProjectItem }) {
 function ProjectCard({ project, actions }: { project: ProjectItem; actions: ReactNode }) {
   // A trashed project can't be opened until it's restored.
   const inTrash = !!project.deleted_at;
-  const trashedClips = project.trashed_asset_count ?? 0;
+  const canEdit = useCanEdit();
+  const trashedClips = canEdit ? (project.trashed_asset_count ?? 0) : 0;
   return (
     <div className="group relative overflow-hidden rounded-lg border border-gray-700/50 bg-gray-900/50 transition-colors duration-150 hover:border-gray-600/50">
       {inTrash ? (
@@ -155,7 +156,10 @@ function ConfirmAction({
 export default function ProjectsPage() {
   usePageTitle("Projects");
   const queryClient = useQueryClient();
-  const isAdmin = useRole() === "admin";
+  const role = useRole();
+  const isAdmin = role === "admin";
+  // A viewer opens what's shared with them: nothing here to make, archive or restore.
+  const canEdit = useCanEdit();
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createDesc, setCreateDesc] = useState("");
@@ -295,6 +299,7 @@ export default function ProjectsPage() {
         </div>
       );
     }
+    if (!canEdit) return null;
     // Only the owner archives or deletes (the server refuses anyone else);
     // one from before ownership, which nobody owns, an account admin.
     if (project.owner_user_id == null ? !isAdmin : project.ownership === "shared") return null;
@@ -316,7 +321,8 @@ export default function ProjectsPage() {
   };
 
   const emptyText = {
-    active: "No projects yet. Create one to start curating.",
+    active: role === "viewer" ? "Nothing has been shared with you yet."
+      : "No projects yet. Create one to start curating.",
     archived: "No archived projects.",
     trashed: "The trash is empty.",
   }[view];
@@ -330,7 +336,7 @@ export default function ProjectsPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
             <h1 className="text-2xl font-semibold">Projects</h1>
-            <div className="flex rounded-lg border border-gray-700/50 p-0.5 text-sm">
+            {canEdit && <div className="flex rounded-lg border border-gray-700/50 p-0.5 text-sm">
               {TABS.map(({ id, label }) => (
                 <button
                   key={id}
@@ -347,15 +353,15 @@ export default function ProjectsPage() {
                   {label}
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
-          <button
+          {canEdit && <button
             type="button"
             onClick={() => setCreateOpen(true)}
             className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-indigo-500"
           >
             New project
-          </button>
+          </button>}
         </div>
 
         {error && (

@@ -315,4 +315,44 @@ final class TrashAndAddTests: XCTestCase {
         XCTAssertEqual(result.done, "Added to Prints. Already in Summer.")
         XCTAssertNil(result.problem)
     }
+
+    // MARK: - Share
+
+    private func shared(_ id: String, _ name: String, count: Int) -> String {
+        project(id, name, count: count).replacingOccurrences(of: "private", with: "shared")
+    }
+
+    func testSharingClipsMakesAProjectEveryoneCanOpen() async throws {
+        let state = await projects()
+        server.answers["POST /v1/projects"] = (201, shared("p3", "Dec 19, 2026", count: 2))
+        let made = try await state.share(["a", "b"], as: "Dec 19, 2026")
+        let asked = try XCTUnwrap(server.bodies("POST /v1/projects").last)
+        XCTAssertEqual(asked["name"] as? String, "Dec 19, 2026")
+        XCTAssertEqual(asked["visibility"] as? String, "shared")
+        XCTAssertEqual(asked["sort_order"] as? String, "taken_at")
+        XCTAssertEqual(asked["asset_ids"] as? [String], ["a", "b"])
+        XCTAssertEqual(state.collections.map(\.projectId), ["p3", "p1", "p2"], "listed at once")
+        XCTAssertEqual(ClipLink.project(server: URL(string: "https://photos.example")!, made).absoluteString,
+                       "https://photos.example/projects/p3")
+    }
+
+    func testSharingOnesOwnProjectChangesOnlyWhoSeesIt() async throws {
+        let state = await projects()
+        server.answers["PATCH /v1/projects/p2"] = (200, shared("p2", "Prints", count: 4))
+        _ = try await state.share(state.collections[1])
+        XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").map { $0 as? [String: String] }, [["visibility": "shared"]])
+        XCTAssertEqual(state.collections.map(\.parsedVisibility), [.private, .shared])
+    }
+
+    func testOneThatCantBeSharedSaysWhy() async {
+        let state = await projects()
+        server.answers["POST /v1/projects"] = (422, #"{"error": {"code": "too_many", "message": "Too many clips"}}"#)
+        do {
+            _ = try await state.share(["a", "b"], as: "x")
+            XCTFail("it was refused")
+        } catch {
+            XCTAssertEqual(APIError.said(error), "Too many clips")
+        }
+        XCTAssertEqual(state.collections.count, 2)
+    }
 }

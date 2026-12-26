@@ -74,7 +74,7 @@ struct PersonDetailView: View {
                     .background(Color.red.opacity(0.12))
                 }
                 if browseState.isSelecting {
-                    SelectionToolbarView(browseState: browseState, client: client)
+                    SelectionToolbarView(browseState: browseState, client: client, nameToShare: current.displayName)
                 }
                 Divider()
                 grid

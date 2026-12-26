@@ -26,6 +26,7 @@ struct FavoritesView: View {
                 SelectionToolbarView(
                     browseState: browseState,
                     client: appState.client,
+                    nameToShare: "Favorites",
                     onBatchUpdated: {
                         // Refetch after batch favorite/unfavorite so
                         // unfavorited items immediately drop out of
