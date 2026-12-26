@@ -16,11 +16,16 @@ export function linkUrl(name: string): string {
   return `${window.location.origin}/media/${name}`;
 }
 
+/** A photo's or a video's own page: its library's, with it open. */
+export function clipPage(clip: { asset_id: string; library_id: string }): string {
+  return `${apiPath`/libraries/${clip.library_id}/browse`}?${new URLSearchParams({ asset: clip.asset_id })}`;
+}
+
 /** The page a link goes to, as its own address is. */
 export function linkGoesTo(link: LinkOpens): string {
   if (link.kind === "project") {
     return link.public_page ? apiPath`/public/projects/${link.project_id!}` : apiPath`/projects/${link.project_id!}`;
   }
-  const library = apiPath`/libraries/${link.library_id!}/browse`;
-  return link.kind === "asset" ? `${library}?${new URLSearchParams({ asset: link.asset_id! })}` : library;
+  if (link.kind === "asset") return clipPage({ asset_id: link.asset_id!, library_id: link.library_id! });
+  return apiPath`/libraries/${link.library_id!}/browse`;
 }

@@ -19,11 +19,13 @@ import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
 import { LinkModal } from "../components/LinkModal";
 import { LoadFailed } from "../components/LoadFailed";
-import { RatePicked } from "../components/SelectionActions";
+import { RatePicked, SharePicked } from "../components/SelectionActions";
+import { ShareModal, type Shared } from "../components/ShareModal";
 import { SelectionToolbar } from "../components/SelectionToolbar";
 import { ZoomControl } from "../components/ZoomControl";
 import type { AssetPageItem, ProjectAssetsResponse, ProjectItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
+import { daysTaken } from "../lib/format";
 import { growingPages } from "../lib/growingPages";
 import { groupProjectAssets } from "../lib/groupByDate";
 import { useSelection } from "../lib/useSelection";
@@ -157,6 +159,7 @@ export default function ProjectDetailPage() {
   const clearSelection = selection.clear;
   useEffect(() => { clearSelection(); }, [projectId, clipsSort, clearSelection]);
   const [pickerAssetIds, setPickerAssetIds] = useState<string[] | null>(null);
+  const [sharing, setSharing] = useState<Shared | null>(null);
 
   // The open photo, in the address (lib/useOpenPhoto).
   const notice = useNotice();
@@ -564,17 +567,22 @@ export default function ProjectDetailPage() {
       {/* Selection toolbar */}
       <SelectionToolbar selection={selection} list={clipsQuery}>
         {canRate && <RatePicked onRate={(update) => void rateSelection(selection.toArray(), update)} />}
+        {(canEdit || (mayLink && selection.count === 1)) && <div className="h-4 w-px bg-gray-700" />}
         {canEdit && (
-          <>
-            <div className="h-4 w-px bg-gray-700" />
-            <button
-              type="button"
-              onClick={() => setPickerAssetIds(selection.toArray())}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
-            >
-              Add to project
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => setPickerAssetIds(selection.toArray())}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500"
+          >
+            Add to project
+          </button>
+        )}
+        {mayLink && (
+          <SharePicked
+            selection={selection}
+            canMakeProject={canEdit}
+            onShare={(assetIds) => setSharing({ assetIds, days: daysTaken(shownAssets, assetIds) })}
+          />
         )}
         {(isOwner || takesDown) && (
           <button
@@ -606,6 +614,7 @@ export default function ProjectDetailPage() {
           onDone={selection.clear}
         />
       )}
+      {sharing && <ShareModal what={sharing} onClose={() => setSharing(null)} onMade={selection.clear} />}
 
       {asking === "private" && (
         <AskModal
