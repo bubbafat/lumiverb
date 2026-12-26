@@ -280,6 +280,12 @@ class AppState: ObservableObject {
         return settings?.libraryFoldersHere ?? true
     }
 
+    /// Where the computer Lumiverb is installed on opens it. Nil: not known.
+    func addressOnItsComputer() async -> String? {
+        let network: NetworkSettings? = try? await client?.get("/v1/system/network")
+        return network?.httpPort.map { "http://localhost:\($0)" }
+    }
+
     // MARK: - Library settings (rename / re-root / path filters)
 
     /// Update a library's name and/or root path via `PATCH /v1/libraries/{id}`.

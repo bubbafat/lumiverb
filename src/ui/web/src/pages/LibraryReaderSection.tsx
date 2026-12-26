@@ -65,7 +65,7 @@ function ReaderForm({ libraryId, reader, readerName, root, devices }: {
   const queryClient = useQueryClient();
   const [choice, setChoice] = useState(reader);
   const [folder, setFolder] = useState(root);
-  const { data: settings } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
+  const { data: settings, isPending } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
   const save = useMutation({
     mutationFn: () => chooseLibraryReader(libraryId, choice, folder.trim() !== root ? folder.trim() : undefined),
     onSuccess: (next) => {
@@ -75,6 +75,8 @@ function ReaderForm({ libraryId, reader, readerName, root, devices }: {
       void queryClient.invalidateQueries({ queryKey: ["scheduler-status"] });
     },
   });
+  // Until the server says what may be chosen from here, nothing's offered that could go away.
+  if (isPending) return null;
   // From another device than a Mac's own, this server's folders aren't chosen: only what a device reads.
   const foldersHere = settings?.library_folders_here ?? true;
   const chosen = devices.find((d) => d.device_id === choice);

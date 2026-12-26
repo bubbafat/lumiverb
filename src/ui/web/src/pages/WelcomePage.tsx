@@ -301,11 +301,13 @@ function LibraryStep() {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
   const [guess, setGuess] = useState(false);
-  const { data: settings } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
+  const { data: settings, isPending } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
   const add = useMutation({
     mutationFn: () => createLibrary(name.trim(), folder.trim(), undefined, guess),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["libraries"] }),
   });
+  // No form until the server says whether a folder may be chosen from here: it could go away while someone types.
+  if (isPending) return null;
   if (settings?.library_folders_here === false) return <OnlyThere>Add it</OnlyThere>;
   if (add.isSuccess) {
     return (

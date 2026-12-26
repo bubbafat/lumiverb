@@ -216,7 +216,7 @@ describe("WelcomePage", () => {
     done = STEPS.slice(0, 5);
     renderPage();
     expect(await screen.findByRole("heading", { level: 2, name: "Your first library" })).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox", { name: "Library name" }), { target: { value: "Family" } });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Library name" }), { target: { value: "Family" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Library folder" }), { target: { value: "/Volumes/Media/Photos" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /Guess places/ }));
     fireEvent.click(screen.getByRole("button", { name: "Add library" }));

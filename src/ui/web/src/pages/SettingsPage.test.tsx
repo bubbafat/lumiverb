@@ -59,7 +59,7 @@ describe("Settings' sections", () => {
     for (const name of ["AI", "Processing", "Network"]) {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
-    for (const name of ["Preferences", "Playback", "Files", "Security"]) {
+    for (const name of ["Account", "Playback", "Files"]) {
       expect(screen.getByRole("link", { name })).toBeTruthy();
     }
     expect(asked).not.toContain("/ai");

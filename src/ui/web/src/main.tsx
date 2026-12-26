@@ -38,7 +38,6 @@ const SettingsPage = page(() => import("./pages/SettingsPage"));
 const ArchivePage = page(() => import("./pages/ArchivePage"));
 const TrashPage = page(() => import("./pages/TrashPage"));
 const AccountSection = page(() => import("./pages/settings/AccountSection"));
-const PreferencesSection = page(() => import("./pages/settings/PreferencesSection"));
 const PlaybackSection = page(() => import("./pages/settings/PlaybackSection"));
 const AiSection = page(() => import("./pages/settings/AiSection"));
 const ProcessingSection = page(() => import("./pages/settings/ProcessingSection"));
@@ -46,7 +45,6 @@ const FilesSection = page(() => import("./pages/settings/FilesSection"));
 const NetworkSection = page(() => import("./pages/settings/NetworkSection"));
 const BackupsSection = page(() => import("./pages/settings/BackupsSection"));
 const StorageSection = page(() => import("./pages/settings/StorageSection"));
-const SecuritySection = page(() => import("./pages/settings/SecuritySection"));
 const ApiKeysSection = page(() => import("./pages/settings/ApiKeysSection"));
 const DevicesSection = page(() => import("./pages/settings/DevicesSection"));
 const LinksSection = page(() => import("./pages/settings/LinksSection"));
@@ -240,7 +238,6 @@ createRoot(document.getElementById("root")!).render(
                 >
                   <Route index element={<Navigate to="/settings/account" replace />} />
                   <Route path="account" element={<AccountSection />} />
-                  <Route path="preferences" element={<PreferencesSection />} />
                   <Route path="playback" element={<PlaybackSection />} />
                   <Route path="ai" element={<AiSection />} />
                   <Route path="processing" element={<ProcessingSection />} />
@@ -249,7 +246,6 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="network" element={<NetworkSection />} />
                   <Route path="backups" element={<BackupsSection />} />
                   <Route path="storage" element={<StorageSection />} />
-                  <Route path="security" element={<SecuritySection />} />
                   <Route path="keys" element={<ApiKeysSection />} />
                   <Route path="devices" element={<DevicesSection />} />
                   <Route path="plugins" element={<PluginsSection />} />

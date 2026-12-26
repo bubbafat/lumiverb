@@ -38,7 +38,7 @@ struct NewLibrarySheet: View {
                 .font(.headline)
 
             if foldersHere == false {
-                OnlyThere(what: "Add a library")
+                OnlyThere(appState: appState, what: "Add a library")
                 HStack {
                     Spacer()
                     Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)

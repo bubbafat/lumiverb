@@ -21,7 +21,6 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { to: "/settings/account", label: "Account" },
-  { to: "/settings/preferences", label: "Preferences" },
   { to: "/settings/playback", label: "Playback" },
   { to: "/settings/ai", label: "AI", notInDemo: true },
   { to: "/settings/processing", label: "Processing", notInDemo: true },
@@ -32,7 +31,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/settings/storage", label: "Storage", requireServerAdmin: true },
   { to: "/settings/devices", label: "Devices", requireAdmin: true },
   { to: "/settings/plugins", label: "Plug-ins", requireAdmin: true },
-  { to: "/settings/security", label: "Security" },
   { to: "/settings/keys", label: "API Keys", requireEditor: true },
 ];
 

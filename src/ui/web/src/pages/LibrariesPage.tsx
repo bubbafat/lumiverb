@@ -118,7 +118,7 @@ export default function LibrariesPage() {
   const isAdmin = role === "admin";
   // From another device than a Mac's own, only a device's library: this server's folders are chosen there.
   const foldersHere = settings?.library_folders_here ?? true;
-  const { data: devices } = useQuery({
+  const { data: devices, isPending: devicesLoading } = useQuery({
     queryKey: ["devices"], queryFn: listDevices, enabled: isAdmin && !settingsLoading && (addOpen || !foldersHere),
   });
   const canAdd = isAdmin && !settingsLoading && (foldersHere || !!devices?.length);
@@ -261,7 +261,7 @@ export default function LibrariesPage() {
           </div>
         </div>
 
-        {isAdmin && !foldersHere && <OnlyThere>{canAdd ? "Add a library this server reads" : "Add a library"}</OnlyThere>}
+        {isAdmin && !foldersHere && !devicesLoading && <OnlyThere>{canAdd ? "Add a library this server reads" : "Add a library"}</OnlyThere>}
 
         {error && (
           <div className="flex items-center justify-between rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-400">

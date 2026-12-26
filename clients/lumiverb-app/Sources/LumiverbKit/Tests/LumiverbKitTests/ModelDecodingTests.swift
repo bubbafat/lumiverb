@@ -763,5 +763,18 @@ final class AccountSettingsTests: XCTestCase {
         let said = try decoder.decode(AccountSettings.self,
                                       from: Data(#"{"trash_days": 30, "library_folders_here": false}"#.utf8))
         XCTAssertEqual(said.libraryFoldersHere, false)
+        let network = try decoder.decode(NetworkSettings.self, from: Data(#"{"http_port": 6464}"#.utf8))
+        XCTAssertEqual(network.httpPort, 6464)
+    }
+
+    func testWhoReadsALibrary() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        func library(_ reader: String) throws -> Library {
+            let json = #"{"library_id": "lib_1", "name": "Trips", "root_path": "/Volumes/Trips", "reader": "\#(reader)"}"#
+            return try decoder.decode(Library.self, from: Data(json.utf8))
+        }
+        XCTAssertTrue(try library("server").isReadByServer)
+        XCTAssertFalse(try library("dev_1").isReadByServer)
     }
 }
