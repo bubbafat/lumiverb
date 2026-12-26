@@ -2,19 +2,23 @@ import SwiftUI
 
 #if os(iOS)
 
-/// Shared 2-column iOS grid with date-grouped sections. Single source
-/// of truth for Photos / Collections / People / Favorites — change
-/// here once and the appearance/behavior propagates everywhere.
+/// The iPhone's grid, by day: one place for Photos, Projects, People and
+/// Favorites (and search results, which stay in their own order), so a change
+/// here shows in all of them.
 ///
 /// Generic over the item type so each call site keeps its own data
-/// shape (AssetPageItem, ProjectAsset, PersonFaceItem, QueryItem).
+/// shape (AssetPageItem, ProjectAsset, PersonClip, QueryItem).
 /// Each item supplies its own date string, asset id, and is-video flag
 /// via closures, plus a tap handler and a "near the end" hook for
 /// pagination.
 ///
-/// Selection is shared via `BrowseState.selectedAssetIds` so the
-/// existing `SelectionToolbarView` works without modification across
-/// every grid that uses this view.
+/// Items whose `shape` is known are shown whole, in rows that fill the width
+/// (`MediaLayout`); others, and those with a caption, two to a row.
+///
+/// Holding a photo starts choosing, as Select photos does; then a tap chooses,
+/// and a day's circle the whole day. Selection is shared via
+/// `BrowseState.selectedAssetIds` so the existing `SelectionToolbarView`
+/// works without modification across every grid that uses this view.
 public struct DateGroupedGrid<Item: Identifiable>: View {
     @ObservedObject public var browseState: BrowseState
     public let items: [Item]
@@ -22,13 +26,20 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     public let dateString: (Item) -> String?
     public let assetId: (Item) -> String
     public let isVideo: (Item) -> Bool
+    /// A video's length, when it's known.
+    public let seconds: (Item) -> Double?
+    /// Width / height. Nil: this grid's items don't say.
+    public let shape: ((Item) -> Double)?
     public let onTap: (Item) -> Void
     public let onLastItemAppear: (Item) -> Void
     public let isLoading: Bool
+    /// The day (YYYY-MM-DD) the list ends in while more may come: its count
+    /// isn't known yet.
+    public let dayStillLoading: String?
     /// Optional caption rendered below each cell. Used by search to
     /// surface the matched AI description so users can see *why* a
     /// result came back without tapping into every photo. Default nil
-    /// keeps Photos / Collections / People / Favorites unaffected.
+    /// keeps Photos / Projects / Favorites unaffected.
     /// Returns `AttributedString` so the search grid can highlight
     /// matched terms inside the caption.
     public let caption: ((Item) -> AttributedString?)?
@@ -40,6 +51,11 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     /// the server-side ranking.
     public let groupByDate: Bool
 
+    /// The demo can't do anything with what's chosen: there's no choosing.
+    @Environment(\.readsOnly) private var readsOnly
+    @Environment(\.gridFooter) private var footer
+    @State private var width: CGFloat = 0
+
     public init(
         browseState: BrowseState,
         items: [Item],
@@ -47,7 +63,10 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         dateString: @escaping (Item) -> String?,
         assetId: @escaping (Item) -> String,
         isVideo: @escaping (Item) -> Bool = { _ in false },
+        seconds: @escaping (Item) -> Double? = { _ in nil },
+        shape: ((Item) -> Double)? = nil,
         isLoading: Bool = false,
+        dayStillLoading: String? = nil,
         onTap: @escaping (Item) -> Void,
         onLastItemAppear: @escaping (Item) -> Void = { _ in },
         caption: ((Item) -> AttributedString?)? = nil,
@@ -59,18 +78,55 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         self.dateString = dateString
         self.assetId = assetId
         self.isVideo = isVideo
+        self.seconds = seconds
+        self.shape = shape
         self.isLoading = isLoading
+        self.dayStillLoading = dayStillLoading
         self.onTap = onTap
         self.onLastItemAppear = onLastItemAppear
         self.caption = caption
         self.groupByDate = groupByDate
     }
 
-    private static var columns: [GridItem] {
-        [
-            GridItem(.flexible(), spacing: MediaGridLayoutConstants.spacing),
-            GridItem(.flexible(), spacing: MediaGridLayoutConstants.spacing),
-        ]
+    /// A day's name, or the photos side by side under it. One flat list, so
+    /// only the rows near the screen are made.
+    private struct Row: Identifiable {
+        enum Kind {
+            case day(DateBucket<Item>)
+            case photos([(item: Item, size: CGSize)])
+        }
+        let id: AnyHashable
+        let kind: Kind
+    }
+
+    private func rows(of items: [Item]) -> [Row] {
+        guard width > 0 else { return [] } // not measured yet
+        guard groupByDate else { return photoRows(items) }
+        return bucketByDate(items, dateString: dateString, assetId: assetId).flatMap { day in
+            [Row(id: "day \(day.label)", kind: .day(day))] + photoRows(day.items)
+        }
+    }
+
+    private func photoRows(_ items: [Item]) -> [Row] {
+        let spacing = MediaGridLayoutConstants.spacing
+        let room = width - 2 * spacing
+        if let shape, caption == nil {
+            let layout = MediaLayout.compute(
+                aspectRatios: items.map(shape),
+                containerWidth: room,
+                targetRowHeight: MediaGridLayoutConstants.rowHeight(inWidth: width),
+                spacing: spacing,
+                nearestHeight: true
+            )
+            return layout.rows.map { row in
+                Row(id: items[row[0]].id, kind: .photos(row.map { (items[$0], layout.frames[$0]) }))
+            }
+        }
+        let side = (room - spacing) / 2
+        return stride(from: 0, to: items.count, by: 2).map { at in
+            let pair = items[at..<min(at + 2, items.count)]
+            return Row(id: items[at].id, kind: .photos(pair.map { ($0, CGSize(width: side, height: side)) }))
+        }
     }
 
     public var body: some View {
@@ -78,33 +134,23 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         let items = browseState.inSight(self.items, id: assetId)
         let lastId = items.last.map(assetId)
         ScrollView {
-            LazyVGrid(
-                columns: Self.columns,
-                spacing: MediaGridLayoutConstants.spacing
-            ) {
-                if groupByDate {
-                    let buckets = bucketByDate(items, dateString: dateString, assetId: assetId)
-                    ForEach(buckets) { bucket in
-                        Section {
-                            ForEach(bucket.items) { item in
-                                cell(item, lastId: lastId)
+            LazyVStack(alignment: .leading, spacing: MediaGridLayoutConstants.spacing) {
+                ForEach(rows(of: items)) { row in
+                    switch row.kind {
+                    case .day(let day):
+                        DateBucketHeader(
+                            label: day.label,
+                            assetIds: day.assetIds,
+                            dateISO: day.dateISO,
+                            isWhole: day.dateISO == nil || day.dateISO != dayStillLoading,
+                            browseState: browseState
+                        )
+                    case .photos(let photos):
+                        HStack(alignment: .top, spacing: MediaGridLayoutConstants.spacing) {
+                            ForEach(photos, id: \.item.id) { photo in
+                                cell(photo.item, size: photo.size, lastId: lastId)
                             }
-                        } header: {
-                            DateBucketHeader(
-                                label: bucket.label,
-                                assetIds: bucket.assetIds,
-                                dateISO: bucket.dateISO,
-                                browseState: browseState
-                            )
                         }
-                    }
-                } else {
-                    // Flat insertion-order render. Used by search,
-                    // where the input is already in BM25 relevance
-                    // order — bucketing would silently re-sort it
-                    // chronologically and undo the server ranking.
-                    ForEach(items) { item in
-                        cell(item, lastId: lastId)
                     }
                 }
 
@@ -112,12 +158,22 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                     ProgressView()
                         .padding()
                         .frame(maxWidth: .infinity)
-                        .gridCellColumns(2)
+                } else if !items.isEmpty, dayStillLoading == nil, let footer {
+                    footer
+                        .frame(maxWidth: .infinity)
                 }
             }
             .padding(MediaGridLayoutConstants.spacing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { width = geo.size.width }
+                    .onChange(of: geo.size.width) { width = geo.size.width }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: browseState.isSelecting) { _, now in now }
         .overlay {
             // Every one it had was just moved to the trash.
             if items.isEmpty && !self.items.isEmpty && !isLoading {
@@ -127,19 +183,24 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     }
 
     @ViewBuilder
-    private func cell(_ item: Item, lastId: String?) -> some View {
+    private func cell(_ item: Item, size: CGSize, lastId: String?) -> some View {
         let id = assetId(item)
         let selected = browseState.selectedAssetIds.contains(id)
+        let selecting = browseState.isSelecting
         VStack(alignment: .leading, spacing: 4) {
             AssetGridCell(
                 assetId: id,
                 isVideo: isVideo(item),
+                seconds: seconds(item),
+                shape: size.width / max(size.height, 1),
                 isSelected: selected,
+                showsCircle: selecting,
                 client: client,
                 onToggleSelect: {
                     browseState.toggleSelection(assetId: id)
                 }
             )
+            .frame(height: size.height)
             if let captionText = caption?(item),
                !String(captionText.characters).isEmpty {
                 Text(captionText)
@@ -151,11 +212,25 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                     .padding(.horizontal, 2)
             }
         }
+        .frame(width: size.width)
+        .contentShape(Rectangle())
         .onTapGesture {
-            if browseState.isSelecting {
+            if selecting {
                 browseState.toggleSelection(assetId: id)
             } else {
                 onTap(item)
+            }
+        }
+        .onLongPressGesture(minimumDuration: 0.4) {
+            if !readsOnly { browseState.toggleSelection(assetId: id) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(item))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { selecting ? browseState.toggleSelection(assetId: id) : onTap(item) }
+        .accessibilityActions {
+            if !readsOnly {
+                Button(selected ? "Deselect" : "Select") { browseState.toggleSelection(assetId: id) }
             }
         }
         .onAppear {
@@ -170,48 +245,83 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
             }
         }
     }
+
+    private func spoken(_ item: Item) -> String {
+        var said = isVideo(item) ? "Video" : "Photo"
+        if isVideo(item), let seconds = seconds(item) { said += ", \(clipLength(seconds))" }
+        if let taken = dateString(item).flatMap({ takenAtText($0, date: .long, time: .short) }) { said += ", \(taken)" }
+        if let caption = caption?(item) { said += ", " + String(caption.characters) }
+        return said
+    }
 }
 
-/// Section header for `DateGroupedGrid`. Tappable to select / deselect
-/// every asset in the date. Mirrors the existing `DateHeaderView`
-/// behaviour but takes plain `[String]` IDs so it works with any item
-/// type the generic grid is rendering.
+/// A day's name above its photos, with how many it has once they've all been
+/// listed. While choosing, it has a circle for the whole day (holding the
+/// name chooses it too).
 struct DateBucketHeader: View {
     let label: String
     let assetIds: [String]
     let dateISO: String?
+    /// All of the day has been listed.
+    let isWhole: Bool
     @ObservedObject var browseState: BrowseState
+    @Environment(\.readsOnly) private var readsOnly
 
     var body: some View {
-        let allSelected = !assetIds.isEmpty &&
+        let allSelected = isWhole && !assetIds.isEmpty &&
             Set(assetIds).isSubset(of: browseState.selectedAssetIds)
 
         HStack {
-            Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(allSelected ? .accentColor : .secondary)
+            if browseState.isSelecting {
+                Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundColor(allSelected ? .accentColor : .secondary)
+            }
 
             Text(label)
                 .font(.headline)
                 .foregroundColor(.primary)
 
-            Text("\(assetIds.count)")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.quaternary)
-                .cornerRadius(8)
+            if isWhole {
+                Text("\(assetIds.count)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
 
             Spacer()
         }
+        .padding(.horizontal, 8)
         .frame(height: MediaGridLayoutConstants.headerHeight)
         .frame(maxWidth: .infinity)
-        .background(Color.gray.opacity(0.15))
         .contentShape(Rectangle())
         .onTapGesture {
-            browseState.selectGroup(assetIds, dateISO: dateISO)
+            if browseState.isSelecting { choose() }
         }
+        .onLongPressGesture(minimumDuration: 0.4) { choose() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(allSelected ? [.isHeader, .isSelected] : .isHeader)
+        .accessibilityActions {
+            if !readsOnly {
+                Button(allSelected ? "Deselect the day" : "Select the day") { choose() }
+            }
+        }
+    }
+
+    private func choose() {
+        if !readsOnly { browseState.selectGroup(assetIds, dateISO: dateISO) }
     }
 }
 
 #endif
+
+private struct GridFooterKey: EnvironmentKey {
+    static var defaultValue: AnyView? { nil }
+}
+
+public extension EnvironmentValues {
+    /// Shown after a grid's last photo, once they've all been listed.
+    var gridFooter: AnyView? {
+        get { self[GridFooterKey.self] }
+        set { self[GridFooterKey.self] = newValue }
+    }
+}

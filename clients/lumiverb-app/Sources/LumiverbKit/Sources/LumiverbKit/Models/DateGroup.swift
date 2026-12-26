@@ -40,6 +40,15 @@ private func parseISO8601(_ string: String) -> Date? {
     iso8601WithFrac.date(from: string) ?? iso8601NoFrac.date(from: string)
 }
 
+/// How long ago something happened on the server ("2 hours ago"); nil when
+/// `iso` isn't a time.
+public func timeAgo(_ iso: String, now: Date = Date()) -> String? {
+    guard let then = parseISO8601(iso) else { return nil }
+    let f = RelativeDateTimeFormatter()
+    f.dateTimeStyle = .named
+    return f.localizedString(for: min(then, now), relativeTo: now)
+}
+
 /// `taken_at` is the camera's own clock, kept by the server as if it were UTC
 /// (ADR-017). Read back as UTC, a clip's time and day are the same for
 /// everyone, wherever their phone or Mac is.

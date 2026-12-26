@@ -145,6 +145,8 @@ public struct CollectionDetailView: View {
             dateString: { $0.takenAt },
             assetId: { $0.assetId },
             isVideo: { $0.isVideo },
+            seconds: { $0.durationSec },
+            shape: { $0.aspectRatio },
             isLoading: collectionsState.isLoadingAssets,
             onTap: open,
             onLastItemAppear: { _ in
@@ -178,23 +180,6 @@ public struct CollectionDetailView: View {
         }
         #endif
     }
-
-    #if os(iOS)
-    /// Thin wrapper over the shared `AssetGridCell`.
-    @ViewBuilder
-    private func iosCollectionCell(
-        asset: ProjectAsset,
-        isSelected: Bool
-    ) -> some View {
-        AssetGridCell(
-            assetId: asset.assetId,
-            isVideo: asset.isVideo,
-            isSelected: isSelected,
-            client: client,
-            onToggleSelect: { browseState.toggleSelection(assetId: asset.assetId) }
-        )
-    }
-    #endif
 
     @ViewBuilder
     private func collectionAssetRow(row: [Int], layout: MediaLayout) -> some View {

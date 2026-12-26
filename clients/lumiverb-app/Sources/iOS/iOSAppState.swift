@@ -184,6 +184,14 @@ class iOSAppState: ObservableObject {
         }
     }
 
+    /// Give a library another name, for its editors and admins.
+    func renameLibrary(_ id: String, to name: String) async throws {
+        guard let client else { throw APIError.noToken }
+        let _: Library = try await client.patch("/v1/libraries/\(id)", body: LibraryUpdateRequest(name: name))
+        let libs: LibraryListResponse = try await client.get("/v1/libraries")
+        libraries = libs
+    }
+
     private func fetchUserAndLibraries() async {
         guard let client else { return }
         do {
