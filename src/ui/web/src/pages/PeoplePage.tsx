@@ -137,9 +137,11 @@ function ClusterFaceThumbnail({ face, onClick }: { face: PersonFaceItem; onClick
         <>
           <img src={url} alt={face.rel_path ?? ""} className="h-full w-full object-cover" />
           {isVideoFace(face) && (
-            <span className="absolute bottom-1 left-1 rounded-sm bg-black/70 px-1 text-[10px] text-white"
-                  title={face.frame_ms != null ? `Seen at ${clock(face.frame_ms)}` : undefined}>
-              ▶{face.frame_ms != null ? ` ${clock(face.frame_ms)}` : ""}
+            // Small: the face is what's to be seen here.
+            <span role="img" aria-label="From a video"
+                  title={face.frame_ms != null ? `Video, seen at ${clock(face.frame_ms)}` : "Video"}
+                  className="absolute bottom-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-black/55 text-white">
+              <svg viewBox="0 0 24 24" fill="currentColor" className="h-2 w-2" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
             </span>
           )}
           {/* If showing full thumbnail (no crop), overlay bounding box in red to highlight the clustered face */}
