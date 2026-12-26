@@ -61,6 +61,12 @@ struct iOSSettingsView: View {
             }
         }
         .task { await count() }
+        .refreshable {
+            // Often counted in an instant: the spinner stays long enough to be seen.
+            async let seen: Void? = try? Task.sleep(for: .milliseconds(700))
+            await count()
+            await seen
+        }
         .onChange(of: roomMB) { Task { await count(trimming: true) } }
     }
 
