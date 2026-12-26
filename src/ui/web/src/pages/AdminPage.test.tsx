@@ -51,7 +51,7 @@ const STEPS = ["storage", "network", "find", "ai", "people", "library"];
 
 beforeEach(() => {
   api.getAccountVisits.mockResolvedValue({ since: "2026-10-01", places: [] });
-  api.listReports.mockResolvedValue({ on: false, items: [] });
+  api.listReports.mockResolvedValue({ on: false, full: false, items: [] });
   api.getCurrentUser.mockResolvedValue({ user_id: "usr_1", email: "a@b.c", role: "admin", server_admin: true });
   api.getSetupProgress.mockResolvedValue({ steps: STEPS, done: STEPS, dismissed: false, finished: true });
   api.getSystemHealth.mockResolvedValue(health());
@@ -252,7 +252,7 @@ describe("AdminPage's reports from visitors", () => {
   const above = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
   it("puts what waits first: why, the notes, and the photo where it can be acted on", async () => {
-    api.listReports.mockResolvedValue({ on: true, items: [beach, { ...beach, place: "library", place_id: "lib_1",
+    api.listReports.mockResolvedValue({ on: true, full: false, items: [beach, { ...beach, place: "library", place_id: "lib_1",
       place_name: "Trips", asset_id: "ast_2", file_name: "waves.jpg", reasons: { harmful: 1 }, notes: [] }] });
     renderPage();
     const list = await screen.findByRole("list", { name: "Reports" });
@@ -267,13 +267,17 @@ describe("AdminPage's reports from visitors", () => {
   });
 
   it("dismisses one", async () => {
-    api.listReports.mockResolvedValueOnce({ on: true, items: [beach] }).mockResolvedValue({ on: true, items: [] });
+    api.listReports.mockResolvedValueOnce({ on: true, full: true, items: [beach] })
+      .mockResolvedValue({ on: true, full: false, items: [] });
     api.dismissReport.mockResolvedValue(undefined);
     renderPage();
-    (await screen.findByRole("button", { name: "Dismiss the report on beach.jpg" })).click();
+    expect((await screen.findByText(/^The list is full/)).textContent)
+      .toBe("The list is full: new reports aren't added until you deal with some.");
+    screen.getByRole("button", { name: "Dismiss the report on beach.jpg" }).click();
     expect(await screen.findByText(/Nothing reported\./)).toBeTruthy();
     expect(api.dismissReport).toHaveBeenCalledWith(beach);
     expect(screen.queryByRole("list", { name: "Reports" })).toBeNull();
+    expect(screen.queryByText(/^The list is full/)).toBeNull();
   });
 
   it("says it's off to who can turn it on, and to no other admin", async () => {

@@ -98,9 +98,10 @@ def test_only_what_the_page_shows_can_be_reported(env, page):
     assert _send(env, "col_none", beach) == 401  # no such page: as for anything else that isn't public
     assert _send(env, project_id, beach, "because") == 422
     assert _send(env, project_id, beach, note="x" * 501) == 422
-    # Signed in, there's no page to report from.
-    r = client.post("/v1/public/reports", json={"asset_id": beach, "reason": "me"}, headers=headers)
-    assert r.status_code == 404
+    # Signed in, or naming no page: there's none to report from.
+    for page_, who in (({"public_project_id": project_id}, headers), ({}, headers)):
+        r = client.post("/v1/public/reports", params=page_, json={"asset_id": beach, "reason": "me"}, headers=who)
+        assert r.status_code == 404
     assert _waiting(env) == []
 
 
@@ -117,6 +118,10 @@ def test_a_full_list_takes_more_of_whats_on_it_and_nothing_new(env, page, monkey
     for photo in (beach, waves, beach):
         assert _send(env, project_id, photo) == 204
     assert [(r["asset_id"], r["reasons"]) for r in _waiting(env)] == [(beach, {"me": 2})]
+    client, headers, *_ = env
+    assert client.get("/v1/reports", headers=headers).json()["full"] is True
+    client.delete(f"/v1/reports/project/{project_id}/{beach}", headers=headers)
+    assert client.get("/v1/reports", headers=headers).json()["full"] is False
 
 
 def test_off_nobody_can_report_and_what_was_sent_stays(env, page, monkeypatch):
@@ -157,6 +162,19 @@ def test_a_public_librarys_photo_too(env):
         [item] = _waiting(env)
         assert (item["place"], item["place_id"], item["asset_id"], item["notes"]) == (
             "library", library_id, photo, ["Wrong name"])
+        # Out of sight, however an admin does it, it's off the page.
+        for hide in ({"method": "POST", "url": "/v1/assets/archive"}, {"method": "DELETE", "url": "/v1/assets"}):
+            photo = _ingest(env, f"Reports/{hide['method']}.jpg", "image")
+            params = {"public_library_id": library_id}
+            assert client.get(f"/v1/assets/{photo}", params=params).json()["can_report"] is True
+            body = {"asset_id": photo, "reason": "me"}
+            assert client.post("/v1/public/reports", params=params, json=body).status_code == 204
+            assert photo in [r["asset_id"] for r in _waiting(env)]
+            hidden = client.request(**hide, headers=headers, json={"asset_ids": [photo]} | (
+                {"reason": "user"} if hide["method"] == "DELETE" else {}))
+            assert hidden.status_code == 200, hidden.text
+            assert photo not in [r["asset_id"] for r in _waiting(env)]
+            assert client.post("/v1/public/reports", params=params, json=body).status_code == 404
     finally:
         public(False)
     assert _waiting(env) == []  # no page any more

@@ -51,6 +51,9 @@ export function ReportsSection({ reports }: { reports: ReportList }) {
   return (
     <section>
       <h2 className="text-lg font-semibold text-gray-100">Reports</h2>
+      {reports.full && (
+        <p role="status" className="text-sm text-amber-300">The list is full: new reports aren't added until you deal with some.</p>
+      )}
       <p className="mb-4 text-sm text-gray-500">
         {reports.items.length ? "Visitors to public pages reported these." : reports.on ? "Nothing reported." : "Off: visitors can't report a photo."} {help}
       </p>

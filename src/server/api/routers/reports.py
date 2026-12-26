@@ -20,6 +20,7 @@ from src.server.api.rate_limit import report_limiter
 from src.server.api.routers.playback import _check_public
 from src.server.config import get_settings
 from src.server.models.tenant import Asset
+from src.server.repository import clip_reports
 from src.server.repository.assets import AssetRepository
 from src.server.repository.clip_reports import ClipReportRepository
 from src.server.repository.libraries import LibraryRepository
@@ -59,6 +60,7 @@ class ReportItem(BaseModel):
 
 class ReportList(BaseModel):
     on: bool = Field(description="Whether visitors can send one now; what they sent stays until it's dealt with.")
+    full: bool = Field(description="As many wait as are kept: a report of any other clip isn't added.")
     items: list[ReportItem]
 
 
@@ -103,7 +105,7 @@ def list_reports(session: Annotated[Session, Depends(get_tenant_session)]) -> Re
         items.append(ReportItem(**{**row, "last_at": row["last_at"].isoformat()}, place_name=page.name,
                                 library_id=clip.library_id, file_name=clip.rel_path.rsplit("/", 1)[-1],
                                 media_type=clip.media_type))
-    return ReportList(on=reports_on(), items=items)
+    return ReportList(on=reports_on(), full=len(items) >= clip_reports.MOST_OPEN, items=items)
 
 
 @router.delete("/v1/reports/{place}/{place_id}/{asset_id}", status_code=204,

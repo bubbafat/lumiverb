@@ -2741,6 +2741,8 @@ export interface ReportItem {
 export interface ReportList {
   /** Whether visitors can send one now: the server's LUMIVERB_REPORTS. */
   on: boolean;
+  /** As many wait as are kept: a report of anything else isn't added. */
+  full: boolean;
   items: ReportItem[];
 }
 
