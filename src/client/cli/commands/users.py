@@ -179,9 +179,9 @@ def remove_user(
         else:
             made = resp.json()
             if made["shared"]:
-                console.print(f"Their shared and public projects ({made['shared']}) become yours.")
+                console.print(f"Their shared and public projects ({made['shared']:,}) become yours.")
             if made["private"]:
-                console.print(f"Their private projects ({made['private']}) are deleted. No photo is.")
+                console.print(f"Their private projects ({made['private']:,}) are deleted. No photo is.")
         if not typer.confirm(f"Remove {email}?", default=False):
             console.print("Aborted.")
             raise typer.Exit(0)
