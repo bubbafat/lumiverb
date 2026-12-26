@@ -2,13 +2,15 @@ import SwiftUI
 import LumiverbKit
 
 /// The Photos tab. It opens on photos: the only library's, or all of them
-/// together, with a button to open one alone or leave it out (`LibrariesSheet`).
+/// together, with a button to a page of them all (`LibrariesPage`), to open one
+/// alone or leave it out.
 struct PhotosTab: View {
     /// A page opened from the photos. All of them are in one list of pages:
     /// one that opens the next with a rule of its own
     /// (`navigationDestination(isPresented:)`) made SwiftUI lay both out
     /// without end.
     private enum Page: Hashable {
+        case libraries
         case library(String)
         case details(String)
         /// Those days, in these libraries (nil: every one).
@@ -28,13 +30,12 @@ struct PhotosTab: View {
     @State private var isSearchOpen = false
     @State private var isSearchOpenTogether = false
     @State private var mix = PhotosMix.saved()
-    @State private var isChoosingLibraries = false
 
     private var libraries: [Library] { appState.libraries }
 
     /// The library whose own page is open: the one chosen, or the only one.
     private var openLibraryId: String? {
-        if case .library(let id)? = pages.first { return id }
+        for case .library(let id) in pages { return id }
         return libraries.count == 1 ? libraries[0].libraryId : nil
     }
 
@@ -64,12 +65,6 @@ struct PhotosTab: View {
             if let together, together.only != [] { togetherState.list(only: together.only) }
         }
         .onChange(of: mix) { mix.save() }
-        .sheet(isPresented: $isChoosingLibraries) {
-            LibrariesSheet(appState: appState, mix: $mix) { id in
-                isChoosingLibraries = false
-                pages = [.library(id)]
-            }
-        }
         // The lightboxes are presented from MainTabView, so they work from any
         // tab; a page of days has a list, and a lightbox, of its own.
     }
@@ -83,8 +78,8 @@ struct PhotosTab: View {
         } else if mix.shown(of: libraries).isEmpty {
             EveryLibraryLeftOutView(
                 appState: appState,
-                openLibraries: { isChoosingLibraries = true },
-                showAll: { mix.showAll(libraries) }
+                openLibraries: { pages.append(.libraries) },
+                turnAllOn: { mix.showAll(libraries) }
             )
         } else {
             PhotosPage(
@@ -93,7 +88,7 @@ struct PhotosTab: View {
                 libraries: mix.shown(of: libraries),
                 leftOut: libraries.count - mix.shown(of: libraries).count,
                 isSearchOpen: $isSearchOpenTogether,
-                openLibraries: { isChoosingLibraries = true },
+                openLibraries: { pages.append(.libraries) },
                 openDays: { pages.append(.days($0, libraries: togetherState.onlyLibraries)) },
                 searchAll: together?.only == nil ? nil : { searchAll($0, togetherState) }
             )
@@ -115,6 +110,8 @@ struct PhotosTab: View {
     @ViewBuilder
     private func page(_ page: Page) -> some View {
         switch page {
+        case .libraries:
+            LibrariesPage(appState: appState, mix: $mix) { pages.append(.library($0)) }
         case .library(let id):
             if let library = libraries.first(where: { $0.libraryId == id }) {
                 photos(of: library)
@@ -154,7 +151,7 @@ struct PhotosTab: View {
 private struct EveryLibraryLeftOutView: View {
     @ObservedObject var appState: iOSAppState
     let openLibraries: () -> Void
-    let showAll: () -> Void
+    let turnAllOn: () -> Void
 
     var body: some View {
         ContentUnavailableView {
@@ -162,9 +159,9 @@ private struct EveryLibraryLeftOutView: View {
         } description: {
             Text("Every library is left out of Photos on this iPhone.")
         } actions: {
-            Button("Show all libraries", action: showAll)
+            Button("Show all libraries", action: openLibraries)
                 .buttonStyle(.borderedProminent)
-            Button("Choose libraries", action: openLibraries)
+            Button("Turn all on", action: turnAllOn)
         }
         .navigationTitle("Photos")
         .navigationBarTitleDisplayMode(.inline)
@@ -173,7 +170,7 @@ private struct EveryLibraryLeftOutView: View {
     }
 }
 
-/// Opens the list of libraries, from the top of Photos.
+/// Opens the page of libraries, from the top of Photos.
 struct LibrariesButton: ToolbarContent {
     let open: () -> Void
 

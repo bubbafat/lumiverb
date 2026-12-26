@@ -58,7 +58,7 @@ struct PhotosPage: View {
             if leftOut > 0, let openLibraries {
                 aboutTheList("Leaving out \(leftOut) \(leftOut == 1 ? "library" : "libraries")") {
                     Button("Show", action: openLibraries)
-                        .accessibilityHint("Opens the list of libraries")
+                        .accessibilityHint("Opens the page of libraries")
                 }
             }
             if isReadingIn {
