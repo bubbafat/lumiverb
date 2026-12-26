@@ -15,8 +15,9 @@ final class LibrarySearchTests: XCTestCase {
     }
 
     /// Answers /v1/query; keeps what each asked for, as its `f` values, and
-    /// its page size.
+    /// its page size. Only its own test's: another's list may still be loading.
     private final class Server: @unchecked Sendable {
+        let token = UUID().uuidString
         struct Asked { let filters: Set<String>; let limit: String?; let after: String? }
         private let lock = NSLock()
         private var kept: [Asked] = []
@@ -29,7 +30,9 @@ final class LibrarySearchTests: XCTestCase {
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
             var status = 200
             var json = "[]"
-            if request.url!.path == "/v1/query" {
+            if request.value(forHTTPHeaderField: "Authorization")?.hasSuffix(token) != true {
+                (status, json) = (401, "{}")
+            } else if request.url!.path == "/v1/query" {
                 let one = Asked(filters: Set(items.filter { $0.name == "f" }.compactMap(\.value)),
                                 limit: items.first { $0.name == "limit" }?.value,
                                 after: items.first { $0.name == "after" }?.value)
@@ -62,7 +65,7 @@ final class LibrarySearchTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://photos.example")!,
-                               session: URLSession(configuration: config), accessToken: "jwt")
+                               session: URLSession(configuration: config), accessToken: server.token)
         let state = BrowseState(appContext: Context(client: client), scope: scope)
         state.selectedLibraryId = library
         return state

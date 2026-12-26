@@ -9,7 +9,7 @@ export function useShowsProjects(enabled = true): boolean {
   const { data: shared } = useQuery({
     queryKey: ["projects", "active"],
     queryFn: () => listProjects(),
-    enabled: role === "viewer",
+    enabled: enabled && role === "viewer",
     staleTime: 60_000,
   });
   return role === "admin" || role === "editor" || (role === "viewer" && (shared?.length ?? 0) > 0);

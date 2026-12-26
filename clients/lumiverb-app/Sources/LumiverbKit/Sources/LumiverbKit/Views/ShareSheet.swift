@@ -101,6 +101,7 @@ struct ShareSheet: View {
                 Button {
                     copyToPasteboard(link.absoluteString)
                     saysCopied = true
+                    AccessibilityNotification.Announcement("Copied").post()
                 } label: {
                     Label(saysCopied ? "Copied" : "Copy link", systemImage: saysCopied ? "checkmark" : "doc.on.doc")
                 }
