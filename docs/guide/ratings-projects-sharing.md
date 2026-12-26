@@ -88,7 +88,7 @@ To make one:
 
 To point it at something else, do the same there with the same name. Lumiverb says what the name opens now; click **Open this one instead**.
 
-**Settings › Links** lists your links and what each one opens, with **Copy** and **End**. Ending one stops it for everyone, and its name can be used again. The photo or project itself isn't touched. An admin sees and can end everyone's.
+**Settings › Links** lists your links, what each one opens and when it was made, with **Copy** and **End**. Ending one stops it for everyone, and its name can be used again. The photo or project itself isn't touched. An admin sees everyone's in the account, with who made each one, and can end them. What a link opens is named only if the admin can see it: not someone else's private project, for example.
 
 Someone who follows a link signs in first. If they can't see what it opens, it says "This link doesn't open anything you can see." Only what's already [public](#public-links) opens without signing in. Links open things in this Lumiverb and nowhere else.
 

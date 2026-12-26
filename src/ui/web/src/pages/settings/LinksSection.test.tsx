@@ -9,18 +9,20 @@ vi.mock("../../api/client", async (importOriginal) => {
 });
 
 import { ApiError, endLink, listLinks, type LinkItem } from "../../api/client";
+import { shortDate } from "../../lib/format";
 import LinksSection from "./LinksSection";
 
 const list = vi.mocked(listLinks);
 const end = vi.mocked(endLink);
 const link = (over: Partial<LinkItem>) => ({
   name: "me", kind: "asset", asset_id: "ast_1", library_id: "lib_1", project_id: null, public_page: false,
-  title: "a.jpg", mine: true, made_by: null, created_at: "2026-12-25T00:00:00Z", ...over,
+  title: "a.jpg", mine: true, made_by: null, created_at: "2026-12-25T12:00:00Z", ...over,
 }) as LinkItem;
 
 beforeEach(() => {
   list.mockReset().mockResolvedValue({ items: [
     link({}), link({ name: "gone", title: null }), link({ name: "trip", title: "Trip", mine: false, made_by: "ana@example.com" }),
+    link({ name: "old", mine: false }),
   ] });
   end.mockReset().mockResolvedValue(undefined);
 });
@@ -35,14 +37,15 @@ function page() {
 }
 
 describe("Settings › Links", () => {
-  it("lists each name, what it opens and whose it is", async () => {
+  it("lists each name, what it opens, who made it and when", async () => {
+    const day = shortDate(new Date("2026-12-25T12:00:00Z"));
     page();
     expect((await screen.findByRole("link", { name: "me" })).getAttribute("href")).toBe("/media/me");
     const rows = screen.getAllByRole("listitem").map((row) => row.textContent);
-    expect(rows[0]).toContain("Opens a.jpg");
-    expect(rows[0]).not.toContain("made by");
-    expect(rows[1]).toContain("Nothing to open now");
-    expect(rows[2]).toContain("Opens Trip · made by ana@example.com");
+    expect(rows[0]).toContain(`Opens a.jpg · made on ${day}`);
+    expect(rows[1]).toContain("Opens nothing you can see");
+    expect(rows[2]).toContain(`Opens Trip · made by ana@example.com on ${day}`);
+    expect(rows[3]).toContain(`made by someone no longer here on ${day}`);
   });
 
   it("ends a link once it's confirmed", async () => {

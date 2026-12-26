@@ -4,11 +4,13 @@ import { Link } from "react-router-dom";
 import { ApiError, endLink, listLinks, type LinkItem } from "../../api/client";
 import { CopyLink } from "../../components/CopyLink";
 import { LoadFailed } from "../../components/LoadFailed";
+import { shortDate } from "../../lib/format";
 import { LINKS_HELP } from "../../lib/linkName";
 
 const quiet = "text-sm text-indigo-300 hover:text-indigo-200";
 
-/** Settings › Links: each name (/media/<name>), what it opens now, Copy and End. An account admin's list has everyone's. */
+/** Settings › Links: each name (/media/<name>), what it opens now, when it was made, Copy and End. An account admin's
+ * list has everyone's, with who made them. */
 export default function LinksSection() {
   const { data, error, refetch } = useQuery({ queryKey: ["links"], queryFn: listLinks });
   return (
@@ -42,13 +44,14 @@ function Row({ link }: { link: LinkItem }) {
   const whose = link.mine ? null : (link.made_by ?? "someone no longer here");
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-56">
         <Link to={`/media/${link.name}`} className="break-all text-sm font-medium text-gray-100 hover:text-indigo-300">
           {link.name}
         </Link>
         <p className="break-words text-sm text-gray-400">
-          {link.title ? `Opens ${link.title}` : "Nothing to open now"}
-          {whose && <span className="text-gray-500"> · made by {whose}</span>}
+          {/* Gone, or not theirs to see: an admin doesn't see someone else's private project. */}
+          {link.title ? `Opens ${link.title}` : "Opens nothing you can see"}
+          <span className="text-gray-500"> · made {whose && `by ${whose} `}on {shortDate(new Date(link.created_at))}</span>
         </p>
       </div>
       {asking ? (
