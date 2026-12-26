@@ -9,7 +9,7 @@ import { sameSearch, savedSearchPage, searchToSave } from "../lib/savedSearch";
 import { useClipActions } from "../lib/useClipActions";
 import { useShowsProjects } from "../lib/useShowsProjects";
 import { DirectoryTree } from "./DirectoryTree";
-import { AdminAlertDot } from "./HealthDot";
+import { AdminAlertDot, ReportsMark } from "./HealthDot";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
 
@@ -180,11 +180,13 @@ export interface SidebarProps {
   onOpenPalette?: () => void;
   /** A yellow or red dot on Admin when the system needs a look (AppShell asks). */
   adminAlert?: "yellow" | "red" | null;
+  /** How many reports from visitors wait there. */
+  reports?: number;
   /** The Admin link: admins only. */
   showAdmin?: boolean;
 }
 
-export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAlert = null, showAdmin = false }: SidebarProps) {
+export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAlert = null, reports = 0, showAdmin = false }: SidebarProps) {
   // Trying it as a viewer: no archive, trash or favorites, which a demo server doesn't answer.
   const demo = useIsDemo(Boolean(getApiKey()));
   const showsProjects = useShowsProjects(Boolean(getApiKey()));
@@ -667,8 +669,10 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
             <span className="relative flex">
               {gearIcon()}
               <AdminAlertDot alert={adminAlert} />
+              {!showLabels && <ReportsMark waiting={reports} onIcon />}
             </span>
             {showLabels && <span className="font-medium text-gray-300">Admin</span>}
+            {showLabels && <ReportsMark waiting={reports} />}
           </Link>
         )}
         <Link

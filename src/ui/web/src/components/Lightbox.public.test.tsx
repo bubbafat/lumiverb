@@ -85,6 +85,25 @@ describe("Lightbox on a public page", () => {
     expect(screen.queryByText("Notes")).toBeNull();
   });
 
+  it("offers Report where the server takes them, and never to someone signed in", async () => {
+    renderLightbox(true);
+    await screen.findByText(/Dimensions/);
+    expect(screen.queryByRole("button", { name: /^Report/ })).toBeNull();
+    cleanup();
+    vi.mocked(getAsset).mockResolvedValue({ ...detail, can_report: true } as never);
+    try {
+      renderLightbox(true);
+      fireEvent.click(await screen.findByRole("button", { name: "Report this video" }));
+      expect(screen.getByRole("dialog", { name: "Report this video" })).toBeTruthy();
+      cleanup();
+      renderLightbox(false);
+      await screen.findByText(/Dimensions/);
+      expect(screen.queryByRole("button", { name: /^Report/ })).toBeNull();
+    } finally {
+      vi.mocked(getAsset).mockResolvedValue(detail as never);
+    }
+  });
+
   it("offers a visitor no faces on a photo that has some", async () => {
     const photo = { ...asset, asset_id: "ast_2", media_type: "image", face_count: 3 } as AssetPageItem;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

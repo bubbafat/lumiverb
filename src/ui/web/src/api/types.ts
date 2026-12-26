@@ -393,6 +393,8 @@ export interface AssetDetail {
   live_photo?: boolean;
   /** Its file is missing its end (lib/incomplete.ts). Signed-in only. */
   cut_off?: boolean;
+  /** On a public page: whether its visitor can report it. */
+  can_report?: boolean;
   /** What the file doesn't say (ADR-017), beside the file's GPS. Signed-in only. */
   location?: AssetLocation | null;
   /** What installed plug-ins' work says of it (ADR-023): each plug-in on here that made it a fact. Signed-in only. */

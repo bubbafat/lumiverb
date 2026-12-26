@@ -10,6 +10,7 @@ import PasswordWindow from "./PasswordWindow";
 import { ScrollContainerContext } from "../context/ScrollContainerContext";
 import { fetchPages } from "../lib/loadPage";
 import { useShowsProjects } from "../lib/useShowsProjects";
+import { useReports } from "../lib/useReports";
 import { healthAlert, useSystemHealth } from "../lib/useSystemHealth";
 
 const SIDEBAR_COLLAPSED_KEY = "lv_sidebar_collapsed";
@@ -70,6 +71,7 @@ export default function AppShell() {
   const showsProjects = useShowsProjects();
   const health = useSystemHealth(undefined, isAdmin);
   const adminAlert = isAdmin ? healthAlert(health.data, health.isError) : null;
+  const reports = useReports(isAdmin).data?.items.length ?? 0;
 
   const sidebarWidth = collapsed ? "w-12" : "w-64";
 
@@ -84,6 +86,7 @@ export default function AppShell() {
           onToggleCollapsed={() => setCollapsed((prev) => !prev)}
           onOpenPalette={() => setPaletteOpen(true)}
           adminAlert={adminAlert}
+          reports={reports}
           showAdmin={isAdmin}
         />
       </div>
@@ -100,7 +103,7 @@ export default function AppShell() {
           <FramedPage />
         </main>
       </ScrollContainerContext.Provider>
-      <BottomNav adminAlert={adminAlert} showAdmin={isAdmin} showProjects={showsProjects} />
+      <BottomNav adminAlert={adminAlert} reports={reports} showAdmin={isAdmin} showProjects={showsProjects} />
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <KeyboardShortcuts

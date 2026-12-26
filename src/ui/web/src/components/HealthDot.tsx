@@ -24,6 +24,20 @@ export function HealthDot({ state, label, className = "" }: { state: HealthState
   );
 }
 
+/** How many reports from visitors wait, by the Admin link's word, or on its icon where it has no word beside it: a
+ * number of its own, never the health dot, which says something is broken. */
+export function ReportsMark({ waiting, onIcon = false }: { waiting: number; onIcon?: boolean }) {
+  if (!waiting) return null;
+  const said = `${waiting} ${waiting === 1 ? "report" : "reports"} from visitors: see Admin`;
+  return (
+    <span role="img" aria-label={said} title={said}
+          className={`min-w-4 rounded-full bg-indigo-500 px-1 text-center text-[10px] font-semibold leading-4 text-white ${
+            onIcon ? "absolute -left-3.5 -top-1.5 ring-2 ring-gray-950" : "ml-auto"}`}>
+      {waiting}
+    </span>
+  );
+}
+
 /** The Admin link's dot over its icon, when the system needs a look. */
 export function AdminAlertDot({ alert }: { alert: "yellow" | "red" | null }) {
   if (!alert) return null;

@@ -47,6 +47,8 @@ def _error_response(status_code: int, code: str, message: str, details: dict | N
 _PUBLIC_ELIGIBLE_PATH = re.compile(
     r"^/v1/(libraries/[^/]+|assets/[^/]+|similar|query)"
 )
+# The one thing a visitor sends: a report (routers/reports.py), its page in the query as for a clip's.
+_PUBLIC_REPORT = ("POST", "/v1/public/reports")
 
 
 def _extract_library_id_from_path(path: str) -> str | None:
@@ -85,7 +87,7 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
     Authenticated path: resolves Authorization: Bearer <token> to tenant_id and
     connection_string, stores them in request.state.
 
-    Unauthenticated GET path: if the request URL or query params supply a library_id
+    Unauthenticated GET path (and a report's POST): if the request URL or query params supply a library_id
     that exists in the public_libraries control plane table, resolves the tenant from
     that table (its database from the tenant's routing, as above) and sets
     request.state.is_public_request = True. A public project's address is
@@ -199,9 +201,10 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # --- Unauthenticated path: attempt public library resolution ---
-        # Only GET requests on eligible routes may reach public libraries/projects. An id taken from the URL
+        # Only GETs on eligible routes, and a report, may reach public libraries/projects. An id taken from the URL
         # holds no NUL, which the database won't take to look for: a URL holding one never reaches here (no_nul.py).
-        if request.method == "GET" and _PUBLIC_ELIGIBLE_PATH.match(request.url.path):
+        if (request.method == "GET" and _PUBLIC_ELIGIBLE_PATH.match(request.url.path)) \
+                or (request.method, request.url.path) == _PUBLIC_REPORT:
             library_id = (
                 _extract_library_id_from_path(request.url.path)
                 or request.query_params.get("library_id")        # /similar, /assets/by-path (/assets/page: 410)

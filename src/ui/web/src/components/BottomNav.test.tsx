@@ -3,12 +3,12 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { BottomNav } from "./BottomNav";
 
-function renderAt(path: string, adminAlert: "yellow" | "red" | null = null, showAdmin = true) {
+function renderAt(path: string, adminAlert: "yellow" | "red" | null = null, showAdmin = true, reports = 0) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/libraries/:libraryId/*" element={<BottomNav adminAlert={adminAlert} showAdmin={showAdmin} />} />
-        <Route path="*" element={<BottomNav adminAlert={adminAlert} showAdmin={showAdmin} />} />
+        <Route path="/libraries/:libraryId/*" element={<BottomNav adminAlert={adminAlert} reports={reports} showAdmin={showAdmin} />} />
+        <Route path="*" element={<BottomNav adminAlert={adminAlert} reports={reports} showAdmin={showAdmin} />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -45,6 +45,13 @@ describe("BottomNav", () => {
     cleanup();
     renderAt("/");
     expect(screen.getByRole("link", { name: "Admin" }).querySelector('[role="img"]')).toBeNull();
+  });
+
+  it("says on Admin how many reports wait there, apart from its dot", () => {
+    renderAt("/", "red", true, 3);
+    const admin = screen.getByRole("link", { name: /Admin/ });
+    expect([...admin.querySelectorAll('[role="img"]')].map((m) => m.getAttribute("aria-label"))).toEqual(
+      ["Something isn't working: see Admin", "3 reports from visitors: see Admin"]);
   });
 
   it("leads to who's signed in, Settings and Sign out on every page, for everyone", () => {

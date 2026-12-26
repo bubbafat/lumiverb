@@ -1162,8 +1162,18 @@ export function publicQuery(publicLibraryId?: string, publicProjectId?: string):
   return "";
 }
 
+/** What a public page asks, as its visitors do: whoever is signed in here sees what they see, and a session that ended
+ * doesn't take anyone from the page to sign in. */
+async function askAsVisitor<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`/v1${path}`, options);
+  if (!res.ok) throw await toApiError(res);
+  return (res.status === 204 ? null : await res.json()) as T;
+}
+
 export async function getAsset(assetId: string, publicLibraryId?: string, publicProjectId?: string): Promise<AssetDetail> {
-  return apiFetch<AssetDetail>(apiPath`/assets/${assetId}` + publicQuery(publicLibraryId, publicProjectId));
+  const page = publicQuery(publicLibraryId, publicProjectId);
+  const path = apiPath`/assets/${assetId}` + page;
+  return page ? askAsVisitor<AssetDetail>(path) : apiFetch<AssetDetail>(path);
 }
 
 /** Write a clip's description, OCR or tags (editors): the one copy, which the
@@ -1191,7 +1201,9 @@ export interface Playback {
 }
 
 export async function getPlayback(assetId: string, publicLibraryId?: string, publicProjectId?: string): Promise<Playback> {
-  return apiFetch<Playback>(apiPath`/assets/${assetId}/playback` + publicQuery(publicLibraryId, publicProjectId));
+  const page = publicQuery(publicLibraryId, publicProjectId);
+  const path = apiPath`/assets/${assetId}/playback` + page;
+  return page ? askAsVisitor<Playback>(path) : apiFetch<Playback>(path);
 }
 
 export interface TenantSettings {
@@ -2706,6 +2718,55 @@ export async function getLibraryVisits(libraryId: string, days: number): Promise
 /** Every place's visits, and the demos: an account admin's. */
 export async function getAccountVisits(days: number): Promise<AccountVisits> {
   return apiFetch<AccountVisits>(`/visits?days=${days}`);
+}
+
+export type ReportReason = "me" | "mine" | "harmful" | "other";
+
+/** A clip reported from a public page: every report of it there in one. */
+export interface ReportItem {
+  place: "library" | "project";
+  place_id: string;
+  place_name: string;
+  asset_id: string;
+  library_id: string;
+  file_name: string;
+  media_type: string;
+  /** How many times each was given. */
+  reasons: Partial<Record<ReportReason, number>>;
+  /** The first few. */
+  notes: string[];
+  last_at: string;
+}
+
+export interface ReportList {
+  /** Whether visitors can send one now: the server's LUMIVERB_REPORTS. */
+  on: boolean;
+  /** As many wait as are kept: a report of anything else isn't added. */
+  full: boolean;
+  items: ReportItem[];
+}
+
+/** The public page a visitor is on: one of these. */
+export interface PublicPage {
+  publicLibraryId?: string;
+  publicProjectId?: string;
+}
+
+export async function sendReport(page: PublicPage, assetId: string, reason: ReportReason, note: string): Promise<void> {
+  await askAsVisitor<null>("/public/reports" + publicQuery(page.publicLibraryId, page.publicProjectId), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ asset_id: assetId, reason, note }),
+  });
+}
+
+/** What's reported and not dealt with yet: an account admin's. */
+export async function listReports(): Promise<ReportList> {
+  return apiFetch<ReportList>("/reports");
+}
+
+export async function dismissReport(item: ReportItem): Promise<void> {
+  await apiFetch<null>(apiPath`/reports/${item.place}/${item.place_id}/${item.asset_id}`, { method: "DELETE" });
 }
 
 export async function exportProject(projectId: string, format: string): Promise<ProjectExportFile> {

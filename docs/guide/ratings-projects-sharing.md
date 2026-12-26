@@ -132,6 +132,19 @@ Visitors see:
 
 They never see file names or folders, locations, camera details, notes, faces or people, or ratings, and they can't change anything.
 
+## Reports from visitors
+
+A visitor to a public page can tell your admins about a photo or a video on it: that they're in it, that it's theirs, that it's harmful or illegal, or something else, with a note if they like. It's off until you turn it on for the whole server: add `LUMIVERB_REPORTS=on` to the env file and restart Lumiverb. Turn it on only if someone will look. A report nobody reads may be worse than no way to send one.
+
+With it on, a photo's details on a public page end with **Report this photo**. The account's admins see how many wait as a number on **Admin**, and the list there under **Reports**: each photo once, with the reasons given, the first five notes, and:
+
+- **Open**: the photo in its project or library, where an admin can [take it down](users-and-roles.md#taking-something-down).
+- **Dismiss**: done with it. The photo stays as it is, and the notes are deleted.
+
+A report takes nothing down by itself. It closes on its own once the photo isn't on that public page any more. Nobody but the account's admins sees reports.
+
+A report doesn't say who sent it, and Lumiverb doesn't keep that. A web server in front of it may: on Linux, nginx's log has the address of every request, a sent report's too, but not which photo it was about or what it said. One address can send only a few an hour, and up to 100 photos can wait at once: past that, the visitor is thanked the same but nothing is added. **Reports** says when the list is full.
+
 ## Visits
 
 Lumiverb counts what visitors to a public page do: pages seen, clips opened and videos played. It also counts projects exported, and how many people tried a demo. It counts on its own server, with no cookies and no outside script, and keeps nobody's address: a visitor is one each day, told apart that day by a code that can't be turned back into who they were, and from the next day only the totals are kept. Opening the same thing again within half an hour counts once. Search engines' crawlers and link previews are counted apart from people.

@@ -132,6 +132,8 @@ demo_limiter = RateLimiter(max_requests=100, window_seconds=60)
 # Searches by someone not signed in (a public library's or project's page): a person browsing asks a few a
 # minute (a page of results, its facets, more like this); a script asking without end is held to two a second.
 public_search_limiter = RateLimiter(max_requests=120, window_seconds=60)
+# A photo reported from a public page (routers/reports.py): a person reports one or two, a script without end.
+report_limiter = RateLimiter(max_requests=5, window_seconds=60 * 60)
 # Searches by someone trying a demo, by address too: a session costs nothing to start, so one held by its session
 # would only start another. Looser than a public page's, for a room of visitors at one address.
 demo_search_limiter = RateLimiter(max_requests=600, window_seconds=60)

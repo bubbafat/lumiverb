@@ -143,6 +143,8 @@ class AssetResponse(BaseModel):
     live_photo: bool = False
     # Its file is missing its end, as a copy that stopped leaves it (src/processing/cut_off.py). Signed-in only.
     cut_off: bool = False
+    # On a public page: whether its visitor can report it (routers/reports.py).
+    can_report: bool = False
 
 
 class BatchTrashRequest(BaseModel):
@@ -340,7 +342,10 @@ def _project_visitor_view(response: AssetResponse) -> AssetResponse:
     """What a public page (a project's or a library's) may show of a clip: what its clip list gives
     (shape, time, length) and what's seen or heard in it. Not where it lives,
     where it was shot, what shot it, or the team's notes."""
+    from src.server.api.routers.reports import reports_on
+
     return AssetResponse(
+        can_report=reports_on(),
         asset_id=response.asset_id,
         library_id="",
         rel_path="",
