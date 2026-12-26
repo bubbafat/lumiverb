@@ -2,9 +2,8 @@ import SwiftUI
 import PhotosUI
 import LumiverbKit
 
-/// Search tab with face circles, search bar, and results.
-/// Matches Google Photos search layout: face row at top, search bar,
-/// recent searches, then results grouped by relevance.
+/// Search across every library: words, and the same choices as a library's own
+/// search (`FilterPicks`), which stay above what's found.
 struct SearchTab: View {
     @ObservedObject var appState: iOSAppState
     /// The tab's own: what's searched for here covers every library, and
@@ -26,16 +25,24 @@ struct SearchTab: View {
         VStack(spacing: 0) {
             if imageSimilarSource != nil || imageSimilarLoading || !imageSimilarHits.isEmpty {
                 imageSimilarContent
-            } else if browseState.mode == .search || browseState.isSearching {
-                searchResultsContent
-            } else if browseState.filters.hasActiveFilters {
-                filteredContent
             } else if case .similar(let sourceId) = browseState.mode {
                 similarResultsContent(sourceId: sourceId)
             } else {
-                searchHomeContent
+                FilterPicks(browseState: browseState, people: peopleState.people, client: appState.client,
+                            foldsPeople: isNarrowed)
+                    .padding(.vertical, 8)
+                if isNarrowed {
+                    // What the choices above don't show: the words, and what
+                    // came with a library's search.
+                    FilterChicletBar(browseState: browseState, besides: BrowseFilter.picks)
+                    SelectionToolbarView(browseState: browseState, client: appState.client)
+                    if browseState.mode == .search { searchResults } else { filtered }
+                } else {
+                    Spacer(minLength: 0)
+                }
             }
         }
+        .task { await peopleState.loadIfNeeded() }
         .navigationTitle("Search")
         .toolbar {
             // Searching by a photo of your own sends it (POST): not in the demo.
@@ -83,113 +90,79 @@ struct SearchTab: View {
         // The lightbox is presented by MainTabView, on this tab.
     }
 
-    // MARK: - Search home (no active search)
-
-    @ViewBuilder
-    private var searchHomeContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                // Face circles row
-                if !peopleState.people.isEmpty {
-                    faceCirclesRow
-                }
-
-                if browseState.isSearching {
-                    ProgressView("Searching...")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.top, 60)
-                }
-            }
-            .padding(.top, 8)
-        }
-        .task {
-            await peopleState.loadIfNeeded()
-        }
-    }
-
-    // MARK: - Face circles
-
-    private var faceCirclesRow: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("People")
-                .font(.headline)
-                .padding(.horizontal)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
-                    ForEach(peopleState.people) { person in
-                        Button {
-                            browseState.filterByPerson(person)
-                        } label: {
-                            VStack(spacing: 6) {
-                                FaceThumbnailView(
-                                    faceId: person.representativeFaceId,
-                                    client: appState.client
-                                )
-                                .frame(width: 64, height: 64)
-                                .clipShape(Circle())
-
-                                Text(person.displayName)
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                                    .frame(width: 64)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal)
-            }
-        }
+    /// Words or filters are on: there's something to show.
+    private var isNarrowed: Bool {
+        browseState.mode == .search || browseState.filters.hasActiveFilters
     }
 
     // MARK: - Search results
 
     @ViewBuilder
-    private var searchResultsContent: some View {
-        VStack(spacing: 0) {
-            FilterChicletBar(browseState: browseState)
-            SelectionToolbarView(browseState: browseState, client: appState.client)
-            if browseState.isSearching {
-                ProgressView("Searching...")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if browseState.searchResults.isEmpty {
-                ContentUnavailableView.search(text: browseState.committedSearchQuery)
-            } else {
-                SearchResultsGrid(browseState: browseState, client: appState.client) {
-                    EmptyView()
-                }
-                .refreshable {
-                    await browseState.executeSearch()
-                }
+    private var searchResults: some View {
+        if browseState.isSearching {
+            ProgressView("Searching...")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if browseState.searchResults.isEmpty {
+            if let problem = browseState.error { didNotLoad(problem) } else { nothingFound }
+        } else {
+            SearchResultsGrid(browseState: browseState, client: appState.client) {
+                EmptyView()
+            }
+            .refreshable {
+                await browseState.executeSearch()
             }
         }
     }
 
     // MARK: - Filter results
 
-    /// The photos of a person (tapped from the face circles), or with the
-    /// filters a library's search came with: no words, so by day in the
-    /// standard grid.
+    /// Filters and no words: by day, in the standard grid.
     @ViewBuilder
-    private var filteredContent: some View {
-        VStack(spacing: 0) {
-            FilterChicletBar(browseState: browseState)
-            SelectionToolbarView(browseState: browseState, client: appState.client)
-            if let problem = browseState.libraryChangeError {
-                ContentUnavailableView {
-                    Label("Couldn't load the photos", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(problem)
-                } actions: {
-                    Button("Try again") { Task { await browseState.refreshCurrent() } }
-                }
-            } else if browseState.assets.isEmpty && !browseState.hasMoreAssets {
-                ContentUnavailableView("Nothing found", systemImage: "magnifyingglass")
+    private var filtered: some View {
+        if let problem = browseState.libraryChangeError {
+            didNotLoad(problem)
+        } else if browseState.assets.isEmpty && !browseState.hasMoreAssets {
+            nothingFound
+        } else {
+            MediaGridView(browseState: browseState, client: appState.client) {
+                EmptyView()
+            }
+        }
+    }
+
+    private var nothingFound: some View {
+        let words = browseState.wordsSearched
+        let filtered = browseState.filters.hasActiveFilters
+        return ContentUnavailableView {
+            Label("Nothing found", systemImage: "magnifyingglass")
+        } description: {
+            if words.isEmpty {
+                Text("Nothing matches these filters.")
             } else {
-                MediaGridView(browseState: browseState, client: appState.client) {
-                    EmptyView()
+                Text(filtered ? "Nothing matches “\(words)” with these filters." : "Nothing matches “\(words)”.")
+            }
+        } actions: {
+            if filtered {
+                Button("Clear filters") { browseState.filters.clearAll() }
+            } else {
+                Button("Clear search") { browseState.clearSearchAndFilters() }
+            }
+        }
+    }
+
+    private func didNotLoad(_ problem: String) -> some View {
+        ContentUnavailableView {
+            Label("Couldn't load the photos", systemImage: "wifi.exclamationmark")
+        } description: {
+            Text(problem)
+        } actions: {
+            Button("Try again") {
+                Task {
+                    if browseState.mode == .search {
+                        await browseState.executeSearch()
+                    } else {
+                        await browseState.refreshCurrent()
+                    }
                 }
             }
         }
