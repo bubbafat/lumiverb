@@ -559,6 +559,10 @@ def test_without_a_data_disk_there_is_no_plug_in_runner(tmp_path):
     assert not (units / "lumiverb-plugins.service").exists()
 
 
+# systemd's check of the nightly time, which a container without systemd doesn't have: it knows two time zones.
+_SYSTEMD_ANALYZE = """systemd-analyze() { [[ "$2" == *:00 || "$2" == *" America/New_York" || "$2" == *" UTC" ]]; }\n"""
+
+
 def _update_upkeep(tmp_path: Path, env_text: str) -> tuple[int, str, list[str], Path]:
     """Run update-api.sh's nightly time check, then its upkeep timers step; returns how it ended, its output, the
     systemctl calls and the units' folder. systemd-analyze knows two time zones."""
@@ -573,7 +577,7 @@ def _update_upkeep(tmp_path: Path, env_text: str) -> tuple[int, str, list[str], 
     script = (
         'ok() { echo "ok: $1"; }; fail() { echo "fail: $1"; exit 1; }\n'
         f'systemctl() {{ echo "$*" >> "{calls}"; }}\n'
-        """systemd-analyze() { [[ "$2" == *:00 || "$2" == *" America/New_York" || "$2" == *" UTC" ]]; }\n"""
+        + _SYSTEMD_ANALYZE +
         f'ENV_FILE="{env}"; APP_DIR=/opt/lumiverb; SVC_USER=lumiverb\n'
         + _function(text, "nightly_on") + "nightly_on\n" + block.replace("/etc/systemd/system/", f"{units}/")
     )
@@ -958,6 +962,7 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12
     block = text.split('step "Updating Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
         "RED=''; NC=''\n"
+        + _SYSTEMD_ANALYZE +
         'step() { :; }; ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
         # systemctl remembers what it stopped, so is-active can say so.
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; '
@@ -1573,6 +1578,7 @@ def test_an_update_without_a_data_dir_stops_before_changing_anything(tmp_path):
     block = text.split('step "Updating Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
         "RED=''; NC=''\n"
+        + _SYSTEMD_ANALYZE +
         'step() { :; }; ok() { :; }; warn() { :; }; fail() { echo "fail: $1"; exit 1; }\n'
         'systemctl() { [[ "$1 $2" == "is-enabled lumiverb-scheduler" ]]; }\n'
         f'sudo() {{ echo "sudo $*"; }}\n'
