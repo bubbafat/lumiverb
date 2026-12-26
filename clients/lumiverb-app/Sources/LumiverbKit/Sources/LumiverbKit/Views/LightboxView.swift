@@ -86,8 +86,14 @@ public struct LightboxView: View {
 
                 // Close button
                 VStack {
-                    HStack {
+                    HStack(spacing: 0) {
                         Spacer()
+                        if browseState.assetDetail?.isVideo == true {
+                            LoopVideosButton()
+                                .font(.title2)
+                                .foregroundColor(.white.opacity(0.8))
+                                .buttonStyle(.plain)
+                        }
                         Button {
                             browseState.closeLightbox()
                         } label: {

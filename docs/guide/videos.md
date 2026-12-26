@@ -28,7 +28,7 @@ Click a video to open it in the viewer. A colored frame around the player says h
 - Amber, "Short preview: first 10 seconds.": the analysis copy isn't ready yet. "The full video plays once it's processed."
 - Green, "Full video": the whole video. Or "Plays the first … seconds" when your account limits playback.
 
-If the video moves to the full copy while you watch, it carries on from the same moment. Press **Shift+F** for full screen; the other viewer keys are in [Browse and search](browse-and-search.md#the-viewer).
+If the video moves to the full copy while you watch, it carries on from the same moment. A video plays once; **Loop**, beside that note, plays it again and again. It stays on for every video, in that browser, until you turn it off. In the iPhone and Mac apps it's the button with two arrows at the top. Press **Shift+F** for full screen; the other viewer keys are in [Browse and search](browse-and-search.md#the-viewer).
 
 How much plays is the account's choice, in **Settings › Playback**. Everyone sees it there; an admin changes it:
 
