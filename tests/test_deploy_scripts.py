@@ -559,6 +559,10 @@ def test_without_a_data_disk_there_is_no_plug_in_runner(tmp_path):
     assert not (units / "lumiverb-plugins.service").exists()
 
 
+# systemd's check of the nightly time, which a container without systemd doesn't have: it knows two time zones.
+_SYSTEMD_ANALYZE = """systemd-analyze() { [[ "$2" == *:00 || "$2" == *" America/New_York" || "$2" == *" UTC" ]]; }\n"""
+
+
 def _update_upkeep(tmp_path: Path, env_text: str) -> tuple[int, str, list[str], Path]:
     """Run update-api.sh's nightly time check, then its upkeep timers step; returns how it ended, its output, the
     systemctl calls and the units' folder. systemd-analyze knows two time zones."""
@@ -573,7 +577,7 @@ def _update_upkeep(tmp_path: Path, env_text: str) -> tuple[int, str, list[str], 
     script = (
         'ok() { echo "ok: $1"; }; fail() { echo "fail: $1"; exit 1; }\n'
         f'systemctl() {{ echo "$*" >> "{calls}"; }}\n'
-        """systemd-analyze() { [[ "$2" == *:00 || "$2" == *" America/New_York" || "$2" == *" UTC" ]]; }\n"""
+        + _SYSTEMD_ANALYZE +
         f'ENV_FILE="{env}"; APP_DIR=/opt/lumiverb; SVC_USER=lumiverb\n'
         + _function(text, "nightly_on") + "nightly_on\n" + block.replace("/etc/systemd/system/", f"{units}/")
     )
@@ -597,7 +601,9 @@ def test_the_cleanups_timer_runs_at_the_nightly_time(tmp_path, line, on):
     code, out, calls, units = _update_upkeep(tmp_path, "API_PORT=8100\n" + line)
     assert code == 0, out
     assert f"\nOnCalendar={on}\n" in (units / "lumiverb-upkeep-daily.timer").read_text()
-    assert calls[-1] == "restart lumiverb-upkeep-daily.timer"  # a running timer takes the new time now
+    # Stopped before systemd reads the new time, which runs the cleanup at once when it's past, and not started here.
+    assert calls == ["stop lumiverb-upkeep-daily.timer", "daemon-reload", "enable --now lumiverb-upkeep.timer",
+                     "enable lumiverb-upkeep-daily.timer"]
     # The API takes the same line for the same time.
     from src.server import nightly
     from src.server.lifecycle.envfile import read_env_file
@@ -956,6 +962,7 @@ def _update_python(tmp_path: Path, venv_cfg: str | None, pin: str | None = "3.12
     block = text.split('step "Updating Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
         "RED=''; NC=''\n"
+        + _SYSTEMD_ANALYZE +
         'step() { :; }; ok() { :; }; warn() { echo "warn: $1"; }; fail() { echo "fail: $1" >&2; exit 1; }\n'
         # systemctl remembers what it stopped, so is-active can say so.
         f'systemctl() {{ echo "systemctl $*" >> "{calls}"; '
@@ -1571,6 +1578,7 @@ def test_an_update_without_a_data_dir_stops_before_changing_anything(tmp_path):
     block = text.split('step "Updating Python dependencies"', 1)[1].split("# ----", 1)[0]
     script = (
         "RED=''; NC=''\n"
+        + _SYSTEMD_ANALYZE +
         'step() { :; }; ok() { :; }; warn() { :; }; fail() { echo "fail: $1"; exit 1; }\n'
         'systemctl() { [[ "$1 $2" == "is-enabled lumiverb-scheduler" ]]; }\n'
         f'sudo() {{ echo "sudo $*"; }}\n'
@@ -1709,6 +1717,27 @@ def test_the_scheduler_stops_before_the_api_restarts_and_starts_once_it_answers(
     health = next(i for i, c in enumerate(calls) if c.startswith("curl") and "/health" in c)
     start = calls.index("systemctl start lumiverb-scheduler")
     assert stop < api < health < start
+
+
+def test_the_nightly_cleanups_timer_starts_once_the_api_is_back(tmp_path):
+    """The demo, 26 December 2026: its new nightly time was past, so the cleanup ran as the API restarted."""
+    calls = _restart_calls(tmp_path)
+    answered = next(i for i, c in enumerate(calls) if c.startswith("curl") and "/health" in c)
+    assert calls.index("systemctl restart lumiverb-api") < answered < calls.index(
+        "systemctl start lumiverb-upkeep-daily.timer")
+
+
+def test_an_update_that_stops_partway_leaves_the_nightly_cleanups_timer_running(tmp_path):
+    calls, _, _ = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
+    assert "systemctl start lumiverb-upkeep-daily.timer" in calls
+    # Ctrl-C while it waits for the API, a closed terminal, a stop: the same.
+    handler = _function(UPDATE_API.read_text(), "stopped_after_failure")
+    for signal in ("INT", "TERM", "HUP"):
+        out = subprocess.run(["bash", "-c", 'scheduler_stopped() { false; }; RED=""; NC=""\n'
+                              'systemctl() { echo "systemctl $*"; }\n' + handler +
+                              f"\ntrap stopped_after_failure EXIT\nkill -{signal} $$\nsleep 5\n"],
+                             capture_output=True, text=True, timeout=30)
+        assert "systemctl start lumiverb-upkeep-daily.timer" in out.stdout, (signal, out)
 
 
 def test_an_api_that_doesnt_answer_in_90_s_fails_before_the_scheduler_starts(tmp_path):
