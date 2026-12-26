@@ -88,6 +88,7 @@ def _again_and_again(start: str, again: str) -> Written:
     pytest.param(_again_and_again('{\n  "text": [\n    "MENU"', ',\n    "Soup",\n    "Bread"'), "MENU\nSoup\nBread",
                  id="a few of them in turn"),
     pytest.param(_again_and_again("HARBOR CAFÉ\n", "Open late\n"), "HARBOR CAFÉ\nOpen late", id="lines, not a list"),
+    pytest.param(_again_and_again("HARBOR CAFÉ\n", "Open late "), "HARBOR CAFÉ\nOpen late Open late", id="within a line"),
 ])
 def test_an_answer_that_repeats_itself_is_stopped_and_what_it_read_before_is_kept(photo, answer, text) -> None:
     with local_machine((200, answer, {})) as server:
@@ -109,6 +110,9 @@ def test_so_is_a_description_and_one_sent_whole(photo) -> None:
     with local_machine((200, Written(tags, finish="length"), {})) as server:
         assert _provider(server).describe(photo) == {"description": "A beach at dusk.", "tags": ["beach", "sea"]}
         assert len(server.sent) == 1
+    details = '{"gist": "A day out", "details": ["They swim."' + ', "They eat."' * 200
+    with local_machine((200, Written(details, finish="length"), {})) as server:
+        assert _provider(server).describe(photo) == {"description": "A day out. They swim. They eat.", "tags": []}
     whole = {"choices": [{"message": {"content": '{"text": ["No. 7"' + ', "No. 7"' * 200}, "finish_reason": "length"}]}
     with local_machine((200, whole, {})) as server:
         assert _provider(server).extract_text(photo) == "No. 7"
@@ -117,6 +121,7 @@ def test_so_is_a_description_and_one_sent_whole(photo) -> None:
 
 @pytest.mark.parametrize("ask, answer", [
     pytest.param("extract_text", Written(*["no no "] * 300), id="text"),
+    pytest.param("extract_text", Written('```json\n{"lines": ["No. 7"', *[', "No. 7"'] * 200), id="not as asked"),
     pytest.param("extract_text", Written(*[{"choices": [{"delta": {"reasoning_content": "Wait. "}, "finish_reason": None}]}]
                                          * 300), id="its thinking"),
     pytest.param("describe", Written('{"description": "A beach', *[", a beach"] * 200), id="description"),

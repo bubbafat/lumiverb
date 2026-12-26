@@ -36,7 +36,7 @@
     LUMIVERB_AI_SILENT_MIN         an AI machine describing a photo or reading its text is given up on, until it's checked
                                    again, once it has sent nothing for this long (5 minutes), never for taking its time
     LUMIVERB_AI_REPEATS_CHARS      its answer is stopped, and what came before kept, once this many characters of it say
-                                   the same again and again (600; 0: never stopped)
+                                   the same again and again (600, at least 100; 0: never stopped)
     LUMIVERB_NICE                  how far the processing lets other programs go first (0: not at all, to 19: the most;
                                    10 on a Mac, 0 on Linux)
     LUMIVERB_FILE_SANDBOX          false: the programs that open photos and videos aren't kept off the network
@@ -52,7 +52,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings import SettingsError as UnparsedSetting
 
@@ -94,6 +94,14 @@ class SchedulerSettings(BaseSettings):
     file_retry_max_min: float = Field(default=FILE_RETRY_MAX_MIN, ge=0.5, le=43200)
     nice: int = Field(default=NICE, ge=0, le=19)
     api_url: str = ""
+
+    @field_validator("ai_repeats_chars")
+    @classmethod
+    def _more_than_a_row_of_dots(cls, chars: int) -> int:
+        """Fewer would stop good answers: a row of dots, a word said a few times."""
+        if 0 < chars < 100:
+            raise ValueError("it's 0 (never stopped), or 100 or more")
+        return chars
 
     model_config = SettingsConfigDict(env_prefix="LUMIVERB_", env_file=(".env", ".env.local"),
                                       env_file_encoding="utf-8", extra="ignore")

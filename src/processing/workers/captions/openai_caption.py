@@ -224,12 +224,12 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         """A reply cut off after its description (max_tokens, a loop in the
         tags): the description, and the tags that are whole (no repeats, at
         most MAX_SALVAGED_TAGS). A video's is its gist and the details that
-        are whole (VIDEO_PROMPT). None when neither is whole."""
+        are whole (VIDEO_PROMPT), each once. None when neither is whole."""
         description = " ".join(self._whole_strings(text, "description")[:1])
         if not description:
             gist = self._whole_strings(text, "gist")[:1]
-            description = self._gist_and_details({"gist": gist[0], "details": self._whole_strings(
-                text, "details", listed=True)}) if gist else ""
+            details = dict.fromkeys(self._whole_strings(text, "details", listed=True))
+            description = self._gist_and_details({"gist": gist[0], "details": list(details)}) if gist else ""
         if not description:
             return None
         tags = list(dict.fromkeys(self._whole_strings(text, "tags", listed=True)))
@@ -489,14 +489,19 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
 
     def _text_before_repeating(self, reply: str) -> str:
         """The text a reply read before it began to repeat itself, and what it repeated once: the whole ones of its
-        list, or its whole lines. RepeatedItselfError when there's none: that isn't "no text"."""
+        list, or its lines. RepeatedItselfError when there's none: that isn't "no text"."""
+        reply = re.sub(r"^```(?:json)?\s*", "", reply.strip())
         if re.search(r'"text"\s*:\s*\[', reply):
             read = "\n".join(dict.fromkeys(self._whole_strings(reply, "text", listed=True)))
-        elif reply.startswith(("{", "<think>")):  # another list than asked for, or still thinking: not text
+        elif reply.startswith(("{", '["', "<think>")):  # another list than asked for, or still thinking: not text
             read = ""
         else:
-            lines = self._strip_ocr_reasoning(reply.rpartition("\n")[0]).split("\n")
-            read = "\n".join(dict.fromkeys(lines))
+            *lines, last = reply.split("\n")
+            # Lines said again and again end partway through one that's there already. Words said again and again in
+            # one line are that line's, below others: a whole answer of them is no text.
+            if lines and not any(line.startswith(last) for line in lines):
+                lines.append(last)
+            read = "\n".join(dict.fromkeys(self._strip_ocr_reasoning("\n".join(lines)).split("\n")))
         if not read:
             raise RepeatedItselfError
         return read
