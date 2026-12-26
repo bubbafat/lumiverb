@@ -170,10 +170,15 @@ export default function ProjectsPage() {
   const [justTrashed, setJustTrashed] = useState<ProjectItem | null>(
     (location.state as { justTrashed?: ProjectItem } | null)?.justTrashed ?? null,
   );
+  // Someone else's, that an admin just made private: gone from this list.
+  const [madePrivate, setMadePrivate] = useState<string | null>(
+    (location.state as { madePrivate?: string } | null)?.madePrivate ?? null,
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   // Read once: a reload must not offer an Undo for something long gone.
   useEffect(() => {
-    if ((location.state as { justTrashed?: unknown } | null)?.justTrashed) {
+    const said = location.state as { justTrashed?: unknown; madePrivate?: unknown } | null;
+    if (said?.justTrashed || said?.madePrivate) {
       navigate(location.pathname, { replace: true, state: null });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -388,6 +393,23 @@ export default function ProjectsPage() {
                 ✕
               </button>
             </div>
+          </div>
+        )}
+
+        {madePrivate && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-lg border border-gray-700/50 bg-gray-900/80 px-4 py-2 text-sm text-gray-300"
+          >
+            <span className="min-w-0 truncate">&ldquo;{madePrivate}&rdquo; is private now.</span>
+            <button
+              type="button"
+              onClick={() => setMadePrivate(null)}
+              aria-label="Dismiss"
+              className="shrink-0 rounded-sm px-2 py-1 text-gray-500 hover:text-gray-300"
+            >
+              ✕
+            </button>
           </div>
         )}
 

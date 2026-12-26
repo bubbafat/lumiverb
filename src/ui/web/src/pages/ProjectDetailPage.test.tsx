@@ -94,8 +94,13 @@ afterEach(() => {
 
 function LocationProbe() {
   const location = useLocation();
-  const state = location.state as { justTrashed?: { name: string } } | null;
-  return <div>Projects list; trashed: {state?.justTrashed?.name ?? "none"}</div>;
+  const state = location.state as { justTrashed?: { name: string }; madePrivate?: string } | null;
+  return (
+    <div>
+      Projects list; trashed: {state?.justTrashed?.name ?? "none"}
+      {state?.madePrivate && `; made private: ${state.madePrivate}`}
+    </div>
+  );
 }
 
 function withProject(overrides: Record<string, unknown>) {
@@ -191,24 +196,77 @@ describe("ProjectDetailPage", () => {
     expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
   });
 
-  it("offers no move to trash on someone else's project", async () => {
-    withProject({ ownership: "shared", owner_user_id: "usr_2" });
-    renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    expect(screen.queryByRole("button", { name: "Move to trash" })).toBeNull();
-  });
-
   it("offers move to trash on an older project with no owner to an account admin only", async () => {
     // Nobody owns one from before ownership: the server lets an account admin change it, and nobody else.
     withProject({ ownership: "shared", owner_user_id: null });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    expect(screen.queryByRole("button", { name: "Move to trash" })).toBeNull();
+    await screen.findByAltText("camA.mov");
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
     cleanup();
     api.getCurrentUser.mockResolvedValue({ email: "a@b.c", role: "admin" });
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("button", { name: "Move to trash" })).toBeTruthy();
+  });
+});
+
+describe("someone else's project", () => {
+  function open(role: string, visibility: string) {
+    withProject({ ownership: "shared", owner_user_id: "usr_2", visibility });
+    api.getCurrentUser.mockResolvedValue({ email: "a@b.c", role });
+    renderPage();
+  }
+  const select = async (n: number) => {
+    await screen.findByText("camA.mov");
+    for (const box of screen.getAllByRole("checkbox", { name: "Select" }).slice(0, n)) fireEvent.click(box);
+  };
+
+  it("offers an editor nothing that would be refused", async () => {
+    open("editor", "public");
+    await select(1);
+    expect(await screen.findByRole("button", { name: "Add to project" })).toBeTruthy();
+    for (const name of ["Settings", "Make private", "Remove from project"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  it("lets an admin make it private, saying first what that does, and goes to the list", async () => {
+    open("admin", "public");
+    fireEvent.click(await screen.findByRole("button", { name: "Make private" }));
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull(); // the rest of it is its owner's
+    const box = within(screen.getByRole("dialog", { name: "Make “Test” private?" }));
+    expect(box.getByText("Its public page closes. Only its owner will be able to open it, not you.")).toBeTruthy();
+    expect(api.updateProject).not.toHaveBeenCalled();
+    fireEvent.click(box.getByRole("button", { name: "Make private" }));
+    expect(await screen.findByText(/Projects list; .*made private: Test/)).toBeTruthy();
+    expect(api.updateProject.mock.calls).toEqual([["prj_1", { visibility: "private" }]]); // nothing else: a 403
+  });
+
+  it("says why it couldn't, and stays", async () => {
+    api.updateProject.mockRejectedValue(new ApiError(403, "Only the project owner can perform this action"));
+    open("admin", "shared");
+    fireEvent.click(await screen.findByRole("button", { name: "Make private" }));
+    const box = within(screen.getByRole("dialog"));
+    expect(box.getByText("Only its owner will be able to open it, not you.")).toBeTruthy(); // it had no public page
+    fireEvent.click(box.getByRole("button", { name: "Make private" }));
+    expect((await box.findByRole("alert")).textContent).toBe(
+      "Couldn't make it private: Only the project owner can perform this action");
+    fireEvent.click(box.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks an admin before taking photos out, as only its owner can put them back", async () => {
+    api.removeAssetsFromProject.mockReset();
+    api.removeAssetsFromProject.mockResolvedValue({ removed: 2 });
+    open("admin", "shared");
+    await select(2);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from project" }));
+    const box = within(screen.getByRole("dialog", { name: "Remove these 2 from “Test”?" }));
+    expect(box.getByText("Only its owner can put them back.")).toBeTruthy();
+    expect(api.removeAssetsFromProject).not.toHaveBeenCalled();
+    fireEvent.click(box.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(api.removeAssetsFromProject).toHaveBeenCalledWith("prj_1", ["ast_0", "ast_1"]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

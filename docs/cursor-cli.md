@@ -105,7 +105,7 @@ There is no worker command. Processing runs in the server-side scheduler (`lumiv
 - `lumiverb user create --email <email> [--role admin|editor|viewer]` and `lumiverb user invite --email <email>` — Say where a person is added, or gets a new link: in the web app, Admin › Users, signed in and with your password. The command line has a key, and a key gives nobody access (403 `signed_in_only`; exits 1).
 - `lumiverb user list` — List all users.
 - `lumiverb user set-role --email <email> --role <role>` — Lower a user's role. A higher one is given in the web app (403 `signed_in_only`; exits 1).
-- `lumiverb user remove --email <email> [--yes]` — Remove user (asks first unless `--yes`).
+- `lumiverb user remove --email <email> [--yes]` — Remove user (asks first unless `--yes`, saying how many of their projects become yours and how many are deleted).
 
 #### Keys
 - `lumiverb keys list` — List API keys for the current account.

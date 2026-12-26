@@ -172,9 +172,15 @@ def remove_user(
     user = _find_user_by_email(client, email)
     user_id = user["user_id"]
 
-    if not yes and not typer.confirm(f"Remove {email}?", default=False):
-        console.print("Aborted.")
-        raise typer.Exit(0)
+    if not yes:
+        made = client.get(f"/v1/users/{user_id}/projects").json()
+        if made["shared"]:
+            console.print(f"Their shared and public projects ({made['shared']}) become yours.")
+        if made["private"]:
+            console.print(f"Their private projects ({made['private']}) are deleted. No photo is.")
+        if not typer.confirm(f"Remove {email}?", default=False):
+            console.print("Aborted.")
+            raise typer.Exit(0)
 
     resp = client.raw("DELETE", f"/v1/users/{user_id}")
     if resp.status_code >= 400:

@@ -245,7 +245,8 @@ def _answer(status: int, body: dict) -> MagicMock:
 
 def _remove(delete_answer: MagicMock, *args: str, input: str | None = None):
     client = MagicMock()
-    client.get.return_value.json.return_value = [{"user_id": "usr_1", "email": "a@b.co", "role": "admin"}]
+    client.get.side_effect = lambda path, **_: _answer(200, {"shared": 2, "private": 1} if path.endswith("/projects")
+                                                       else [{"user_id": "usr_1", "email": "a@b.co", "role": "admin"}])
     client.raw.return_value = delete_answer
     with patch("src.client.cli.commands.users.LumiverbClient", return_value=client):
         result = runner.invoke(app, ["user", "remove", "--email", "a@b.co", *args], input=input)
@@ -256,6 +257,8 @@ def test_user_remove_asks_first() -> None:
     result, client = _remove(_answer(204, {}), input="n\n")
 
     assert result.exit_code == 0
+    assert "shared and public projects (2) become yours" in result.output
+    assert "private projects (1) are deleted" in result.output
     assert "Aborted" in result.output
     client.raw.assert_not_called()
 

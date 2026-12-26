@@ -9,15 +9,23 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from sqlmodel import Session
 
-from src.server.api.dependencies import require_tenant_admin, signed_in_only
+from src.server.api.dependencies import (
+    get_current_user_id,
+    get_tenant_session,
+    require_tenant_admin,
+    signed_in_only,
+)
 from src.server.api.errors import ApiError, ConflictError
+from src.server.api.library_access import sight_of
 from src.server.api.middleware import _error_response
-from src.server.database import get_control_session, get_engine_for_url
+from src.server.database import get_control_session
 from src.server.api.routers.auth import MAX_PASSWORD_BYTES, person_confirms
 from src.server.api.routers.keys import _ROLE_RANK as ROLE_RANK
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 from src.server.repository.library_roles import LibraryRoleRepository
+from src.server.repository.projects import ProjectRepository
 from src.server.repository.ratings import RatingRepository
 from src.server.repository.views import SavedViewRepository
 from src.server.invites import Invite, new_invite, unusable_password_hash
@@ -235,13 +243,47 @@ def update_user_role(
         return _user_item(updated)
 
 
+class ProjectsMade(BaseModel):
+    shared: int  # shared or public: the asker's, once the person is removed
+    private: int  # deleted with them
+
+
+def _theirs(session: Session, tenant_id: str, user_id: str) -> set[str]:
+    """The owners who are this person: themselves, and each key they made."""
+    return {user_id, *(f"key:{key_id}" for key_id in ApiKeyRepository(session).ids_made_by(tenant_id, user_id))}
+
+
+@router.get("/{user_id}/projects", response_model=ProjectsMade)
+def projects_made(
+    user_id: str,
+    request: Request,
+    tenant_session: Annotated[Session, Depends(get_tenant_session)],
+    _: Annotated[None, Depends(require_tenant_admin)],
+) -> ProjectsMade:
+    """How many projects a person has, for the question before removing them
+    (delete_user). Only how many: a private one is theirs. Those in the
+    trash aren't counted."""
+    with get_control_session() as session:
+        user = UserRepository(session).get_by_id(user_id)
+        if user is None or user.tenant_id != request.state.tenant_id:
+            raise HTTPException(status_code=404, detail="User not found")
+        theirs = _theirs(session, request.state.tenant_id, user_id)
+    kept = [p.visibility == "private" for p in ProjectRepository(tenant_session).made_by(theirs) if p.deleted_at is None]
+    return ProjectsMade(shared=kept.count(False), private=kept.count(True))
+
+
 @router.delete("/{user_id}", status_code=204)
 def delete_user(
     user_id: str,
     request: Request,
+    tenant_session: Annotated[Session, Depends(get_tenant_session)],
+    asker: Annotated[str, Depends(get_current_user_id)],
     _: Annotated[None, Depends(require_tenant_admin)],
 ) -> None:
     """Delete a user. Enforces the last-admin invariant and blocks self-deletion.
+    What they made for themselves goes with them: their ratings, saved views and
+    private projects (no clip does). Their shared and public projects become
+    the asker's, and show what they did (ProjectRepository.hand_over).
     A server admin only by another (403 server_admin_user), and never the
     last one who can sign in (409 last_server_admin, as removing one as a
     server admin: UserRepository.keeps_a_server_admin)."""
@@ -267,21 +309,17 @@ def delete_user(
         if user.server_admin and not repo.keeps_a_server_admin(without_user=user_id):
             raise ConflictError("last_server_admin", "They're the last server admin: name another first.")
 
+        theirs = _theirs(session, tenant_id, user_id)
+        projects = ProjectRepository(tenant_session)
+        # Read while they're here to have a sight.
+        sights = {owner: sight_of(tenant_session, owner)
+                  for owner in {p.owner_user_id for p in projects.made_by(theirs)} if owner}
         ApiKeyRepository(session).revoke_created_by(tenant_id, user_id)
         repo.delete(user_id)
 
-    # Clean up user's ratings in tenant DB
-    connection_string = getattr(request.state, "connection_string", None)
-    if connection_string:
-        from sqlmodel import Session as TenantSession
-
-        engine = get_engine_for_url(connection_string)
-        with TenantSession(engine) as tenant_session:
-            rating_repo = RatingRepository(tenant_session)
-            rating_repo.delete_for_user(user_id)
-            views_repo = SavedViewRepository(tenant_session)
-            views_repo.delete_for_user(user_id)
-            LibraryRoleRepository(tenant_session).forget(user_id)
-            tenant_session.commit()
-
-    return None
+    # A key of theirs may be what asked: then nobody's, which is any account admin's to change.
+    projects.hand_over(sights, heir=None if asker in theirs else asker)
+    RatingRepository(tenant_session).delete_for_user(user_id)
+    SavedViewRepository(tenant_session).delete_for_user(user_id)
+    LibraryRoleRepository(tenant_session).forget(user_id)
+    tenant_session.commit()

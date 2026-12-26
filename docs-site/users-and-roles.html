@@ -162,9 +162,18 @@
 <ul>
 <li><strong>Role</strong>: choose another. You can't change your own, and the last admin can't be made anything else. API keys they made with a higher role than their new one stop working.</li>
 <li><strong>Libraries</strong>: <strong>Every library</strong>, or <strong>Only those given</strong> (see <a href="#seeing-only-what-theyre-given">Seeing only what they're given</a>).</li>
-<li><strong>Remove</strong>: they can no longer sign in. Their ratings, saved searches and API keys go with them. <a href="ratings-projects-sharing.html#named-links">Links they named</a> keep working until an admin ends them. You can't remove yourself or the last admin.</li>
+<li><strong>Remove</strong>: they can no longer sign in. Their ratings, saved searches, private projects and API keys go with them; no photo does. Their shared and public projects become yours, and show what they did. Lumiverb asks first, and says how many of each. <a href="ratings-projects-sharing.html#named-links">Links they named</a> keep working until an admin ends them. You can't remove yourself or the last admin.</li>
 </ul>
 <p>Someone marked <strong>Server admin</strong> in the list is changed or removed only by another server admin: anyone else sees &quot;Only a server admin changes a server admin.&quot; in place of the controls.</p>
+<h2 id="taking-something-down">Taking something down<a class="anchor" href="#taking-something-down" aria-label="Link to this section">#</a></h2>
+<p>An admin sees every photo, and can take down what anyone has shared:</p>
+<ul>
+<li><strong>One photo, everywhere</strong>: archive it or move it to the trash. It leaves every project and public page at once.</li>
+<li><strong>One photo, on one project</strong>: open the project, select it and click <strong>Remove from project</strong>.</li>
+<li><strong>A whole project</strong>: open it and click <strong>Make private</strong>. If it was public, its page closes at once.</li>
+</ul>
+<p>On someone else's project, only its owner can undo the last two: put the photo back, or share the project again. Making it public again takes an admin. To keep a photo out for good, archive it or move it to the trash.</p>
+<p>The rest of a project is its owner's: its name, its order and what's added. A private project is theirs alone, and an admin can't open it. It hides no photo from an admin, who sees them all in their libraries.</p>
 <h2 id="when-lumiverb-asks-for-your-password">When Lumiverb asks for your password<a class="anchor" href="#when-lumiverb-asks-for-your-password" aria-label="Link to this section">#</a></h2>
 <p>Signed in as you, someone at your screen could do lasting harm in a few seconds: add themselves, make a key, open a library to the world. So whatever gives a person, a key or a machine more than it had asks for your password again first:</p>
 <ul>
@@ -188,6 +197,9 @@
 </ul>
 <p>So an editor on one library can be a viewer everywhere else, or a viewer can be given one library to edit. They then name the people in that library too: see <a href="people.html#who-can-do-what">Who can do what</a>. The <strong>Why</strong> column says where each person's role comes from. A server admin's role on a library is set only by a server admin.</p>
 <p><strong>Private</strong> makes the library visible only to account admins and the people given a role on it. A public link is separate: anyone with it sees the library either way.</p>
+<h3 id="private-with-photos-on-public-projects">Private, with photos on public projects<a class="anchor" href="#private-with-photos-on-public-projects" aria-label="Link to this section">#</a></h3>
+<p>Making a library private takes nothing off public projects. Someone may have put a few of its photos there on purpose. Under <strong>Private</strong>, Lumiverb names the public projects where visitors see photos from the library. To take them off, open the project (see <a href="#taking-something-down">Taking something down</a>).</p>
+<p>A public project shows what its owner can see. If its owner can't see the library any more, its photos leave the public page by themselves.</p>
 <p>From the command line, with the library's name, someone's role can be lowered and a library made private. A higher role, or opening it again, is given in the web app:</p>
 <div class="cmd"><pre><code>lumiverb library role --name "Family" --email them@example.com --role viewer</code></pre></div>
 <div class="cmd"><pre><code>lumiverb library private --name "Family" --on</code></pre></div>
@@ -252,7 +264,7 @@ you registered) needs a new one. <strong>Change it and end them</strong> goes ah
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/users-and-roles.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#roles">Roles</a></li><li><a href="#inviting-someone">Inviting someone</a></li><li><a href="#changing-or-removing-someone">Changing or removing someone</a></li><li><a href="#when-lumiverb-asks-for-your-password">When Lumiverb asks for your password</a></li><li><a href="#roles-on-one-library">Roles on one library</a></li><li><a href="#seeing-only-what-theyre-given">Seeing only what they&#x27;re given</a></li><li><a href="#server-admins">Server admins</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#api-keys">API keys</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#roles">Roles</a></li><li><a href="#inviting-someone">Inviting someone</a></li><li><a href="#changing-or-removing-someone">Changing or removing someone</a></li><li><a href="#taking-something-down">Taking something down</a></li><li><a href="#when-lumiverb-asks-for-your-password">When Lumiverb asks for your password</a></li><li><a href="#roles-on-one-library">Roles on one library</a></li><li><a href="#seeing-only-what-theyre-given">Seeing only what they&#x27;re given</a></li><li><a href="#server-admins">Server admins</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#api-keys">API keys</a></li></ul></nav>
   </div>
 </body>
 </html>

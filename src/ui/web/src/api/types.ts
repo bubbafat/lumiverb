@@ -181,6 +181,8 @@ export interface LibraryPeople {
   library_id: string;
   private: boolean;
   people: LibraryPerson[];
+  /** The public projects showing its photos to visitors. */
+  public_projects: { project_id: string; name: string }[];
 }
 
 export interface ReaderCheckIn {

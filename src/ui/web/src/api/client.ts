@@ -2182,6 +2182,11 @@ export async function updateUserRole(
   });
 }
 
+/** How many projects someone has: once they're removed, the shared ones (public too) are yours, the private ones gone. */
+export async function getProjectsMade(userId: string): Promise<{ shared: number; private: number }> {
+  return apiFetch<{ shared: number; private: number }>(apiPath`/users/${userId}/projects`);
+}
+
 export async function deleteUser(userId: string): Promise<void> {
   return apiFetch<void>(apiPath`/users/${userId}`, { method: "DELETE" });
 }

@@ -36,9 +36,21 @@ In **Admin › Manage users**:
 
 - **Role**: choose another. You can't change your own, and the last admin can't be made anything else. API keys they made with a higher role than their new one stop working.
 - **Libraries**: **Every library**, or **Only those given** (see [Seeing only what they're given](#seeing-only-what-theyre-given)).
-- **Remove**: they can no longer sign in. Their ratings, saved searches and API keys go with them. [Links they named](ratings-projects-sharing.md#named-links) keep working until an admin ends them. You can't remove yourself or the last admin.
+- **Remove**: they can no longer sign in. Their ratings, saved searches, private projects and API keys go with them; no photo does. Their shared and public projects become yours, and show what they did. Lumiverb asks first, and says how many of each. [Links they named](ratings-projects-sharing.md#named-links) keep working until an admin ends them. You can't remove yourself or the last admin.
 
 Someone marked **Server admin** in the list is changed or removed only by another server admin: anyone else sees "Only a server admin changes a server admin." in place of the controls.
+
+## Taking something down
+
+An admin sees every photo, and can take down what anyone has shared:
+
+- **One photo, everywhere**: archive it or move it to the trash. It leaves every project and public page at once.
+- **One photo, on one project**: open the project, select it and click **Remove from project**.
+- **A whole project**: open it and click **Make private**. If it was public, its page closes at once.
+
+On someone else's project, only its owner can undo the last two: put the photo back, or share the project again. Making it public again takes an admin. To keep a photo out for good, archive it or move it to the trash.
+
+The rest of a project is its owner's: its name, its order and what's added. A private project is theirs alone, and an admin can't open it. It hides no photo from an admin, who sees them all in their libraries.
 
 ## When Lumiverb asks for your password
 
@@ -70,6 +82,12 @@ Each person has a **Role here**:
 So an editor on one library can be a viewer everywhere else, or a viewer can be given one library to edit. They then name the people in that library too: see [Who can do what](people.md#who-can-do-what). The **Why** column says where each person's role comes from. A server admin's role on a library is set only by a server admin.
 
 **Private** makes the library visible only to account admins and the people given a role on it. A public link is separate: anyone with it sees the library either way.
+
+### Private, with photos on public projects
+
+Making a library private takes nothing off public projects. Someone may have put a few of its photos there on purpose. Under **Private**, Lumiverb names the public projects where visitors see photos from the library. To take them off, open the project (see [Taking something down](#taking-something-down)).
+
+A public project shows what its owner can see. If its owner can't see the library any more, its photos leave the public page by themselves.
 
 From the command line, with the library's name, someone's role can be lowered and a library made private. A higher role, or opening it again, is given in the web app:
 

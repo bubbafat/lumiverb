@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LibraryPeopleSection from "./LibraryPeopleSection";
 
 const fetchMock = vi.fn();
 let role = "admin";
 let isPrivate = false;
+let isPublic = false;
+let accountRole = "admin";
+let publicProjects: { project_id: string; name: string }[] = [];
 let setRoles: Record<string, string | null> = {};
 const sent: { method: string; path: string; body: unknown }[] = [];
 
@@ -34,14 +38,17 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     const path = new URL(url, "http://x").pathname.replace(/^\/v1/, "");
     sent.push({ method, path, body });
+    if (path === "/me") return json({ user_id: "u_admin", email: "owner@example.com", role: accountRole });
     if (path === "/libraries/lib_1" && method === "GET") {
-      return json({ library_id: "lib_1", name: "Trips", root_path: "/t", is_public: false, private: isPrivate, role });
+      return json({ library_id: "lib_1", name: "Trips", root_path: "/t", is_public: isPublic, private: isPrivate, role });
     }
     if (path === "/libraries/lib_1" && method === "PATCH") {
       isPrivate = Boolean((body as { private: boolean }).private);
       return json({ library_id: "lib_1", name: "Trips", root_path: "/t", is_public: false, private: isPrivate, role });
     }
-    if (path === "/libraries/lib_1/people") return json({ library_id: "lib_1", private: isPrivate, people: people() });
+    if (path === "/libraries/lib_1/people") {
+      return json({ library_id: "lib_1", private: isPrivate, people: people(), public_projects: publicProjects });
+    }
     const one = path.match(/^\/libraries\/lib_1\/people\/(\w+)$/);
     if (one && method === "PUT") {
       setRoles[one[1]] = (body as { role: string | null }).role;
@@ -57,6 +64,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   role = "admin";
   isPrivate = false;
+  isPublic = false;
+  accountRole = "admin";
+  publicProjects = [];
   setRoles = {};
   sent.length = 0;
 });
@@ -65,7 +75,7 @@ function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <LibraryPeopleSection libraryId="lib_1" />
+      <MemoryRouter><LibraryPeopleSection libraryId="lib_1" /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -99,6 +109,47 @@ describe("LibraryPeopleSection", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: /Private/ }));
     await waitFor(() => expect(sent).toContainEqual({ method: "PATCH", path: "/libraries/lib_1", body: { private: true } }));
     await waitFor(() => expect(screen.getAllByRole("option", { name: "Default (No access)" })).toHaveLength(2));
+  });
+
+  const said = () => screen.queryByText(/^Visitors can/)?.textContent;
+  const links = () => screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+
+  it("says which public projects show its photos, and that they still do once it's private", async () => {
+    publicProjects = [{ project_id: "prj_1", name: "Album" }, { project_id: "prj_2", name: "Picks" }];
+    renderSection();
+    await screen.findByText("editor@example.com");
+    expect(said()).toBe("Visitors can see photos from this library on 2 public projects: Album, Picks. Help");
+    expect(links().slice(0, 2)).toEqual(["/projects/prj_1", "/projects/prj_2"]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Private/ }));
+    await waitFor(() => expect(said()).toMatch(/^Visitors can still see photos/));
+  });
+
+  it("opens a project's public page for someone who only views in the account", async () => {
+    accountRole = "viewer";
+    publicProjects = [{ project_id: "prj_1", name: "Album" }];
+    renderSection();
+    await waitFor(() => expect(links()[0]).toBe("/public/projects/prj_1"));
+    expect(said()).toMatch(/on 1 public project: Album\./);
+  });
+
+  it("names the first few of many, and the rest if asked", async () => {
+    publicProjects = Array.from({ length: 12 }, (_, i) => ({ project_id: `prj_${i}`, name: `P${i}` }));
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "and 7 more" }));
+    expect(links()).toHaveLength(13); // and Help
+    expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
+  });
+
+  it("says nothing of them when there are none, or the library is public itself", async () => {
+    renderSection();
+    await screen.findByText("editor@example.com");
+    expect(said()).toBeUndefined();
+    cleanup();
+    isPublic = true;
+    publicProjects = [{ project_id: "prj_1", name: "Album" }];
+    renderSection();
+    await screen.findByText("editor@example.com");
+    expect(said()).toBeUndefined();
   });
 
   it("isn't shown to someone who doesn't run the library", async () => {
