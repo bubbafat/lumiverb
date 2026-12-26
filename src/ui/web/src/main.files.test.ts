@@ -22,7 +22,8 @@ function firstFile(): Set<string> {
 it("holds the pages a shared link opens, the grid and signing in, and no others", () => {
   const all = [...firstFile()];
   expect(all.filter((f) => f.startsWith("./pages/")).sort()).toEqual([
-    "./pages/AllPhotosPage.tsx", "./pages/BrowsePage.tsx", "./pages/LoginPage.tsx", "./pages/PublicProjectPage.tsx",
+    "./pages/AllPhotosPage.tsx", "./pages/BrowsePage.tsx", "./pages/LoginPage.tsx", "./pages/NamedLinkPage.tsx",
+    "./pages/PublicProjectPage.tsx",
   ]);
   expect(all).toContain("./components/Lightbox.tsx"); // it does follow imports
 });

@@ -2453,6 +2453,53 @@ export async function lookupRatings(
 }
 
 // ---------------------------------------------------------------------------
+// Named links (/media/<name>: routers/links.py)
+// ---------------------------------------------------------------------------
+
+/** Where a name goes: a photo or video ("asset") in its library, a project or a library. */
+export interface LinkOpens {
+  name: string;
+  kind: "asset" | "project" | "library";
+  asset_id: string | null;
+  library_id: string | null;
+  project_id: string | null;
+  /** A project's public page, for whoever can't open it in the app. */
+  public_page: boolean;
+}
+
+export interface LinkItem extends LinkOpens {
+  /** What it opens, by name; null when that's gone or they can't see it. */
+  title: string | null;
+  mine: boolean;
+  /** Someone else's email, for an account admin. */
+  made_by: string | null;
+  created_at: string;
+}
+
+/** What a link is to open: one of these. */
+export type LinkTarget = { asset_id?: string; library_id?: string; project_id?: string };
+
+/** Where a name goes, for whoever asks: signed out too (a 401 unless it's public). 404: nothing they can see. */
+export async function openLink(name: string): Promise<LinkOpens> {
+  return apiFetch<LinkOpens>(apiPath`/links/${name}`);
+}
+
+/** Your links; for an account admin, everyone's in the account. */
+export async function listLinks(): Promise<{ items: LinkItem[] }> {
+  return apiFetch("/links");
+}
+
+/** Gives something a name, or points a name at it. 409 link_in_use when the name opens something else, until `replace`. */
+export async function saveLink(name: string, target: LinkTarget, replace = false): Promise<LinkItem> {
+  return apiFetch<LinkItem>("/links", { method: "POST", body: { name, ...target, replace } });
+}
+
+/** The name opens nothing from now on, for anyone. */
+export async function endLink(name: string): Promise<void> {
+  await apiFetch(apiPath`/links/${name}`, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
 // Saved Views (ADR-008)
 // ---------------------------------------------------------------------------
 

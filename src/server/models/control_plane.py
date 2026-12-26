@@ -188,3 +188,21 @@ class PublicProject(SQLModel, table=True):
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False),
     )
+
+
+class NamedLink(SQLModel, table=True):
+    """A name and what it opens (src/server/api/routers/links.py). An address, never a way in: it opens only what
+    whoever follows it can see anyway."""
+
+    __tablename__ = "named_links"
+
+    name: str = Field(primary_key=True)  # as link_name writes it; one thing's on the whole server
+    tenant_id: str = Field(foreign_key="tenants.tenant_id", nullable=False, index=True)
+    kind: str = Field(nullable=False)  # "asset", "project" or "library"
+    target_id: str = Field(nullable=False)
+    library_id: str | None = Field(default=None, nullable=True)  # the one an asset is in, or the library itself
+    made_by: str = Field(nullable=False)  # a person's user_id, or "key:<id>" for a key no person made
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )

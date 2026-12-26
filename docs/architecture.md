@@ -62,6 +62,7 @@ users             — user_id, tenant_id, email, password_hash, role,
 password_reset_tokens — token_hash, user_id, expires_at, used_at
 public_libraries  — library_id, tenant_id, created_at
 public_projects   — project_id, tenant_id, created_at
+named_links       — name, tenant_id, kind, target_id, library_id, made_by, created_at
 revoked_tokens    — jti (PK), revoked_at. Server-side JWT revocation.
 tenant_db_routing — tenant_id, connection_string, region
 installed_plugins — each plug-in installed on the server: its version, manifest,

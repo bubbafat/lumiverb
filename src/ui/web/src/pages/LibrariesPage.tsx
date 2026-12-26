@@ -17,13 +17,14 @@ import {
 } from "../api/client";
 import { AccountFoldersNote } from "../components/AccountFoldersNote";
 import { Badge } from "../components/Badge";
+import { LinkModal } from "../components/LinkModal";
 import { Modal } from "../components/Modal";
 import { ProjectUsageList, clipCount } from "../components/ProjectUsageList";
 import { SkeletonRow } from "../components/SkeletonRow";
 import { copyText } from "../lib/copyText";
 import { deletedForGoodOn, shortDate } from "../lib/format";
 import { loadFailure } from "../lib/loadFailure";
-import { useCanEdit, useRole } from "../lib/useCanEdit";
+import { useCanEdit, useMayLink, useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
 
 function formatLastIngest(lastScanAt: string | null): string {
@@ -51,6 +52,9 @@ export default function LibrariesPage() {
   const [addInfer, setAddInfer] = useState(false);
   const [addError, setAddError] = useState("");
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  // The library being given a link (/media/<name>).
+  const mayLink = useMayLink();
+  const [linkTo, setLinkTo] = useState<string | null>(null);
   // A library's share link just copied, or shown to copy by hand when this browser won't copy from here.
   const [shareLink, setShareLink] = useState<{ libraryId: string; copied: boolean } | null>(null);
   // The API asked about the library's clips that projects use: hidden there in
@@ -222,7 +226,7 @@ export default function LibrariesPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-6">
+    <div className="mx-auto max-w-4xl px-6 py-6">
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <h1 className="text-2xl font-semibold">Libraries</h1>
@@ -339,7 +343,7 @@ export default function LibrariesPage() {
                         );
                       })()}
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                       {lib.status !== "trashed" && (
                         <>
                           <Link
@@ -354,6 +358,16 @@ export default function LibrariesPage() {
                           >
                             Settings
                           </Link>
+                          {mayLink && (
+                            <button
+                              type="button"
+                              onClick={() => setLinkTo(lib.library_id)}
+                              aria-label={`Link to this library: ${lib.name}`}
+                              className="rounded-lg border border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-300 transition-colors duration-150 hover:border-gray-500 hover:bg-gray-800/50"
+                            >
+                              Link to this
+                            </button>
+                          )}
                         </>
                       )}
                       {lib.status !== "trashed" && (
@@ -517,6 +531,8 @@ export default function LibrariesPage() {
           </div>
         )}
       </div>
+
+      {linkTo && <LinkModal what="library" target={{ library_id: linkTo }} onClose={() => setLinkTo(null)} />}
 
       <Modal
         isOpen={addOpen}

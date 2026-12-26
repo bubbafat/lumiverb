@@ -6,7 +6,8 @@ import { LocationRow } from "./LocationRow";
 import { PluginFactsSection } from "./PluginFactsSection";
 import { CorrectableTags, CorrectableText } from "./CorrectableFields";
 import { NoTranscript, TranscriptActions } from "./TranscriptActions";
-import { useCanEditClips } from "../lib/useCanEdit";
+import { LinkModal } from "./LinkModal";
+import { useCanEditClips, useMayLink } from "../lib/useCanEdit";
 import TranscriptViewer from "./TranscriptViewer";
 import VideoPlayer from "./VideoPlayer";
 import { useLocalStorage } from "../lib/useLocalStorage";
@@ -520,6 +521,8 @@ export function Lightbox({
   // which the machine never replaces (Robert, Oct 9).
   // The clip's own library decides, even on a page across libraries: a role there can differ from the account's.
   const canCorrect = useCanEditClips(detail?.library_id || libraryId, !isPublic) && !isPublic;
+  const mayLink = useMayLink(!isPublic);
+  const [linking, setLinking] = useState(false);
   const correctionClient = useQueryClient();
   // The clip rides with each save: a save that returns after moving on
   // refreshes the clip it changed, not the one shown by then.
@@ -1898,6 +1901,19 @@ export function Lightbox({
                 </>
               )}
 
+              {mayLink && (
+                <>
+                  {!onAddToProject && <hr className="border-gray-700" />}
+                  <button
+                    type="button"
+                    onClick={() => setLinking(true)}
+                    className="w-full rounded-lg border border-gray-700 bg-gray-800/50 px-3 py-2 text-sm text-gray-300 transition-colors hover:bg-gray-700 hover:text-gray-100"
+                  >
+                    Link to this {isVideo ? "video" : "photo"}
+                  </button>
+                </>
+              )}
+
               {canCorrect && (onArchive || onTrash) && (
                 <>
                   <hr className="border-gray-700" />
@@ -2029,6 +2045,9 @@ export function Lightbox({
           </div>
         )}
       </div>
+      {linking && (
+        <LinkModal what={isVideo ? "video" : "photo"} target={{ asset_id: asset.asset_id }} onClose={() => setLinking(false)} />
+      )}
     </div>
   );
 }
