@@ -180,7 +180,8 @@ public class BrowseState: ObservableObject {
     private var selectedDateKeys: Set<String> = []
     /// The rest of a chosen day is still being listed: what acts on the
     /// selection waits, or it would act on part of the day.
-    @Published public private(set) var isCompletingSelection = false
+    public var isCompletingSelection: Bool { daysAskedFor > 0 }
+    @Published private var daysAskedFor = 0
 
     /// Toggle a single asset's selection. Enters select mode if not already.
     public func toggleSelection(assetId: String) {
@@ -194,12 +195,77 @@ public class BrowseState: ObservableObject {
         if selectedAssetIds.isEmpty { isSelecting = false }
     }
 
-    /// Toggle all assets in a date group. Tracks the date key so that
-    /// assets arriving later (from page completion) are auto-selected.
+    /// The days chosen in another list than this one's own, with all of each:
+    /// part of it may not be listed.
+    private var chosenElsewhere: [String: Set<String>] = [:]
+
+    /// All of a day is chosen, given what's listed of it.
+    func hasChosen(_ listed: [String], day: String?, isWhole: Bool) -> Bool {
+        guard !listed.isEmpty, Set(listed).isSubset(of: selectedAssetIds) else { return false }
+        return isWhole || day.map { chosenElsewhere[$0] != nil } == true
+    }
+
+    /// Toggle a day of another list than this one's own (a project's, a
+    /// person's). When it isn't all listed, the day is asked for: `list` is the
+    /// filter that finds that list's clips.
+    func selectDay(_ listed: [String], day: String?, isWhole: Bool, of list: LeafFilter) {
+        if hasChosen(listed, day: day, isWhole: isWhole) {
+            let rest = day.flatMap { chosenElsewhere.removeValue(forKey: $0) } ?? []
+            selectedAssetIds.subtract(rest.union(listed))
+            if selectedAssetIds.isEmpty { clearSelection() }
+            return
+        }
+        isSelecting = true
+        selectedAssetIds.formUnion(listed)
+        if isWhole { return }
+        guard let day else { return notice = Self.partOfTheDay } // those with no date can't be asked for
+        chosenElsewhere[day] = Set(listed)
+        daysAskedFor += 1
+        Task {
+            defer { daysAskedFor -= 1 }
+            let all = try? await clips(of: list, on: day)
+            // It was let go of, or its page left, in the meantime.
+            guard chosenElsewhere[day] != nil else { return }
+            if let all {
+                chosenElsewhere[day]?.formUnion(all)
+                selectedAssetIds.formUnion(all)
+            } else {
+                chosenElsewhere[day] = nil
+                notice = Self.partOfTheDay
+            }
+        }
+    }
+
+    private static let partOfTheDay = Notice(
+        "Couldn't load the rest of that day. Only the photos already loaded are selected.", isProblem: true)
+
+    /// The clips a filter finds that were taken on a day.
+    private func clips(of list: LeafFilter, on day: String) async throws -> Set<String> {
+        guard let client else { throw APIError.noToken }
+        var found: Set<String> = []
+        var after: String?
+        repeat {
+            var asked = [list, LeafFilter(type: "date", value: "\(day),\(day)")]
+                .map { URLQueryItem(name: "f", value: "\($0.type):\($0.value)") }
+            asked.append(URLQueryItem(name: "limit", value: "500"))
+            if let after { asked.append(URLQueryItem(name: "after", value: after)) }
+            let page: QueryResponse = try await client.get("/v1/query", queryItems: asked)
+            // The filter goes by the file's own date for one with no other.
+            found.formUnion(page.items.filter { $0.takenAt?.hasPrefix(day) == true }.map(\.assetId))
+            after = page.nextCursor
+        } while after != nil
+        return found
+    }
+
+    /// Toggle all assets in a date group of this list. Tracks the date key so
+    /// that assets arriving later (from page completion) are auto-selected; nil
+    /// for a day of another list, whose rest never comes here.
     public func selectGroup(_ assetIds: [String], dateISO: String?) {
         if !isSelecting { isSelecting = true }
         let groupSet = Set(assetIds)
-        if groupSet.isSubset(of: selectedAssetIds) {
+        // What's listed may have been chosen one by one: the rest wasn't.
+        let isPart = dateISO.map { $0 == dayStillLoading && !selectedDateKeys.contains($0) } ?? false
+        if groupSet.isSubset(of: selectedAssetIds), !isPart {
             // Deselect
             selectedAssetIds.subtract(groupSet)
             if let key = dateISO { selectedDateKeys.remove(key) }
@@ -211,10 +277,7 @@ public class BrowseState: ObservableObject {
                 if key == dayStillLoading { Task { await completeDay(key) } }
             }
         }
-        if selectedAssetIds.isEmpty {
-            isSelecting = false
-            selectedDateKeys.removeAll()
-        }
+        if selectedAssetIds.isEmpty { clearSelection() }
     }
 
     /// The day the list ends in, while there's more to list: the rest of it
@@ -227,8 +290,8 @@ public class BrowseState: ObservableObject {
     /// List the rest of a day that was chosen whole, so all of it is.
     func completeDay(_ key: String) async {
         guard !isCompletingSelection else { return }
-        isCompletingSelection = true
-        defer { isCompletingSelection = false }
+        daysAskedFor += 1
+        defer { daysAskedFor -= 1 }
         while dayStillLoading == key, selectedDateKeys.contains(key) {
             if isLoadingAssets { // a page the grid asked for
                 try? await Task.sleep(for: .milliseconds(100))
@@ -238,8 +301,7 @@ public class BrowseState: ObservableObject {
             await loadNextPage(limit: 500)
             if assets.count == before, dayStillLoading == key {
                 selectedDateKeys.remove(key)
-                notice = Notice("Couldn't load the rest of that day. Only the photos already loaded are selected.",
-                                isProblem: true)
+                notice = Self.partOfTheDay
             }
         }
     }
@@ -271,6 +333,7 @@ public class BrowseState: ObservableObject {
     public func clearSelection() {
         selectedAssetIds.removeAll()
         selectedDateKeys.removeAll()
+        chosenElsewhere.removeAll()
         isSelecting = false
         lastToggledAssetId = nil
     }

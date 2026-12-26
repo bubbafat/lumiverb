@@ -2,6 +2,26 @@ import SwiftUI
 
 #if os(iOS)
 
+/// How much of a grid's list has come: a day's count is shown only once all of
+/// the day has.
+public enum DaysListed: Sendable {
+    case all
+    /// More may come; the list is by day and ends in this one (YYYY-MM-DD).
+    case upTo(String)
+    /// More may come, to any day: the list has another order.
+    case some
+
+    func isWhole(_ day: String?) -> Bool {
+        switch self {
+        case .all: true
+        case .upTo(let last): day != last
+        case .some: false
+        }
+    }
+
+    var isAll: Bool { if case .all = self { true } else { false } }
+}
+
 /// The iPhone's grid, by day: one place for Photos, Projects, People and
 /// Favorites (and search results, which stay in their own order), so a change
 /// here shows in all of them.
@@ -33,9 +53,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     public let onTap: (Item) -> Void
     public let onLastItemAppear: (Item) -> Void
     public let isLoading: Bool
-    /// The day (YYYY-MM-DD) the list ends in while more may come: its count
-    /// isn't known yet.
-    public let dayStillLoading: String?
+    public let listed: DaysListed
+    /// Chooses a day, or lets go of it. Nil: what's listed of it is chosen.
+    public let chooseDay: ((DateBucket<Item>) -> Void)?
     /// Optional caption rendered below each cell. Used by search to
     /// surface the matched AI description so users can see *why* a
     /// result came back without tapping into every photo. Default nil
@@ -66,7 +86,8 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         seconds: @escaping (Item) -> Double? = { _ in nil },
         shape: ((Item) -> Double)? = nil,
         isLoading: Bool = false,
-        dayStillLoading: String? = nil,
+        listed: DaysListed = .all,
+        chooseDay: ((DateBucket<Item>) -> Void)? = nil,
         onTap: @escaping (Item) -> Void,
         onLastItemAppear: @escaping (Item) -> Void = { _ in },
         caption: ((Item) -> AttributedString?)? = nil,
@@ -81,7 +102,8 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         self.seconds = seconds
         self.shape = shape
         self.isLoading = isLoading
-        self.dayStillLoading = dayStillLoading
+        self.listed = listed
+        self.chooseDay = chooseDay
         self.onTap = onTap
         self.onLastItemAppear = onLastItemAppear
         self.caption = caption
@@ -141,9 +163,15 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                         DateBucketHeader(
                             label: day.label,
                             assetIds: day.assetIds,
-                            dateISO: day.dateISO,
-                            isWhole: day.dateISO == nil || day.dateISO != dayStillLoading,
-                            browseState: browseState
+                            isWhole: listed.isWhole(day.dateISO),
+                            isChosen: browseState.hasChosen(
+                                day.assetIds, day: day.dateISO, isWhole: listed.isWhole(day.dateISO)),
+                            isSelecting: browseState.isSelecting,
+                            choose: {
+                                if let chooseDay { chooseDay(day) } else {
+                                    browseState.selectGroup(day.assetIds, dateISO: nil)
+                                }
+                            }
                         )
                     case .photos(let photos):
                         HStack(alignment: .top, spacing: MediaGridLayoutConstants.spacing) {
@@ -158,7 +186,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                     ProgressView()
                         .padding()
                         .frame(maxWidth: .infinity)
-                } else if !items.isEmpty, dayStillLoading == nil, let footer {
+                } else if !items.isEmpty, listed.isAll, let footer {
                     footer
                         .frame(maxWidth: .infinity)
                 }
@@ -261,21 +289,20 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
 struct DateBucketHeader: View {
     let label: String
     let assetIds: [String]
-    let dateISO: String?
     /// All of the day has been listed.
     let isWhole: Bool
-    @ObservedObject var browseState: BrowseState
+    /// All of the day is chosen.
+    let isChosen: Bool
+    let isSelecting: Bool
+    let choose: () -> Void
     @Environment(\.readsOnly) private var readsOnly
 
     var body: some View {
-        let allSelected = isWhole && !assetIds.isEmpty &&
-            Set(assetIds).isSubset(of: browseState.selectedAssetIds)
-
         HStack {
-            if browseState.isSelecting {
-                Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
+            if isSelecting {
+                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundColor(allSelected ? .accentColor : .secondary)
+                    .foregroundColor(isChosen ? .accentColor : .secondary)
             }
 
             Text(label)
@@ -295,20 +322,18 @@ struct DateBucketHeader: View {
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture {
-            if browseState.isSelecting { choose() }
+            if isSelecting { choose() }
         }
-        .onLongPressGesture(minimumDuration: 0.4) { choose() }
+        .onLongPressGesture(minimumDuration: 0.4) {
+            if !readsOnly { choose() }
+        }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(allSelected ? [.isHeader, .isSelected] : .isHeader)
+        .accessibilityAddTraits(isChosen ? [.isHeader, .isSelected] : .isHeader)
         .accessibilityActions {
             if !readsOnly {
-                Button(allSelected ? "Deselect the day" : "Select the day") { choose() }
+                Button(isChosen ? "Deselect the day" : "Select the day") { choose() }
             }
         }
-    }
-
-    private func choose() {
-        if !readsOnly { browseState.selectGroup(assetIds, dateISO: dateISO) }
     }
 }
 

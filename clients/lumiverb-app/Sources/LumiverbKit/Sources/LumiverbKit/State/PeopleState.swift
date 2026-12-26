@@ -61,7 +61,7 @@ public final class PeopleState: ObservableObject {
     @Published public var isLoadingFaces = false
     @Published public var hasMoreFaces = true
     @Published public var personFacesError: String?
-    private var nextFacesCursor: String?
+    private(set) var nextFacesCursor: String?
 
     public init(client: APIClient?) {
         self.client = client

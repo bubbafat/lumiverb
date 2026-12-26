@@ -196,6 +196,66 @@ final class LibrarySearchTests: XCTestCase {
         XCTAssertEqual(state.selectedAssetIds, ["b"])
     }
 
+    func testChoosingAPartOfADayOneByOneLeavesTheDayToChoose() async {
+        server.answer = { asked in asked.after == nil ? ([("b", "2024-06-04")], "2") : ([("c", "2024-06-04")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        state.toggleSelection(assetId: "b")
+        state.selectGroup(["b"], dateISO: "2024-06-04")
+        await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c"] && !state.isCompletingSelection }
+    }
+
+    /// The library's own list may end in the same day: it's left as it is.
+    func testChoosingAProjectsDayAsksForAllOfItInThatProject() async {
+        server.answer = { asked in
+            if !asked.filters.contains("project:p1") { return ([("mine", "2024-06-04")], "more") }
+            return asked.after == nil
+                ? ([("b", "2024-06-04"), ("c", "2024-06-04")], "2")
+                : ([("d", "2024-06-04"), ("undated", "2024-06-05")], nil)
+        }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        XCTAssertEqual(state.dayStillLoading, "2024-06-04")
+        let project = LeafFilter(type: "project", value: "p1")
+
+        state.selectDay(["b"], day: "2024-06-04", isWhole: false, of: project)
+        await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c", "d"] && !state.isCompletingSelection }
+        XCTAssertEqual(state.assets.map(\.assetId), ["mine"])
+        XCTAssertEqual(server.asked.last?.filters, ["project:p1", "date:2024-06-04,2024-06-04"])
+        XCTAssertTrue(state.hasChosen(["b"], day: "2024-06-04", isWhole: false))
+
+        state.selectDay(["b"], day: "2024-06-04", isWhole: false, of: project)
+        XCTAssertTrue(state.selectedAssetIds.isEmpty, "letting go of the day lets go of the rest too")
+        XCTAssertFalse(state.isSelecting)
+    }
+
+    func testTwoDaysChosenTogetherAreBothWhole() async {
+        server.answer = { asked in
+            asked.filters.contains("date:2024-06-04,2024-06-04")
+                ? ([("a", "2024-06-04"), ("b", "2024-06-04")], nil)
+                : ([("c", "2024-06-03"), ("d", "2024-06-03")], nil)
+        }
+        let state = state(.openLibrary)
+        let person = LeafFilter(type: "person", value: "p1")
+        state.selectDay(["a"], day: "2024-06-04", isWhole: false, of: person)
+        state.selectDay(["c"], day: "2024-06-03", isWhole: false, of: person)
+        await wait("both are chosen") { state.selectedAssetIds == ["a", "b", "c", "d"] && !state.isCompletingSelection }
+    }
+
+    func testAProjectsDayWhoseRestDoesntLoadSaysSoAndCanBeChosenAgain() async {
+        server.answer = { _ in nil }
+        let state = state(.openLibrary)
+        let project = LeafFilter(type: "project", value: "p1")
+        state.selectDay(["a"], day: "2024-06-04", isWhole: false, of: project)
+        await wait("it says so") { state.notice != nil && !state.isCompletingSelection }
+        XCTAssertEqual(state.selectedAssetIds, ["a"])
+        XCTAssertFalse(state.hasChosen(["a"], day: "2024-06-04", isWhole: false))
+
+        server.answer = { _ in ([("a", "2024-06-04"), ("b", "2024-06-04")], nil) }
+        state.selectDay(["a"], day: "2024-06-04", isWhole: false, of: project)
+        await wait("now it's whole") { state.selectedAssetIds == ["a", "b"] }
+    }
+
     func testSelectPhotosStartsWithNoneAndAnotherLibraryClearsThem() async {
         server.answer = { _ in ([("a", "2024-06-04")], nil) }
         let state = state(.openLibrary, library: "l1")

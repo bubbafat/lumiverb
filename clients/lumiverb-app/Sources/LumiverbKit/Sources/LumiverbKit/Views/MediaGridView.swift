@@ -120,7 +120,8 @@ public struct MediaGridView<ScrollIntrospector: View>: View {
             seconds: { $0.durationSec },
             shape: { $0.aspectRatio },
             isLoading: browseState.isLoadingAssets,
-            dayStillLoading: browseState.dayStillLoading,
+            listed: browseState.dayStillLoading.map { .upTo($0) } ?? .all,
+            chooseDay: { browseState.selectGroup($0.assetIds, dateISO: $0.dateISO) },
             onTap: { asset in
                 if let idx = browseState.assets.firstIndex(where: { $0.assetId == asset.assetId }) {
                     browseState.focusedIndex = idx
@@ -208,8 +209,7 @@ struct DateHeaderView: View {
         let groupIds = group.assets.map(\.assetId)
         // The day the list ends in may have more to come: no count yet.
         let isWhole = group.dateISO == nil || group.dateISO != browseState.dayStillLoading
-        let allSelected = isWhole && !groupIds.isEmpty
-            && Set(groupIds).isSubset(of: browseState.selectedAssetIds)
+        let allSelected = browseState.hasChosen(groupIds, day: group.dateISO, isWhole: isWhole)
 
         HStack {
             Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")

@@ -135,6 +135,8 @@ public struct CollectionDetailView: View {
         .background(.bar)
     }
 
+    private var isWholeListed: Bool { collectionsState.nextCursor == nil }
+
     @ViewBuilder
     private var collectionAssetGrid: some View {
         #if os(iOS)
@@ -148,6 +150,13 @@ public struct CollectionDetailView: View {
             seconds: { $0.durationSec },
             shape: { $0.aspectRatio },
             isLoading: collectionsState.isLoadingAssets,
+            listed: isWholeListed ? .all : .some,
+            chooseDay: { day in
+                guard let project = collectionsState.openCollection else { return }
+                browseState.selectDay(
+                    day.assetIds, day: day.dateISO, isWhole: isWholeListed,
+                    of: LeafFilter(type: "project", value: project.projectId))
+            },
             onTap: open,
             onLastItemAppear: { _ in
                 Task { await collectionsState.loadNextPage() }
