@@ -19,7 +19,9 @@ subclass that makes one clip's artifact (make) and saves what was made
   (OSError) and a process that died (Died) are crashes. From save: by
   whose(). The clip's is charged now (the server tries it again after 5
   minutes, doubling up to a day); the API or its database away charges
-  nothing; anything else is a crash, uncharged but counted, and charged
+  nothing; a clip that went out of sight meanwhile (trashed, or a Live
+  Photo's video paired with its photo) is no error: there's nothing left to
+  make; anything else is a crash, uncharged but counted, and charged
   once the clip has crashed CRASHES_BEFORE_CHARGE times in a row
   (repository/lineage.py: the service counts them when the job raises
   Crashed). Two clips crashing in a row is the machine's trouble: the rest
@@ -64,7 +66,8 @@ NOT_TRIED = "not_tried"
 # A save the API refused for what's in it: the clip's failure, charged now.
 REFUSED = frozenset({400, 413, 422})
 # Not the clip's: who asked, the API or its database busy or away. Nothing
-# is charged. (A 404 or 409 that keeps coming is counted, as a crash.)
+# is charged. (A 404 or 409 that keeps coming is counted, as a crash, unless
+# the clip itself is gone: _Job.gone.)
 NOT_THE_CLIPS = frozenset({401, 403, 408, 429, 502, 503, 504})
 
 # Jobs' scratch, in the scheduler's temp folder (TMPDIR: an install's
@@ -422,10 +425,25 @@ class _Job:
             else:  # a judge that hands back something else: the clip's
                 self.charge(clip, verdict)
 
+    def gone(self, clip: dict, error: object) -> bool:
+        """Whether a 404 is because the clip went out of sight while it was
+        worked on. The API is asked for the clip itself: a 404 about anything
+        else (a route it doesn't have) is still a crash."""
+        if getattr(error, "status_code", None) != 404:
+            return False
+        try:
+            self.acct.client.get(f"/v1/assets/{clip['asset_id']}")
+        except Exception as e:  # noqa: BLE001 — anything but its own 404 says nothing of the clip
+            return getattr(e, "status_code", None) == 404
+        return False
+
     def saved_badly(self, clip: dict, error: object) -> None:
         """An error from the API: whose() it is."""
         verdict = whose(error)
-        if verdict == "clip":
+        if self.gone(clip, error):
+            # Settled: not listed again unless it comes back in sight.
+            logger.info("scheduler: %s for %s: the clip is gone, nothing to save", self.work.artifact, clip["rel_path"])
+        elif verdict == "clip":
             logger.warning("scheduler: the server refused %s for %s: %s", self.work.artifact, clip["rel_path"], error)
             self.charge(clip, f"The server refused it: {error}")
         elif verdict == "transient":
