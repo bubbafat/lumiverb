@@ -15,7 +15,7 @@
 #   4. Sync data directory
 #   5. Remove Quickwit, if the install has it (search is in PostgreSQL: ADR-019)
 #   6. Install upkeep timers
-#   7. Restart API + scheduler, then start the nightly cleanup's timer
+#   7. Restart the API, then the nightly cleanup's timer and the scheduler
 #   8. Health check
 #
 # Does NOT: rebuild web UI, touch nginx, install Node.js.
@@ -207,6 +207,8 @@ WANT_PY="$PY_WANT"
 # The scheduler isn't started for you: the code may be half-deployed.
 stopped_after_failure() {
   local rc=$?
+  # Stopped while the API restarts (below), and for every night, however this ends: Ctrl-C there too.
+  systemctl start lumiverb-upkeep-daily.timer 2>/dev/null || true
   [[ $rc -ne 0 ]] || return 0
   if ! systemctl is-active --quiet lumiverb-api; then
     echo -e "${RED}  ✗ Lumiverb isn't running. Fix the error above, then run the update again (update.sh): it carries on from here.${NC}" >&2
@@ -679,7 +681,7 @@ WantedBy=timers.target
 DAILY_TMR
 
 # A nightly time changed to one already past today runs the cleanup at once, from the reload alone, and the API's
-# restart below would cut it off until the next night: its timer is stopped until the API is back.
+# restart below would cut it off until the next night: its timer is stopped for that long.
 systemctl stop lumiverb-upkeep-daily.timer 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable --now lumiverb-upkeep.timer
@@ -730,10 +732,10 @@ for i in {1..90}; do
   (( i % 10 == 0 )) && echo "  Waiting for the API to start (${i} s)..."
   sleep 1
 done
-# The cleanup's timer again, with the nightly time now; whether the API answers or not, as it's for every night.
+[[ "$ANSWERS" == true ]] || fail "API server not responding after ${i} s — check: journalctl -u lumiverb-api -n 50"
+# The cleanup's timer again, with the nightly time now (after a failure, stopped_after_failure starts it).
 systemctl start lumiverb-upkeep-daily.timer \
   || warn "The nightly cleanup's timer didn't start: systemctl status lumiverb-upkeep-daily.timer"
-[[ "$ANSWERS" == true ]] || fail "API server not responding after ${i} s — check: journalctl -u lumiverb-api -n 50"
 # The plug-ins once the API answers (its migrations are done), the scheduler
 # last: its jobs save through the API.
 systemctl is-enabled lumiverb-plugins >/dev/null 2>&1 && systemctl restart lumiverb-plugins

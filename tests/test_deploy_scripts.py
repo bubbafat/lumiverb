@@ -1719,14 +1719,25 @@ def test_the_scheduler_stops_before_the_api_restarts_and_starts_once_it_answers(
     assert stop < api < health < start
 
 
-@pytest.mark.parametrize("answers", [True, False])
-def test_the_nightly_cleanups_timer_starts_once_the_api_is_back(tmp_path, answers):
-    """The demo, 26 December 2026: its new nightly time was past, so the cleanup ran as the API restarted. The timer
-    is there for the nights to come when the API doesn't answer too."""
-    calls = _restart_calls(tmp_path, answers=answers)
-    timer = calls.index("systemctl start lumiverb-upkeep-daily.timer")
-    waited = [i for i, c in enumerate(calls) if c.startswith("curl") and "/health" in c][0 if answers else 89]
-    assert calls.index("systemctl restart lumiverb-api") < waited < timer
+def test_the_nightly_cleanups_timer_starts_once_the_api_is_back(tmp_path):
+    """The demo, 26 December 2026: its new nightly time was past, so the cleanup ran as the API restarted."""
+    calls = _restart_calls(tmp_path)
+    answered = next(i for i, c in enumerate(calls) if c.startswith("curl") and "/health" in c)
+    assert calls.index("systemctl restart lumiverb-api") < answered < calls.index(
+        "systemctl start lumiverb-upkeep-daily.timer")
+
+
+def test_an_update_that_stops_partway_leaves_the_nightly_cleanups_timer_running(tmp_path):
+    calls, _, _ = _update_python(tmp_path, VENV_CFG.format("3.14.4"), fail_on=VENV_SYNC, ok=False)
+    assert "systemctl start lumiverb-upkeep-daily.timer" in calls
+    # Ctrl-C while it waits for the API, a closed terminal, a stop: the same.
+    handler = _function(UPDATE_API.read_text(), "stopped_after_failure")
+    for signal in ("INT", "TERM", "HUP"):
+        out = subprocess.run(["bash", "-c", 'scheduler_stopped() { false; }; RED=""; NC=""\n'
+                              'systemctl() { echo "systemctl $*"; }\n' + handler +
+                              f"\ntrap stopped_after_failure EXIT\nkill -{signal} $$\nsleep 5\n"],
+                             capture_output=True, text=True, timeout=30)
+        assert "systemctl start lumiverb-upkeep-daily.timer" in out.stdout, (signal, out)
 
 
 def test_an_api_that_doesnt_answer_in_90_s_fails_before_the_scheduler_starts(tmp_path):
