@@ -23,6 +23,11 @@ whatever names it has: each connection's is compared with it after the TLS
 handshake and before anything is sent (NotItsCertificate when it isn't).
 One without a fingerprint is checked as any https site is (a public
 authority's: OpenAI's, Anthropic's).
+
+A model writes for as long as its answer is, and a slow computer takes its
+time: so a job's requests aren't stopped by the clock, only once the machine
+has sent nothing for LUMIVERB_AI_SILENT_MIN (stopped_by_silence). They ask for
+the answer as it's written (events), so each word says it's still at work.
 """
 
 from __future__ import annotations
@@ -31,9 +36,13 @@ import functools
 import hashlib
 import hmac
 import ipaddress
+import json
 import logging
 import re
 import socket
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -41,6 +50,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import ReadTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +92,22 @@ class Redirected(requests.RequestException):
 class NotItsCertificate(requests.ConnectionError):
     """Nothing was sent: the machine's certificate isn't the one it was added with (its fingerprint). The machine's
     fault, as one that's unreachable."""
+
+
+class WentQuiet(requests.Timeout):
+    """The machine was reached, then sent nothing for as long as it may be silent: its fault. Asked again it would
+    most likely be as long about it, so its work goes elsewhere."""
+
+    def __init__(self, url: str, silent_sec: float) -> None:
+        minutes = silent_sec / 60
+        super().__init__(f"{url} stopped answering: nothing came for {minutes:g} minute{'' if minutes == 1 else 's'}.")
+
+
+class BrokeOff(requests.ConnectionError):
+    """The machine's answer stopped before its end, so what came of it isn't the answer: its fault."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(f"{url} broke off before the end of its answer.")
 
 
 # A certificate's SHA-256 fingerprint as Lumiverb keeps and shows it: as `openssl x509 -fingerprint -sha256` and a
@@ -237,6 +263,69 @@ def get(url: str, **kwargs: Any) -> requests.Response:
 
 def post(url: str, **kwargs: Any) -> requests.Response:
     return request("POST", url, **kwargs)
+
+
+# How long a machine may take to take the connection.
+CONNECT_TIMEOUT_SEC = 10.0
+
+
+@contextmanager
+def stopped_by_silence(url: str, silent_sec: float) -> Iterator[dict[str, Any]]:
+    """What to ask with (post(url, **it)) so that a request, and reading its answer, ends only once the machine has
+    sent nothing for silent_sec, however long it all takes: WentQuiet then, and BrokeOff when the answer stops short.
+    A machine that never took the connection is requests' own ConnectTimeout or ConnectionError."""
+    try:
+        yield {"timeout": (CONNECT_TIMEOUT_SEC, silent_sec), "stream": True}
+    except requests.ReadTimeout:
+        raise WentQuiet(url, silent_sec) from None
+    except requests.exceptions.ChunkedEncodingError as e:
+        logger.warning("AI machine %s broke off: %s", url, e)
+        raise BrokeOff(url) from None
+    except requests.ConnectionError as e:
+        # A silence once the answer has begun: requests says it this way.
+        if e.args and isinstance(e.args[0], ReadTimeoutError):
+            raise WentQuiet(url, silent_sec) from None
+        raise
+
+
+def in_events(resp: requests.Response) -> bool:
+    """Whether an answer comes as it's written (server-sent events), not whole."""
+    return str(resp.headers.get("Content-Type") or "").lower().startswith("text/event-stream")
+
+
+def events(resp: requests.Response, url: str, *, silent_sec: float) -> Iterator[dict]:
+    """What a machine says as it writes a chat answer (OpenAI's server-sent events: "data: {json}" lines, then
+    "data: [DONE]"), inside stopped_by_silence. BrokeOff when it fails partway, when a line of it is cut or garbled,
+    and when it ends saying neither why it finished nor, after some words, [DONE]: the start of an answer is never
+    taken for all of it."""
+    begun = finished = False
+    last = time.monotonic()
+    for line in resp.iter_lines():
+        if not line.startswith(b"data:"):
+            # A comment only keeps the connection open: it isn't an answer.
+            if time.monotonic() - last > silent_sec:
+                raise WentQuiet(url, silent_sec)
+            continue
+        last = time.monotonic()
+        said = line[len(b"data:"):].strip()
+        if said == b"[DONE]":
+            finished = begun
+            break
+        try:
+            event = json.loads(said)
+        except ValueError:
+            event = None
+        if not isinstance(event, dict) or event.get("error"):
+            logger.warning("AI machine %s failed partway through its answer: %s", url,
+                           said[:LOGGED_UP_TO].decode(errors="replace"))
+            raise BrokeOff(url)
+        for choice in event.get("choices") or []:
+            delta = choice.get("delta") or {}
+            begun = begun or bool(delta.get("content") or delta.get("reasoning_content"))
+            finished = finished or bool(choice.get("finish_reason"))
+        yield event
+    if not finished:
+        raise BrokeOff(url)
 
 
 def answered(resp: requests.Response, *, model: str = "", api: str = "") -> str:

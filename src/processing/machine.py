@@ -28,6 +28,10 @@ FULL_SCAN_EVERY_MIN = 15.0
 # The largest photo opened, a gigapixel, takes seconds.
 FILE_COMPUTING_MIN = 15.0
 FILE_STUCK_MIN = 5.0
+# How long an AI machine may send nothing while it answers a job's request, in minutes, before it's given up on
+# (src/shared/ai_requests.py), unless set (LUMIVERB_AI_SILENT_MIN). It says nothing while it loads the model, or while
+# others' requests are ahead of this one.
+AI_SILENT_MIN = 5.0
 # A file that fails to scan is tried again after this many minutes, doubling up to a day, and skipped after this many
 # failures of its own in a row (src/server/scheduler/scans.py), unless set (LUMIVERB_FILE_RETRY_MIN,
 # LUMIVERB_FILE_RETRY_MAX_MIN, LUMIVERB_FILE_TRIES).
@@ -81,6 +85,8 @@ class Machine:
     # When opening a photo, or reading a file's details, is given up on.
     file_computing_min: float = FILE_COMPUTING_MIN
     file_stuck_min: float = FILE_STUCK_MIN
+    # When an AI machine answering a job's request is given up on.
+    ai_silent_min: float = AI_SILENT_MIN
     # Failures of its own after which a file is skipped (0: never), and how soon one that failed is tried again,
     # at first and at most, in minutes: the scheduler's.
     file_tries: int = FILE_TRIES

@@ -72,6 +72,18 @@ def test_how_photos_are_opened_can_be_set(monkeypatch, tmp_path) -> None:
             read_settings()
 
 
+def test_how_long_an_ai_machine_may_say_nothing_can_be_set(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
+    monkeypatch.delenv("LUMIVERB_AI_SILENT_MIN", raising=False)
+    assert read_settings().machine().ai_silent_min == Machine().ai_silent_min == 5
+    monkeypatch.setenv("LUMIVERB_AI_SILENT_MIN", "30")  # a big model on a slow disk
+    assert read_settings().machine().ai_silent_min == 30
+    for bad in ("0", "inf", "soon"):
+        monkeypatch.setenv("LUMIVERB_AI_SILENT_MIN", bad)
+        with pytest.raises(SettingError, match="LUMIVERB_AI_SILENT_MIN"):
+            read_settings()
+
+
 def test_the_schedulers_caches_have_caps_and_the_clis_previews_none_yet(monkeypatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
     for name in ("LUMIVERB_PREVIEW_CACHE_GB", "LUMIVERB_ANALYSIS_CACHE_GB"):
