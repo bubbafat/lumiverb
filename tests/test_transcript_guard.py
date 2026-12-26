@@ -48,8 +48,10 @@ def library(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _client(machines: list[dict], model: str = "small") -> MagicMock:
-    listing = {"producers": [{"artifact": a, "settings": P.effective_settings(a)} for a in P.ARTIFACTS]}
+def _client(machines: list[dict], model: str = "small", chosen: dict | None = None) -> MagicMock:
+    """chosen: what transcripts' settings were changed to."""
+    of = {"lumiverb.video.transcript": chosen or {}}
+    listing = {"producers": [{"artifact": a, "settings": P.effective_settings(a, of.get(a))} for a in P.ARTIFACTS]}
     job = {"job": "transcripts", "model": model, "machines": machines}
     client = MagicMock()
 
@@ -180,7 +182,7 @@ def test_clips_go_to_every_online_machine_as_many_at_once_as_they_take(library):
     preparing = [0]
     full = threading.Event()  # every machine's slots taken at once, however slow this machine
 
-    def hear(self, wav, language=""):
+    def hear(self, wav, language, several_places):
         with lock:
             for k in ("all", type(self)):
                 busy[k] += 1
@@ -193,7 +195,7 @@ def test_clips_go_to_every_online_machine_as_many_at_once_as_they_take(library):
                 busy[k] -= 1
         return Heard()
 
-    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language):
+    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language, several_places):
         with lock:
             preparing[0] += 1
         return ("", "") if transcriber.transcribe(source) == Heard() else None
@@ -209,11 +211,18 @@ def test_clips_go_to_every_online_machine_as_many_at_once_as_they_take(library):
     assert set(_transcripts(client)) == set(clips) and preparing[0] == len(clips)
 
 
+@pytest.mark.parametrize("chosen, told", [({}, False), ({"several_places": True}, True)])
+def test_the_language_is_told_from_several_places_only_once_chosen(library, chosen, told):
+    with patch("src.producers.transcript.work.transcribe", return_value=("", "")) as one:
+        _run(_client([BUILT_IN], chosen=chosen), library, _clips("ast_a"))
+    assert [c.kwargs["several_places"] for c in one.call_args_list] == [told]
+
+
 def test_no_machine_left_stops_transcription_without_charging_a_clip(library):
     client = _client([BUILT_IN])
     calls = []
 
-    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language):
+    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language, several_places):
         calls.append(source.name)
         raise TranscriptError("No machine doing transcripts is online (Built in: Couldn't load small).",
                               endpoint_fault=True)
@@ -228,7 +237,7 @@ def test_no_machine_left_stops_transcription_without_charging_a_clip(library):
 def test_a_surprise_on_one_clip_charges_it_and_the_rest_go_on(library):
     client = _client([BUILT_IN])
 
-    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language):
+    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language, several_places):
         if source.name == "ast_a.mp4":
             raise ValueError("unexpected")
         if source.name == "ast_b.mp4":
@@ -252,7 +261,7 @@ def test_without_faster_whisper_here_settings_says_so(library):
 def test_a_clip_the_machine_couldnt_make_sense_of_is_charged_once_the_machine_checks_out(library):
     client = _client([BUILT_IN])
 
-    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language):
+    def transcribe_one(source, transcriber, vad_ms, *, work_dir, language, several_places):
         if source.name == "ast_a.mp4":
             raise TranscriptError("Invalid data found when processing input", endpoint_fault=False)
         return ("1\n00:00:00,000 --> 00:00:01,000\nhi\n", "en")

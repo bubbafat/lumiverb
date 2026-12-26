@@ -9,7 +9,9 @@ skip) and to time its segments (without_timestamps=false: speaches
 otherwise answers in pieces of up to 30 s). Servers that don't know those
 fields ignore them; current speaches skips short silences whatever it's told.
 With a Language chosen, it's asked to hear that language: OpenAI's API
-doesn't say how sure it was of another, as the built-in's does.
+doesn't say how sure it was of another, as the built-in's does. Nor can it be
+asked which language it hears without transcribing: several_places is the
+built-in's alone.
 
 Its address is checked at each request and no redirect is followed
 (src/shared/ai_requests.py). What it says when it fails is the log's: a
@@ -49,7 +51,7 @@ class OpenAITranscriber(Transcriber):
         self._fingerprint = fingerprint
         self._timeout = timeout
 
-    def transcribe(self, speech_wav: Path, language: str = "") -> Heard:
+    def transcribe(self, speech_wav: Path, language: str = "", several_places: bool = False) -> Heard:
         headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
         seconds = speech_seconds(speech_wav)
         allowed = self._timeout or time_allowed(seconds)

@@ -28,6 +28,9 @@ PRODUCER = ProducerSpec(
         # The language most likely spoken: Whisper hears it unless it's sure of another (child.SURE; a server is
         # asked to hear it). Detect: whatever Whisper detects, as before.
         Setting("language", DETECT, "Language", kind="choice", choices=LANGUAGE_CHOICES),
+        # Whisper tells the language from the first 30 s of speech, and hears all of it in that one.
+        Setting("several_places", False, "Tell the language from several places (built-in Whisper)", kind="bool",
+                advanced=True, added=True),
     ),
     run="src.producers.transcript.work:Transcript",
     pool=TRANSCRIPTS,

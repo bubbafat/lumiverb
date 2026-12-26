@@ -10,11 +10,12 @@ whatever the worker's install looks like:
         → {"chunks": [{"start": sample, "end": sample}, ...]}; OUT.wav is the
           speech alone (16 kHz mono 16-bit, the clip's samples), written
           only when there is some.
-    python child.py transcribe SPEECH.wav MODEL [DEVICE [LANGUAGE]]
+    python child.py transcribe SPEECH.wav MODEL [DEVICE [LANGUAGE [several-places]]]
         → {"segments": [{"start", "end", "text", "no_speech"}], "language"}:
           Whisper on the speech, without VAD of its own (the speech was
           found already). LANGUAGE ("en"): the language most likely spoken,
-          used unless Whisper is SURE it hears another.
+          used unless Whisper is SURE it hears another. several-places: the
+          language it hears is told from PLACES in the speech, not its start.
 
 Failures print {"error", "stage"} and exit 1; stage "load" is the model not
 loading (the machine's trouble, not the clip's). Whisper's weights are in
@@ -33,6 +34,10 @@ RATE = 16_000
 # (Robert's videos, Oct 30: every one of 39 transcripts in another language was detected at 0.87 or below, and
 # nearly all were English, heard as Telugu, Javanese or "Thank you for watching" in Japanese).
 SURE = 0.9
+# Where the language is listened for when asked: this many places, from the speech's start to its end, each as long as
+# Whisper hears at once.
+PLACES = 5
+PLACE = 30 * RATE
 
 
 def find_speech(wav_in: str, wav_out: str, min_silence_ms: int) -> list[dict]:
@@ -55,22 +60,45 @@ def find_speech(wav_in: str, wav_out: str, min_silence_ms: int) -> list[dict]:
     return chunks
 
 
-def transcribe(wav: str, model: str, device: str = "auto", compute_type: str = "auto", language: str = "") -> dict:
-    """Whisper on the speech alone, in the language it detects, or in `language` unless it's SURE of another.
-    Raises _Failed with the stage it failed at."""
+def transcribe(wav: str, model: str, device: str = "auto", compute_type: str = "auto", language: str = "",
+               several_places: bool = False) -> dict:
+    """Whisper on the speech alone, in the language it detects (from its start, or several_places in it), or in
+    `language` unless it's SURE of another. Raises _Failed with the stage it failed at."""
     try:
         whisper = _whisper(model, device, compute_type)
     except Exception as e:  # noqa: BLE001 — any reason it won't load is the machine's
         raise _Failed(f"Couldn't load {model}: {e}", "load") from e
     try:
-        segments, info = whisper.transcribe(wav, vad_filter=False)
-        if language and info.language != language and info.language_probability < SURE:
+        spoken, chance = _language(whisper, wav) if several_places else ("", 0.0)
+        if spoken and language and chance < SURE:
+            spoken = language
+        segments, info = whisper.transcribe(wav, vad_filter=False, language=spoken or None)
+        if not spoken and language and info.language != language and info.language_probability < SURE:
             # Nothing's been heard yet (segments is lazy): only the language was detected.
             segments, info = whisper.transcribe(wav, vad_filter=False, language=language)
         heard = [{"start": s.start, "end": s.end, "text": s.text, "no_speech": s.no_speech_prob} for s in segments]
     except Exception as e:  # noqa: BLE001
         raise _Failed(str(e) or type(e).__name__, "transcribe") from e
     return {"segments": heard, "language": info.language or ""}
+
+
+def _language(whisper, wav: str) -> tuple[str, float]:
+    """The language likeliest over PLACES in the speech, and how likely, on average. ("", 0) when that's no more than
+    transcribing does itself: under two places' worth of speech, or a model of English alone."""
+    from faster_whisper.audio import decode_audio
+
+    if not whisper.model.is_multilingual:
+        return "", 0.0
+    audio = decode_audio(wav, sampling_rate=RATE)
+    places = min(PLACES, len(audio) // PLACE)
+    if places < 2:
+        return "", 0.0
+    chances: dict[str, float] = {}
+    for i in range(places):
+        start = (len(audio) - PLACE) * i // (places - 1)
+        for spoken, chance in whisper.detect_language(audio[start:start + PLACE])[2]:
+            chances[spoken] = chances.get(spoken, 0.0) + chance / places
+    return max(chances.items(), key=lambda c: c[1])
 
 
 def _whisper(model: str, device: str, compute_type: str):
@@ -99,9 +127,9 @@ def main(argv: list[str]) -> int:
                 out = {"chunks": find_speech(argv[1], argv[2], int(argv[3]))}
             except Exception as e:  # noqa: BLE001
                 raise _Failed(str(e) or type(e).__name__, "find-speech") from e
-        elif argv[:1] == ["transcribe"] and len(argv) in (3, 4, 5):
-            device, language = (argv[3:] + ["auto", ""][len(argv) - 3:])[:2]
-            out = transcribe(argv[1], argv[2], device, language=language)
+        elif argv[:1] == ["transcribe"] and len(argv) in (3, 4, 5, 6):
+            device, language, places = argv[3:] + ["auto", "", ""][len(argv) - 3:]
+            out = transcribe(argv[1], argv[2], device, language=language, several_places=places == "several-places")
         else:
             raise _Failed(f"usage: child.py find-speech|transcribe …, not {argv}", "usage")
     except _Failed as e:

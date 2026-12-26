@@ -68,8 +68,9 @@ PROMPTS_SINCE = {"lumiverb.video.scene_descriptions": (VISION_PROMPT, SCENE_PROM
                  "lumiverb.image.text": (OCR_PROMPT_BEFORE, OCR_PROMPT)}
 # Settings offered since, and why they weren't then (Oct 29: a model that thinks first needs a longer answer).
 OFFERED_SINCE = {"lumiverb.video.scene_descriptions": {"max_tokens": NOT_OFFERED}}
-# Settings added since (Oct 30: a transcript's language), at their defaults: a row reads as it did without them.
-SETTINGS_ADDED_SINCE = {"lumiverb.video.transcript": ("language",)}
+# Settings added since (Oct 30: a transcript's language; Dec 26: told from several places), at their defaults: a row
+# reads as it did without them.
+SETTINGS_ADDED_SINCE = {"lumiverb.video.transcript": ("language", "several_places")}
 # Defaults raised since, (then, now): a row with the new one reads as it did then (Oct 30: at 500 a fifth of Claude
 # Haiku 5.5's photo descriptions were cut off).
 DEFAULTS_SINCE = {"max_tokens": (500, 1000)}

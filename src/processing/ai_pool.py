@@ -374,8 +374,8 @@ class PooledTranscriber(_OnAMachine, Transcriber):
     error = TranscriptError
     move_item_faults = True
 
-    def transcribe(self, speech_wav: Path, language: str = "") -> Heard:
-        return self._on_a_machine(lambda t: t.transcribe(speech_wav, language))
+    def transcribe(self, speech_wav: Path, language: str = "", several_places: bool = False) -> Heard:
+        return self._on_a_machine(lambda t: t.transcribe(speech_wav, language, several_places))
 
 
 class PooledEmbedder(_OnAMachine):

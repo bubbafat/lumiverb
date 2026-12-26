@@ -67,6 +67,9 @@ class Setting:
     maximum: float | None = None
     unit: str = ""
     advanced: bool = False  # folded away until asked for
+    # Came after what this version made: at its default it changes nothing, so it's left out of the settings
+    # (and of lineage) there, and nothing made before it is out of date.
+    added: bool = False
     # Why it can't be changed here ("" = it can): only what the producer's
     # code reads is offered, or lineage would claim settings nothing used.
     fixed: str = ""
@@ -312,7 +315,7 @@ class ProducerSpec:
 
     @property
     def defaults(self) -> Mapping[str, Any]:
-        """The output-affecting settings' defaults: what lineage hashes."""
+        """The output-affecting settings' defaults: what lineage hashes, leaving out those `added` since (Setting)."""
         return {s.key: s.default for s in self.settings if s.remakes}
 
     @property

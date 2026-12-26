@@ -136,7 +136,13 @@ def effective_settings(artifact: str, overrides: Mapping[str, Any] | None = None
             out[key] = value
     if p.job and account and account.get(p.job):
         out["model"] = account[p.job]
-    return resolved(artifact, out)
+    return resolved(artifact, _used(p, out))
+
+
+def _used(p: ProducerSpec, settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings without those added since its version that are at their default (Setting.added)."""
+    unused = {s.key for s in p.settings if s.added and settings.get(s.key) == s.default}
+    return {k: v for k, v in settings.items() if k not in unused}
 
 
 def resolved(artifact: str, settings: Mapping[str, Any]) -> dict[str, Any]:
@@ -170,7 +176,7 @@ def checked(artifact: str, told: Any) -> dict[str, Any]:
     p = PRODUCERS[artifact]
     if not isinstance(told, Mapping):
         raise SettingsRefusedError(f"{p.title}: its settings aren't an object")
-    expected = set(effective_settings(artifact))
+    expected = set(effective_settings(artifact)) | {s.key for s in p.settings if s.added and s.key in told}
     if set(told) != expected:
         odd = sorted(map(str, set(told) ^ expected))
         raise SettingsRefusedError(f"{p.title}: settings {', '.join(odd)[:200]} aren't this version's")
@@ -193,7 +199,7 @@ def checked(artifact: str, told: Any) -> dict[str, Any]:
                 and value.isprintable()):  # "": the job is off
             raise SettingsRefusedError(f"{p.title}: {key} isn't one of its settings")
         out[key] = value
-    return out
+    return _used(p, out)
 
 
 def notches(artifact: str, overrides: Mapping[str, Any] | None = None) -> dict[str, str]:
