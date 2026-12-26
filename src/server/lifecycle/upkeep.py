@@ -1,12 +1,13 @@
 """Upkeep on a Mac: what a Linux install's systemd timers do (deploy-api.sh).
 
   lumiverb-upkeep.timer        POST /v1/upkeep?tenants=all, 2 min after boot, then every 5 min
-  lumiverb-upkeep-daily.timer  POST /v1/upkeep/cleanup?tenants=all&dry_run=false at 03:00,
-                               Persistent: one missed while off runs at the next boot
+  lumiverb-upkeep-daily.timer  POST /v1/upkeep/cleanup?tenants=all&dry_run=false at the nightly time
+                               (nightly.py: 03:00 unless set otherwise), Persistent: one missed while
+                               off runs at the next boot
 
-A Mac is often asleep at 03:00, so a cleanup missed then runs as soon as the
+A Mac is often asleep then, so a cleanup it missed runs as soon as the
 service is up again (start or wake): the last one is kept in a state file.
-A first start, with none kept yet, waits for the first 03:00, as the
+A first start, with none kept yet, waits for the first nightly time, as the
 Persistent timer does with no stamp. Nothing is posted until the API answers
 /health.
 """
@@ -18,14 +19,15 @@ import logging
 import threading
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from src.server.nightly import Nightly
 
 logger = logging.getLogger(__name__)
 
 FIRST_AFTER = timedelta(minutes=2)
 EVERY = timedelta(minutes=5)
-CLEANUP_AT = time(3, 0)
 UPKEEP_PATH = "/v1/upkeep?tenants=all"
 CLEANUP_PATH = "/v1/upkeep/cleanup?tenants=all&dry_run=false"
 # Each account's work is bounded (cursor-api.md, Upkeep API), but a run
@@ -33,25 +35,21 @@ CLEANUP_PATH = "/v1/upkeep/cleanup?tenants=all&dry_run=false"
 POST_TIMEOUT_SEC = 600
 
 
-def last_cleanup_time(now: datetime) -> datetime:
-    """The latest 03:00 at or before `now`."""
-    today = now.replace(hour=CLEANUP_AT.hour, minute=CLEANUP_AT.minute, second=0, microsecond=0)
-    return today if now >= today else today - timedelta(days=1)
-
-
 class Schedule:
-    """When upkeep and cleanup are due. `now` is local wall-clock time, so
+    """When upkeep and cleanup are due. `now` is the clock's time (aware), so
     a Mac waking from sleep finds what came due while it slept."""
 
-    def __init__(self, started: datetime, state_file: Path) -> None:
+    def __init__(self, started: datetime, state_file: Path, nightly: Nightly) -> None:
+        self.nightly = nightly
         self.started = started
         self.state_file = state_file
         self.upkeep_at: datetime | None = None
-        self.cleanup_at = self._load() or started  # none kept: the first 03:00 after it started
+        self.cleanup_at = self._load() or started  # none kept: the first nightly time after it started
 
     def _load(self) -> datetime | None:
         try:
-            return datetime.fromisoformat(json.loads(self.state_file.read_text())["cleanup_at"])
+            kept = datetime.fromisoformat(json.loads(self.state_file.read_text())["cleanup_at"])
+            return kept if kept.tzinfo else kept.astimezone()  # kept without a zone before v0.1.202: this machine's
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -60,7 +58,7 @@ class Schedule:
         due = []
         if now - self.started >= FIRST_AFTER and (self.upkeep_at is None or now - self.upkeep_at >= EVERY):
             due.append("upkeep")
-        if self.cleanup_at < last_cleanup_time(now):
+        if self.cleanup_at < self.nightly.latest(now):
             due.append("cleanup")
         return due
 
@@ -96,7 +94,7 @@ def run_upkeep(
     *,
     is_healthy: Callable[[], bool],
     send: Callable[[str], None],
-    now: Callable[[], datetime] = datetime.now,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
     poll_sec: float = 30.0,
 ) -> None:
     """Posts what's due until `stop`. A failed post is logged and tried

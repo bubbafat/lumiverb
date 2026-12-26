@@ -562,7 +562,7 @@ def run_upkeep(scope: Scope) -> UpkeepResult:
 
     An account admin's key: that account. The admin key with tenants=all:
     every account, old revoked tokens are dropped, the nightly backup
-    starts when it's due (none since the latest 03:00 here), and the
+    starts when it's due (none since the latest nightly time), and the
     plug-ins uninstalled to the trash past their days are deleted for good.
     """
     backup = _nightly_backup() if scope.all_tenants else None
@@ -663,11 +663,12 @@ def _nightly_backup() -> str:
     import os
     from pathlib import Path
 
-    from src.server import backups
+    from src.server import backups, nightly
 
     settings = get_settings()
     try:
         return backups.start_nightly_if_due(Path(settings.data_dir), settings.control_plane_database_url,
+                                            nightly.parse(settings.lumiverb_nightly_at),
                                             pg_bin=os.environ.get("PG_BIN") or None)
     except Exception as exc:  # noqa: BLE001 — said in the log and on the Admin page, not here
         logger.warning("The nightly backup didn't start: %s", exc)

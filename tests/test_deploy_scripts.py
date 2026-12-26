@@ -559,6 +559,77 @@ def test_without_a_data_disk_there_is_no_plug_in_runner(tmp_path):
     assert not (units / "lumiverb-plugins.service").exists()
 
 
+def _update_upkeep(tmp_path: Path, env_text: str) -> tuple[int, str, list[str], Path]:
+    """Run update-api.sh's nightly time check, then its upkeep timers step; returns how it ended, its output, the
+    systemctl calls and the units' folder. systemd-analyze knows two time zones."""
+    env = tmp_path / "env"
+    env.write_text(env_text)
+    units = tmp_path / "units"
+    units.mkdir(exist_ok=True)
+    calls = tmp_path / "systemctl-calls"
+    calls.write_text("")
+    text = UPDATE_API.read_text()
+    block = text.split('step "Installing upkeep timers"', 1)[1].split("\n", 1)[1].split("# ----", 1)[0]
+    script = (
+        'ok() { echo "ok: $1"; }; fail() { echo "fail: $1"; exit 1; }\n'
+        f'systemctl() {{ echo "$*" >> "{calls}"; }}\n'
+        """systemd-analyze() { [[ "$2" == *:00 || "$2" == *" America/New_York" || "$2" == *" UTC" ]]; }\n"""
+        f'ENV_FILE="{env}"; APP_DIR=/opt/lumiverb; SVC_USER=lumiverb\n'
+        + _function(text, "nightly_on") + "nightly_on\n" + block.replace("/etc/systemd/system/", f"{units}/")
+    )
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, timeout=30)
+    return out.returncode, out.stdout + out.stderr, calls.read_text().splitlines(), units
+
+
+@pytest.mark.parametrize(("line", "on"), [
+    ("", "*-*-* 03:00:00"),
+    ("LUMIVERB_NIGHTLY_AT=\n", "*-*-* 03:00:00"),
+    ("LUMIVERB_NIGHTLY_AT=23:30\n", "*-*-* 23:30:00"),
+    ("LUMIVERB_NIGHTLY_AT=04:00 America/New_York\n", "*-*-* 04:00:00 America/New_York"),
+    ('LUMIVERB_NIGHTLY_AT="04:00 America/New_York"\n', "*-*-* 04:00:00 America/New_York"),
+    ("LUMIVERB_NIGHTLY_AT=05:00\nLUMIVERB_NIGHTLY_AT='04:00 UTC'\n", "*-*-* 04:00:00 UTC"),  # systemd takes the last
+    ("  LUMIVERB_NIGHTLY_AT = 04:00 America/New_York \t\n", "*-*-* 04:00:00 America/New_York"),  # and skips spaces
+    ('LUMIVERB_NIGHTLY_AT= "04:00 UTC" \n', "*-*-* 04:00:00 UTC"),
+    ("LUMIVERB_NIGHTLY_AT=  \n", "*-*-* 03:00:00"),
+    ("#LUMIVERB_NIGHTLY_AT=05:00\n", "*-*-* 03:00:00"),
+])
+def test_the_cleanups_timer_runs_at_the_nightly_time(tmp_path, line, on):
+    code, out, calls, units = _update_upkeep(tmp_path, "API_PORT=8100\n" + line)
+    assert code == 0, out
+    assert f"\nOnCalendar={on}\n" in (units / "lumiverb-upkeep-daily.timer").read_text()
+    assert calls[-1] == "restart lumiverb-upkeep-daily.timer"  # a running timer takes the new time now
+    # The API takes the same line for the same time.
+    from src.server import nightly
+    from src.server.lifecycle.envfile import read_env_file
+
+    at = nightly.parse(read_env_file(tmp_path / "env").get(nightly.SETTING, ""))
+    assert on == f"*-*-* {at.at:%H:%M:%S}" + (f" {at.zone.key}" if at.zone else "")
+
+
+@pytest.mark.parametrize(("said", "why"), [
+    ("4am", "isn't a time"),
+    ("4:00", "isn't a time"),
+    ("04:00 America/New_York; rm x", "isn't a time"),
+    ("04:00 $(id)", "isn't a time"),
+    ("04:00 Eastern", "no time zone called Eastern"),
+])
+def test_a_nightly_time_that_isnt_one_stops_the_update_before_anything_changes(tmp_path, said, why):
+    code, out, calls, units = _update_upkeep(tmp_path, f"LUMIVERB_NIGHTLY_AT={said}\n")
+    assert code == 1 and f"fail: LUMIVERB_NIGHTLY_AT in {tmp_path / 'env'}" in out and why in out
+    assert calls == [] and list(units.iterdir()) == []
+    text = UPDATE_API.read_text()
+    assert text.index("\nnightly_on\n") < text.index('chown -R "$SVC_USER":"$SVC_USER" "$APP_DIR"')
+    text = DEPLOY_API.read_text()
+    assert text.index("\nnightly_on\n") < text.index('step "Installing system packages"')
+
+
+def test_install_and_update_read_the_nightly_time_the_same_way():
+    install, update = DEPLOY_API.read_text(), UPDATE_API.read_text()
+    assert _function(install, "nightly_on") == _function(update, "nightly_on")
+    for script in (install, update):
+        assert script.count("OnCalendar=${NIGHTLY_ON}\n") == script.count("OnCalendar=") == 1
+
+
 def _function(text: str, name: str) -> str:
     m = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M)
     assert m, f"no {name}()"

@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     lumiverb_demo_viewer: str = ""
     # What it answers from anywhere but this machine (src/server/api/exposure.py): unset, everything.
     lumiverb_exposure: str = ""
+    # When the backup and the cleanup run each night, "04:00 America/New_York" (src/server/nightly.py)
+    lumiverb_nightly_at: str = ""
 
     # App
     app_env: str = "development"
@@ -81,6 +83,14 @@ class Settings(BaseSettings):
         if value and value not in EXPOSURES:
             raise ValueError(f"LUMIVERB_EXPOSURE={value!r} isn't one: leave it out for everything, "
                              f"or {', '.join(EXPOSURES)} (src/server/api/exposure.py)")
+        return value
+
+    @field_validator("lumiverb_nightly_at")
+    @classmethod
+    def _a_time_there_is(cls, value: str) -> str:
+        from src.server.nightly import parse
+
+        parse(value)
         return value
 
     model_config = SettingsConfigDict(

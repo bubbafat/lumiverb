@@ -14,23 +14,21 @@ from src.server.lifecycle.upkeep import (
     CLEANUP_PATH,
     UPKEEP_PATH,
     Schedule,
-    last_cleanup_time,
     run_upkeep,
 )
+from src.server.nightly import Nightly
 
 pytestmark = pytest.mark.fast
 
-START = datetime(2026, 10, 10, 15, 0)
+START = datetime(2026, 10, 10, 15, 0).astimezone()
+
+
+def _at(*when: int) -> datetime:
+    return datetime(*when).astimezone()
 
 
 def _schedule(tmp_path: Path, started: datetime = START) -> Schedule:
-    return Schedule(started, tmp_path / "upkeep-state.json")
-
-
-def test_the_latest_cleanup_time():
-    assert last_cleanup_time(datetime(2026, 10, 10, 15, 0)) == datetime(2026, 10, 10, 3, 0)
-    assert last_cleanup_time(datetime(2026, 10, 10, 3, 0)) == datetime(2026, 10, 10, 3, 0)
-    assert last_cleanup_time(datetime(2026, 10, 10, 2, 59)) == datetime(2026, 10, 9, 3, 0)
+    return Schedule(started, tmp_path / "upkeep-state.json", Nightly())
 
 
 def test_upkeep_two_minutes_after_start_then_every_five(tmp_path):
@@ -47,25 +45,25 @@ def test_a_first_start_waits_for_the_first_three_oclock_then_each_day(tmp_path):
     s = _schedule(tmp_path)
     s.done("upkeep", START)
     assert "cleanup" not in s.due(START)
-    assert "cleanup" not in s.due(datetime(2026, 10, 11, 2, 59))
-    assert "cleanup" in s.due(datetime(2026, 10, 11, 3, 0))
-    s.done("cleanup", datetime(2026, 10, 11, 3, 0))
-    assert "cleanup" not in s.due(datetime(2026, 10, 12, 2, 59))
-    assert "cleanup" in s.due(datetime(2026, 10, 12, 3, 0))
+    assert "cleanup" not in s.due(_at(2026, 10, 11, 2, 59))
+    assert "cleanup" in s.due(_at(2026, 10, 11, 3, 0))
+    s.done("cleanup", _at(2026, 10, 11, 3, 0))
+    assert "cleanup" not in s.due(_at(2026, 10, 12, 2, 59))
+    assert "cleanup" in s.due(_at(2026, 10, 12, 3, 0))
 
 
 def test_a_cleanup_missed_while_asleep_runs_on_waking(tmp_path):
     s = _schedule(tmp_path)
-    s.done("cleanup", datetime(2026, 10, 10, 3, 0))
-    s.done("upkeep", datetime(2026, 10, 11, 1, 55))
+    s.done("cleanup", _at(2026, 10, 10, 3, 0))
+    s.done("upkeep", _at(2026, 10, 11, 1, 55))
     # Asleep from 02:00 to 09:00: 03:00 went by.
-    assert s.due(datetime(2026, 10, 11, 9, 0)) == ["upkeep", "cleanup"]
+    assert s.due(_at(2026, 10, 11, 9, 0)) == ["upkeep", "cleanup"]
 
 
 def test_the_last_cleanup_is_kept_across_restarts(tmp_path):
     # A missed one is still due after a restart: kept, not taken for a first start.
     first = _schedule(tmp_path)
-    first.done("cleanup", datetime(2026, 10, 9, 3, 0))  # then asleep through the 10th's
+    first.done("cleanup", _at(2026, 10, 9, 3, 0))  # then asleep through the 10th's
     again = _schedule(tmp_path, START + timedelta(hours=1))
     assert "cleanup" in again.due(START + timedelta(hours=1))
     again.done("cleanup", START + timedelta(hours=1))

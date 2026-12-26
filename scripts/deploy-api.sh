@@ -207,6 +207,24 @@ data_dir_shape() {
     || fail "DATA_DIR must be one full path, without spaces, quotes or any of \$ % ; \\: $(printf '%q' "$1")"
 }
 
+# When the cleanup runs each night, as its timer's OnCalendar: the env file's LUMIVERB_NIGHTLY_AT, "04:00" or
+# "04:00 America/New_York", else 03:00 on this machine's clock. The API reads the same line for the backup
+# (src/server/nightly.py). It goes into a unit root runs: only a time and a zone systemd knows.
+# Held to the same text in deploy-api.sh and update-api.sh.
+nightly_on() {
+  local at
+  # Spaces around the name and the value don't count, as systemd reads them.
+  at="$(sed -nE 's/^[[:space:]]*LUMIVERB_NIGHTLY_AT[[:space:]]*=[[:space:]]*(.*[^[:space:]])?[[:space:]]*$/\1/p' \
+    "$ENV_FILE" 2>/dev/null | tail -n 1 || true)"
+  [[ "$at" != \"*\" && "$at" != \'*\' ]] || at="${at:1:${#at}-2}"
+  at="${at:-03:00}"
+  [[ "$at" =~ ^([01][0-9]|2[0-3]):[0-5][0-9](\ [A-Za-z][A-Za-z0-9_+/-]*)?$ ]] \
+    || fail "LUMIVERB_NIGHTLY_AT in ${ENV_FILE} isn't a time: write it as 04:00, or with a time zone as 04:00 America/New_York"
+  NIGHTLY_ON="*-*-* ${at:0:5}:00${at:5}"
+  systemd-analyze calendar "$NIGHTLY_ON" >/dev/null 2>&1 \
+    || fail "LUMIVERB_NIGHTLY_AT in ${ENV_FILE}: this machine knows no time zone called${at:5}. They're named as America/New_York is"
+}
+
 # The env file is root's (600, in a 750 folder): read as anyone else it
 # looks absent, and the defaults would stand in for what's remembered.
 if [[ -e "$ENV_FILE" && ! -r "$ENV_FILE" ]] || [[ -d "$CONF_DIR" && ! -x "$CONF_DIR" ]]; then
@@ -384,6 +402,7 @@ libvips_check() {
 
 data_dir_check "$DATA_DIR" "$([[ -n "$DATA_DIR_OVERRIDE" ]] && echo true || echo false)"
 memory_check
+nightly_on
 mkdir -p "$DATA_DIR" || fail "Cannot create data directory: $DATA_DIR"
 
 ARCH="$(uname -m)"
@@ -916,10 +935,10 @@ UNIT
 
 cat > /etc/systemd/system/lumiverb-upkeep-daily.timer <<UNIT
 [Unit]
-Description=Run Lumiverb daily maintenance at 3am
+Description=Run Lumiverb daily maintenance each night
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+OnCalendar=${NIGHTLY_ON}
 AccuracySec=5min
 Persistent=true
 
@@ -967,6 +986,7 @@ fi
 step "Starting services"
 
 systemctl enable --now lumiverb-api lumiverb-plugins lumiverb-upkeep.timer lumiverb-upkeep-daily.timer
+systemctl restart lumiverb-upkeep-daily.timer  # a rerun: so a changed nightly time counts at once
 
 # Its first start compiles the code (no .pyc yet): up to 90 s, stopping at once if the unit fails.
 for i in {1..90}; do

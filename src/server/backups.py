@@ -13,7 +13,8 @@ folder without .partial is a whole backup. Readable by this machine's user
 only: they hold password hashes.
 
 Kinds: nightly (the 5-minute upkeep starts one when none has been made
-since the latest 03:00 here, so a Mac asleep then makes it on waking), now
+since the latest nightly time, 03:00 here unless set otherwise (nightly.py),
+so a Mac asleep then makes it on waking), now
 (an admin's Back up now, or `lumiverb-server backup`), before-upgrade (a
 Mac's service, and a Linux update's `lumiverb-server backup --if-migrating`,
 before migrations not run yet) and before-restore
@@ -44,7 +45,7 @@ import subprocess
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -53,6 +54,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.server import data_folder, drives, write_check
 from src.server.database import ACCOUNT_ID
+from src.server.nightly import Nightly
 from src.shared.secrets_env import without_secrets
 
 logger = logging.getLogger(__name__)
@@ -66,7 +68,6 @@ PARTIAL = ".partial"
 PREFIX = "lumiverb-"
 _NAME = re.compile(r"^lumiverb-\d{4}-\d{2}-\d{2}-\d{6}-(" + "|".join(KINDS) + r")(\.partial)?$")
 
-NIGHTLY_AT = time(3, 0)
 # A failed backup is tried again this much later, not at every upkeep.
 RETRY_AFTER = timedelta(hours=1)
 # running() looks at the lock by taking it for an instant (Settings › Backups
@@ -418,38 +419,26 @@ def prune(where: Path, now: datetime | None = None) -> list[Path]:
 # -- When ---------------------------------------------------------------------------
 
 
-def latest_nightly_time(now_local: datetime) -> datetime:
-    """The latest 03:00 at or before `now_local` (local wall-clock time)."""
-    today = now_local.replace(hour=NIGHTLY_AT.hour, minute=NIGHTLY_AT.minute, second=0, microsecond=0)
-    return today if now_local >= today else today - timedelta(days=1)
-
-
-def nightly_due(newest: datetime | None, now: datetime, last_failed_at: datetime | None = None) -> bool:
-    """None made since the latest 03:00 here (whatever kind), and none failed
+def nightly_due(nightly: Nightly, newest: datetime | None, now: datetime,
+                last_failed_at: datetime | None = None) -> bool:
+    """None made since the latest nightly time (whatever kind), and none failed
     within the hour. `now` and the times are aware."""
     if last_failed_at is not None and now - last_failed_at < RETRY_AFTER:
         return False
     if newest is None:
         return True
-    since = latest_nightly_time(now.astimezone().replace(tzinfo=None))
-    return newest.astimezone().replace(tzinfo=None) < since
+    return newest < nightly.latest(now)
 
 
-def next_nightly(now: datetime) -> datetime:
-    """The next 03:00 here, aware."""
-    local = now.astimezone()
-    latest = latest_nightly_time(local.replace(tzinfo=None))
-    return (latest + timedelta(days=1)).replace(tzinfo=local.tzinfo)
-
-
-def next_at(newest: datetime | None, now: datetime, last_failed_at: datetime | None = None) -> datetime:
-    """When upkeep next makes the nightly one: now when it's due (none since
-    03:00, or none at all), an hour after one that failed, else the next 03:00."""
-    if nightly_due(newest, now):
+def next_at(nightly: Nightly, newest: datetime | None, now: datetime,
+            last_failed_at: datetime | None = None) -> datetime:
+    """When upkeep next makes the nightly one: now when it's due (none since the
+    latest nightly time, or none at all), an hour after one that failed, else the next."""
+    if nightly_due(nightly, newest, now):
         if last_failed_at is not None and now - last_failed_at < RETRY_AFTER:
             return last_failed_at + RETRY_AFTER
         return now
-    return next_nightly(now)
+    return nightly.next(now)
 
 
 # -- Running (one at a time per install) ------------------------------------------
@@ -526,7 +515,7 @@ def back_up(data_dir: Path, control_url: str, kind: str, *, pg_bin: str | None =
         return backup
 
 
-def start_nightly_if_due(data_dir: Path, control_url: str, *, pg_bin: str | None = None,
+def start_nightly_if_due(data_dir: Path, control_url: str, nightly: Nightly, *, pg_bin: str | None = None,
                          now: datetime | None = None) -> str:
     """Upkeep's turn: starts the nightly backup in the background when it's
     due. Returns "started", "running" or "not due"."""
@@ -536,7 +525,7 @@ def start_nightly_if_due(data_dir: Path, control_url: str, *, pg_bin: str | None
     backups = list_backups(folder(data_dir))
     state = read_state(data_dir)
     failed = parse_time(state.get("last_failed_at"))
-    if not nightly_due(backups[0].made_at if backups else None, now, failed):
+    if not nightly_due(nightly, backups[0].made_at if backups else None, now, failed):
         return "not due"
     start(data_dir, control_url, "nightly", pg_bin=pg_bin)
     return "started"

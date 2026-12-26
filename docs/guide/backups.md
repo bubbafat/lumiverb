@@ -20,12 +20,36 @@ A backup holds password hashes, so its files are readable only by the user Lumiv
 
 ## When backups are made
 
-- **Nightly**: after 03:00 each night. A Mac asleep then makes it when it wakes.
+- **Nightly**: at 03:00 by the clock of the computer Lumiverb is installed on, or [when you choose](#choose-the-nightly-time). A Mac asleep then makes it when it wakes.
 - **Before an upgrade**: a Mac's service backs up before an upgrade changes its databases. A Linux update does too, when the new version has database changes.
 - **By hand**: **Back up now** in Settings › Backups, or the command line (below).
 - **Before a restore**: a restore backs up what's there first, so it can be undone.
 
 Kept: every backup from the last 7 days, one a week for 4 weeks, and the last 3 before an upgrade and before a restore. The newest is always kept. Only folders Lumiverb made are ever removed from the backups folder.
+
+## Choose the nightly time
+
+The backup and Lumiverb's nightly cleanup run at 03:00. To change that, add a line to the env file:
+
+```
+LUMIVERB_NIGHTLY_AT=04:00 America/New_York
+```
+
+The time is on a 24-hour clock. The time zone is optional: without one, it's the clock of the computer Lumiverb is installed on, which on a server is often UTC. A named zone keeps the same local time when the clocks change.
+
+Then, on a Mac, restart Lumiverb:
+
+```bash
+brew services restart lumiverb
+```
+
+On Linux, run the update, which sets the cleanup's timer too:
+
+```bash
+sudo bash /opt/lumiverb/scripts/update.sh
+```
+
+If the new time has already gone by today and no backup was made since, one is made within a few minutes.
 
 ## Settings › Backups
 

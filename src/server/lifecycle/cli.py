@@ -86,11 +86,11 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from getpass import getpass
 from pathlib import Path
 
-from src.server import backups
+from src.server import backups, nightly
 from src.server.ai_worker import DEFAULT_PORT as DEFAULT_AI_WORKER_PORT
 from src.server.lifecycle import api_port, log, network, plugins_cli, private, site_update, site_visits, upkeep
 from src.server.lifecycle.envfile import EnvFileError, read_env_file
@@ -447,7 +447,8 @@ def _then_migrated(env: dict[str, str], url: str, stop: threading.Event, migrate
     migrated.set()
     base_url = f"http://127.0.0.1:{env.get('API_PORT') or DEFAULT_API_PORT}"
     if env.get("ADMIN_KEY"):
-        schedule = upkeep.Schedule(datetime.now(), data_dir(env) / "upkeep-state.json")
+        schedule = upkeep.Schedule(datetime.now(UTC), data_dir(env) / "upkeep-state.json",
+                                   nightly.parse(env.get(nightly.SETTING, "")))
         upkeep.run_upkeep(schedule, stop, is_healthy=lambda: upkeep.healthy(base_url),
                           send=lambda path: upkeep.post(base_url, path, env["ADMIN_KEY"]))
     else:
@@ -517,6 +518,10 @@ def _run(args: argparse.Namespace) -> int:
     data = data_dir(env)  # before anything starts
     migrated = threading.Event()
     log_file = log.file_of(2)
+    try:
+        nightly.parse(env.get(nightly.SETTING, ""))
+    except ValueError as exc:
+        raise InstallError(str(exc)) from None
     # Built first: a setting it can't use stops it before anything starts.
     children = server_children(env, migrated=migrated, config_dir=named.absolute().parent if named else None,
                                env_file=named.absolute() if named else None, log_file=log_file)
