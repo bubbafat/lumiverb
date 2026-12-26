@@ -12,6 +12,7 @@ Whatever runs processing says once, at its start, where these come from
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -38,6 +39,10 @@ AI_SILENT_MIN = 5.0
 FILE_TRIES = 3
 FILE_RETRY_MIN = 5.0
 FILE_RETRY_MAX_MIN = 24 * 60.0
+# How far the processing lets everything else on the computer go first: Unix's nice, unless set (LUMIVERB_NICE). A
+# Mac's owner works on it too, and it costs nothing while cores are free: 42 s of speech took Whisper 21 s at 0, 10
+# and 19 (an M4 Max, Dec 26). Linux shares the processor between systemd's units first, so it's left alone there.
+NICE = 10 if sys.platform == "darwin" else 0
 
 
 def default_render_concurrency() -> int:

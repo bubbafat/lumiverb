@@ -41,6 +41,7 @@ def test_the_agent_runs_the_worker_through_the_opt_link_at_login_and_again(tmp_p
     assert got["ProgramArguments"] == [str(LUMIVERB), "ai-worker", "--env", "/opt/homebrew/etc/lumiverb/env",
                                        "--host", "0.0.0.0", "--port", "6366", "--at-once", "2"]
     assert got["RunAtLoad"] and got["KeepAlive"] and got["ThrottleInterval"] >= 10
+    assert got["ProcessType"] == "Interactive", "a plain launchd job is kept to an Apple chip's slow cores (Dec 26)"
     assert got["StandardOutPath"] == got["StandardErrorPath"] == str(tmp_path / "ai-worker" / "worker.log")
 
 

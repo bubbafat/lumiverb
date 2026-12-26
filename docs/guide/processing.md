@@ -86,6 +86,16 @@ sudo /opt/lumiverb/.venv/bin/lumiverb-server pause all --env /etc/lumiverb/env
 
 `resume` undoes it. In place of `all`: `scans` (`--library NAME` for one), `upkeep`, or one kind of work by what it makes, such as `image.description`, `image.text`, `image.faces`, `video.transcript` or `video.analysis_proxy` (a plug-in's work by its id). A name it doesn't know lists the ones it does. It acts in every account unless you add `--account NAME`.
 
+## Sharing the computer
+
+On a Mac, Lumiverb's work uses all the processor time that's free, so the fans may speed up, and lets everything else go first: your other apps, and Lumiverb's own pages and videos. To change how far, add a line to the env file and restart Lumiverb:
+
+```
+LUMIVERB_NICE=19
+```
+
+19 puts its work last of all, and 0 gives it the same turn as your apps. It's 10 unless you set it, and 0 on Linux.
+
 ## Levels
 
 Faces have a level for photos and one for videos (Off, Low, Normal, High); scenes have a Detail (Low, Normal, High). An admin's pick is saved at once. Raising one finds nothing again by itself: the row counts what was made lower ("120 photos below this"), and **Redo** looks at them again. Off finds nothing new; what was found stays.

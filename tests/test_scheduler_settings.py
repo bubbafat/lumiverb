@@ -84,6 +84,50 @@ def test_how_long_an_ai_machine_may_say_nothing_can_be_set(monkeypatch, tmp_path
             read_settings()
 
 
+def test_how_far_the_processing_lets_other_programs_go_first_can_be_set(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
+    monkeypatch.delenv("LUMIVERB_NICE", raising=False)
+    assert read_settings().nice == (10 if sys.platform == "darwin" else 0)
+    for ok in (0, 19):
+        monkeypatch.setenv("LUMIVERB_NICE", str(ok))
+        assert read_settings().nice == ok
+    for bad in ("-1", "20", "2.5", "last"):
+        monkeypatch.setenv("LUMIVERB_NICE", bad)
+        with pytest.raises(SettingError, match="LUMIVERB_NICE"):
+            read_settings()
+
+
+@pytest.mark.parametrize("started_at,asked,added", [(0, 7, 7), (5, 7, 2), (10, 7, 0), (5, 0, 0)])
+def test_the_scheduler_gives_way_before_it_starts_anything(monkeypatch, tmp_path, started_at, asked, added) -> None:
+    """Set on the scheduler itself, first: a thread or program started before would keep its turn. As far as asked in
+    all, whatever it was started with (a unit's Nice=, a shell's)."""
+    import os
+
+    from src.server import database
+    from src.server.scheduler import service
+    from src.shared import secrets_env
+
+    done: list = []
+
+    class Taken:
+        def acquire(self) -> bool:
+            done.append("lock")
+            return False  # another scheduler is running: main() stops here
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("LUMIVERB_NICE", str(asked))
+    # Never the test run's own.
+    monkeypatch.setattr(os, "nice", lambda by: done.append(by) or started_at)
+    monkeypatch.setattr(service, "configure_logging", lambda: None)
+    monkeypatch.setattr(secrets_env, "forget", lambda: None)
+    monkeypatch.setattr(service.sandbox, "works", lambda: done.append("sandbox") or True)
+    monkeypatch.setattr(database, "APPLICATION_NAME", database.APPLICATION_NAME)  # put back after
+    monkeypatch.setattr("src.server.scheduler.scans.ServiceLock", Taken)
+    assert service.main() == 1
+    assert done == [0, added, "sandbox", "lock"]
+
+
 def test_the_schedulers_caches_have_caps_and_the_clis_previews_none_yet(monkeypatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
     for name in ("LUMIVERB_PREVIEW_CACHE_GB", "LUMIVERB_ANALYSIS_CACHE_GB"):
