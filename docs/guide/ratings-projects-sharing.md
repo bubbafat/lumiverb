@@ -141,7 +141,9 @@ With it on, a photo's details on a public page end with **Report this photo**. T
 - **Open**: the photo in its project or library, where an admin can [take it down](users-and-roles.md#taking-something-down).
 - **Dismiss**: done with it. The photo stays as it is, and the notes are deleted.
 
-A report takes nothing down by itself. It closes on its own once the photo isn't on that public page any more. Nobody but the account's admins sees reports, and Lumiverb doesn't keep who sent one. One address can send only a few an hour, and up to 100 photos can wait at once: past that, the visitor is thanked the same but nothing is added. **Reports** says when the list is full.
+A report takes nothing down by itself. It closes on its own once the photo isn't on that public page any more. Nobody but the account's admins sees reports.
+
+A report doesn't say who sent it, and Lumiverb doesn't keep that. A web server in front of it may: on Linux, nginx's log has the address of every request, a sent report's too, but not which photo it was about or what it said. One address can send only a few an hour, and up to 100 photos can wait at once: past that, the visitor is thanked the same but nothing is added. **Reports** says when the list is full.
 
 ## Visits
 
