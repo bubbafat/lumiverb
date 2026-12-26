@@ -75,6 +75,10 @@ public struct BrowseFilter: Equatable, Sendable {
         public let clear: (inout BrowseFilter) -> Void
     }
 
+    /// Those the search itself shows, by `ActiveFilter.id`: who, photos or
+    /// videos, favorites and dates (the iPhone app's `FilterPicks`).
+    public static let picks: Set<String> = ["person", "mediaType", "favorite", "date"]
+
     /// List of currently active filters for display in a chiclet bar.
     public var activeFilters: [ActiveFilter] {
         var result: [ActiveFilter] = []

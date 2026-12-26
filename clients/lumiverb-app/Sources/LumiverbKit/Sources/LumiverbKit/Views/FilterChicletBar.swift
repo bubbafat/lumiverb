@@ -6,15 +6,20 @@ import SwiftUI
 /// "Save search as a project".
 public struct FilterChicletBar: View {
     @ObservedObject public var browseState: BrowseState
+    /// Filters the page shows already, by `ActiveFilter.id`: not said twice.
+    private let besides: Set<String>
     public var onSaveSmartCollection: (() -> Void)?
 
-    public init(browseState: BrowseState, onSaveSmartCollection: (() -> Void)? = nil) {
+    public init(
+        browseState: BrowseState, besides: Set<String> = [], onSaveSmartCollection: (() -> Void)? = nil
+    ) {
         self.browseState = browseState
+        self.besides = besides
         self.onSaveSmartCollection = onSaveSmartCollection
     }
 
     public var body: some View {
-        let filterChiclets = browseState.filters.activeFilters
+        let filterChiclets = browseState.filters.activeFilters.filter { !besides.contains($0.id) }
         let hasPath = browseState.selectedPath != nil
         let hasSearch = browseState.mode == .search && !browseState.committedSearchQuery.isEmpty
         let totalCount = filterChiclets.count + (hasPath ? 1 : 0) + (hasSearch ? 1 : 0)

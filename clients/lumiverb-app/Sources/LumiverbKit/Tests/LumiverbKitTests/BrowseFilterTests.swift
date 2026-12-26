@@ -326,4 +326,18 @@ final class BrowseFilterTests: XCTestCase {
         XCTAssertEqual(p["date_from"], "2024-01-01")
         XCTAssertEqual(p["date_to"], "2024-12-31")
     }
+
+    /// The Search tab leaves these out of its chips: each is shown above them.
+    func testWhatASearchPicksIsSaidOnceAndTheRestStaysAChip() {
+        var f = BrowseFilter()
+        f.personId = "p_1"
+        f.personDisplayName = "Sam"
+        f.mediaType = "video"
+        f.favorite = true
+        f.dateFrom = "2026-12-19"
+        f.dateTo = "2026-12-21"
+        XCTAssertEqual(Set(f.activeFilters.map(\.id)), BrowseFilter.picks)
+        f.cameraMake = "Nikon"
+        XCTAssertEqual(f.activeFilters.map(\.id).filter { !BrowseFilter.picks.contains($0) }, ["camera"])
+    }
 }
