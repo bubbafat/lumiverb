@@ -27,6 +27,7 @@ struct MenuBarView: View {
         // something is paused, so a pause that ends by itself is seen to.
         .onAppear {
             Task { await appState.refreshProcessing() }
+            Task { await appState.refreshLibraries() }
         }
         .task(id: appState.currentUser?.userId) {
             await appState.refreshProcessing()
