@@ -33,6 +33,8 @@
                                    (3; 0: never): not tried again until it changes, Lumiverb does, or someone asks
     LUMIVERB_FILE_RETRY_MIN        a file that failed is tried again after this long (5 minutes), then twice as long
     LUMIVERB_FILE_RETRY_MAX_MIN    each time, up to this (1440, a day)
+    LUMIVERB_AI_SILENT_MIN         an AI machine describing a photo or reading its text is given up on, until it's checked
+                                   again, once it has sent nothing for this long (5 minutes), never for taking its time
     LUMIVERB_FILE_SANDBOX          false: the programs that open photos and videos aren't kept off the network
                                    (read where they're started, the API too: src/processing/sandbox.py)
     LUMIVERB_API_URL               the API (else the API's API_PORT on API_LISTEN_HOST)
@@ -51,6 +53,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings import SettingsError as UnparsedSetting
 
 from src.processing.machine import (
+    AI_SILENT_MIN,
     FILE_COMPUTING_MIN,
     FILE_RETRY_MAX_MIN,
     FILE_RETRY_MIN,
@@ -77,6 +80,7 @@ class SchedulerSettings(BaseSettings):
     # Minutes, from half a one (less would give up on a photo whose disk is only slow to answer) to a day.
     file_computing_min: float = Field(default=FILE_COMPUTING_MIN, ge=0.5, le=1440)
     file_stuck_min: float = Field(default=FILE_STUCK_MIN, ge=0.5, le=1440)
+    ai_silent_min: float = Field(default=AI_SILENT_MIN, ge=0.5, le=1440)
     file_tries: int = Field(default=FILE_TRIES, ge=0)
     # Minutes, up to a month (the first, when it's the longer of the two, is every wait).
     file_retry_min: float = Field(default=FILE_RETRY_MIN, ge=0.5, le=43200)
@@ -101,6 +105,7 @@ class SchedulerSettings(BaseSettings):
                        face_batches_per_process=self.face_batches_per_process,
                        full_scan_every_min=self.full_scan_every_min, photos_at_once=self.photos_at_once,
                        file_computing_min=self.file_computing_min, file_stuck_min=self.file_stuck_min,
+                       ai_silent_min=self.ai_silent_min,
                        file_tries=self.file_tries, file_retry_min=self.file_retry_min,
                        file_retry_max_min=self.file_retry_max_min)
 

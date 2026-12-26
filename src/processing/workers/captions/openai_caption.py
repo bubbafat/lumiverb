@@ -8,6 +8,7 @@ Images are sent as base64 data URLs in the message content.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import json
 import logging
@@ -16,11 +17,13 @@ import random
 import re
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import requests
 from PIL import Image
 
+from src.processing import machine
 from src.processing.workers.captions.base import (
     LONGEST_ANSWER,
     CaptionError,
@@ -32,6 +35,9 @@ from src.processing.workers.captions.base import (
 from src.shared import ai_requests
 
 logger = logging.getLogger(__name__)
+
+# Asked again, these would most likely end the same: out of room at the most it was given, or silent as long again.
+ENDS_THE_SAME = (OutOfRoomError, ai_requests.WentQuiet)
 
 
 class OpenAICompatibleCaptionProvider(CaptionProvider):
@@ -69,6 +75,9 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         # A machine that refuses any temperature (Claude 4.7 and later, OpenAI's reasoning models) is asked
         # without one from then on: it answers with its own.
         self._sends_temperature = True
+        # One that refuses to send its answer as it writes it (OpenAI's newest, to an organization it hasn't
+        # verified) is asked for it whole from then on.
+        self._streams = True
 
     @property
     def provider_id(self) -> str:
@@ -311,8 +320,7 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                 return self._with_room(content, got)
             except Exception as e:  # noqa: BLE001
                 last_error = e
-                # Out of room at the most it was given: the same again would end the same.
-                if attempt < self.MAX_ATTEMPTS and not isinstance(e, OutOfRoomError):
+                if attempt < self.MAX_ATTEMPTS and not isinstance(e, ENDS_THE_SAME):
                     retry_after = getattr(e, "retry_after", None)
                     if retry_after:
                         sleep_time = retry_after
@@ -403,8 +411,7 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                     logger.info("OCR found: %s", cleaned[:200])
                 return cleaned
             except Exception as e:
-                # Out of room at the most it was given: the same again would end the same.
-                if attempt < self.MAX_ATTEMPTS and not isinstance(e, OutOfRoomError):
+                if attempt < self.MAX_ATTEMPTS and not isinstance(e, ENDS_THE_SAME):
                     retry_after = getattr(e, "retry_after", None)
                     if retry_after:
                         sleep_time = retry_after
@@ -583,9 +590,13 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         """One request: the content (an image and the prompt, or text alone), the reply's text."""
         return self._asked(content, settings)["reply"]
 
-    def _asked(self, content: list[dict], settings: dict, *, timeout: float = 60) -> dict:
+    def _asked(self, content: list[dict], settings: dict, *, timeout: float | None = None) -> dict:
         """One request, and what came back: {"reply": its text, "finish": why it ended ("stop", "length"…, or
-        None), "tokens": {"prompt", "answer"} when the machine says what it used, else None}."""
+        None), "tokens": {"prompt", "answer"} when the machine says what it used, else None}.
+
+        timeout: how long someone waiting gives it for the whole answer (a search, Settings › AI's Test). None, a
+        job's work: as long as it takes, unless the machine goes silent (LUMIVERB_AI_SILENT_MIN); the answer is
+        asked for as it's written, so a long one from a slow computer isn't silence."""
         payload = {
             "model": self._model,
             "messages": [{"role": "user", "content": content}],
@@ -598,13 +609,41 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
         url = f"{self._base_url}/chat/completions"
+        silent_sec = machine.current().ai_silent_min * 60 if timeout is None else timeout
+        if timeout is None and self._streams:
+            payload["stream"] = True
+        limits = (contextlib.nullcontext({"timeout": timeout}) if timeout is not None
+                  else ai_requests.stopped_by_silence(url, silent_sec))
         # Its address checked, no redirect followed (Redirected: the machine's fault, as is_endpoint_fault says).
-        resp = ai_requests.post(url, json=payload, headers=headers, timeout=timeout, fingerprint=self._fingerprint)
-        if resp.status_code == 400 and "temperature" in payload and "temperature" in resp.text.lower():
+        with limits as limit, contextlib.closing(ai_requests.post(
+                url, json=payload, headers=headers, fingerprint=self._fingerprint, **limit)) as resp:
+            if not self._refuses_a_field(resp, payload):
+                return self._reply(resp, url, payload, silent_sec)
+        return self._asked(content, settings, timeout=timeout)
+
+    def _refuses_a_field(self, resp: requests.Response, payload: dict) -> bool:
+        """The machine won't take a request with a temperature, or won't send its answer as it writes it: it's asked
+        without from now on."""
+        if resp.status_code != 400:
+            return False
+        said = resp.text.lower()
+        if "temperature" in payload and "temperature" in said:
             logger.warning("%s won't take a temperature (%s): asking it without one from now on",
                            self._base_url, resp.text[:200])
             self._sends_temperature = False
-            return self._asked(content, settings, timeout=timeout)
+            return True
+        if "stream" in payload and "stream" in said:
+            logger.warning("%s won't send an answer as it writes it (%s): asking for it whole from now on",
+                           self._base_url, resp.text[:200])
+            self._streams = False
+            return True
+        return False
+
+    def _reply(self, resp: requests.Response, url: str, payload: dict, silent_sec: float) -> dict:
+        """What a request's answer says (_asked's). Raises HTTPError for one that isn't the work."""
+        if resp.status_code == 400:
+            # Asked for whole, it's refused all the same (the image, say): sending it as it's written wasn't why.
+            self._streams = True
         if not resp.ok:
             # In Lumiverb's words: what the machine said is the log's (it reaches every signed-in person otherwise,
             # as the machine's status, why work waits, or a clip's failure).
@@ -615,7 +654,10 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                 err.retry_after = parse_retry_after(resp)  # type: ignore[attr-defined]
             raise err
 
-        choice = resp.json()["choices"][0]
+        # A machine asked to send it as it's written may send it whole all the same.
+        data = self._as_whole(ai_requests.events(resp, url, silent_sec=silent_sec)) \
+            if ai_requests.in_events(resp) else resp.json()
+        choice = data["choices"][0]
         msg = choice["message"]
         content = msg.get("content") or ""
         finish = choice.get("finish_reason")
@@ -627,10 +669,25 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         # when content is empty — fall back to it
         if not content.strip():
             content = msg.get("reasoning_content") or ""
-        usage = resp.json().get("usage") or {}
+        usage = data.get("usage") or {}
         used = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
         return {"reply": self._strip_thinking(content), "finish": finish,
                 "tokens": {"prompt": used[0], "answer": used[1]} if all(isinstance(n, int) for n in used) else None}
+
+    @staticmethod
+    def _as_whole(events: Iterable[dict]) -> dict:
+        """An answer that came as it was written (ai_requests.events), as one sent whole says it."""
+        said: dict[str, list[str]] = {"content": [], "reasoning_content": []}
+        finish = None
+        for event in events:
+            for choice in (event.get("choices") or [])[:1]:
+                delta = choice.get("delta") or {}
+                for part, words in said.items():
+                    if isinstance(delta.get(part), str):
+                        words.append(delta[part])
+                finish = choice.get("finish_reason") or finish
+        return {"choices": [{"message": {part: "".join(words) for part, words in said.items()},
+                             "finish_reason": finish}]}
 
     def answer(self, prompt: str, *, max_tokens: int, timeout: float) -> str:
         """A question in words alone, and the reply's text (an AI-assisted search's: src/server/search/assist.py).

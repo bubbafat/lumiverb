@@ -112,6 +112,12 @@ Click a machine's **Test** before it gets real work. It's sent what descriptions
 
 Lumiverb checks every machine each minute. Each shows **Online**, or **Offline** with the reason; an offline one's work goes to the others. With no machine for a job online, Settings › AI shows the job as paused, with a dot beside AI in Settings. The work waits until it's fixed, and no clip is marked as failed for it.
 
+A slow machine isn't an offline one: Lumiverb waits for a photo's answer as long as words keep coming. After five minutes without any, it says "stopped answering" and the photo goes to another machine. If yours is quiet for longer (a big model loading from a slow disk), add a line to the env file and restart Lumiverb:
+
+```
+LUMIVERB_AI_SILENT_MIN=15
+```
+
 The reason is in Lumiverb's words, such as "refused the key" or "answered 500", as everyone signed in can see it. What the machine itself answered is in the server's log, **Admin › Logs**, for the server's admin.
 
 Lumiverb sends a machine's work, and its key, only to the address you gave it. A machine that answers with a redirect to somewhere else is offline: Lumiverb doesn't follow it. The address is checked again at every request, as when the machine was added: this computer and your network are fine; link-local and cloud metadata addresses never are.

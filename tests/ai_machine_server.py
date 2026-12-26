@@ -17,7 +17,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -34,9 +34,35 @@ WORKS = {
 }
 
 
+class Written:
+    """A chat answer sent as it's written (server-sent events), a piece at a time: a str is the answer's next words, a
+    float a wait of that many seconds, a dict an event as it is, bytes as they are. finish: why it ended ("": it never
+    says, and there's no [DONE]). cut: the connection is dropped at the end instead of the answer being ended."""
+
+    def __init__(self, *pieces: str | float | dict | bytes, finish: str = "stop", cut: bool = False) -> None:
+        self.cut = cut
+        self.pieces = list(pieces)
+        if finish:
+            self.pieces += [{"choices": [{"delta": {}, "finish_reason": finish}]}, b"data: [DONE]\n\n"]
+
+    def send(self, wfile: Any) -> None:
+        for piece in self.pieces:
+            if isinstance(piece, float):
+                time.sleep(piece)
+                continue
+            if isinstance(piece, str):
+                piece = {"choices": [{"delta": {"content": piece}, "finish_reason": None}]}
+            if isinstance(piece, dict):
+                piece = b"data: " + json.dumps(piece, ensure_ascii=False).encode() + b"\n\n"
+            wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+            wfile.flush()
+        if not self.cut:
+            wfile.write(b"0\r\n\r\n")
+
+
 class LocalMachine:
     """lists: the models GET /v1/models lists (None: that's answered as everything else is). answer: (status,
-    body: JSON or bytes, headers) for everything else, `delay` seconds after it's asked, or a function of what was
+    body: JSON, bytes or Written, headers) for everything else, `delay` seconds after it's asked, or a function of what was
     sent (its JSON) giving them. tls: (certificate, key) files
     to serve HTTPS with. asked: [(method, path)] as they came; sent: what each sent, in that order."""
 
@@ -60,6 +86,15 @@ class LocalMachine:
                     answer = outer.answer
                     status, body, headers = answer(json.loads(outer.sent[-1] or b"null")) if callable(answer) \
                         else answer
+                if isinstance(body, Written):
+                    self.send_response(status)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+                    with suppress(OSError):  # whoever asked gave up on it
+                        body.send(self.wfile)
+                    self.close_connection = True
+                    return
                 data = body if isinstance(body, bytes) else json.dumps(body).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
