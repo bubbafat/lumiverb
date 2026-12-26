@@ -88,6 +88,8 @@ struct LoginView: View {
                     Section {
                         Text(error)
                             .foregroundColor(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .copiesWhenHeld(error)
                     }
                 }
 

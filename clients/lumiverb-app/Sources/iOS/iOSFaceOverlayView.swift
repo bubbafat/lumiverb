@@ -256,6 +256,8 @@ struct iOSFaceAssignmentSheet: View {
                         Text(error)
                             .foregroundColor(.red)
                             .font(.caption)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .copiesWhenHeld(error)
                     }
                 }
             }

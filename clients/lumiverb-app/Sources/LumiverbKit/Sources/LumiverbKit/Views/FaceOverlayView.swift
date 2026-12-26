@@ -702,6 +702,7 @@ struct FaceAssignmentPopover: View {
                 .font(.caption)
                 .foregroundColor(.red)
                 .lineLimit(3)
+                .copiesWhenHeld(error)
         }
     }
 

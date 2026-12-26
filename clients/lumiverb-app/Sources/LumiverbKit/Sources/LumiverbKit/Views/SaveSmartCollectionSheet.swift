@@ -34,6 +34,7 @@ public struct SaveSmartCollectionSheet: View {
                 Text(errorMessage)
                     .font(.caption)
                     .foregroundColor(.red)
+                    .copiesWhenHeld(errorMessage)
             }
 
             HStack {

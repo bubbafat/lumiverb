@@ -8,8 +8,9 @@ import Foundation
 /// - **Path:** `FileManager.default.urls(for: .cachesDirectory, ...)` —
 ///   iOS apps cannot write to `~/.cache/`, and `cachesDirectory` lets the
 ///   OS purge under storage pressure.
-/// - **Bounded:** ~200 MB with approximate-LRU eviction (oldest by
-///   `contentModificationDate`; a read touches it), down to 180 MB.
+/// - **Bounded:** by the person's choice in Settings (`PictureRoom`, 200 MB
+///   unless changed), with approximate-LRU eviction (oldest by
+///   `contentModificationDate`; a read touches it) down to 90% of it.
 /// - **No sidecars.**
 public final class IOSThumbnailDiskCache: @unchecked Sendable, ThumbnailCache {
     public var highWatermarkBytes: Int { files.highWatermarkBytes }
@@ -17,19 +18,20 @@ public final class IOSThumbnailDiskCache: @unchecked Sendable, ThumbnailCache {
 
     private let files: BoundedDiskCache
 
-    public init(
-        highWatermarkBytes: Int = 200 * 1024 * 1024,
-        lowWatermarkBytes: Int = 180 * 1024 * 1024,
-        cacheDir: URL? = nil
-    ) {
+    public init(cacheDir: URL? = nil) {
         let directory = cacheDir ?? (FileManager.default
             .urls(for: .cachesDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSTemporaryDirectory()))
             .appendingPathComponent("lumiverb", isDirectory: true)
             .appendingPathComponent("thumbnails", isDirectory: true)
-        files = BoundedDiskCache(directory: directory, highWatermarkBytes: highWatermarkBytes,
-                                 lowWatermarkBytes: lowWatermarkBytes)
+        files = BoundedDiskCache(directory: directory) { PictureRoom.bytes() }
     }
+
+    /// What it takes now, in bytes. Not on the main thread.
+    public func size() -> Int { files.size() }
+
+    /// Down to the limit now, after it was lowered. Not on the main thread.
+    public func trimNow() { files.trimNow() }
 
     // MARK: - ThumbnailCache
 

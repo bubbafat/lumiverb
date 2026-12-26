@@ -18,16 +18,27 @@ import Foundation
 ///   neither read nor written.
 public final class BoundedDiskCache: @unchecked Sendable {
     public let directory: URL
-    public let highWatermarkBytes: Int
-    public let lowWatermarkBytes: Int
+    public var highWatermarkBytes: Int { cap() }
+    public var lowWatermarkBytes: Int { fixedLow ?? highWatermarkBytes / 10 * 9 }
 
+    private let cap: @Sendable () -> Int
+    private let fixedLow: Int?
     private let queue: DispatchQueue
+    /// What the files take, kept on `queue` so a `put` needn't list a big
+    /// folder each time. Never less than they do: removals aren't taken off
+    /// until the next listing. Nil until the first one.
+    private var atMost: Int?
 
     /// `lowWatermarkBytes` defaults to 90% of the high one.
-    public init(directory: URL, highWatermarkBytes: Int, lowWatermarkBytes: Int? = nil) {
+    public convenience init(directory: URL, highWatermarkBytes: Int, lowWatermarkBytes: Int? = nil) {
+        self.init(directory: directory, lowWatermarkBytes: lowWatermarkBytes) { highWatermarkBytes }
+    }
+
+    /// `cap` is asked each time, for one a person can change while the app runs.
+    public init(directory: URL, lowWatermarkBytes: Int? = nil, cap: @escaping @Sendable () -> Int) {
         self.directory = directory
-        self.highWatermarkBytes = highWatermarkBytes
-        self.lowWatermarkBytes = lowWatermarkBytes ?? highWatermarkBytes / 10 * 9
+        self.cap = cap
+        self.fixedLow = lowWatermarkBytes
         self.queue = DispatchQueue(label: "io.lumiverb.cache.\(directory.lastPathComponent)", qos: .utility)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
@@ -54,7 +65,7 @@ public final class BoundedDiskCache: @unchecked Sendable {
             try? FileManager.default.removeItem(at: temp)
             return
         }
-        queue.async { [weak self] in self?.evictIfNeeded() }
+        queue.async { [weak self] in self?.wrote(data.count) }
     }
 
     public func has(_ assetId: String) -> Bool {
@@ -82,33 +93,56 @@ public final class BoundedDiskCache: @unchecked Sendable {
         queue.async { [weak self] in self?.evictIfNeeded() }
     }
 
+    /// Eviction now, done when this returns. Not on the main thread.
+    public func trimNow() {
+        queue.sync { evictIfNeeded() }
+    }
+
+    /// What its files take, in bytes. Not on the main thread.
+    public func size() -> Int {
+        files().reduce(0) { $0 + $1.size }
+    }
+
     /// Waits for the eviction queued so far (tests).
     func settle() {
         queue.sync {}
     }
 
-    /// Sums the folder's files; past the high watermark, removes the least
-    /// recently used until it's under the low one.
-    func evictIfNeeded() {
-        let fm = FileManager.default
+    private func files() -> [(url: URL, size: Int, used: Date)] {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        guard let entries = try? fm.contentsOfDirectory(
+        guard let entries = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        ) else { return }
-        var total = 0
+        ) else { return [] }
         var files: [(url: URL, size: Int, used: Date)] = []
         files.reserveCapacity(entries.count)
         for url in entries {
             guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                   let size = values.fileSize, let used = values.contentModificationDate else { continue }
-            total += size
             files.append((url, size, used))
         }
+        return files
+    }
+
+    /// Lists the folder only the first time, or when it may be past its cap.
+    private func wrote(_ bytes: Int) {
+        if let known = atMost, known + bytes <= highWatermarkBytes {
+            atMost = known + bytes
+        } else {
+            evictIfNeeded()
+        }
+    }
+
+    /// Sums the folder's files; past the high watermark, removes the least
+    /// recently used until it's under the low one.
+    func evictIfNeeded() {
+        let files = files()
+        var total = files.reduce(0) { $0 + $1.size }
+        defer { atMost = total }
         guard total > highWatermarkBytes else { return }
-        files.sort { $0.used < $1.used }
-        for file in files {
-            if total <= lowWatermarkBytes { break }
-            try? fm.removeItem(at: file.url)
+        let low = lowWatermarkBytes
+        for file in files.sorted(by: { $0.used < $1.used }) {
+            if total <= low { break }
+            try? FileManager.default.removeItem(at: file.url)
             total -= file.size
         }
     }
