@@ -71,7 +71,7 @@ class SceneVision(Work):
             # stale is the video's own record (made before its file had a hash,
             # say), so they're all described again and it's recorded.
             again = bool(clip.get("redo")) and bool(scenes) and all(described(s, lineage) for s in scenes)
-            errors: list[str] = []
+            errors: list[Exception] = []
             tried = 0
             for scene in scenes:
                 if not again and described(scene, lineage):
@@ -86,19 +86,19 @@ class SceneVision(Work):
                         raise _NoFrame(f"no frame at {scene['rep_frame_ms']} ms")
                     result = self.provider.describe(frame)
                     if not result or not (result.get("description") or "").strip():
-                        raise _NoFrame("the model said nothing")
+                        raise CaptionError("the model said nothing", endpoint_fault=False, answered=True)
                 except CaptionError as e:
                     frame.unlink(missing_ok=True)
                     if e.endpoint_fault:  # the machines': the video stops, its guard decides
                         raise self.machines_or_clip(e) from e
                     logger.warning("scene-enrich: %s scene %s — the model couldn't describe it: %s",
                                    clip["rel_path"], scene["scene_id"], e)
-                    errors.append(str(e))
+                    errors.append(e)
                     continue
                 except _NoFrame as e:
                     frame.unlink(missing_ok=True)
                     logger.warning("scene-enrich: %s scene %s — %s", clip["rel_path"], scene["scene_id"], e)
-                    errors.append(str(e))
+                    errors.append(e)
                     continue
                 except BaseException:
                     frame.unlink(missing_ok=True)
@@ -107,7 +107,7 @@ class SceneVision(Work):
                             [t.strip() for t in (result.get("tags") or []) if isinstance(t, str) and t.strip()])
             if errors:
                 # Its undescribed scenes are handed out again once its turn comes.
-                raise self.machines_or_clip(f"{len(errors)} of {tried} scenes failed: {errors[0]}")
+                raise self.machines_or_clip(ScenesFailed(errors, tried))
 
     def save(self, client, made: list[tuple[dict, Scene]]) -> None:
         from src.processing.api import LumiverbAPIError
@@ -137,4 +137,14 @@ class SceneVision(Work):
 
 
 class _NoFrame(Exception):
-    """Nothing to save for a scene: its frame couldn't be read, or the model said nothing."""
+    """Nothing to save for a scene: its frame couldn't be read."""
+
+
+class ScenesFailed(Exception):
+    """Some of a video's scenes couldn't be described: the first one's why. answered, varies: CaptionError's, of them
+    all (a frame that couldn't be read may be read next time)."""
+
+    def __init__(self, errors: list[Exception], of: int) -> None:
+        super().__init__(f"{len(errors)} of {of} scenes failed: {errors[0]}")
+        self.answered = all(getattr(e, "answered", False) for e in errors)
+        self.varies = any(getattr(e, "varies", True) for e in errors)

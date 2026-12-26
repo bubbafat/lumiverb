@@ -112,6 +112,16 @@ def test_what_the_server_cant_take_isnt_reported():
         {"asset_id": "ast_c", "artifact": "lumiverb.image.text", "error": "unreadable"}]
 
 
+def test_what_the_model_was_asked_with_goes_along_when_it_answered():
+    client = MagicMock()
+    report = FailureReport(client)
+    asked = {"version": "1", "settings_hash": "abc", "varies": True}
+    report.add("lumiverb.image.text", "ast_a", "It ran out of room.", asked=asked)
+    report.add("lumiverb.image.text", "ast_b", "no proxy", asked=None)
+    report.flush()
+    assert [i.get("asked") for i in client.post.call_args.kwargs["json"]["items"]] == [asked, None]
+
+
 def test_unsent_reports_are_kept_up_to_a_limit(monkeypatch: pytest.MonkeyPatch):
     from src.processing import failure_report
 

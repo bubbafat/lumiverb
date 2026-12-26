@@ -229,7 +229,7 @@ def test_failures_say_why_and_when_the_next_try_is(client):
     assert result.exit_code == 0, result.output
     # The table folds long cells at 80 columns: compare without the spacing and borders.
     out = "".join(ch for ch in result.output if ch.isalnum() or ch in ":-")
-    assert "themodelsaid" in out and "givenup" in out and "2026-10-09" in out and "01:10" in out and "timedout" in out
+    assert "themodelsaid" in out and "skipped" in out and "2026-10-09" in out and "01:10" in out and "timedout" in out
     assert "imagedescripti" in out and "imagetext" in out  # each by its name (folded at 80 columns)
     assert client.raw.call_args.args == ("GET", "/v1/producers/failures")
     assert client.raw.call_args.kwargs["params"] == {"limit": 50}

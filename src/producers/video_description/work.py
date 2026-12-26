@@ -107,7 +107,7 @@ class VideoDescription(Work):
             raise self.machines_or_clip(e) from e
         description = (result.get("description") or "").strip() if result else ""
         if not description:
-            raise self.machines_or_clip("the model said nothing")
+            raise self.machines_or_clip(CaptionError("the model said nothing", endpoint_fault=False, answered=True))
         return {"asset_id": clip["asset_id"], "model_id": self.model, "model_version": "1",
                 "description": description,
                 "tags": [t.strip() for t in result.get("tags") or [] if isinstance(t, str) and t.strip()]}

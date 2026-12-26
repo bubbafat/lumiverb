@@ -371,7 +371,7 @@ function ProducerRow({
                 <span className="text-red-300">
                   {" "}
                   · {n(c.failing)} failing
-                  {!!c.given_up && ` (${n(c.given_up)} given up)`}
+                  {!!c.given_up && ` (${n(c.given_up)} skipped)`}
                 </span>
               )}
               {!!left && <span> · {about(left)} left</span>}
@@ -476,6 +476,8 @@ const waitKey = (w: ProducerWait) => [w.reason, w.artifact, w.library_id, w.job]
 
 /** Why some of a producer's work waits, in one sentence (lib/waits.ts): amber when it waits for someone to
  * act. Settings → AI is a link: leaving a job without a machine never asks, so this is where it shows. */
+const FAILURES_HELP = "https://docs.lumiverb.io/processing.html#failures";
+
 function WaitLine({ wait, say }: { wait: ProducerWait; say: WaitContext }) {
   const [before, ...rest] = waitSentence(wait, say).split("Settings → AI");
   return (
@@ -487,6 +489,15 @@ function WaitLine({ wait, say }: { wait: ProducerWait; say: WaitContext }) {
             Settings → AI
           </Link>
           {rest.join("Settings → AI")}
+        </>
+      )}
+      {wait.reason === "given_up" && (
+        <>
+          {" "}
+          <a href={FAILURES_HELP} target="_blank" rel="noopener noreferrer" className={linkClass}
+             aria-label={`Help: ${say.title}, skipped`}>
+            Help
+          </a>
         </>
       )}
     </li>
@@ -880,7 +891,7 @@ function FailureList({ producer, canRetry, libraryId, onOpen }: {
             <p className="whitespace-pre-wrap wrap-break-word text-red-200">{f.error}</p>
             <p className="text-xs text-gray-500">
               {f.given_up
-                ? `Gave up after ${f.attempts} tries.`
+                ? `Skipped after ${f.attempts} ${f.attempts === 1 ? "try" : "tries"}.`
                 : f.retry_at
                   ? `Tried ${f.attempts} time${f.attempts === 1 ? "" : "s"}; next try ${when(f.retry_at)}.`
                   : "Being tried again."}

@@ -121,10 +121,7 @@ export const WAIT_SENTENCES: Record<WaitReason, (w: ProducerWait, c: WaitContext
     const s = some(w, c);
     return `${s.count} failed and ${s.wait} to be tried again.`;
   },
-  given_up: (w, c) => {
-    const s = some(w, c);
-    return `${s.count} failed too many times and ${s.are}n't tried again until someone asks.`;
-  },
+  given_up: (w, c) => `${some(w, c).count} skipped due to repeated errors.`,
   // A library's scans' (each library's row under Scans): no clips, a library.
   scan_failing: (w, c) => {
     const why = w.message ? ` (${w.message})` : "";

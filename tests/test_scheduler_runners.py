@@ -882,7 +882,7 @@ def test_a_scene_with_no_frame_or_no_description_is_the_videos_once_the_rest_are
         acct, monkeypatch, tmp_path, case) -> None:
     frames: list[Path] = []  # every frame file the job makes
     order: list[str] = []
-    acct.failures.add.side_effect = lambda *a: order.append("charged")
+    acct.failures.add.side_effect = lambda *a, **k: order.append("charged")
 
     def patched(path, **kw):
         order.append(path)

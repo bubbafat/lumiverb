@@ -3,6 +3,8 @@
 The server remembers each failure with its error and doesn't hand the item
 out again for 5 minutes, then 10, 20 and so on up to a day, so one that
 keeps failing doesn't sit first in every run, and a restart doesn't forget.
+One the model answered, with nothing usable, says what it was asked with
+(asked): the server stops trying it sooner.
 Failures are sent in batches. A batch that can't be sent (the server away)
 is kept for the next flush. Any other error splits it until the item that
 causes it is alone: one the server refuses is dropped; one that fails
@@ -52,7 +54,7 @@ class FailureReport:
         self._unsent_at = float("-inf")
         self._tries: dict[int, int] = {}  # id(item) → failed sends alone
 
-    def add(self, artifact: str, asset_id: str, error: object) -> None:
+    def add(self, artifact: str, asset_id: str, error: object, *, asked: dict | None = None) -> None:
         from src.shared.producers import PRODUCERS
 
         if artifact not in PRODUCERS or not isinstance(asset_id, str) or not 0 < len(asset_id) <= MAX_ID:
@@ -64,7 +66,8 @@ class FailureReport:
                 or type(error).__name__)
         now = self._clock()
         with self._lock:
-            self._items.append({"asset_id": asset_id, "artifact": artifact, "error": text[:2000]})
+            self._items.append({"asset_id": asset_id, "artifact": artifact, "error": text[:2000],
+                                **({"asked": asked} if asked else {})})
             self._charged[(artifact, asset_id)] = now
             if len(self._charged) > 10_000 and now - self._pruned_at > 60:  # at most once a minute
                 self._pruned_at = now

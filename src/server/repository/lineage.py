@@ -11,7 +11,8 @@ whatever the producer's settings: it's never regenerated over.
 
 What the scheduler is handed (`due`): what's missing, and what was made from
 a file whose content has since changed. A failure waits its turn: 5 minutes,
-doubling up to a day.
+doubling up to a day; one that will most likely never work (GIVE_UP_AFTER,
+record_failure) is left alone.
 
 Stale from a producer or settings change is redone too, after anything
 missing (`redo_due`, the scheduler's tier 4): changing the setting was the
@@ -34,6 +35,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -45,6 +47,7 @@ from sqlmodel import Session
 from src.producers.live import LiveMap, LiveSet, Made
 from src.producers.names import sql_spelling
 from src.server import cursors
+from src.server.config import get_settings
 from src.shared.content_hash import FP1, FULL_UP_TO, SHA256
 from src.shared.producers import (
     FOREVER,
@@ -79,6 +82,9 @@ RETRY_MAX = timedelta(days=1)
 # ...and given up after this many tries (about two days), until someone
 # asks for it to be tried again (Robert, Oct 9).
 GIVE_UP_AFTER = 10
+# AI work a model answered, but with nothing usable, is skipped sooner
+# (Robert, Dec 25): after LUMIVERB_AI_TRIES in a row (3) for the same reason,
+# until what the model is asked with changes (try_changed) or someone asks.
 # A job that crashes (no clip charged: the API or its database away, a
 # process that died) holds its clips back an hour, uncharged. The same clip
 # crashing this many times in a row is charged a failure, so the back-off
@@ -928,7 +934,8 @@ def record(session: Session, asset_id: str, artifact: str, lineage: dict[str, An
         " ON CONFLICT (asset_id, artifact) DO UPDATE SET producer = EXCLUDED.producer,"
         "   producer_version = EXCLUDED.producer_version, settings_hash = EXCLUDED.settings_hash,"
         "   source_hash = EXCLUDED.source_hash, produced_at = EXCLUDED.produced_at,"
-        "   outcome = EXCLUDED.outcome, error = NULL, attempts = 0, retry_at = NULL, level = EXCLUDED.level"
+        "   outcome = EXCLUDED.outcome, error = NULL, attempts = 0, retry_at = NULL, level = EXCLUDED.level,"
+        "   asked_with = NULL, failed_alike = 0"
     ), {"a": asset_id, "artifact": artifact, "producer": producer, "level": level,
         "version": "" if producer in (UNKNOWN, PERSON) else str(lineage.get("version") or ""),
         "hash": "" if producer in (UNKNOWN, PERSON) else str(lineage.get("settings_hash") or ""),
@@ -996,29 +1003,87 @@ def start_over(session: Session, asset_ids: list[str], artifact: str, *, itself:
                         {"ids": list(asset_ids), "artifacts": artifacts})
 
 
-def record_failure(session: Session, asset_id: str, artifact: str, error: str, *, commit: bool = True) -> None:
+def record_failure(session: Session, asset_id: str, artifact: str, error: str, *,
+                   asked: dict[str, Any] | None = None, commit: bool = True) -> None:
     """A try that failed: kept with its error, and tried again after 5 minutes,
     doubling up to a day; given up after GIVE_UP_AFTER tries (retry_at
     'infinity') until someone asks for it to be tried again. An artifact
-    made earlier stays what it was."""
+    made earlier stays what it was.
+
+    asked: what the model was asked with ({"version", "settings_hash",
+    "varies"}), when it answered and nothing in it can be used. Asked the
+    same again it will most likely do the same, so it's given up after
+    LUMIVERB_AI_TRIES in a row for the same reason, or at once when its answer
+    never varies (a temperature of 0), until what it's asked with changes
+    (try_changed) too."""
     now = utcnow()
     row = session.execute(text(
-        "SELECT attempts FROM artifact_lineage WHERE asset_id = :a AND artifact = :artifact FOR UPDATE"
+        "SELECT attempts, error, asked_with, failed_alike FROM artifact_lineage"
+        " WHERE asset_id = :a AND artifact = :artifact FOR UPDATE"
     ), {"a": asset_id, "artifact": artifact}).first()
-    attempts = (int(row[0]) if row else 0) + 1
+    attempts = (int(row.attempts) if row else 0) + 1
+    error = error[:2000]
+    asked_with, alike, most = None, 0, 0
+    if asked is not None:
+        asked_with = session.execute(text(f"SELECT {_ASKED_WITH} FROM assets a WHERE a.asset_id = :a"),
+                                     {"a": asset_id, "asked": _asked(asked)}).scalar()
+        same = (row is not None and row.asked_with == asked_with and _reason(row.error) == _reason(error))
+        alike = (int(row.failed_alike) if same else 0) + 1
+        most = get_settings().lumiverb_ai_tries
+        if most and not asked["varies"]:
+            most = 1
     wait = min(RETRY_FIRST * (2 ** (attempts - 1)), RETRY_MAX)
     session.execute(text(
         "INSERT INTO artifact_lineage (asset_id, artifact, producer, producer_version, settings_hash,"
-        " source_hash, produced_at, outcome, error, attempts, retry_at, failed_at)"
+        " source_hash, produced_at, outcome, error, attempts, retry_at, failed_at, asked_with, failed_alike)"
         " VALUES (:a, :artifact, '', '', '', NULL, :now, 'failed', :error, :attempts,"
-        "         CASE WHEN :give_up THEN 'infinity'::timestamptz ELSE :retry END, :now)"
+        "         CASE WHEN :give_up THEN 'infinity'::timestamptz ELSE :retry END, :now, :asked_with, :alike)"
         " ON CONFLICT (asset_id, artifact) DO UPDATE SET error = EXCLUDED.error,"
-        "   attempts = EXCLUDED.attempts, retry_at = EXCLUDED.retry_at, failed_at = EXCLUDED.failed_at"
-    ), {"a": asset_id, "artifact": artifact, "now": now, "error": error[:2000], "attempts": attempts,
-        "retry": now + wait, "give_up": attempts >= GIVE_UP_AFTER})
+        "   attempts = EXCLUDED.attempts, retry_at = EXCLUDED.retry_at, failed_at = EXCLUDED.failed_at,"
+        "   asked_with = EXCLUDED.asked_with, failed_alike = EXCLUDED.failed_alike"
+    ), {"a": asset_id, "artifact": artifact, "now": now, "error": error, "attempts": attempts,
+        "retry": now + wait, "give_up": attempts >= GIVE_UP_AFTER or 0 < most <= alike,
+        "asked_with": asked_with, "alike": alike})
     _forget_crashes(session, asset_id, artifact)
     if commit:
         session.commit()
+
+
+# What a clip (a) was asked with: its producer's version and settings (:asked), and its file.
+_ASKED_WITH = "CAST(:asked AS text) || ' ' || COALESCE(a.content_hash, '')"
+
+
+def _asked(want: dict[str, Any]) -> str:
+    return f"{want['version']} {want['settings_hash']}"
+
+
+# Where in an answer it stopped making sense, and how long that was: another number every time.
+_WHERE_IN_IT = re.compile(r"\(\d+ chars\)|line \d+ column \d+ \(char \d+\)")
+
+
+def _reason(error: str | None) -> str:
+    """Why a try failed, in the same words each time it's the same, whichever
+    machine it was. (Fewer of a video's scenes failing isn't: it's getting
+    there, and says another number.)"""
+    from src.server.repository.ai_machines import unaddressed
+
+    return _WHERE_IN_IT.sub("", unaddressed(error or ""))
+
+
+def try_changed(session: Session, artifact: str, want: dict[str, Any]) -> int:
+    """Clips a model had no usable answer for, whose producer's version,
+    settings (its model too) or file aren't what it was asked with then:
+    tried again now, given up or not (the back-off starts over). want:
+    desired. Returns how many; commits when there are some."""
+    r = session.execute(text(
+        "UPDATE artifact_lineage l SET retry_at = NULL, attempts = 0, asked_with = NULL, failed_alike = 0"
+        " FROM active_assets a WHERE a.asset_id = l.asset_id AND l.artifact = :artifact AND l.error IS NOT NULL"
+        f"   AND l.asked_with IS NOT NULL AND l.asked_with <> {_ASKED_WITH}"
+    ), {"artifact": artifact, "asked": _asked(want)})
+    if r.rowcount:
+        nudge(session)
+        session.commit()
+    return int(r.rowcount or 0)
 
 
 def _forget_crashes(session: Session, asset_id: str, artifact: str) -> None:
@@ -1097,7 +1162,7 @@ def retry(session: Session, *, artifact: str | None = None, library_id: str | No
     named so); within: only these libraries. Only the producers this server
     has now. Doesn't commit. Returns how many."""
     r = session.execute(text(
-        "UPDATE artifact_lineage l SET retry_at = NULL, attempts = 0 FROM active_assets a"
+        "UPDATE artifact_lineage l SET retry_at = NULL, attempts = 0, failed_alike = 0 FROM active_assets a"
         " WHERE a.asset_id = l.asset_id AND l.error IS NOT NULL AND l.artifact = ANY(CAST(:known AS text[]))"
         "   AND (CAST(:artifact AS text) IS NULL OR l.artifact = :artifact)"
         "   AND (CAST(:lib AS text) IS NULL OR a.library_id = :lib)"
