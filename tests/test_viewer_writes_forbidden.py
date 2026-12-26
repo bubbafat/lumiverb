@@ -38,13 +38,16 @@ VIEWER_WRITABLE = {
     ("DELETE", "/v1/views/{view_id}"),
     ("POST", "/v1/links"),  # to what they can see; it gives nobody access (tests/test_named_links.py)
     ("DELETE", "/v1/links/{name}"),
+    ("POST", "/v1/public/reports"),  # a public page's visitor's: a 404 to anyone signed in (tests/test_reports.py)
     ("POST", "/v1/assets/project-usage"),
     ("POST", "/v1/similar/search-by-image"),
     ("POST", "/v1/similar/search-by-vector"),
 }
 
-# Reads that change something (none now: claiming a video chunk is a POST).
-WRITING_GETS: set[tuple[str, str]] = set()
+# Reads that change something.
+WRITING_GETS: set[tuple[str, str]] = {
+    ("GET", "/v1/reports"),  # closes those whose clip isn't on its public page any more
+}
 
 
 def _outside_tenant_auth(path: str) -> bool:
