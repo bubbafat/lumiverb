@@ -597,7 +597,9 @@ def test_the_cleanups_timer_runs_at_the_nightly_time(tmp_path, line, on):
     code, out, calls, units = _update_upkeep(tmp_path, "API_PORT=8100\n" + line)
     assert code == 0, out
     assert f"\nOnCalendar={on}\n" in (units / "lumiverb-upkeep-daily.timer").read_text()
-    assert calls[-1] == "restart lumiverb-upkeep-daily.timer"  # a running timer takes the new time now
+    # Stopped before systemd reads the new time, which runs the cleanup at once when it's past, and not started here.
+    assert calls == ["stop lumiverb-upkeep-daily.timer", "daemon-reload", "enable --now lumiverb-upkeep.timer",
+                     "enable lumiverb-upkeep-daily.timer"]
     # The API takes the same line for the same time.
     from src.server import nightly
     from src.server.lifecycle.envfile import read_env_file
@@ -1709,6 +1711,16 @@ def test_the_scheduler_stops_before_the_api_restarts_and_starts_once_it_answers(
     health = next(i for i, c in enumerate(calls) if c.startswith("curl") and "/health" in c)
     start = calls.index("systemctl start lumiverb-scheduler")
     assert stop < api < health < start
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_the_nightly_cleanups_timer_starts_once_the_api_is_back(tmp_path, answers):
+    """The demo, 26 December 2026: its new nightly time was past, so the cleanup ran as the API restarted. The timer
+    is there for the nights to come when the API doesn't answer too."""
+    calls = _restart_calls(tmp_path, answers=answers)
+    timer = calls.index("systemctl start lumiverb-upkeep-daily.timer")
+    waited = [i for i, c in enumerate(calls) if c.startswith("curl") and "/health" in c][0 if answers else 89]
+    assert calls.index("systemctl restart lumiverb-api") < waited < timer
 
 
 def test_an_api_that_doesnt_answer_in_90_s_fails_before_the_scheduler_starts(tmp_path):

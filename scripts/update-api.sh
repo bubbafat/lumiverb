@@ -15,7 +15,7 @@
 #   4. Sync data directory
 #   5. Remove Quickwit, if the install has it (search is in PostgreSQL: ADR-019)
 #   6. Install upkeep timers
-#   7. Restart API + scheduler
+#   7. Restart API + scheduler, then start the nightly cleanup's timer
 #   8. Health check
 #
 # Does NOT: rebuild web UI, touch nginx, install Node.js.
@@ -678,10 +678,13 @@ Persistent=true
 WantedBy=timers.target
 DAILY_TMR
 
+# A nightly time changed to one already past today runs the cleanup at once, from the reload alone, and the API's
+# restart below would cut it off until the next night: its timer is stopped until the API is back.
+systemctl stop lumiverb-upkeep-daily.timer 2>/dev/null || true
 systemctl daemon-reload
-systemctl enable --now lumiverb-upkeep.timer lumiverb-upkeep-daily.timer
-systemctl restart lumiverb-upkeep-daily.timer  # so a changed nightly time counts at once
-ok "Upkeep timers installed and started"
+systemctl enable --now lumiverb-upkeep.timer
+systemctl enable lumiverb-upkeep-daily.timer
+ok "Upkeep timers installed"
 
 # ---------------------------------------------------------------------------
 step "Giving the GPU back to containers"
@@ -727,6 +730,9 @@ for i in {1..90}; do
   (( i % 10 == 0 )) && echo "  Waiting for the API to start (${i} s)..."
   sleep 1
 done
+# The cleanup's timer again, with the nightly time now; whether the API answers or not, as it's for every night.
+systemctl start lumiverb-upkeep-daily.timer \
+  || warn "The nightly cleanup's timer didn't start: systemctl status lumiverb-upkeep-daily.timer"
 [[ "$ANSWERS" == true ]] || fail "API server not responding after ${i} s — check: journalctl -u lumiverb-api -n 50"
 # The plug-ins once the API answers (its migrations are done), the scheduler
 # last: its jobs save through the API.

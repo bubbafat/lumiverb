@@ -25,7 +25,7 @@ TRIES=0
 fail() {{ echo "FAILED: $*"; exit 1; }}
 sleep() {{ :; }}
 curl() {{ TRIES=$((TRIES + 1)); (( TRIES > {answers_after} )); }}
-systemctl() {{ {"(( TRIES >= " + str(fails_after) + " ))" if fails_after is not None else "false"}; }}
+systemctl() {{ [[ "$1" == is-failed ]] || return 0; {"(( TRIES >= " + str(fails_after) + " ))" if fails_after is not None else "false"}; }}
 """
     script = tmp_path / "wait.sh"
     script.write_text(stubs + text[start:end] + '\necho "answered after $TRIES"\n')
