@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { ANALYSIS_PROXY, VIDEO_PREVIEW } from "../lib/names";
+import { useLocalStorage } from "../lib/useLocalStorage";
 
 /**
  * The lightbox's video, framed by how much of it plays: amber while it's the
@@ -13,6 +14,9 @@ import { ANALYSIS_PROXY, VIDEO_PREVIEW } from "../lib/names";
  *
  * startAt (a person's moment, from People) is where it opens: once a source
  * reaches it, so past the short preview it waits for the whole video.
+ *
+ * A video plays once. Loop, beside the note, plays it again and again; it's
+ * for every video, and remembered in this browser.
  */
 function seconds(n: number): string {
   return n === 1 ? "1 second" : `${n} seconds`;
@@ -57,6 +61,7 @@ export default function VideoPlayer({
   const renewing = useRef(false);
   const [failed, setFailed] = useState(false);
   const [duration, setDuration] = useState<number | null>(null);
+  const [loop, setLoop] = useLocalStorage("lv_loop_videos", false);
   // Where to open, until a source reaches it.
   const start = useRef<number | null>(startAt ?? null);
 
@@ -84,6 +89,7 @@ export default function VideoPlayer({
           src={src}
           poster={poster}
           controls
+          loop={loop}
           playsInline
           preload="metadata"
           // Sideways: the photo's room (the screen less the viewer's padding and
@@ -130,15 +136,34 @@ export default function VideoPlayer({
       </div>
       {failed || renewFailed ? (
         <p className="text-xs text-red-300">This video can't play right now. Try again later.</p>
-      ) : full ? (
-        <p className="text-xs text-emerald-300/90">
-          {maxSeconds != null ? `Plays the first ${seconds(maxSeconds)}` : "Full video"}
-        </p>
       ) : (
-        <p className="text-xs text-amber-300/90">
-          Short preview: first {seconds(previewSeconds)}.
-          {maxSeconds == null || maxSeconds > 10 ? " The full video plays once it's processed." : null}
-        </p>
+        <div className="flex items-center gap-3">
+          {full ? (
+            <p className="text-xs text-emerald-300/90">
+              {maxSeconds != null ? `Plays the first ${seconds(maxSeconds)}` : "Full video"}
+            </p>
+          ) : (
+            <p className="text-xs text-amber-300/90">
+              Short preview: first {seconds(previewSeconds)}.
+              {maxSeconds == null || maxSeconds > 10 ? " The full video plays once it's processed." : null}
+            </p>
+          )}
+          <button
+            type="button"
+            aria-pressed={loop}
+            title="Play videos again and again"
+            onClick={() => setLoop(!loop)}
+            // No taller than the note, whose room the video leaves; a finger gets more around it, up to the video.
+            className={`relative -my-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs leading-4 transition-colors after:absolute after:-inset-x-2 after:-bottom-2 after:-top-1 after:content-[''] ${
+              loop ? "bg-indigo-600 text-white hover:bg-indigo-500" : "text-gray-300 hover:bg-gray-700/80 hover:text-white"
+            }`}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
+              <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />
+            </svg>
+            Loop
+          </button>
+        </div>
       )}
     </div>
   );
