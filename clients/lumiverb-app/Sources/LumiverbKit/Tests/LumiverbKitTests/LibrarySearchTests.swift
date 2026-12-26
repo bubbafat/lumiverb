@@ -353,6 +353,11 @@ final class LibrarySearchTests: XCTestCase {
         days.dateTo = "2026-12-21"
         XCTAssertEqual(state.daysOfSelected, days.datesSaid)
         XCTAssertNotNil(days.datesSaid)
+
+        let project = [("c", "2025-07-04T10:00:00"), ("x", "2025-07-09T10:00:00")]
+        days.dateFrom = "2025-07-04"
+        days.dateTo = "2025-07-04"
+        XCTAssertEqual(state.daysOfSelected(in: project, id: \.0, takenAt: \.1), days.datesSaid, "a page's own list")
     }
 
     func testAVideosLength() {

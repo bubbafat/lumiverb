@@ -100,9 +100,7 @@ export default function AppShell() {
           <FramedPage />
         </main>
       </ScrollContainerContext.Provider>
-      {/* Projects are an editor's (the API's require_editor): never a viewer's, the demo's included. */}
-      <BottomNav adminAlert={adminAlert} showAdmin={isAdmin}
-                 showProjects={showsProjects} />
+      <BottomNav adminAlert={adminAlert} showAdmin={isAdmin} showProjects={showsProjects} />
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <KeyboardShortcuts

@@ -27,7 +27,11 @@ public struct CollectionDetailView: View {
                 collectionHeader(col)
 
                 if browseState.isSelecting {
-                    SelectionToolbarView(browseState: browseState, client: client, nameToShare: col.name)
+                    // By their days: under this project's name there'd be two of it.
+                    SelectionToolbarView(
+                        browseState: browseState, client: client,
+                        nameToShare: browseState.daysOfSelected(
+                            in: collectionsState.collectionAssets, id: \.assetId, takenAt: \.takenAt))
                 }
 
                 Divider()
@@ -143,13 +147,16 @@ public struct CollectionDetailView: View {
         .background(.bar)
     }
 
-    /// Its link; for one that's private, first the question whether to share it.
+    /// Its link; for one that's private, first the question whether to share
+    /// it, asked of whoever can.
     @ViewBuilder
     private func shareButton(_ col: Project) -> some View {
         let label = Label("Share", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
         if col.parsedVisibility == .private {
-            Button { isSharing = true } label: { label }
-                .buttonStyle(.borderless)
+            if col.isOwn, browseState.canAddToProjects {
+                Button { isSharing = true } label: { label }
+                    .buttonStyle(.borderless)
+            }
         } else if let client {
             ShareLink(item: ClipLink.project(server: client.baseURL, col)) { label }
                 .buttonStyle(.borderless)

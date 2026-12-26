@@ -326,10 +326,15 @@ public class BrowseState: ObservableObject {
     /// The days what's selected was taken, as a person says them: "Dec 19 – 21,
     /// 2026". Nil when it isn't listed here with a date.
     public var daysOfSelected: String? {
-        let listed = mode == .search
-            ? searchResults.map { ($0.assetId, $0.takenAt) }
-            : assets.map { ($0.assetId, $0.takenAt) }
-        let days = listed.filter { selectedAssetIds.contains($0.0) }.compactMap { $0.1?.prefix(10) }.map(String.init)
+        mode == .search
+            ? daysOfSelected(in: searchResults, id: \.assetId, takenAt: \.takenAt)
+            : daysOfSelected(in: assets, id: \.assetId, takenAt: \.takenAt)
+    }
+
+    /// The same for a page with a list of its own, as a project's.
+    func daysOfSelected<Clip>(in listed: [Clip], id: (Clip) -> String, takenAt: (Clip) -> String?) -> String? {
+        let days = listed.filter { selectedAssetIds.contains(id($0)) }.compactMap { takenAt($0)?.prefix(10) }
+            .map(String.init)
         var between = BrowseFilter()
         between.dateFrom = days.min()
         between.dateTo = days.max()
