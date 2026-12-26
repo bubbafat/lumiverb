@@ -231,12 +231,15 @@ class UnifiedBrowseRepository:
         may be when it was copied) isn't in any."""
         mine = "" if library_ids is None else " AND a.library_id = ANY(:library_ids)"
         params: dict[str, object] = {} if library_ids is None else {"library_ids": library_ids}
-        oldest = self._session.execute(
-            text(f"SELECT MIN(a.taken_at) FROM active_assets a WHERE a.taken_at IS NOT NULL{mine}"), params).scalar()
+        oldest, latest = self._session.execute(text(
+            f"SELECT MIN(a.taken_at), MAX(a.taken_at) FROM active_assets a WHERE a.taken_at IS NOT NULL{mine}"),
+            params).one()
         if oldest is None:
             return []
-        # From the year before the oldest: its last days may be around the first ones of the next.
-        days = {year: _that_day(day, year) for year in range(max(oldest.year - 1, _FIRST_PHOTO), day.year)}
+        # From the year before the oldest to the one after the latest: around New Year, a day is around one of
+        # the next year or the last. No further, whatever day is asked for.
+        last = min(day.year - 1, latest.year + 1)
+        days = {year: _that_day(day, year) for year in range(max(oldest.year - 1, _FIRST_PHOTO), last + 1)}
         params |= {
             "years": list(days),
             "noons": [_utc(d, 12) for d in days.values()],

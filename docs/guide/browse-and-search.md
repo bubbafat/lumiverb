@@ -17,7 +17,7 @@ The grid puts clips under a heading for each day; the **Grid density** slider at
 The app opens on **Photos**: your library, or all the libraries you can see together, newest first.
 
 - **Libraries** (with more than one) lists them. Tap one to see it alone, or turn off its switch to leave it out of **Photos**. That's remembered on this iPhone only, and changes nothing for anyone else.
-- **Around this week** has a card for each earlier year with photos from within a week of today's date. Tap one to see those days. It isn't there when there are none.
+- **Around this week** has a card for each earlier year with photos or videos from within a week of today's date. Tap one to see those days. It isn't there when there are none.
 - Tap a library's name, when you see it alone, for its details.
 
 ## Search

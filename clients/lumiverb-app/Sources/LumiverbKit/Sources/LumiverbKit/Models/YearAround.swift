@@ -13,10 +13,13 @@ public struct YearAround: Decodable, Identifiable, Hashable, Sendable {
 
     public var id: Int { year }
 
-    /// "2019"; "2019 – 2020" when it goes on past New Year.
+    /// "2019"; "2019 – 2020" when it goes on past New Year; "Jan 2020" with
+    /// nothing before it, as the next year's card may say 2020.
     public var name: String {
         let (first, last) = (dateFrom.prefix(4), dateTo.prefix(4))
-        return first == last ? String(first) : "\(first) – \(last)"
+        if first != last { return "\(first) – \(last)" }
+        guard Int(first) != year, let day = DateChoice.date(dateFrom) else { return String(first) }
+        return day.formatted(.dateTime.month(.abbreviated).year())
     }
 
     /// "38 photos", "1 video", "38 photos and videos".

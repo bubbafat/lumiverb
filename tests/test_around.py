@@ -30,9 +30,9 @@ def _dated(env, library: str, taken: dict[str, str | None]) -> dict[str, str]:
     ids = {name: clips[f"{name}.jpg"] for name in taken}
     with env.db.begin() as conn:
         for name, when in taken.items():
-            # Its last change, for the one with no date of its own, is 26 December of an earlier year.
+            # Its last change, for the one with no date of its own, is around the day too.
             conn.execute(text("UPDATE assets SET taken_at = CAST(:t AS timestamp) AT TIME ZONE 'UTC',"
-                              " file_mtime = '2017-12-26 10:00Z', media_type = :k WHERE asset_id = :a"),
+                              " file_mtime = '2025-12-26 10:00Z', media_type = :k WHERE asset_id = :a"),
                          {"t": when, "a": ids[name], "k": "video" if name.endswith(("v", "video")) else "image"})
     return ids
 
@@ -66,12 +66,16 @@ def test_each_earlier_year_with_something_the_latest_first(env, years):
 
 
 def test_the_days_given_find_the_same_clips(env, years):
-    """What a card counts is what its days list, but for files with no date of their own."""
+    """What a card counts is what its days list, but for files with no date of their own: those come last, so
+    the app leaves them out by stopping at the first."""
     for year in _around(env, years.viewer):
         items = _ok(env.client.get("/v1/query", params=[
             ("f", f"library:{years.a}"), ("f", f"date:{year['date_from']},{year['date_to']}")],
             headers=years.viewer))["items"]
-        assert len(items) == year["count"] and all(i["taken_at"] for i in items), year
+        dated = [i for i in items if i["taken_at"]]
+        assert len(dated) == year["count"] and items[:len(dated)] == dated, year
+        undated = [years.clips["undated"]] if year["year"] == 2025 else []
+        assert [i["asset_id"] for i in items[len(dated):]] == undated, year
 
 
 def test_only_the_libraries_named_and_never_one_they_cant_see(env, years):
@@ -104,7 +108,9 @@ def test_nothing_earlier_is_an_empty_list(env, years):
     assert _around(env, env.admin, library_id=empty) == []
     assert _around(env, years.viewer, "1990-06-01") == []
     assert _around(env, years.viewer, "0001-01-01") == []
-    assert _around(env, years.viewer, "9999-12-31", within=30), "a phone with a wrong clock"
+    # A phone with a wrong clock: what there is, from days in the years there are.
+    assert [y["year"] for y in _around(env, years.viewer, "9999-12-26")] == [2026, 2025, 2024, 2020, 2019]
+    assert [y["year"] for y in _around(env, years.viewer, "9999-01-02")] == [2026, 2025, 2020]
 
 
 def test_no_public_page_asks_it(env, years):

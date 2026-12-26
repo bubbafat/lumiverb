@@ -82,7 +82,7 @@ final class PhotosTabTests: XCTestCase {
     func testAYearsCardSaysWhenAndHowMany() {
         XCTAssertEqual(year("2019-12-20", "2019-12-31", count: 38, videos: 0).name, "2019")
         XCTAssertEqual(year("2019-12-30", "2020-01-02", count: 38, videos: 0).name, "2019 – 2020")
-        XCTAssertEqual(year("2020-01-01", "2020-01-01", count: 1, videos: 0).name, "2020", "when it was taken")
+        XCTAssertEqual(year("2020-01-01", "2020-01-01", count: 1, videos: 0).name, "Jan 2020", "2020 may have a card of its own")
         XCTAssertEqual(year("2019-12-20", "2019-12-31", count: 1, videos: 0).said, "1 photo")
         XCTAssertEqual(year("2019-12-20", "2019-12-31", count: 2, videos: 2).said, "2 videos")
         XCTAssertEqual(year("2019-12-20", "2019-12-31", count: 38, videos: 3).said, "38 photos and videos")

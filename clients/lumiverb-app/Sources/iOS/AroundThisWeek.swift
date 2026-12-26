@@ -63,17 +63,22 @@ struct DaysPage: View {
     @ObservedObject var appState: iOSAppState
     let year: YearAround
     let libraries: [String]?
-    /// The tab's own lists: what's moved to the trash here goes from them too.
-    let beside: [BrowseState]
+    /// One of the tabs' lists: what's moved to the trash here goes from all of
+    /// theirs, and the other way round.
+    @ObservedObject var tab: BrowseState
+    /// The tabs' notices are drawn where this page's are: over them, with an
+    /// Undo for something else.
+    let hideOlderNotices: () -> Void
 
     @StateObject private var browseState: BrowseState
     @Environment(\.readsOnly) private var readsOnly
 
-    init(appState: iOSAppState, year: YearAround, libraries: [String]?, beside: [BrowseState]) {
+    init(appState: iOSAppState, year: YearAround, libraries: [String]?, tab: BrowseState, hideOlderNotices: @escaping () -> Void) {
         self.appState = appState
         self.year = year
         self.libraries = libraries
-        self.beside = beside
+        self.tab = tab
+        self.hideOlderNotices = hideOlderNotices
         _browseState = StateObject(wrappedValue: BrowseState(
             appContext: iOSBrowseAppContext(appState: appState), scope: .librariesTogether))
     }
@@ -101,9 +106,11 @@ struct DaysPage: View {
         .overlay(alignment: .bottom) {
             if browseState.selectedAssetId == nil { NoticeView(browseState: browseState) }
         }
-        .onChange(of: browseState.trashedIds) {
-            for list in beside { list.trashed(elsewhere: browseState.trashedIds) }
+        .onChange(of: tab.trashedIds, initial: true) { browseState.trashed(elsewhere: tab.trashedIds) }
+        .onChange(of: browseState.notice) {
+            if browseState.notice != nil { hideOlderNotices() }
         }
+        .onChange(of: browseState.trashedIds) { tab.trashed(elsewhere: browseState.trashedIds) }
         .fullScreenCover(isPresented: Binding(
             get: { browseState.selectedAssetId != nil }, set: { if !$0 { browseState.closeLightbox() } }
         )) {

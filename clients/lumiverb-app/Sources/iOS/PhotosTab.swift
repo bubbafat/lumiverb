@@ -124,7 +124,10 @@ struct PhotosTab: View {
                 noLongerHere
             }
         case .days(let year, let libraries):
-            DaysPage(appState: appState, year: year, libraries: libraries, beside: [browseState, togetherState])
+            DaysPage(appState: appState, year: year, libraries: libraries, tab: togetherState) {
+                browseState.notice = nil
+                togetherState.notice = nil
+            }
         }
     }
 
