@@ -230,9 +230,15 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                     }
                 }
                 .onChange(of: made.items.count) { goWhereWanted(reader) }
+                // The last page may have nothing in it.
+                .onChange(of: browseState.hasMoreAssets) { goWhereWanted(reader) }
         }
         .environment(\.isRushing, isRushing)
-        .onDisappear { place.wanted = nil }
+        .onChange(of: browseState.listing) { place.wanted = nil }
+        .onDisappear {
+            place.wanted = nil
+            isRushing = false
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             GeometryReader { geo in
@@ -270,7 +276,8 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         Task {
             await browseState.listOn { isRushing || place.wanted != nil }
             place.isListingOn = false
-            guard place.wanted != nil else { return }
+            // With all of it here, the grid goes there as it draws it.
+            guard place.wanted != nil, browseState.hasMoreAssets else { return }
             place.wanted = nil
             browseState.notice = Notice("Couldn't load that far back. Try again.", isProblem: true)
         }

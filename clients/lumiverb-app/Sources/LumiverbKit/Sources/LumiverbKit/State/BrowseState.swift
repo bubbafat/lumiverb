@@ -330,10 +330,10 @@ public class BrowseState: ObservableObject {
     /// handle, as there's nothing to jump between, or it isn't by day.
     @Published public private(set) var rail: DaysRail?
 
-    /// Ask how many clips each day of the list has, for its handle. Not when
-    /// all of it came at once, nor for a list in another order.
+    /// Ask how many clips each day of the list has, for its handle. A list in
+    /// another order has none.
     public func loadRail() async {
-        guard let client, listsSomething, mode == .library, hasMoreAssets || rail != nil,
+        guard let client, listsSomething, mode == .library,
               filters.sortField == "taken_at", filters.sortDirection == "desc" else { return }
         struct Days: Decodable { let days: [DaysRail.Day] }
         let mine = listing

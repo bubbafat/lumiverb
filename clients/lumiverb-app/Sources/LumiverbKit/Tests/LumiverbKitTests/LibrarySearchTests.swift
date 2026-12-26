@@ -275,34 +275,20 @@ final class LibrarySearchTests: XCTestCase {
 
     // MARK: - Jumping to a day
 
-    func testAListLongerThanAPageHasAHandleForItsDays() async {
+    func testAListByDayHasAHandleForItsDays() async {
         server.days = [("2024-06-04", 2), ("2019-12-24", 1)]
-        server.answer = { asked in
-            if asked.filters.contains("media:video") { return ([("v", "2024-06-04")], nil) }
-            return asked.after == nil ? ([("a", "2024-06-04")], "2") : ([("b", "2024-06-04"), ("c", "2019-12-24")], nil)
-        }
+        server.answer = { _ in ([("a", "2024-06-04"), ("b", "2024-06-04"), ("c", "2019-12-24")], nil) }
         let state = state(.openLibrary, library: "l1")
         await state.loadNextPage()
         await state.loadRail()
         XCTAssertEqual(server.askedForDays, [["library:l1"]])
         XCTAssertEqual(state.rail?.years.map(\.year), ["2024", "2019"])
 
-        // Asked again when the list is, though all of it had come.
-        await state.loadNextPage()
-        await state.refreshCurrent()
-        await state.loadRail()
-        XCTAssertEqual(server.askedForDays.count, 2)
-
-        // One page has none, nor has a list in another order.
-        state.filters.mediaType = "video"
-        XCTAssertNil(state.rail)
-        await wait("the videos are listed") { state.assets.map(\.assetId) == ["v"] }
-        await state.loadRail()
-        state.filters = BrowseFilter()
+        // A list in another order has none.
         state.filters.sortField = "file_size"
-        await wait("the largest are listed") { state.assets.map(\.assetId) == ["a"] }
+        XCTAssertNil(state.rail)
         await state.loadRail()
-        XCTAssertEqual(server.askedForDays.count, 2)
+        XCTAssertEqual(server.askedForDays.count, 1)
         XCTAssertNil(state.rail)
     }
 
