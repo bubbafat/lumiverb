@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import VideoPlayer from "./VideoPlayer";
 
 beforeEach(() => {
+  localStorage.clear();
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
@@ -189,6 +190,29 @@ describe("VideoPlayer", () => {
     Object.defineProperty(video, "duration", { value: 60, configurable: true });
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(30);
+  });
+
+  it("plays once until Loop is on, then again and again, for the next video too", () => {
+    const { container } = render(<VideoPlayer src="/v1/stream/a" source="lumiverb.video.analysis_proxy" maxSeconds={null} />);
+    const button = screen.getByRole("button", { name: "Loop" });
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect((container.querySelector("video") as HTMLVideoElement).loop).toBe(false);
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect((container.querySelector("video") as HTMLVideoElement).loop).toBe(true);
+    cleanup();
+
+    // Another video, opened later in the same browser.
+    const next = render(<VideoPlayer src="/v1/stream/b" source="lumiverb.video.preview" maxSeconds={null} />);
+    expect((next.container.querySelector("video") as HTMLVideoElement).loop).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Loop" }));
+    expect((next.container.querySelector("video") as HTMLVideoElement).loop).toBe(false);
+  });
+
+  it("has no Loop when the video can't play", () => {
+    render(<VideoPlayer src="/v1/stream/a" source="lumiverb.video.preview" maxSeconds={null} failed />);
+    screen.getByText(/can't play right now/);
+    expect(screen.queryByRole("button", { name: "Loop" })).toBeNull();
   });
 
   it("doesn't start playing a paused video when it switches", () => {

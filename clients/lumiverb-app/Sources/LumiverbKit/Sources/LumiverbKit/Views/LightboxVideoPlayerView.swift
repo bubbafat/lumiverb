@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import Combine
 
 /// Plays video in the lightbox using AVKit.
 ///
@@ -13,6 +14,9 @@ import AVKit
 ///
 /// `start` (a person's moment) is where it plays from: once the source
 /// reaches it, playing at once when the request says so.
+///
+/// A video plays once, or again and again while Loop (`LoopVideosButton`,
+/// which the viewer puts in its own bar) is on.
 public struct LightboxVideoPlayerView: View {
     public let detail: AssetDetail
     public let libraryRootPath: String?
@@ -20,6 +24,7 @@ public struct LightboxVideoPlayerView: View {
     public let start: VideoStart?
 
     @StateObject private var viewModel = VideoPlayerViewModel()
+    @AppStorage(LoopVideosButton.key) private var loops = false
 
     public init(detail: AssetDetail, libraryRootPath: String?, client: APIClient?, start: VideoStart? = nil) {
         self.detail = detail
@@ -110,6 +115,7 @@ public struct LightboxVideoPlayerView: View {
             guard let newValue, newValue.assetId == detail.assetId else { return }
             Task { await viewModel.seek(newValue) }
         }
+        .onChange(of: loops, initial: true) { _, newValue in viewModel.loops = newValue }
         .onDisappear {
             // Full screen covers this view, which is not the viewer closing.
             if !viewModel.isFullScreen { viewModel.tearDown() }
@@ -154,6 +160,26 @@ public struct LightboxVideoPlayerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Play video")
+    }
+}
+
+/// Plays videos again and again, or once. For every video, and remembered on
+/// this device; off until it's turned on.
+public struct LoopVideosButton: View {
+    /// Named as the web page's.
+    static let key = "lv_loop_videos"
+    @AppStorage(Self.key) private var loops = false
+
+    public init() {}
+
+    public var body: some View {
+        Button { loops.toggle() } label: {
+            // Another shape too, not only another color.
+            Image(systemName: loops ? "repeat.circle.fill" : "repeat")
+        }
+        .accessibilityLabel("Loop videos")
+        .accessibilityValue(loops ? "On" : "Off")
+        .help("Play videos again and again")
     }
 }
 
@@ -254,7 +280,19 @@ enum PlaybackSource: Equatable {
 
 @MainActor
 final class VideoPlayerViewModel: ObservableObject {
-    @Published var player: AVPlayer?
+    @Published var player: AVPlayer? {
+        didSet { player?.actionAtItemEnd = loops ? .none : .pause }
+    }
+    /// At its end, the video starts again (or stops there). One that has
+    /// stopped there goes back to its start, for Play to go on from.
+    var loops = false {
+        didSet {
+            player?.actionAtItemEnd = loops ? .none : .pause
+            guard loops, let player, let item = player.currentItem, item.duration.isNumeric,
+                  item.currentTime() >= item.duration else { return }
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+    }
     @Published var source: PlaybackSource = .loading
     @Published var hasStartedPlaying = false
 
@@ -270,6 +308,24 @@ final class VideoPlayerViewModel: ObservableObject {
 
     private var currentAssetId: String?
     private var tempFileURL: URL?
+    private var ends: AnyCancellable?
+
+    init() {
+        // Watched here, not by the view, which full screen covers.
+        ends = NotificationCenter.default
+            .publisher(for: AVPlayerItem.didPlayToEndTimeNotification)
+            .compactMap { ($0.object as? AVPlayerItem).map(ObjectIdentifier.init) }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] item in
+                MainActor.assumeIsolated { self?.ended(item) }
+            }
+    }
+
+    /// Still playing, as it isn't told to pause at the end: back to the start is all it needs.
+    private func ended(_ item: ObjectIdentifier) {
+        guard loops, let player, player.currentItem.map(ObjectIdentifier.init) == item else { return }
+        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
 
     var isPreview: Bool { source == .serverPreview || (source == .stream && streamIsPreview) }
 
