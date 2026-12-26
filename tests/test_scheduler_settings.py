@@ -84,6 +84,19 @@ def test_how_long_an_ai_machine_may_say_nothing_can_be_set(monkeypatch, tmp_path
             read_settings()
 
 
+def test_how_soon_an_answer_that_repeats_itself_is_stopped_can_be_set(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
+    monkeypatch.delenv("LUMIVERB_AI_REPEATS_CHARS", raising=False)
+    assert read_settings().machine().ai_repeats_chars == Machine().ai_repeats_chars == 600
+    for ok in (0, 2000):  # never, and later
+        monkeypatch.setenv("LUMIVERB_AI_REPEATS_CHARS", str(ok))
+        assert read_settings().machine().ai_repeats_chars == ok
+    for bad in ("-1", "often"):
+        monkeypatch.setenv("LUMIVERB_AI_REPEATS_CHARS", bad)
+        with pytest.raises(SettingError, match="LUMIVERB_AI_REPEATS_CHARS"):
+            read_settings()
+
+
 def test_how_far_the_processing_lets_other_programs_go_first_can_be_set(monkeypatch, tmp_path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env or .env.local of this checkout's
     monkeypatch.delenv("LUMIVERB_NICE", raising=False)

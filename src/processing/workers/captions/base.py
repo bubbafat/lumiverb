@@ -44,6 +44,13 @@ class OutOfRoomError(UnusableAnswer):
         self.said_nothing = said_nothing
 
 
+class RepeatedItselfError(UnusableAnswer):
+    """The model said the same thing again and again (repeats.py), and nothing before that can be kept."""
+
+    def __init__(self) -> None:
+        super().__init__("It repeated itself instead of answering.")
+
+
 def out_of_room(tokens: int) -> str:
     return (f"It ran out of room: it used all {tokens} tokens of its answer before finishing (a model that thinks "
             "first can spend them all thinking).")
