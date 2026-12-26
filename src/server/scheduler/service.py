@@ -1144,6 +1144,9 @@ def main() -> int:
         # Said here: entry()'s exit would otherwise end it with nothing said.
         logger.error("scheduler: not starting, a setting is wrong: %s", exc)
         return 1
+    # Pages, playback, the database and the computer's other programs go first. Before any thread is started: on
+    # Linux it's the calling thread's alone, and what it starts takes it from there (ffmpeg, Whisper, the faces).
+    os.nice(max(0, settings.nice - os.nice(0)))  # nice adds to what it was started with
     here = settings.machine()
     machine.use(here)  # never the CLI's config
     # Its settings read (and kept: get_settings), its secrets leave the

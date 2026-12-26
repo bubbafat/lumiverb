@@ -277,6 +277,10 @@
 <p>On Linux:</p>
 <div class="cmd"><pre><code>sudo /opt/lumiverb/.venv/bin/lumiverb-server pause all --env /etc/lumiverb/env</code></pre></div>
 <p><code>resume</code> undoes it. In place of <code>all</code>: <code>scans</code> (<code>--library NAME</code> for one), <code>upkeep</code>, or one kind of work by what it makes, such as <code>image.description</code>, <code>image.text</code>, <code>image.faces</code>, <code>video.transcript</code> or <code>video.analysis_proxy</code> (a plug-in's work by its id). A name it doesn't know lists the ones it does. It acts in every account unless you add <code>--account NAME</code>.</p>
+<h2 id="sharing-the-computer">Sharing the computer<a class="anchor" href="#sharing-the-computer" aria-label="Link to this section">#</a></h2>
+<p>On a Mac, Lumiverb's work uses all the processor time that's free, so the fans may speed up, and lets everything else go first: your other apps, and Lumiverb's own pages and videos. To change how far, add a line to the env file and restart Lumiverb:</p>
+<pre><code>LUMIVERB_NICE=19</code></pre>
+<p>19 puts its work last of all, and 0 gives it the same turn as your apps. It's 10 unless you set it, and 0 on Linux.</p>
 <h2 id="levels">Levels<a class="anchor" href="#levels" aria-label="Link to this section">#</a></h2>
 <p>Faces have a level for photos and one for videos (Off, Low, Normal, High); scenes have a Detail (Low, Normal, High). An admin's pick is saved at once. Raising one finds nothing again by itself: the row counts what was made lower (&quot;120 photos below this&quot;), and <strong>Redo</strong> looks at them again. Off finds nothing new; what was found stays.</p>
 <h2 id="changing-settings">Changing settings<a class="anchor" href="#changing-settings" aria-label="Link to this section">#</a></h2>
@@ -358,7 +362,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/processing.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-lumiverb-makes">What Lumiverb makes</a></li><li><a href="#in-what-order">In what order</a></li><li><a href="#reading-the-page">Reading the page</a></li><li><a href="#features-that-are-off">Features that are off</a></li><li><a href="#pausing">Pausing</a></li><li><a href="#levels">Levels</a></li><li><a href="#changing-settings">Changing settings</a></li><li><a href="#after-an-update">After an update</a></li><li><a href="#why-work-waits">Why work waits</a></li><li><a href="#failures">Failures</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-lumiverb-makes">What Lumiverb makes</a></li><li><a href="#in-what-order">In what order</a></li><li><a href="#reading-the-page">Reading the page</a></li><li><a href="#features-that-are-off">Features that are off</a></li><li><a href="#pausing">Pausing</a></li><li><a href="#sharing-the-computer">Sharing the computer</a></li><li><a href="#levels">Levels</a></li><li><a href="#changing-settings">Changing settings</a></li><li><a href="#after-an-update">After an update</a></li><li><a href="#why-work-waits">Why work waits</a></li><li><a href="#failures">Failures</a></li></ul></nav>
   </div>
 </body>
 </html>

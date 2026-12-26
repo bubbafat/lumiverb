@@ -35,6 +35,8 @@
     LUMIVERB_FILE_RETRY_MAX_MIN    each time, up to this (1440, a day)
     LUMIVERB_AI_SILENT_MIN         an AI machine describing a photo or reading its text is given up on, until it's checked
                                    again, once it has sent nothing for this long (5 minutes), never for taking its time
+    LUMIVERB_NICE                  how far the processing lets other programs go first (0: not at all, to 19: the most;
+                                   10 on a Mac, 0 on Linux)
     LUMIVERB_FILE_SANDBOX          false: the programs that open photos and videos aren't kept off the network
                                    (read where they're started, the API too: src/processing/sandbox.py)
     LUMIVERB_API_URL               the API (else the API's API_PORT on API_LISTEN_HOST)
@@ -60,6 +62,7 @@ from src.processing.machine import (
     FILE_STUCK_MIN,
     FILE_TRIES,
     FULL_SCAN_EVERY_MIN,
+    NICE,
     Machine,
 )
 
@@ -85,6 +88,7 @@ class SchedulerSettings(BaseSettings):
     # Minutes, up to a month (the first, when it's the longer of the two, is every wait).
     file_retry_min: float = Field(default=FILE_RETRY_MIN, ge=0.5, le=43200)
     file_retry_max_min: float = Field(default=FILE_RETRY_MAX_MIN, ge=0.5, le=43200)
+    nice: int = Field(default=NICE, ge=0, le=19)
     api_url: str = ""
 
     model_config = SettingsConfigDict(env_prefix="LUMIVERB_", env_file=(".env", ".env.local"),

@@ -39,6 +39,9 @@ def agent(command: Path, env_file: Path, data: Path, *, host: str, port: int, at
         "KeepAlive": True,
         # A worker that can't start (no key folder, a port taken) isn't started again at once, every second.
         "ThrottleInterval": 30,
+        # Without it, macOS holds back its processor time and its disk: on Apple's chips, to the few slow cores
+        # (Homebrew's service says the same: process_type).
+        "ProcessType": "Interactive",
         "StandardOutPath": log,
         "StandardErrorPath": log,
     }
