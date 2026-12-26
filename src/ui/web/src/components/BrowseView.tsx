@@ -5,14 +5,14 @@ import { getFilteredFacets, getTenantSettings, queryAssets, searchRefusal } from
 import type { AssetPageItem, BrowseItem } from "../api/types";
 import { useScrollContainer } from "../context/ScrollContainerContext";
 import { BEST_FIRST } from "../lib/bestMatches";
-import { mediaCount } from "../lib/format";
+import { daysTaken, mediaCount } from "../lib/format";
 import { groupAssetsByDate } from "../lib/groupByDate";
 import { growingPages } from "../lib/growingPages";
 import { buildSavedQuery, composeDate, composeNear, type LeafFilter } from "../lib/queryFilter";
 import { queryClip } from "../lib/queryClip";
 import { useBestMatches } from "../lib/useBestMatches";
 import type { BrowseAddress } from "../lib/useBrowseAddress";
-import { useCanEdit, useCanEditClips, useIsDemo } from "../lib/useCanEdit";
+import { useCanEdit, useCanEditClips, useIsDemo, useMayLink } from "../lib/useCanEdit";
 import { useClipActions } from "../lib/useClipActions";
 import { loadNextPage } from "../lib/useLoadMore";
 import { LEAVING, useOpenPhoto, withoutPhoto } from "../lib/useOpenPhoto";
@@ -28,6 +28,7 @@ import { ProjectPicker } from "./ProjectPicker";
 import { SaveSearchAsProjectModal } from "./SaveSearchAsProjectModal";
 import { SelectionActions } from "./SelectionActions";
 import { SetLocationModal } from "./SetLocationModal";
+import { ShareModal, type Shared } from "./ShareModal";
 
 const FIRST_PAGE = 100;
 
@@ -109,14 +110,17 @@ export function BrowseView({ address, library, visitor = false, zoom, empty }: B
   // Trying it as a viewer: nothing that changes anything (ratings, projects, saved searches) is offered.
   const demo = useIsDemo(signedIn);
   const canRate = signedIn && !demo;
+  const canShare = useMayLink(signedIn);
 
   const selection = useSelection(idsInOrder);
   const clipActions = useClipActions(selection.clear);
-  // Nothing stays picked on another page or search (opening a photo is neither).
+  const [sharing, setSharing] = useState<Shared | null>(null);
+  // Nothing stays picked on another page or search (opening a photo is neither), or being shared.
   const { pathname } = useLocation();
   const searched = withoutPhoto(params);
   useEffect(() => {
     selection.clear();
+    setSharing(null);
   }, [pathname, searched]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [addingToProject, setAddingToProject] = useState<string[] | null>(null);
@@ -307,10 +311,19 @@ export function BrowseView({ address, library, visitor = false, zoom, empty }: B
           canRate={canRate}
           canAddToProject={canEdit}
           canEditClips={canEditClips}
+          canShare={canShare}
           clipActions={clipActions}
           onRate={rateSelection}
           onAddToProject={setAddingToProject}
           onSetLocation={setSettingLocation}
+          onShare={(assetIds) => setSharing({ assetIds, days: daysTaken(inOrder, assetIds) })}
+        />
+      )}
+      {sharing && (
+        <ShareModal
+          what={sharing}
+          onClose={() => setSharing(null)}
+          onMade={selection.clear}
         />
       )}
       {settingLocation && (

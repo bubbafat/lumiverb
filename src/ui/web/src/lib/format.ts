@@ -34,6 +34,25 @@ export function formatTakenAt(iso: string | null | undefined): string {
   return taken && !Number.isNaN(taken.getTime()) ? taken.toLocaleString(undefined, { timeZone: "UTC" }) : "Unknown";
 }
 
+/** The days these of the clips were taken, from the first to the last, as a person says them: "Dec 19, 2026",
+ * "Dec 19 – 21, 2026". "" when none has a date. The camera's own days, as formatTakenAt. */
+export function daysTaken(clips: { asset_id: string; taken_at?: string | null }[], assetIds: string[]): string {
+  const these = new Set(assetIds);
+  let first = Infinity;
+  let last = -Infinity;
+  for (const clip of clips) {
+    if (!clip.taken_at || !these.has(clip.asset_id)) continue;
+    const time = new Date(clip.taken_at).getTime();
+    if (Number.isNaN(time)) continue;
+    first = Math.min(first, time);
+    last = Math.max(last, time);
+  }
+  if (first > last) return "";
+  const days = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+  // Plain spaces: these name a project, which is looked for by typing.
+  return days.formatRange(first, last).replace(/\s/g, " ");
+}
+
 /** "5 photos", "1 video", "3 of 10 items": what a list holds, by the media filter in force. "100+ photos" when there are
  * more to load and nothing says how many. */
 export function mediaCount(n: number, media?: string | null, ofTotal?: number | null, more = false): string {

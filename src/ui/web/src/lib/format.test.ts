@@ -1,5 +1,22 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { basename, formatFileSize, formatDate, formatTakenAt, mediaCount, pauseEnds, timeAgo } from "./format";
+import { basename, daysTaken, formatFileSize, formatDate, formatTakenAt, mediaCount, pauseEnds, timeAgo } from "./format";
+
+describe("daysTaken", () => {
+  const clips = [
+    { asset_id: "late", taken_at: "2026-12-21T23:30:00+00:00" },
+    { asset_id: "early", taken_at: "2026-12-19T00:10:00+00:00" },
+    { asset_id: "undated", taken_at: null },
+    { asset_id: "older", taken_at: "2025-06-01T12:00:00+00:00" },
+  ];
+  it("says one day, the first to the last, or two years, by the camera's clock", () => {
+    expect(daysTaken(clips, ["late"])).toBe("Dec 21, 2026");
+    expect(daysTaken(clips, ["late", "undated", "early"])).toBe("Dec 19 – 21, 2026");
+    expect(daysTaken(clips, ["early", "older"])).toBe("Jun 1, 2025 – Dec 19, 2026");
+  });
+  it("is nothing for clips with no date", () => {
+    expect(daysTaken(clips, ["undated", "not listed"])).toBe("");
+  });
+});
 
 describe("timeAgo", () => {
   const now = Date.parse("2026-10-08T12:00:00Z");

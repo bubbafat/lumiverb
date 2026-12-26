@@ -26,22 +26,36 @@ interface SelectionActionsProps {
   canAddToProject: boolean;
   /** Location, archive and trash are the library's editors'. */
   canEditClips: boolean;
+  /** Sending a link: anyone signed in, but someone trying a demo. */
+  canShare: boolean;
   clipActions: ReturnType<typeof useClipActions>;
   onRate: (clipIds: string[], update: RatingUpdate) => void;
   onAddToProject: (clipIds: string[]) => void;
   onSetLocation: (clipIds: string[]) => void;
+  onShare: (clipIds: string[]) => void;
 }
 
 const PLAIN = "rounded-lg border border-gray-600 px-3 py-1.5 text-sm font-medium text-gray-200 transition-colors hover:bg-gray-800";
 
+/** Share the clips picked: one has its own link; more go as a project, which takes an editor to make. */
+export function SharePicked({ selection, canMakeProject, onShare }: {
+  selection: UseSelectionReturn;
+  canMakeProject: boolean;
+  onShare: (clipIds: string[]) => void;
+}) {
+  if (selection.count !== 1 && !canMakeProject) return null;
+  return <button type="button" onClick={() => onShare(selection.toArray())} className={PLAIN}>Share</button>;
+}
+
 /** What a browse page can do with the clips picked, at the foot of the screen while there are any. */
 export function SelectionActions({
-  selection, list, canRate, canAddToProject, canEditClips, clipActions, onRate, onAddToProject, onSetLocation,
+  selection, list, canRate, canAddToProject, canEditClips, canShare, clipActions, onRate, onAddToProject, onSetLocation,
+  onShare,
 }: SelectionActionsProps) {
   return (
     <SelectionToolbar selection={selection} list={list}>
       {canRate && <RatePicked onRate={(update) => onRate(selection.toArray(), update)} />}
-      {(canAddToProject || canEditClips) && <div className="h-4 w-px bg-gray-700" />}
+      {(canAddToProject || canEditClips || (canShare && selection.count === 1)) && <div className="h-4 w-px bg-gray-700" />}
       {canAddToProject && (
         <button
           type="button"
@@ -51,6 +65,7 @@ export function SelectionActions({
           Add to project
         </button>
       )}
+      {canShare && <SharePicked selection={selection} canMakeProject={canAddToProject} onShare={onShare} />}
       {canEditClips && (
         <>
           <button type="button" onClick={() => onSetLocation(selection.toArray())} className={PLAIN}>

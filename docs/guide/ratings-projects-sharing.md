@@ -83,12 +83,14 @@ What the link opens:
 - **A photo or a project**: that photo, or that project. A private project opens only for you: choose **Shared** in its **Settings** first.
 - **A library with a search or filters**: what matches when they open it, so new photos show up too. Favorites, stars and colors are each person's own: with those filters on, others see what *they* rated.
 
+### Share what you've selected
+
+Select photos and videos, in the web app or the iPhone or Mac app, then choose **Share**:
+
+- **One**: you get its link.
+- **More than one** (editors and admins): they become a shared project, named after the days they were taken unless you type another name, and you get its link. Everyone in your account finds it under **Projects**. It holds what you chose and doesn't change unless you change it.
+
 ### Share from the iPhone or Mac app
-
-Select photos and tap **Share**:
-
-- **One photo**: you get its link.
-- **More than one** (editors and admins): they become a shared project, named after the days they were taken unless you type another name, and you get its link. Everyone in your account finds it under **Projects**. It holds the photos you chose and doesn't change unless you change it.
 
 On a project's page, **Share** gives you its link. For one that's private, it asks first, and makes it shared.
 
