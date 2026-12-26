@@ -48,6 +48,25 @@ final class LoopVideosTests: XCTestCase {
         vm.tearDown()
     }
 
+    func testLoopTurnedOnOnceAVideoHasEndedTakesItBackToItsStart() async throws {
+        let vm = VideoPlayerViewModel()
+        vm.player = try player()
+        let player = vm.player!
+        player.isMuted = true
+        player.rate = 8
+        for _ in 0..<400 where player.rate > 0 || player.currentTime() < (player.currentItem?.duration ?? .positiveInfinity) {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let end = player.currentTime().seconds
+        XCTAssertGreaterThan(end, 1, "it played to its end")
+        vm.loops = true
+        for _ in 0..<40 where player.currentTime().seconds > 0.05 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(player.currentTime().seconds, 0, accuracy: 0.05)
+        vm.tearDown()
+    }
+
     func testLoopTurnedOnMidwayHoldsForThisVideoAndTheNext() async throws {
         let vm = VideoPlayerViewModel()
         vm.player = try player()

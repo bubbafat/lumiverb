@@ -283,9 +283,15 @@ final class VideoPlayerViewModel: ObservableObject {
     @Published var player: AVPlayer? {
         didSet { player?.actionAtItemEnd = loops ? .none : .pause }
     }
-    /// At its end, the video starts again (or stops there).
+    /// At its end, the video starts again (or stops there). One that has
+    /// stopped there goes back to its start, for Play to go on from.
     var loops = false {
-        didSet { player?.actionAtItemEnd = loops ? .none : .pause }
+        didSet {
+            player?.actionAtItemEnd = loops ? .none : .pause
+            guard loops, let player, let item = player.currentItem, item.duration.isNumeric,
+                  item.currentTime() >= item.duration else { return }
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
     }
     @Published var source: PlaybackSource = .loading
     @Published var hasStartedPlaying = false

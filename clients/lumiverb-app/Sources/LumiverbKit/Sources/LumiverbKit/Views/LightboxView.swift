@@ -92,6 +92,7 @@ public struct LightboxView: View {
                             LoopVideosButton()
                                 .font(.title2)
                                 .foregroundColor(.white.opacity(0.8))
+                                .shadow(color: .black.opacity(0.6), radius: 2)  // thin lines, maybe over a white sky
                                 .buttonStyle(.plain)
                         }
                         Button {

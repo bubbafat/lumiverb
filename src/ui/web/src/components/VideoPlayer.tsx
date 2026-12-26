@@ -153,8 +153,8 @@ export default function VideoPlayer({
             aria-pressed={loop}
             title="Play videos again and again"
             onClick={() => setLoop(!loop)}
-            // No taller than the note, whose room the video leaves; a finger gets more around it.
-            className={`relative -my-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs leading-4 transition-colors after:absolute after:-inset-2 after:content-[''] ${
+            // No taller than the note, whose room the video leaves; a finger gets more around it, up to the video.
+            className={`relative -my-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs leading-4 transition-colors after:absolute after:-inset-x-2 after:-bottom-2 after:-top-1 after:content-[''] ${
               loop ? "bg-indigo-600 text-white hover:bg-indigo-500" : "text-gray-300 hover:bg-gray-700/80 hover:text-white"
             }`}
           >
