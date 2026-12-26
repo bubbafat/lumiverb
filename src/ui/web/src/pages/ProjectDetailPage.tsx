@@ -11,6 +11,7 @@ import {
   getProjectVisits,
   ApiError,
 } from "../api/client";
+import { AskModal } from "../components/AskModal";
 import { ClipGrid } from "../components/ClipGrid";
 import { ProjectPicker } from "../components/ProjectPicker";
 import { ExportButton } from "../components/ExportButton";
@@ -53,6 +54,7 @@ function actionFailure(what: string, err: unknown): string {
 }
 
 const PAGE_SIZE = 200;
+const TAKE_DOWN_HELP = "https://docs.lumiverb.io/users-and-roles.html#taking-something-down";
 
 export default function ProjectDetailPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -76,12 +78,15 @@ export default function ProjectDetailPage() {
   const [visitsOpen, setVisitsOpen] = useState(false);
   const mayLink = useMayLink();
   const [linking, setLinking] = useState(false);
+  // An admin's question before taking down what's someone else's.
+  const [asking, setAsking] = useState<"private" | "remove" | null>(null);
   const [settingsError, setSettingsError] = useState("");
   // The page can move to another project (Back, Forward) while it stays on screen: settings opened for the one before
   // close then, or a Save would put its name and sort on this one.
   const [settingsFor, setSettingsFor] = useState(projectId);
   if (settingsFor !== projectId) {
     setSettingsFor(projectId);
+    setAsking(null);
     setSettingsOpen(false);
     setSettingsError("");
   }
@@ -184,6 +189,7 @@ export default function ProjectDetailPage() {
     queryClient.invalidateQueries({ queryKey: ["project", id] });
     queryClient.invalidateQueries({ queryKey: ["project-assets", id] });
     queryClient.invalidateQueries({ queryKey: ["projects"] });
+    queryClient.invalidateQueries({ queryKey: ["library-people"] }); // which public projects show a library's photos
   };
 
   // Settings mutations
@@ -264,10 +270,23 @@ export default function ProjectDetailPage() {
   const removeMutation = useMutation({
     mutationFn: (assetIds: string[]) => removeAssetsFromProject(projectId!, assetIds),
     onSuccess: () => {
+      setAsking(null);
       selection.clear();
       refreshProject();
     },
     onError: () => refreshProject(),
+  });
+  // Someone else's project, private from now: its owner's alone, so this page has nothing to show the admin.
+  const takeDownMutation = useMutation({
+    mutationFn: (project: ProjectItem) => updateProject(project.project_id, { visibility: "private" }),
+    onSuccess: (_saved, project) => {
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["library-people"] });
+      if (project.project_id === shownProjectId.current) navigate("/projects", { state: { madePrivate: project.name } });
+      queryClient.removeQueries({ queryKey: ["project", project.project_id] });
+      queryClient.removeQueries({ queryKey: ["project-assets", project.project_id] });
+    },
+    onError: (_err, project) => refreshProject(project.project_id),
   });
   const removeFailed = removeMutation.isError && removeMutation.variables !== undefined
     && removeMutation.variables.length === selection.count && removeMutation.variables.every((id) => selection.has(id));
@@ -326,6 +345,8 @@ export default function ProjectDetailPage() {
   const isAdmin = role === "admin";
   // Changed by its owner; one from before ownership, which nobody owns, by an account admin (the server's rule).
   const isOwner = project?.owner_user_id == null ? isAdmin : project?.ownership !== "shared";
+  // Someone else's is an admin's to take down, not to change (the server's rule): photos out of it, or all of it.
+  const takesDown = isAdmin && !isOwner;
   const wasPublic = project?.visibility === "public";
 
   usePageTitle(project?.name);
@@ -401,13 +422,27 @@ export default function ProjectDetailPage() {
               Link<span className="hidden sm:inline"> to this</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={openSettings}
-            className="rounded-lg border border-gray-600 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800/50"
-          >
-            Settings
-          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={openSettings}
+              className="rounded-lg border border-gray-600 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800/50"
+            >
+              Settings
+            </button>
+          )}
+          {takesDown && (
+            <button
+              type="button"
+              onClick={() => {
+                takeDownMutation.reset();
+                setAsking("private");
+              }}
+              className="rounded-lg border border-gray-600 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800/50"
+            >
+              Make private
+            </button>
+          )}
         </div>
       </div>
 
@@ -539,15 +574,21 @@ export default function ProjectDetailPage() {
         >
           Add to project
         </button>
-        <button
-          type="button"
-          onClick={() => removeMutation.mutate(selection.toArray())}
-          disabled={removeMutation.isPending}
-          className="rounded-lg border border-red-700/50 px-3 py-1.5 text-sm font-medium text-red-400 transition-colors hover:bg-red-900/30 disabled:opacity-50"
-        >
-          {removeMutation.isPending ? "Removing..." : "Remove from project"}
-        </button>
-        {removeFailed && (
+        {(isOwner || takesDown) && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!takesDown) return removeMutation.mutate(selection.toArray());
+              removeMutation.reset();
+              setAsking("remove");
+            }}
+            disabled={removeMutation.isPending}
+            className="rounded-lg border border-red-700/50 px-3 py-1.5 text-sm font-medium text-red-400 transition-colors hover:bg-red-900/30 disabled:opacity-50"
+          >
+            {removeMutation.isPending ? "Removing..." : "Remove from project"}
+          </button>
+        )}
+        {removeFailed && !asking && (
           // Narrow, so a long reason wraps rather than stretching the toolbar across the screen.
           <span role="alert" className="max-w-xs whitespace-normal text-xs text-red-400">
             {actionFailure(selection.count === 1 ? "remove it" : "remove them", removeMutation.error)}
@@ -562,6 +603,36 @@ export default function ProjectDetailPage() {
           onClose={() => setPickerAssetIds(null)}
           onDone={selection.clear}
         />
+      )}
+
+      {asking === "private" && (
+        <AskModal
+          title={`Make “${project.name}” private?`}
+          help={TAKE_DOWN_HELP}
+          yes="Make private"
+          going="Making it private..."
+          busy={takeDownMutation.isPending}
+          error={takeDownMutation.isError ? actionFailure("make it private", takeDownMutation.error) : null}
+          onYes={() => takeDownMutation.mutate(project)}
+          onClose={() => setAsking(null)}
+        >
+          <p>{wasPublic && "Its public page closes. "}Only its owner will be able to open it, not you.</p>
+        </AskModal>
+      )}
+      {asking === "remove" && (
+        <AskModal
+          title={`Remove ${selection.count === 1 ? "this" : `these ${selection.count}`} from “${project.name}”?`}
+          help={TAKE_DOWN_HELP}
+          yes="Remove"
+          going="Removing..."
+          busy={removeMutation.isPending}
+          error={removeFailed
+            ? actionFailure(selection.count === 1 ? "remove it" : "remove them", removeMutation.error) : null}
+          onYes={() => removeMutation.mutate(selection.toArray())}
+          onClose={() => setAsking(null)}
+        >
+          <p>Only its owner can put {selection.count === 1 ? "it" : "them"} back.</p>
+        </AskModal>
       )}
 
       {/* Settings modal */}

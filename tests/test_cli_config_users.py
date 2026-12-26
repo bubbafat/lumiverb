@@ -243,10 +243,11 @@ def _answer(status: int, body: dict) -> MagicMock:
     return r
 
 
-def _remove(delete_answer: MagicMock, *args: str, input: str | None = None):
+def _remove(delete_answer: MagicMock, *args: str, input: str | None = None, made: MagicMock | None = None):
     client = MagicMock()
-    client.get.return_value.json.return_value = [{"user_id": "usr_1", "email": "a@b.co", "role": "admin"}]
-    client.raw.return_value = delete_answer
+    client.get.return_value = _answer(200, [{"user_id": "usr_1", "email": "a@b.co", "role": "admin"}])
+    made = made or _answer(200, {"shared": 2, "private": 1})
+    client.raw.side_effect = lambda method, path: made if method == "GET" else delete_answer
     with patch("src.client.cli.commands.users.LumiverbClient", return_value=client):
         result = runner.invoke(app, ["user", "remove", "--email", "a@b.co", *args], input=input)
     return result, client
@@ -256,8 +257,18 @@ def test_user_remove_asks_first() -> None:
     result, client = _remove(_answer(204, {}), input="n\n")
 
     assert result.exit_code == 0
+    assert "shared and public projects (2) become yours" in result.output
+    assert "private projects (1) are deleted" in result.output
     assert "Aborted" in result.output
-    client.raw.assert_not_called()
+    client.raw.assert_called_once_with("GET", "/v1/users/usr_1/projects")
+
+
+def test_user_remove_goes_on_when_their_projects_cant_be_counted() -> None:
+    result, client = _remove(_answer(204, {}), input="y\n", made=_answer(500, {}))
+
+    assert result.exit_code == 0, result.output
+    assert "Their private ones are deleted" in " ".join(result.output.split())
+    client.raw.assert_called_with("DELETE", "/v1/users/usr_1")
 
 
 def test_user_remove_yes_asks_nothing() -> None:

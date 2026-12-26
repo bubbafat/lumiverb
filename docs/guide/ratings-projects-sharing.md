@@ -70,7 +70,7 @@ The file points at your original files by their paths on the server. If the edit
 | **Shared (all team members)** | Every editor and admin in your account who can see at least one of its clips. They can open and export it, not change it. |
 | **Public (anyone with link)** | Anyone with its link, without signing in. |
 
-Only an admin can make a project public. Its owner can take it back to private or shared, which ends the link.
+Only an admin can make a project public. Its owner can take it back to private or shared, which ends the link. An admin can make anyone's shared or public project private, or take photos out of it: see [Taking something down](users-and-roles.md#taking-something-down).
 
 A project's clips show only to people who can see their library, and a public project's visitors see only the clips its owner can still see. See [Users and roles](users-and-roles.md).
 

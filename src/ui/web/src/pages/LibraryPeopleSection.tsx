@@ -1,8 +1,12 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, getLibrary, getLibraryPeople, setLibraryPrivate, setLibraryRole } from "../api/client";
-import type { LibraryPerson, LibraryRole } from "../api/types";
+import { ApiError, apiPath, getLibrary, getLibraryPeople, setLibraryPrivate, setLibraryRole } from "../api/client";
+import type { LibraryPeople, LibraryPerson, LibraryRole } from "../api/types";
 import { defaultRole, howTheyHaveIt, ROLE_NAMES, runsIt } from "../lib/libraryRoles";
+import { useRole } from "../lib/useCanEdit";
 
+const PUBLIC_HELP = "https://docs.lumiverb.io/users-and-roles.html#private-with-photos-on-public-projects";
 const CHOICES: LibraryRole[] = ["admin", "editor", "viewer", "none"];
 
 /** Who can see and edit the library (ADR-018 decision 8): everyone in the account with their role on it. Its admin
@@ -49,6 +53,8 @@ export default function LibraryPeopleSection({ libraryId }: { libraryId: string 
           it sees the library either way.)
         </span>
       </label>
+      {/* A public library shows visitors everything in it anyway. */}
+      {!library?.is_public && data.public_projects.length > 0 && <StillPublic people={data} />}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -72,6 +78,39 @@ export default function LibraryPeopleSection({ libraryId }: { libraryId: string 
         </p>
       )}
     </div>
+  );
+}
+
+const FIRST = 5;
+
+/** The public projects that show the library's photos to visitors, whoever sees the library: the first few, then all
+ * of them if asked. */
+function StillPublic({ people }: { people: LibraryPeople }) {
+  const [all, setAll] = useState(false);
+  // Someone who only views in the account has no project pages: its public one.
+  const role = useRole();
+  const projects = people.public_projects;
+  const shown = all ? projects : projects.slice(0, FIRST);
+  const link = "text-indigo-300 hover:text-indigo-200";
+  return (
+    <p className={`text-sm [overflow-wrap:anywhere] ${people.private ? "text-amber-200/90" : "text-gray-400"}`}>
+      Visitors can {people.private && "still "}see photos from this library on{" "}
+      {projects.length === 1 ? "1 public project" : `${projects.length} public projects`}:{" "}
+      {shown.map((p, i) => (
+        <span key={p.project_id}>
+          {i > 0 && ", "}
+          <Link className={link} to={role === "viewer" ? apiPath`/public/projects/${p.project_id}`
+            : apiPath`/projects/${p.project_id}`}>{p.name}</Link>
+        </span>
+      ))}
+      {shown.length < projects.length && (
+        <>{" "}<button type="button" onClick={() => setAll(true)} className={link}>
+          and {projects.length - shown.length} more
+        </button></>
+      )}
+      {". "}
+      <a href={PUBLIC_HELP} target="_blank" rel="noopener noreferrer" className={link}>Help</a>
+    </p>
   );
 }
 

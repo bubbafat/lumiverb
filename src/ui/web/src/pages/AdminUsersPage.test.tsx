@@ -15,6 +15,8 @@ let deletes: string[] = [];
 // Who's looking (/v1/me), and whether u2 is a server admin.
 let viewerIsServerAdmin = false;
 let u2ServerAdmin = false;
+// How many projects u2 has; null: the server can't say.
+let made: { shared: number; private: number } | null = { shared: 0, private: 0 };
 
 beforeEach(() => {
   network = { available: true, other_devices: true, addresses: ["http://macstudio.local:6464"] };
@@ -23,6 +25,7 @@ beforeEach(() => {
   deletes = [];
   viewerIsServerAdmin = false;
   u2ServerAdmin = false;
+  made = { shared: 0, private: 0 };
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(window, "confirm").mockReturnValue(true);
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -50,6 +53,9 @@ beforeEach(() => {
                          last_login_at: null, invite_urls: [LINK, BY_ADDRESS], invite_expires_at: hoursAgo(-168) }),
         { status: 201 },
       );
+    }
+    if (url.endsWith("/v1/users/u2/projects")) {
+      return made ? new Response(JSON.stringify(made), { status: 200 }) : new Response("{}", { status: 500 });
     }
     if (url.endsWith("/v1/users/u2/invite")) {
       return new Response(JSON.stringify({ invite_urls: [LINK + "2"], invite_expires_at: hoursAgo(-168) }), { status: 200 });
@@ -158,9 +164,41 @@ describe("AdminUsersPage", () => {
     await waitFor(() => expect(screen.getAllByRole("button", { name: "New link" })).toHaveLength(1));
     expect(screen.queryByText("Only a server admin changes a server admin.")).toBeNull();
     expect((screen.getByLabelText("Role of d@e.f") as HTMLSelectElement).disabled).toBe(false);
-    fireEvent.click(within(screen.getByText("d@e.f").closest("tr")!).getByRole("button", { name: "Remove" }));
+    await remove();
     expect(await screen.findByText("They're the last server admin: name another first.")).toBeTruthy();
     expect(deletes).toEqual(["/v1/users/u2"]);
+  });
+
+  /** Removes u2: the row's button, then the question's once it knows what they made. */
+  async function remove() {
+    const box = await ask();
+    const yes = box.getByRole("button", { name: "Remove" }) as HTMLButtonElement;
+    await waitFor(() => expect(yes.disabled).toBe(false));
+    fireEvent.click(yes);
+  }
+  async function ask() {
+    fireEvent.click(within((await screen.findByText("d@e.f")).closest("tr")!).getByRole("button", { name: "Remove" }));
+    return within(screen.getByRole("dialog", { name: "Remove d@e.f?" }));
+  }
+
+  it.each([
+    [{ shared: 0, private: 0 }, []],
+    [{ shared: 1, private: 0 }, ["Their shared or public project becomes yours."]],
+    [{ shared: 2, private: 3 }, ["Their 2 shared or public projects become yours.",
+                                 "Their 3 private projects are deleted; no photos are."]],
+    [{ shared: 0, private: 1 }, ["Their private project is deleted; no photos are."]],
+    // It can't be counted: said without numbers, and they can still be removed.
+    [null, ["Their shared and public projects become yours. Their private ones are deleted; no photos are."]],
+  ])("says what becomes of someone's projects before removing them: %j", async (has, says) => {
+    made = has;
+    renderPage();
+    const box = await ask();
+    await waitFor(() => expect((box.getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(Array.from(screen.getByRole("dialog").querySelectorAll("p")).map((p) => p.textContent)).toEqual(
+      ["They lose access right away.", ...says]);
+    fireEvent.click(box.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(deletes).toEqual([]);
   });
 
   it("invites someone who sees only the libraries they're given", async () => {

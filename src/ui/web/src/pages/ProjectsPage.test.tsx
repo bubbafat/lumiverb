@@ -83,11 +83,11 @@ async function openTrash() {
   return screen.findByText("Customer Video 123");
 }
 
-function renderPage() {
+function renderPage(state: unknown = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: "/projects", state }]}>
         <ProjectsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -227,6 +227,13 @@ describe("ProjectsPage", () => {
     api.getCurrentUser.mockResolvedValue({ email: "a@b.c", role: "admin" });
     renderPage();
     expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  it("says which project an admin just made private, as it's gone from the list", async () => {
+    renderPage({ madePrivate: "Summer" });
+    expect((await screen.findByRole("status")).textContent).toContain("“Summer” is private now.");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("says so when archiving fails", async () => {

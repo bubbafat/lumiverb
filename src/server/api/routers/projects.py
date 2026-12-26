@@ -276,6 +276,13 @@ def _require_owner(request: Request, col, mine: frozenset[str]) -> None:
         raise HTTPException(status_code=403, detail="Only the project owner can perform this action")
 
 
+def _may_take_down(request: Request, col) -> bool:
+    """An account admin takes down what others here or visitors see, whoever made it: a clip out of a shared or public
+    project, or the project back to private. The rest of it is its owner's, and so is a private one (an admin sees
+    every clip in it anyway, in its library)."""
+    return _account_admin(request) and col.visibility in ("shared", "public")
+
+
 def _can_view(col, mine: frozenset[str], repo: ProjectRepository) -> bool:
     """Check if user can view this project: theirs, shared, or nobody's, and
     one they see for its clips (made by them, or a clip of it in a library
@@ -453,10 +460,13 @@ def update_project(
     mine: Mine,
 ) -> ProjectItem:
     """Update project metadata. Only the owner can update, and only an admin
-    makes a project public, asked for their password."""
+    makes a project public, asked for their password. An account admin makes
+    anyone's shared or public project private: {"visibility": "private"},
+    and nothing else with it."""
     repo = ProjectRepository(session, within=seen(request, session))
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, mine)
+    if not (body.visibility == "private" and body.model_fields_set == {"visibility"} and _may_take_down(request, col)):
+        _require_owner(request, col, mine)
     _require_admin_to_publish(request, body.visibility)
 
     old_visibility = col.visibility
@@ -634,10 +644,12 @@ def remove_assets_from_project(
     _: Annotated[None, Depends(require_editor)],
     mine: Mine,
 ) -> BatchRemoveResponse:
-    """Remove assets from a project. Only the owner can remove."""
+    """Remove assets from a project: its owner, or an account admin when it's
+    shared or public."""
     repo = ProjectRepository(session)
     col = _get_project_or_404(repo, project_id)
-    _require_owner(request, col, mine)
+    if not _may_take_down(request, col):
+        _require_owner(request, col, mine)
     removed = repo.remove_assets(project_id, body.asset_ids)
     return BatchRemoveResponse(removed=removed)
 

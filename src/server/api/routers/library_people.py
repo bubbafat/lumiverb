@@ -19,11 +19,13 @@ from sqlmodel import Session
 
 from src.server.api.dependencies import get_tenant_session, require_library_admin
 from src.server.api.errors import ConflictError
+from src.server.api.library_access import sight_of
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
 from src.server.repository.control_plane import UserRepository
 from src.server.repository.libraries import LibraryRepository
 from src.server.repository.library_roles import RANK, LibraryRoleRepository, Person
+from src.server.repository.projects import ProjectRepository
 from src.shared.utils import utcnow
 
 router = APIRouter(prefix="/v1/libraries", tags=["libraries"])
@@ -41,10 +43,17 @@ class LibraryPerson(BaseModel):
     set_at: datetime | None = None
 
 
+class ProjectName(BaseModel):
+    project_id: str
+    name: str
+
+
 class LibraryPeople(BaseModel):
     library_id: str
     private: bool  # only the account's admins and the people given a role on it see it
     people: list[LibraryPerson]
+    # The public projects showing clips of it to visitors, private or not: one shows what its owner can see.
+    public_projects: list[ProjectName]
 
 
 class RoleChoice(BaseModel):
@@ -73,6 +82,14 @@ def _person(session: Session, library_id: str, user, set_rows: dict[str, dict]) 
                          set_by=row.get("set_by"), set_at=row.get("set_at"))
 
 
+def _shown_on(session: Session, library_id: str) -> list[ProjectName]:
+    """The public projects whose visitors see clips of the library: those whose owner can still see it (sight_of)."""
+    projects = ProjectRepository(session).public_with_clips_of(library_id)
+    sights = {owner: sight_of(session, owner) for owner in {p.owner_user_id for p in projects}}
+    return [ProjectName(project_id=p.project_id, name=p.name) for p in projects
+            if (sight := sights[p.owner_user_id]) is None or library_id in sight]
+
+
 @router.get("/{library_id}/people", response_model=LibraryPeople, dependencies=[Depends(require_library_admin)])
 def library_people(
     library_id: str,
@@ -80,11 +97,13 @@ def library_people(
     session: Annotated[Session, Depends(get_tenant_session)],
 ) -> LibraryPeople:
     """Everyone in the account, with their role on this library and the role
-    set for them here, if one is."""
+    set for them here, if one is; and the public projects its clips are on,
+    which visitors see whoever sees the library."""
     library = _library_or_404(session, library_id)
     set_rows = {r["user_id"]: r for r in LibraryRoleRepository(session).set_for(library_id)}
     return LibraryPeople(library_id=library_id, private=library.private,
-                         people=[_person(session, library_id, u, set_rows) for u in _people(request)])
+                         people=[_person(session, library_id, u, set_rows) for u in _people(request)],
+                         public_projects=_shown_on(session, library_id))
 
 
 @router.put("/{library_id}/people/{user_id}", response_model=LibraryPerson,

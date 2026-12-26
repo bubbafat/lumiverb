@@ -60,6 +60,45 @@ class ProjectRepository:
             "SELECT 1 FROM project_assets pa JOIN assets a ON a.asset_id = pa.asset_id"
             f" WHERE pa.project_id = :pid AND {self._seen_sql(params)} LIMIT 1"), params).first() is not None
 
+    # ---- What someone made, once they're removed from the account ----
+
+    def made_by(self, owners: Collection[str]) -> list[Project]:
+        """Everything they made, in the trash too."""
+        return list(self._session.exec(select(Project).where(Project.owner_user_id.in_(owners))).all())  # type: ignore[union-attr]
+
+    def hand_over(self, sights: dict[str, list[str] | None], heir: str | None) -> None:
+        """Settle what the owners (sights' keys) made, in the trash or not: their shared and public projects are the
+        heir's, their private ones deleted. No clip is.
+
+        sights: the libraries each could see (None: every one). A public page shows what its owner sees, so a clip
+        past that, hidden from it until now, leaves the project rather than show there as its heir sees it."""
+        for project_id, owner, visibility in [(p.project_id, p.owner_user_id, p.visibility) for p in self.made_by(sights)]:
+            if visibility == "private":
+                self.delete(project_id)
+                continue
+            sight = sights[owner]
+            if visibility == "public" and sight is not None:
+                self.remove_assets(project_id, list(self._session.execute(text(
+                    "SELECT pa.asset_id FROM project_assets pa JOIN assets a ON a.asset_id = pa.asset_id"
+                    " WHERE pa.project_id = :pid AND NOT a.library_id = ANY(CAST(:sight AS text[]))"),
+                    {"pid": project_id, "sight": sight}).scalars()))
+            self._session.execute(text("UPDATE projects SET owner_user_id = :heir WHERE project_id = :pid"),
+                                  {"heir": heir, "pid": project_id})
+            self._session.commit()
+
+    # ---- What visitors see of a library ----
+
+    def public_with_clips_of(self, library_id: str) -> list[Project]:
+        """The public projects with a clip of the library in sight, by name."""
+        return list(self._session.exec(
+            select(Project).where(
+                Project.visibility == "public", Project.deleted_at.is_(None),  # type: ignore[union-attr]
+                select(ProjectAsset.asset_id).join(Asset, ProjectAsset.asset_id == Asset.asset_id).where(
+                    ProjectAsset.project_id == Project.project_id, Asset.library_id == library_id,
+                    Asset.deleted_at.is_(None)).exists(),  # type: ignore[union-attr]
+            ).order_by(func.lower(Project.name), Project.project_id)
+        ).all())
+
     # ---- Project CRUD ----
 
     def create(

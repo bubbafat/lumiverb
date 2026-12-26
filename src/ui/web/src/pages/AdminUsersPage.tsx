@@ -8,12 +8,14 @@ import {
   updateUserRole,
   setUserEveryLibrary,
   deleteUser,
+  getProjectsMade,
   getCurrentUser,
   getNetworkAccess,
   ApiError,
 } from "../api/client";
 import { decodeJwtClaims } from "../api/jwt";
 import type { UserItem } from "../api/types";
+import { AskModal } from "../components/AskModal";
 import { LoadFailed } from "../components/LoadFailed";
 import { timeAgo } from "../lib/format";
 import { copyText } from "../lib/copyText";
@@ -144,7 +146,11 @@ export default function AdminUsersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (userId: string) => deleteUser(userId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      // Their shared and public projects are this admin's now.
+      for (const key of ["projects", "project", "library-people"]) qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 
   const linkMutation = useMutation({
@@ -166,6 +172,7 @@ export default function AdminUsersPage() {
 
   const [roleError, setRoleError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<UserItem | null>(null);
 
   function handleRoleChange(userId: string, role: string) {
     setRoleError(null);
@@ -188,8 +195,8 @@ export default function AdminUsersPage() {
 
   function handleRemove(user: UserItem) {
     setDeleteError(null);
-    if (!window.confirm(`Remove ${user.email}? They will lose access immediately.`)) return;
     deleteMutation.mutate(user.user_id, {
+      onSuccess: () => setRemoving(null),
       onError: (err) => {
         if (err instanceof ApiError && err.code === "last_admin") {
           setDeleteError("Cannot remove the last admin.");
@@ -227,12 +234,16 @@ export default function AdminUsersPage() {
         </p>
       </div>
 
+      {removing && (
+        <RemovePerson key={removing.user_id} user={removing} busy={deleteMutation.isPending} error={deleteError}
+                      onYes={() => handleRemove(removing)} onClose={() => setRemoving(null)} />
+      )}
+
       {madeLink && <InviteLinkPanel link={madeLink} thisMacOnly={thisMacOnly} onDone={() => setMadeLink(null)} />}
 
       {/* User table */}
       <section>
         {roleError && <p className="mb-3 text-sm text-red-400">{roleError}</p>}
-        {deleteError && <p className="mb-3 text-sm text-red-400">{deleteError}</p>}
         {linkError && <p className="mb-3 text-sm text-red-400">{linkError}</p>}
 
         {isLoading ? (
@@ -264,7 +275,10 @@ export default function AdminUsersPage() {
                       setRoleError(null);
                       librariesMutation.mutate({ userId, everyLibrary });
                     }}
-                    onRemove={handleRemove}
+                    onRemove={(user) => {
+                      setDeleteError(null);
+                      setRemoving(user);
+                    }}
                     onNewLink={handleNewLink}
                   />
                 ))}
@@ -290,6 +304,40 @@ export default function AdminUsersPage() {
         />
       </section>
     </div>
+  );
+}
+
+const REMOVE_HELP = "https://docs.lumiverb.io/users-and-roles.html#changing-or-removing-someone";
+const theirProjects = (n: number, kind: string) => (n === 1 ? `Their ${kind} project` : `Their ${n} ${kind} projects`);
+
+/** The question before removing someone, with what becomes of their projects. When those can't be counted it says it
+ * without numbers: someone who should lose access still can. */
+function RemovePerson({ user, busy, error, onYes, onClose }: {
+  user: UserItem;
+  busy: boolean;
+  error: string | null;
+  onYes: () => void;
+  onClose: () => void;
+}) {
+  const { data: made, isLoading, isError } = useQuery({
+    queryKey: ["admin", "users", user.user_id, "projects"],
+    queryFn: () => getProjectsMade(user.user_id),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  return (
+    <AskModal title={`Remove ${user.email}?`} help={REMOVE_HELP} yes="Remove" going="Removing..." busy={busy}
+              waiting={isLoading} error={error} onYes={onYes} onClose={onClose}>
+      <p>They lose access right away.</p>
+      {isError && <p>Their shared and public projects become yours. Their private ones are deleted; no photos are.</p>}
+      {!!made?.shared && (
+        <p>{theirProjects(made.shared, "shared or public")} {made.shared === 1 ? "becomes" : "become"} yours.</p>
+      )}
+      {!!made?.private && (
+        <p>{theirProjects(made.private, "private")} {made.private === 1 ? "is" : "are"} deleted; no photos are.</p>
+      )}
+    </AskModal>
   );
 }
 
