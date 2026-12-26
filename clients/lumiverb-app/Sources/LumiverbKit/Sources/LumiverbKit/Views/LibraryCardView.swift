@@ -33,6 +33,8 @@ public struct LibraryCardView: View {
                 .foregroundColor(.primary)
                 .lineLimit(1)
         }
+        // A wide picture is cut to its cell, but would still take taps meant for the card beside it.
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
