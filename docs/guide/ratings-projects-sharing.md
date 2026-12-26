@@ -76,7 +76,9 @@ A project's clips show only to people who can see their library, and a public pr
 
 ## Named links
 
-A named link is an address you choose, such as `https://photos.example.com/media/picture-of-me`, that opens a photo, a video, a project or a library. Later you can point the same name at something else, and everyone who has the link sees the new one. It keeps working until you end it.
+A named link is a shortcut to a photo, a video, a project or a library, at an address you choose, such as `https://photos.example.com/media/picture-of-me`. **It gives nobody access**: whoever follows it needs to be able to see what it opens already.
+
+Later you can point the same name at something else, and everyone who has the link sees the new one. It keeps working until you end it.
 
 To make one:
 
@@ -88,7 +90,7 @@ To point it at something else, do the same there with the same name. Lumiverb sa
 
 **Settings › Links** lists your links and what each one opens, with **Copy** and **End**. Ending one stops it for everyone, and its name can be used again. The photo or project itself isn't touched. An admin sees and can end everyone's.
 
-A link gives nobody access. Someone who follows it signs in first, and sees only what they could already see; for anyone else it says "This link doesn't open anything you can see." Only what's already [public](#public-links) opens without signing in. Links open things in this Lumiverb and nowhere else.
+Someone who follows a link signs in first. If they can't see what it opens, it says "This link doesn't open anything you can see." Only what's already [public](#public-links) opens without signing in. Links open things in this Lumiverb and nowhere else.
 
 ## Public links
 
