@@ -60,7 +60,8 @@ struct PhotosTab: View {
             if openLibraryId != nil { browseState.handleSelectedLibraryChange() }
         }
         .onChange(of: together, initial: true) {
-            if let together { togetherState.list(only: together.only) }
+            // With every library left out there's nothing to ask for.
+            if let together, together.only != [] { togetherState.list(only: together.only) }
         }
         .onChange(of: mix) { mix.save() }
         .sheet(isPresented: $isChoosingLibraries) {
@@ -79,6 +80,12 @@ struct PhotosTab: View {
             photos(of: only)
         } else if libraries.isEmpty {
             NoLibrariesView(appState: appState)
+        } else if mix.shown(of: libraries).isEmpty {
+            EveryLibraryLeftOutView(
+                appState: appState,
+                openLibraries: { isChoosingLibraries = true },
+                showAll: { mix.showAll(libraries) }
+            )
         } else {
             PhotosPage(
                 appState: appState,
@@ -139,6 +146,48 @@ struct PhotosTab: View {
             Text("It was deleted, or it isn't shared with you any more.")
         } actions: {
             Button("Back to Photos") { pages = [] }
+        }
+    }
+}
+
+/// Instead of photos, with every library's switch off.
+private struct EveryLibraryLeftOutView: View {
+    @ObservedObject var appState: iOSAppState
+    let openLibraries: () -> Void
+    let showAll: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("No libraries on", systemImage: "photo.stack")
+        } description: {
+            Text("Every library is left out of Photos on this iPhone.")
+        } actions: {
+            Button("Show all libraries", action: showAll)
+                .buttonStyle(.borderedProminent)
+            Button("Choose libraries", action: openLibraries)
+        }
+        .navigationTitle("Photos")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { LibrariesButton(open: openLibraries) }
+        .task { await appState.reloadLibraries() } // one shared since is on
+    }
+}
+
+/// Opens the list of libraries, from the top of Photos.
+struct LibrariesButton: ToolbarContent {
+    let open: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(action: open) {
+                // Not a Label: a bar shows only its picture, whatever its style.
+                HStack(spacing: 4) {
+                    Image(systemName: "photo.stack")
+                    Text("Libraries")
+                }
+                .padding(.horizontal, 4)
+            }
+            .accessibilityLabel("Libraries")
         }
     }
 }

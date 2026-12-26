@@ -18,32 +18,25 @@ final class PhotosTabTests: XCTestCase {
         let all = try ["a", "b", "c"].map { try library($0) }
         var mix = PhotosMix()
         XCTAssertNil(mix.only(of: all), "asked for as every library")
-        mix.show("b", false, of: all)
+        mix.show("b", false)
         XCTAssertEqual(mix.only(of: all), ["a", "c"])
-        XCTAssertFalse(mix.shows("b", of: all))
+        XCTAssertFalse(mix.shows("b"))
         // One shared later is in it.
         XCTAssertEqual(mix.only(of: all + [try library("d")]), ["a", "c", "d"])
-        mix.show("b", true, of: all)
+        mix.show("b", true)
         XCTAssertEqual(mix, PhotosMix())
     }
 
-    func testTheLastOneShownStays() throws {
+    func testEveryLibraryCanBeLeftOut() throws {
         let all = try ["a", "b"].map { try library($0) }
         var mix = PhotosMix()
-        mix.show("a", false, of: all)
-        mix.show("b", false, of: all)
-        XCTAssertEqual(mix.only(of: all), ["b"])
-    }
-
-    func testWithTheOnesShownGoneItIsAllOfThemAgain() throws {
-        let (a, b, c) = (try library("a"), try library("b"), try library("c"))
-        var mix = PhotosMix()
-        mix.show("a", false, of: [a, b, c])
-        mix.show("b", false, of: [a, b, c])
-        XCTAssertNil(mix.only(of: [a, b]), "c was deleted")
-        // Now a switch says what's on screen, not what was chosen before.
-        mix.show("a", false, of: [a, b])
-        XCTAssertEqual(mix.only(of: [a, b]), ["b"])
+        mix.show("a", false)
+        mix.show("b", false)
+        XCTAssertEqual(mix.shown(of: all).count, 0)
+        XCTAssertEqual(mix.only(of: all), [], "nothing, not every library")
+        XCTAssertEqual(mix.only(of: all + [try library("c")]), ["c"], "one shared since is on")
+        mix.showAll(all)
+        XCTAssertEqual(mix, PhotosMix())
     }
 
     func testItIsKeptOnThisPhoneAndAnotherServersStaysAsItWas() throws {
@@ -52,12 +45,14 @@ final class PhotosTabTests: XCTestCase {
         XCTAssertEqual(PhotosMix.saved(in: defaults), PhotosMix())
         let (home, demo) = (try ["a", "b"].map { try library($0) }, try ["x", "y"].map { try library($0) })
         var mix = PhotosMix()
-        mix.show("a", false, of: home)
-        mix.show("x", false, of: demo)
+        mix.show("a", false)
+        mix.show("x", false)
         mix.save(in: defaults)
         let kept = PhotosMix.saved(in: defaults)
         XCTAssertEqual(kept.only(of: home), ["b"])
         XCTAssertEqual(kept.only(of: demo), ["y"])
+        mix.showAll(home)
+        XCTAssertEqual(mix.only(of: demo), ["y"])
     }
 
     // MARK: - Reading a library in

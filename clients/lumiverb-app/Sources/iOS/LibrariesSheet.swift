@@ -45,8 +45,7 @@ struct LibrariesSheet: View {
     }
 
     private func row(_ library: Library) -> some View {
-        let isShown = mix.shows(library.libraryId, of: libraries)
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             Button { open(library.libraryId) } label: {
                 HStack(spacing: 12) {
                     cover(library)
@@ -73,12 +72,10 @@ struct LibrariesSheet: View {
             .accessibilityHint("Opens this library alone")
 
             Toggle("Show \(library.name) in Photos", isOn: Binding(
-                get: { isShown },
-                set: { mix.show(library.libraryId, $0, of: libraries) }
+                get: { mix.shows(library.libraryId) },
+                set: { mix.show(library.libraryId, $0) }
             ))
             .labelsHidden()
-            // Photos always shows at least one.
-            .disabled(isShown && mix.shown(of: libraries).count == 1)
         }
     }
 

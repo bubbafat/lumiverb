@@ -1,7 +1,8 @@
 import Foundation
 
 /// Which libraries the iPhone's Photos shows together: all of them, but those
-/// left out on this phone. A library shared later is in it.
+/// left out on this phone, which can be every one. A library shared later is
+/// in it.
 public struct PhotosMix: Equatable, Sendable {
     private static let key = "librariesLeftOut"
     private var leftOut: Set<String>
@@ -16,30 +17,26 @@ public struct PhotosMix: Equatable, Sendable {
         defaults.set(leftOut.sorted(), forKey: Self.key)
     }
 
-    /// Those it shows. Never none: with the last one shown gone (deleted, or
-    /// not shared any more), it's all of them again.
     public func shown(of libraries: [Library]) -> [Library] {
-        let shown = libraries.filter { !leftOut.contains($0.libraryId) }
-        return shown.isEmpty ? libraries : shown
+        libraries.filter { shows($0.libraryId) }
     }
 
-    /// The ids to ask the server for; nil when it's every library.
+    /// The ids to ask the server for; nil when it's every library. Empty:
+    /// there's nothing to ask for.
     public func only(of libraries: [Library]) -> [String]? {
         let shown = shown(of: libraries)
         return shown.count == libraries.count ? nil : shown.map(\.libraryId)
     }
 
-    public func shows(_ id: String, of libraries: [Library]) -> Bool {
-        shown(of: libraries).contains { $0.libraryId == id }
+    public func shows(_ id: String) -> Bool { !leftOut.contains(id) }
+
+    /// Show a library, or leave it out.
+    public mutating func show(_ id: String, _ isShown: Bool) {
+        if isShown { leftOut.remove(id) } else { leftOut.insert(id) }
     }
 
-    /// Show a library, or leave it out. The last one shown stays.
-    public mutating func show(_ id: String, _ isShown: Bool, of libraries: [Library]) {
-        let shown = Set(shown(of: libraries).map(\.libraryId))
-        let wanted = isShown ? shown.union([id]) : shown.subtracting([id])
-        guard !wanted.isEmpty else { return }
-        // Another server's stay as they were.
+    /// Show every one of these. Another server's stay as they were.
+    public mutating func showAll(_ libraries: [Library]) {
         leftOut.subtract(libraries.map(\.libraryId))
-        leftOut.formUnion(Set(libraries.map(\.libraryId)).subtracting(wanted))
     }
 }
