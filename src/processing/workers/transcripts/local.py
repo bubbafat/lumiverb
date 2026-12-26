@@ -57,10 +57,10 @@ class BuiltInWhisper(Transcriber):
         self._model = model
         self._device = device
 
-    def transcribe(self, speech_wav: Path, language: str = "") -> Heard:
+    def transcribe(self, speech_wav: Path, language: str = "", several_places: bool = False) -> Heard:
         try:
-            proc = in_child(["transcribe", str(speech_wav), self._model, self._device, language], "Whisper",
-                            child_environment())
+            proc = in_child(["transcribe", str(speech_wav), self._model, self._device, language,
+                             *(["several-places"] if several_places else [])], "Whisper", child_environment())
         except StalledError as e:
             raise TranscriptError(f"{e}.", endpoint_fault=False) from e
         except OSError as e:

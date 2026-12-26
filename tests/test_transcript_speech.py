@@ -248,9 +248,58 @@ def test_the_built_in_hears_the_language_chosen_unless_sure_of_another(monkeypat
 def test_the_child_takes_the_language_after_the_device(monkeypatch, capsys):
     got = []
     monkeypatch.setattr(child, "transcribe", lambda *a, **k: got.append((a, k)) or {"segments": [], "language": "en"})
-    for argv, said in ((["transcribe", "s.wav", "small"], ("auto", "")), (["transcribe", "s.wav", "small", "cpu"], ("cpu", "")),
-                       (["transcribe", "s.wav", "small", "cpu", "en"], ("cpu", "en"))):
-        assert child.main(argv) == 0
+    for more, said in (([], ("auto", "", False)), (["cpu"], ("cpu", "", False)), (["cpu", "en"], ("cpu", "en", False)),
+                       (["cpu", "", "several-places"], ("cpu", "", True))):
+        assert child.main(["transcribe", "s.wav", "small", *more]) == 0
         args, kwargs = got.pop()
-        assert (args[2], kwargs["language"]) == said
+        assert (args[2], kwargs["language"], kwargs["several_places"]) == said
     capsys.readouterr()
+
+
+class _HearsPlaces(_Whisper):
+    """Hears a place by how loud it is: `places` says how likely each language is at each loudness."""
+
+    def __init__(self, places: list[dict[str, float]], *, multilingual: bool = True) -> None:
+        from types import SimpleNamespace
+
+        super().__init__(*max(places[0].items(), key=lambda p: p[1]))  # what transcribing detects: the start's
+        self.places, self.listened, self.model = places, [], SimpleNamespace(is_multilingual=multilingual)
+
+    def detect_language(self, audio):
+        self.listened.append(len(audio) / RATE)
+        chances = sorted(self.places[round(float(audio[0]) * 10)].items(), key=lambda p: -p[1])
+        return (*chances[0], chances)
+
+
+def _loudness(path: Path, *places: int) -> str:
+    """A WAV of 30 s for each of places, as loud as it says (tenths)."""
+    return str(_wav(path, np.repeat(np.array(places) * 3277, 30 * RATE)))
+
+
+MALAY, UNSURE, ENGLISH = {"ms": 0.6, "en": 0.3}, {"ms": 0.35, "en": 0.4}, {"en": 0.95}
+
+
+@pytest.mark.parametrize(("chosen", "heard"), [("", "en"), ("en", "en"), ("fr", "fr")])
+def test_the_language_is_told_from_several_places(monkeypatch, tmp_path, chosen, heard):
+    # As Robert's 17 minutes of English that began as Malay: the start alone has it wrong.
+    speech = _loudness(tmp_path / "s.wav", 0, 1, 2, 2, 2, 2, 2, 2, 2)
+    whisper = _HearsPlaces([MALAY, UNSURE, ENGLISH])
+    monkeypatch.setattr(child, "_whisper", lambda *_: whisper)
+    assert child.transcribe(speech, "small", language=chosen, several_places=True)["language"] == heard
+    assert whisper.listened == [30.0] * child.PLACES and whisper.asked == [heard]
+
+
+def test_another_language_than_the_one_chosen_is_kept_when_its_heard_in_every_place(monkeypatch, tmp_path):
+    whisper = _HearsPlaces([ENGLISH])
+    monkeypatch.setattr(child, "_whisper", lambda *_: whisper)
+    speech = _loudness(tmp_path / "s.wav", 0, 0, 0)
+    assert child.transcribe(speech, "small", language="fr", several_places=True)["language"] == "en"
+    assert len(whisper.listened) == 3
+
+
+def test_short_speech_and_an_english_model_are_heard_as_before(monkeypatch, tmp_path):
+    for whisper, places in ((_HearsPlaces([MALAY]), [0]), (_HearsPlaces([MALAY], multilingual=False), [0, 0, 0])):
+        monkeypatch.setattr(child, "_whisper", lambda *_, w=whisper: w)
+        speech = _loudness(tmp_path / "s.wav", *places)
+        assert child.transcribe(speech, "small", several_places=True)["language"] == "ms"
+        assert whisper.listened == [] and whisper.asked == [None]

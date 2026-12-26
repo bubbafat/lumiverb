@@ -50,7 +50,7 @@ class TranscriptError(Exception):
 
 class Transcriber(ABC):
     @abstractmethod
-    def transcribe(self, speech_wav: Path, language: str = "") -> Heard:
+    def transcribe(self, speech_wav: Path, language: str = "", several_places: bool = False) -> Heard:
         """What was said in speech_wav (16 kHz mono WAV of speech alone). language: the code of the language
-        most likely spoken ("en"; "" detects it), as the transcript's Language setting says. Raises
-        TranscriptError."""
+        most likely spoken ("en"; "" detects it), as the transcript's Language setting says. several_places: tell
+        which is spoken from more than the start, where that can be done. Raises TranscriptError."""

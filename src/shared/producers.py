@@ -136,6 +136,9 @@ def effective_settings(artifact: str, overrides: Mapping[str, Any] | None = None
             out[key] = value
     if p.job and account and account.get(p.job):
         out["model"] = account[p.job]
+    for s in p.settings:
+        if s.added and out.get(s.key) == s.default:
+            del out[s.key]
     return resolved(artifact, out)
 
 
@@ -170,7 +173,7 @@ def checked(artifact: str, told: Any) -> dict[str, Any]:
     p = PRODUCERS[artifact]
     if not isinstance(told, Mapping):
         raise SettingsRefusedError(f"{p.title}: its settings aren't an object")
-    expected = set(effective_settings(artifact))
+    expected = set(effective_settings(artifact)) | {s.key for s in p.settings if s.added and s.key in told}
     if set(told) != expected:
         odd = sorted(map(str, set(told) ^ expected))
         raise SettingsRefusedError(f"{p.title}: settings {', '.join(odd)[:200]} aren't this version's")

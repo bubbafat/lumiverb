@@ -55,6 +55,8 @@ Where it can't make out the speech, Whisper sometimes writes what it heard most 
 
 If your videos are in one language, choose it as **Language** in the **Transcripts** settings (**Settings › Processing**). The built-in Whisper then hears that language unless it's sure (90% or more) it hears another; a machine of your own is asked to hear it. The default, **Detect**, lets Whisper decide each time.
 
+Whisper decides from the first 30 seconds of speech, and then writes the whole recording in that language. If that goes wrong in long recordings and yours are in more than one language, turn on **Tell the language from several places** under **Advanced** in the same settings. The built-in Whisper then listens in up to five places, spread over any recording with a minute of speech or more, which takes a few seconds longer for each. It's off by default, and can still be wrong where the sound is hard to make out.
+
 The viewer's **Transcript** shows each line with its start time, and the language heard. Click a line to jump the video there; this works once the whole video plays, and only within what your account plays.
 
 - **Download** saves it as an `.srt` file.

@@ -19,11 +19,11 @@ COULDNT = "transcription failed (see the log)"
 
 
 def transcribe(source_path: Path, transcriber, vad_min_silence_ms: int = 500, *,
-               work_dir: Path, language: str = "") -> tuple[str, str] | None:
+               work_dir: Path, language: str = "", several_places: bool = False) -> tuple[str, str] | None:
     """Every audio track mixed into a 16 kHz mono WAV, its speech found here
     with the producer's VAD setting, and only the speech heard by
-    transcriber, in `language` ("en"; "" detects it), what Whisper makes up
-    left out (speech.cleaned). Times come back onto the clip. The WAVs are
+    transcriber, in `language` ("en"; "" detects it, from several_places of a
+    longer one when asked), what Whisper makes up left out (speech.cleaned). Times come back onto the clip. The WAVs are
     made in work_dir (a folder of the job's scratch), and left there.
 
     Returns (srt_text, language); srt_text is "" when nothing is said. None
@@ -79,7 +79,7 @@ def transcribe(source_path: Path, transcriber, vad_min_silence_ms: int = 500, *,
     if not chunks:
         logger.info("No speech detected in %s", source_path.name)
         return ("", "")
-    heard = transcriber.transcribe(speech, language)
+    heard = transcriber.transcribe(speech, language, several_places)
 
     srt_text = to_srt(restore(cleaned(heard.segments), chunks))
     language = language_code(heard.language)
@@ -100,6 +100,7 @@ class Transcript(Work):
         settings = acct.producers.settings(self.artifact)
         self.vad_ms = settings["vad_min_silence_ms"]
         self.language = chosen_language(settings["language"])
+        self.several_places = settings.get("several_places", False)
         guard = acct.guard("transcripts")
         self.used = acct.producers.with_model(self.artifact, guard.model)
         self.transcriber = acct.transcriber()
@@ -111,7 +112,8 @@ class Transcript(Work):
             with self.inputs.analysis_proxy(clip) as source, self.scratch_folder() as work_dir:
                 if source is None:
                     raise Failed("its analysis proxy couldn't be read")
-                result = transcribe(source, self.transcriber, self.vad_ms, work_dir=work_dir, language=self.language)
+                result = transcribe(source, self.transcriber, self.vad_ms, work_dir=work_dir, language=self.language,
+                                    several_places=self.several_places)
         except TranscriptError as e:
             # The machines' trouble stops transcription, charging no clip;
             # the clip's is charged once a check finds the machine fine.

@@ -46,7 +46,7 @@ def test_each_ai_producer_takes_its_jobs_model():
     assert P.effective_settings("lumiverb.video.transcript", overrides={"model": "large-v3", "vad_min_silence_ms": 700},
                                 account=models) == {"model": "medium", "vad_min_silence_ms": 700, "language": "detect"}
     # Only declared settings count: anything else can't change output.
-    assert P.effective_settings("lumiverb.video.transcript", overrides={"nonsense": 1}) == P.PRODUCERS["lumiverb.video.transcript"].defaults
+    assert P.effective_settings("lumiverb.video.transcript", overrides={"nonsense": 1}) == P.effective_settings("lumiverb.video.transcript")
 
 
 def test_a_job_without_a_model_leaves_the_producers_default():
@@ -59,6 +59,15 @@ def test_transcripts_made_with_small_stay_current():
     """The transcripts job starts at small, what every transcript of version 2 records: its language detected."""
     assert P.settings_hash(P.effective_settings("lumiverb.video.transcript", account={"transcripts": "small"})) == \
         P.settings_hash({"model": "small", "vad_min_silence_ms": 500, "language": "detect"})
+
+
+def test_a_setting_added_since_is_left_out_until_its_used():
+    # Nothing made before it is out of date for its being there; what's made with it on says so.
+    off = P.effective_settings("lumiverb.video.transcript", {"several_places": False})
+    assert off == P.effective_settings("lumiverb.video.transcript") and "several_places" not in off
+    on = P.effective_settings("lumiverb.video.transcript", {"several_places": True})
+    assert on == {**off, "several_places": True}
+    assert P.checked("lumiverb.video.transcript", on) == on and P.checked("lumiverb.video.transcript", off) == off
 
 
 def test_lineage_names_the_producer_version_settings_and_source():

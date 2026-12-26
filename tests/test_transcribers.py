@@ -237,6 +237,9 @@ def test_the_built_in_whisper_runs_the_model_on_the_speech_in_a_subprocess(speec
     with patch(CHILD, return_value=_ran(stdout=out)) as run:
         BuiltInWhisper("small").transcribe(speech, "en")
     assert run.call_args.args[0][-1] == "en"  # the Language setting's code
+    with patch(CHILD, return_value=_ran(stdout=out)) as run:
+        BuiltInWhisper("small").transcribe(speech, several_places=True)
+    assert run.call_args.args[0][-2:] == ["", "several-places"]
 
 
 @pytest.mark.parametrize(("ran", "fault"), [
