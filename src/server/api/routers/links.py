@@ -48,7 +48,7 @@ class LinkOpens(BaseModel):
 
 
 class LinkItem(LinkOpens):
-    title: str | None  # what it opens, by name; null when that's gone or they can't see it
+    title: str | None  # what it opens, by name; null, and no ids either, when that's gone or they can't see it
     mine: bool
     made_by: str | None  # someone else's email, for an account admin; null for a key's or one who left
     created_at: str
@@ -130,14 +130,13 @@ def _title(request: Request, session: Session, link: NamedLink) -> str | None:
     return clip.rel_path.rsplit("/", 1)[-1] if clip else None
 
 
-def _item(request: Request, session: Session, link: NamedLink) -> LinkItem:
+def _item(request: Request, session: Session, control: Session, link: NamedLink) -> LinkItem:
+    title = _title(request, session, link)
+    opens = _opens(link) if title is not None else LinkOpens(name=link.name, kind=link.kind)  # type: ignore[arg-type]
     mine = link.made_by == _me(request)
-    maker = None
-    if not mine:
-        with get_control_session() as control:
-            maker = UserRepository(control).get_by_id(link.made_by)
-    return LinkItem(**_opens(link).model_dump(), title=_title(request, session, link), mine=mine,
-                    made_by=maker.email if maker else None, created_at=link.created_at.isoformat())
+    maker = None if mine else UserRepository(control).get_by_id(link.made_by)
+    return LinkItem(**opens.model_dump(), title=title, mine=mine, made_by=maker.email if maker else None,
+                    created_at=link.created_at.isoformat())
 
 
 def _theirs(request: Request, link: NamedLink | None) -> bool:
@@ -152,7 +151,7 @@ def list_links(request: Request, session: Annotated[Session, Depends(get_tenant_
     with get_control_session() as control:
         links = NamedLinkRepository(control).listed(
             request.state.tenant_id, made_by=None if _account_admin(request) else _me(request))
-        return LinkList(items=[_item(request, session, link) for link in links])
+        return LinkList(items=[_item(request, session, control, link) for link in links])
 
 
 @router.post("", response_model=LinkItem, status_code=201)
@@ -173,7 +172,7 @@ def save_link(body: SaveLink, request: Request, response: Response,
             link = NamedLink(name=name, tenant_id=request.state.tenant_id, kind=kind, target_id=target_id,
                              library_id=library_id, made_by=_me(request))
             links.save(link)
-            return _item(request, session, link)
+            return _item(request, session, control, link)
         if not _theirs(request, link):
             raise ConflictError("link_name_taken", "That name is taken.", {"name": name})
         response.status_code = 200
@@ -184,7 +183,7 @@ def save_link(body: SaveLink, request: Request, response: Response,
                                             {"name": name, "title": title})
             link.kind, link.target_id, link.library_id = kind, target_id, library_id
             links.save(link)
-        return _item(request, session, link)
+        return _item(request, session, control, link)
 
 
 def _target(request: Request, session: Session, body: SaveLink) -> tuple[Kind, str, str | None]:
@@ -221,6 +220,7 @@ def open_link(name: str, request: Request) -> LinkOpens:
                 return _opens(link)
             if link.kind != "project" and _library(request, session, link.library_id):
                 return _opens(link)
+    # Signed in, only a project has a public page to go to: a public library's own address asks as the person too.
     if link is not None and link.kind == "project" and _public(link):
         return _opens(link, public_page=True)
     raise HTTPException(status_code=404, detail="This link doesn't open anything you can see.")

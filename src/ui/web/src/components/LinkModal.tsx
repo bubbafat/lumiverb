@@ -35,8 +35,10 @@ export function LinkModal({ what, target, onClose }: Props) {
   const save = useMutation({
     mutationFn: (replace: boolean) => saveLink(name, target, replace),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["links"] }),
+    onError: (err) => setInUse(err instanceof ApiError && err.code === "link_in_use" ? err.message : null),
   });
-  const inUse = save.error instanceof ApiError && save.error.code === "link_in_use" ? save.error : null;
+  // What the name opens now, until that's answered.
+  const [inUse, setInUse] = useState<string | null>(null);
 
   useFocusBack();
   useEscape(onClose);
@@ -76,12 +78,15 @@ export function LinkModal({ what, target, onClose }: Props) {
           </>
         ) : inUse ? (
           <>
-            <p role="alert" className="text-sm text-amber-300">{inUse.message}</p>
+            <p role="alert" className="text-sm text-amber-300">{inUse}</p>
             <div className="flex flex-wrap items-center gap-3">
               {help}
-              {cancel("Cancel", () => save.reset())}
+              {cancel("Cancel", () => {
+                setInUse(null);
+                save.reset();
+              })}
               <button type="button" data-next disabled={save.isPending} onClick={() => save.mutate(true)} className={primary}>
-                Open this one instead
+                {save.isPending ? "Saving..." : "Open this one instead"}
               </button>
             </div>
           </>
@@ -94,6 +99,7 @@ export function LinkModal({ what, target, onClose }: Props) {
                 type="text"
                 list={names}
                 autoFocus
+                maxLength={80}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}

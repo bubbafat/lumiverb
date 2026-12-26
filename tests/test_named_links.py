@@ -182,7 +182,9 @@ def test_its_maker_and_the_accounts_admin_change_and_end_it(env, place, name):
     assert listed(place.ed)[name]["title"] == "two.jpg"
     # Pointed at what Ed can't see, it's Ed's to end, and says nothing of what it opens.
     _ok(_save(env, env.admin, name, asset_id=place.secret, replace=True))
-    assert listed(place.ed)[name]["title"] is None
+    unseen = listed(place.ed)[name]
+    assert {k: unseen[k] for k in ("title", "asset_id", "library_id", "project_id")} == dict.fromkeys(
+        ("title", "asset_id", "library_id", "project_id"))
     assert _error(_save(env, place.ed, name, asset_id=place.one), 409, "link_in_use")["details"]["title"] is None
     assert env.client.delete(f"/v1/links/{name}", headers=env.admin).status_code == 204
     assert name not in listed(place.ed)

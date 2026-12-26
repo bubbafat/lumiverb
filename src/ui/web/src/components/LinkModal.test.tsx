@@ -55,7 +55,13 @@ describe("Link to this photo", () => {
     type("picture-of-me");
     press("Save");
     expect((await screen.findByRole("alert")).textContent).toBe("picture-of-me opens b.jpg now.");
+    let resolve!: (saved: LinkItem) => void;
+    save.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     press("Open this one instead");
+    // Until it's saved, the question stays.
+    expect((await screen.findByRole("button", { name: "Saving..." }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    resolve(link("picture-of-me", "ast_1"));
     await screen.findByRole("status");
     expect(save).toHaveBeenLastCalledWith("picture-of-me", { asset_id: "ast_1" }, true);
   });
