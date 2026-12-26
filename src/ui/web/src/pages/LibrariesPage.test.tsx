@@ -255,6 +255,27 @@ describe("LibrariesPage adding a library", () => {
       .toBeTruthy();
   });
 
+  it("on another device than the Mac, says where to add one instead of offering it", async () => {
+    api.getTenantSettings.mockResolvedValue({ trash_days: 30, folders: null, library_folders_here: false });
+    renderPage();
+    expect(await screen.findByText(/^Add a library on the computer Lumiverb is installed on/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add library" })).toBeNull();
+  });
+
+  it("on another device, adds one that a device reads", async () => {
+    api.getTenantSettings.mockResolvedValue({ trash_days: 30, folders: null, library_folders_here: false });
+    api.listDevices.mockResolvedValue([{ device_id: "dev_1", name: "Studio Mac" }]);
+    api.createLibrary.mockResolvedValue({ library_id: "lib_9", name: "Footage", root_path: "/Volumes/Footage" });
+    renderPage();
+    expect(await screen.findByText(/^Add a library this server reads on the computer/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Add library" }));
+    expect([...(screen.getByLabelText("Read by") as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Studio Mac"]);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Footage" } });
+    fireEvent.change(screen.getByLabelText("Its folder, as Studio Mac sees it"), { target: { value: "/Volumes/Footage" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create library" }));
+    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Footage", "/Volumes/Footage", "dev_1", false));
+  });
+
   it("says when the account has no folders on this server", async () => {
     api.getTenantSettings.mockResolvedValue({ trash_days: 30, folders: [] });
     renderPage();

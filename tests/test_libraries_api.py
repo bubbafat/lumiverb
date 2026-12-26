@@ -429,6 +429,9 @@ def test_where_every_folder_is_read_a_library_s_folder_is_chosen_on_the_mac_only
     assert refused.status_code == 403
     assert refused.json()["error"]["code"] == "folder_elsewhere"
     assert refused.json()["error"]["message"] == "Choose a library's folder on the computer Lumiverb is installed on."
+    # The pages offer it only where it works.
+    assert _from(LAN, api_key).get("/v1/tenant/settings").json()["library_folders_here"] is False
+    assert _from(HERE, api_key).get("/v1/tenant/settings").json()["library_folders_here"] is True
 
     made = _from(HERE, api_key).post("/v1/libraries", json={"name": name, "root_path": "/Volumes/MEDIA-01/Media"})
     assert made.status_code == 200, made.text

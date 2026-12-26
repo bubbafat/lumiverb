@@ -273,6 +273,19 @@ class AppState: ObservableObject {
         return created
     }
 
+    /// Whether the server lets a library's folder be chosen from here. Not
+    /// known (it can't be reached): it's offered, and the server says.
+    func mayChooseLibraryFolders() async -> Bool {
+        let settings: AccountSettings? = try? await client?.get("/v1/tenant/settings")
+        return settings?.libraryFoldersHere ?? true
+    }
+
+    /// Where the computer Lumiverb is installed on opens it. Nil: not known.
+    func addressOnItsComputer() async -> String? {
+        let network: NetworkSettings? = try? await client?.get("/v1/system/network")
+        return network?.httpPort.map { "http://localhost:\($0)" }
+    }
+
     // MARK: - Library settings (rename / re-root / path filters)
 
     /// Update a library's name and/or root path via `PATCH /v1/libraries/{id}`.

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { OnlyThere } from "../../components/OnlyThere";
 import {
   ApiError,
   backUpNow,
@@ -222,7 +223,7 @@ export function FolderChoice({ backups }: { backups: Backups }) {
               Change
             </button>
           ) : (
-            <p className="text-xs text-gray-500">Choose it on the computer Lumiverb is installed on.</p>
+            <OnlyThere>Change it</OnlyThere>
           )}
         </>
       ) : (

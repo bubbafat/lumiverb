@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { OnlyThere } from "../../components/OnlyThere";
 import {
   ApiError,
   getCurrentUser,
@@ -275,7 +276,7 @@ export function MoveChoice<T>({ changeableHere, backLabel, ask, onMoving }: {
   const refused = mutation.isError && !asked(mutation.error);
 
   if (!changeableHere) {
-    return <p className="text-xs text-gray-500">Move them on the computer Lumiverb is installed on.</p>;
+    return <OnlyThere>Move them</OnlyThere>;
   }
   if (question?.kind === "make") {
     return (

@@ -21,6 +21,7 @@ let role = "admin";
 // The install's admin too (the server's /v1/me): an account admin may not be.
 let serverAdmin = true;
 let available = true;
+let here = true; // on the machine itself, or another device
 let otherDevices = false;
 let https = false;
 let plainHttp = true;
@@ -47,7 +48,7 @@ beforeEach(() => {
     const answer = () =>
       new Response(
         JSON.stringify({
-          available, other_devices: available && otherDevices, https, plain_http: plainHttp,
+          available, changeable_here: available && here, other_devices: available && otherDevices, https, plain_http: plainHttp,
           addresses: available ? ADDRESSES : [], https_addresses: available ? HTTPS_ADDRESSES : [],
           https_seen: https ? seen : null, certificate: available && https ? certificate : null,
           http_port: available ? httpPort : null, https_port: available ? httpsPort : null,
@@ -90,6 +91,7 @@ afterEach(() => {
   role = "admin";
   serverAdmin = true;
   available = true;
+  here = true;
   otherDevices = false;
   https = false;
   plainHttp = true;
@@ -224,6 +226,32 @@ describe("NetworkSection", () => {
     fireEvent.click(await screen.findByLabelText(OTHERS));
     expect(await screen.findByText("Change this on the computer Lumiverb is installed on.")).toBeTruthy();
     expect((screen.getByLabelText(OTHERS) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("offers nothing to change on another device, and says where to", async () => {
+    here = false;
+    otherDevices = true;
+    renderSection();
+    const where = await screen.findByText(/on the computer Lumiverb is installed on/);
+    expect(where.textContent).toBe("Change this, HTTPS and the ports on the computer Lumiverb is installed on, "
+      + "at http://localhost:6464. Help");
+    expect(screen.queryByText(/nginx may accept/)).toBeNull(); // the Mac asks there
+    expect(screen.getByText("Other devices on your network can use Lumiverb.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Help" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change ports" })).toBeNull();
+    expect(screen.getByText(ADDRESSES[1])).toBeTruthy();
+  });
+
+  it("says a refusal under the setting it's about", async () => {
+    otherDevices = true;
+    refuse = { code: "port_not_usable", message: "Something else uses port 6465." };
+    renderSection();
+    const https = await screen.findByLabelText(HTTPS);
+    fireEvent.click(https);
+    const alert = await screen.findByRole("alert");
+    expect(https.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(ADDRESSES[0]).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows others what it is, without a switch", async () => {

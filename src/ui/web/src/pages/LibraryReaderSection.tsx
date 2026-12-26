@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, chooseLibraryReader, getCurrentUser, getLibrary, getTenantSettings, listDevices } from "../api/client";
 import { AccountFoldersNote } from "../components/AccountFoldersNote";
+import { OnlyThere } from "../components/OnlyThere";
 import { roleOn, runsIt } from "../lib/libraryRoles";
 import { DEVICES_QUERY_KEY } from "./settings/DevicesSection";
 
@@ -64,7 +65,7 @@ function ReaderForm({ libraryId, reader, readerName, root, devices }: {
   const queryClient = useQueryClient();
   const [choice, setChoice] = useState(reader);
   const [folder, setFolder] = useState(root);
-  const { data: settings } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
+  const { data: settings, isPending } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
   const save = useMutation({
     mutationFn: () => chooseLibraryReader(libraryId, choice, folder.trim() !== root ? folder.trim() : undefined),
     onSuccess: (next) => {
@@ -74,6 +75,10 @@ function ReaderForm({ libraryId, reader, readerName, root, devices }: {
       void queryClient.invalidateQueries({ queryKey: ["scheduler-status"] });
     },
   });
+  // Until the server says what may be chosen from here, nothing's offered that could go away.
+  if (isPending) return null;
+  // From another device than a Mac's own, this server's folders aren't chosen: only what a device reads.
+  const foldersHere = settings?.library_folders_here ?? true;
   const chosen = devices.find((d) => d.device_id === choice);
   const changed = choice !== reader || folder.trim() !== root;
 
@@ -93,11 +98,12 @@ function ReaderForm({ libraryId, reader, readerName, root, devices }: {
             value={choice}
             onChange={(e) => {
               setChoice(e.target.value);
+              if (e.target.value === SERVER && !foldersHere) setFolder(root);
               save.reset();
             }}
             className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100"
           >
-            <option value={SERVER}>This server</option>
+            {(foldersHere || reader === SERVER) && <option value={SERVER}>This server</option>}
             {devices.map((d) => (
               <option key={d.device_id} value={d.device_id}>{d.name}</option>
             ))}
@@ -111,21 +117,30 @@ function ReaderForm({ libraryId, reader, readerName, root, devices }: {
             To have another computer read it, register it in <Link to="/settings/devices" className="text-indigo-400 hover:text-indigo-300">Settings › Devices</Link>.
           </p>
         )}
-        <label className="block text-sm text-gray-300">
-          <span className="mb-1 block">
-            Its folder {choice === SERVER ? "on this server" : `as ${chosen?.name ?? readerName ?? "the device"} sees it`}
-          </span>
-          <input
-            type="text"
-            value={folder}
-            onChange={(e) => {
-              setFolder(e.target.value);
-              save.reset();
-            }}
-            className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm text-gray-100"
-          />
-        </label>
-        {choice === SERVER && <AccountFoldersNote folders={settings?.folders} />}
+        {choice === SERVER && !foldersHere ? (
+          <p className="text-sm text-gray-300">
+            Its folder on this server: <span className="break-all font-mono">{root}</span>
+          </p>
+        ) : (
+          <label className="block text-sm text-gray-300">
+            <span className="mb-1 block">
+              Its folder {choice === SERVER ? "on this server" : `as ${chosen?.name ?? readerName ?? "the device"} sees it`}
+            </span>
+            <input
+              type="text"
+              value={folder}
+              onChange={(e) => {
+                setFolder(e.target.value);
+                save.reset();
+              }}
+              className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm text-gray-100"
+            />
+          </label>
+        )}
+        {!foldersHere && (
+          <OnlyThere>{reader === SERVER ? "Change its folder" : "Have this server read it"}</OnlyThere>
+        )}
+        {choice === SERVER && foldersHere && <AccountFoldersNote folders={settings?.folders} />}
         {choice !== reader && (
           <p className="text-sm text-amber-100/90">
             {choice === SERVER

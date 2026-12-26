@@ -1208,6 +1208,8 @@ export interface TenantSettings {
   /** The folders on this server its libraries may be in, a server admin's to give (Admin › Accounts); null, or left
    * out by an older server: every folder the server reads. */
   folders?: string[] | null;
+  /** Whether a library's folder on this server may be chosen from here: a Mac's only on the Mac itself. */
+  library_folders_here?: boolean;
   /** Whether a search may ask the account's AI machine about its words (AI-assisted search, assist:yes); off until
    * an admin turns it on. Older servers leave it out. */
   assisted_search?: boolean;
@@ -1727,6 +1729,8 @@ export interface NetworkCertificate {
 export interface NetworkAccess {
   /** Lumiverb runs this machine's web server (a Mac's install), so it's changed here. */
   available: boolean;
+  /** Changed only on the machine itself. */
+  changeable_here: boolean;
   /** Other devices may use it; otherwise this machine only. */
   other_devices: boolean;
   /** Other devices over HTTPS too (each trusts the certificate once). */

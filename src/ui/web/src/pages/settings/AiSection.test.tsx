@@ -275,7 +275,7 @@ describe("AiSection", () => {
     const where = within(form).getByLabelText("Where") as HTMLSelectElement;
     expect(where.value).toBe("custom");
     expect((within(form).getByLabelText("Endpoint URL") as HTMLInputElement).value).toBe("");
-    expect([...where.options].map((o) => o.text)).toEqual(["Custom URL", "Ollama on this computer",
+    expect([...where.options].map((o) => o.text)).toEqual(["Custom URL", "Ollama on Lumiverb's computer",
       "Ollama on another computer", "OpenAI", "Anthropic (Claude)", "Google Gemini"]);
 
     fireEvent.change(where, { target: { value: "anthropic" } });
@@ -288,7 +288,7 @@ describe("AiSection", () => {
     // Another choice replaces a name it filled in, never one typed; the URL stays editable.
     fireEvent.change(where, { target: { value: "ollama" } });
     expect((within(form).getByLabelText("Name") as HTMLInputElement).value).toBe("Ollama");
-    expect(within(form).getByRole("list", { name: "About Ollama on this computer" }).textContent).toContain(
+    expect(within(form).getByRole("list", { name: "About Ollama on Lumiverb's computer" }).textContent).toContain(
       "Needs no key.");
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Den PC" } });
     fireEvent.change(where, { target: { value: "anthropic" } });

@@ -1,4 +1,9 @@
-export type SetupStatus = { needed: boolean; on_this_machine: boolean };
+export type SetupStatus = {
+  needed: boolean;
+  on_this_machine: boolean;
+  /** Why Forgot password can do nothing from here; null (or left out) when it can. */
+  reset_unavailable?: string | null;
+};
 
 /** Whether this Lumiverb still needs its first admin, and whether this browser may make one. */
 export async function fetchSetupStatus(): Promise<SetupStatus | null> {

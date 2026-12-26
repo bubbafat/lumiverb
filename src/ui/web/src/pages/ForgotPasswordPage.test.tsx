@@ -5,10 +5,14 @@ import ForgotPasswordPage from "./ForgotPasswordPage";
 
 const fetchMock = vi.fn();
 let answer: () => Response;
+let unavailable: string | null = null; // why it can do nothing from here (GET /v1/setup)
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockImplementation(async () => answer());
+  unavailable = null;
+  fetchMock.mockImplementation(async (url: string) => (url === "/v1/setup"
+    ? new Response(JSON.stringify({ needed: false, on_this_machine: false, reset_unavailable: unavailable }))
+    : answer()));
 });
 
 afterEach(() => {
@@ -22,7 +26,7 @@ function Where() {
   return <p>at {location.pathname}{location.search}{location.hash}</p>;
 }
 
-function ask(email: string) {
+function open() {
   render(
     <MemoryRouter initialEntries={["/forgot-password"]}>
       <Routes>
@@ -31,6 +35,10 @@ function ask(email: string) {
       </Routes>
     </MemoryRouter>,
   );
+}
+
+function ask(email: string) {
+  open();
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: email } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 }
@@ -46,6 +54,14 @@ describe("ForgotPasswordPage", () => {
     answer = () => new Response(null, { status: 204 });
     ask("robert@example.com");
     expect(await screen.findByText(/you'll receive a reset link shortly/)).toBeTruthy();
+  });
+
+  it("says it can do nothing from here before asking for an email", async () => {
+    unavailable = "Password reset isn't set up here. Ask whoever looks after Lumiverb.";
+    open();
+    expect(await screen.findByText(unavailable)).toBeTruthy();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toBeTruthy();
   });
 
   it("says what the server says when it can't", async () => {

@@ -11,12 +11,31 @@ public struct Library: Decodable, Identifiable, Sendable {
     public let coverAssetId: String?
     /// The caller's role on it: "admin", "editor" or "viewer". Nil: their account's.
     public let role: String?
+    /// Who reads its files: "server", or the id of a registered device.
+    public let reader: String?
 
     public var id: String { libraryId }
+
+    /// Its folder is the server's own, not one a registered device sees.
+    public var isReadByServer: Bool { reader == nil || reader == "server" }
 }
 
 /// Response from `GET /v1/libraries` is a JSON array.
 public typealias LibraryListResponse = [Library]
+
+/// The part of `GET /v1/tenant/settings` the apps use.
+public struct AccountSettings: Decodable, Sendable {
+    /// Whether a library's folder on the server may be chosen from here: on a
+    /// Mac's Lumiverb, only on that Mac, at its own address (localhost).
+    public let libraryFoldersHere: Bool?
+}
+
+/// The part of `GET /v1/system/network` the apps use.
+public struct NetworkSettings: Decodable, Sendable {
+    /// Where the computer Lumiverb is installed on opens it: localhost at
+    /// this port. Nil where Lumiverb doesn't run its own web server.
+    public let httpPort: Int?
+}
 
 /// Request body for `POST /v1/libraries`. APIClient's encoder converts the
 /// camelCase field names to the snake_case the server expects.

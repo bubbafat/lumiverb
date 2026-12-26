@@ -20,7 +20,7 @@ export const CUSTOM = "custom";
 
 export const AI_PRESETS: AiPreset[] = [
   { id: CUSTOM, label: "Custom URL", name: "", url: "" },
-  { id: "ollama", label: "Ollama on this computer", name: "Ollama", url: "http://localhost:11434/v1",
+  { id: "ollama", label: "Ollama on Lumiverb's computer", name: "Ollama", url: "http://localhost:11434/v1",
     model: "qwen3-vl:8b-instruct" },
   { id: "ollama-lan", label: "Ollama on another computer", name: "Ollama", url: "http://192.168.1.20:11434/v1",
     model: "qwen3-vl:8b-instruct",

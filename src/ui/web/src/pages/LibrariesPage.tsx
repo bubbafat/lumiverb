@@ -16,6 +16,7 @@ import {
   updateLibraryVisibility,
 } from "../api/client";
 import { AccountFoldersNote } from "../components/AccountFoldersNote";
+import { OnlyThere } from "../components/OnlyThere";
 import { Badge } from "../components/Badge";
 import { LinkModal } from "../components/LinkModal";
 import { Modal } from "../components/Modal";
@@ -108,14 +109,19 @@ export default function LibrariesPage() {
     },
   });
 
-  const { data: settings } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
+  const { data: settings, isPending: settingsLoading } = useQuery({ queryKey: ["tenant-settings"], queryFn: getTenantSettings, staleTime: 60_000 });
   const trashDays = settings?.trash_days === undefined ? 30 : settings.trash_days;
   const canEdit = useCanEdit();
   // Deleting media for good right away is an admin's; editors trash and restore.
   // Choosing a library's folder is an admin's too, so adding a library is.
   const role = useRole();
   const isAdmin = role === "admin";
-  const { data: devices } = useQuery({ queryKey: ["devices"], queryFn: listDevices, enabled: isAdmin && addOpen });
+  // From another device than a Mac's own, only a device's library: this server's folders are chosen there.
+  const foldersHere = settings?.library_folders_here ?? true;
+  const { data: devices, isPending: devicesLoading } = useQuery({
+    queryKey: ["devices"], queryFn: listDevices, enabled: isAdmin && !settingsLoading && (addOpen || !foldersHere),
+  });
+  const canAdd = isAdmin && !settingsLoading && (foldersHere || !!devices?.length);
   const addDevice = devices?.find((d) => d.device_id === addReader);
   // Archived clips aren't deleted on their own, but they go with their library: say how many.
   const { data: archivedInDeleting } = useQuery({
@@ -240,10 +246,13 @@ export default function LibrariesPage() {
                 Empty trash ({trashedCount})
               </button>
             )}
-            {isAdmin && (
+            {canAdd && (
               <button
                 type="button"
-                onClick={() => setAddOpen(true)}
+                onClick={() => {
+                  if (!foldersHere) setAddReader(devices![0].device_id);
+                  setAddOpen(true);
+                }}
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-indigo-500"
               >
                 Add library
@@ -251,6 +260,8 @@ export default function LibrariesPage() {
             )}
           </div>
         </div>
+
+        {isAdmin && !foldersHere && !devicesLoading && <OnlyThere>{canAdd ? "Add a library this server reads" : "Add a library"}</OnlyThere>}
 
         {error && (
           <div className="flex items-center justify-between rounded-lg border border-red-800/50 bg-red-900/20 px-4 py-3 text-red-400">
@@ -288,7 +299,7 @@ export default function LibrariesPage() {
           <div className="space-y-4">
             {libraries?.length === 0 ? (
               <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-8 text-center text-gray-400">
-                No libraries yet.{isAdmin ? " Add one to get started." : role ? " An admin adds them." : ""}
+                No libraries yet.{canAdd ? " Add one to get started." : isAdmin ? "" : role ? " An admin adds them." : ""}
               </div>
             ) : (
               libraries?.map((lib) => (
@@ -576,7 +587,7 @@ export default function LibrariesPage() {
                 onChange={(e) => setAddReader(e.target.value)}
                 className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100"
               >
-                <option value="server">This server</option>
+                {foldersHere && <option value="server">This server</option>}
                 {devices.map((d) => (
                   <option key={d.device_id} value={d.device_id}>{d.name}</option>
                 ))}

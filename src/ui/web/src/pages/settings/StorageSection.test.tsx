@@ -171,7 +171,7 @@ describe("StorageSection", () => {
   it("from another device, they aren't moved here", async () => {
     state = info({ changeable_here: false });
     renderSection();
-    expect(await screen.findByText("Move them on the computer Lumiverb is installed on.")).toBeTruthy();
+    expect(await screen.findByText(/^Move them on the computer Lumiverb is installed on/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Move them…" })).toBeNull();
   });
 

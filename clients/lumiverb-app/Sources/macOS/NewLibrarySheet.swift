@@ -23,6 +23,8 @@ struct NewLibrarySheet: View {
     @State private var rootPath: String = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    /// Nil until the server says.
+    @State private var foldersHere: Bool?
 
     private var canSubmit: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty
@@ -35,6 +37,23 @@ struct NewLibrarySheet: View {
             Text("New Library")
                 .font(.headline)
 
+            if foldersHere == false {
+                OnlyThere(appState: appState, what: "Add a library")
+                HStack {
+                    Spacer()
+                    Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+                }
+            } else {
+                form.disabled(foldersHere == nil)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 420)
+        .task { foldersHere = await appState.mayChooseLibraryFolders() }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name")
                     .font(.subheadline)
@@ -76,8 +95,6 @@ struct NewLibrarySheet: View {
                 .disabled(!canSubmit)
             }
         }
-        .padding(20)
-        .frame(minWidth: 420)
     }
 
     private func chooseFolder() {

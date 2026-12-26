@@ -339,6 +339,25 @@ RESET_ELSEWHERE = ("Password reset isn't set up here. On the computer Lumiverb i
 RESET_NOT_SET_UP = "Password reset isn't set up here. Ask whoever looks after Lumiverb."
 
 
+def _smtp_ready() -> bool:
+    settings = get_settings()
+    return all([settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_password,
+                settings.smtp_from, settings.app_host])
+
+
+def why_no_reset(request: Request) -> ApiError | None:
+    """Why Forgot password can do nothing for this request (the same for any
+    email), said before one is asked for (GET /v1/setup); None when it can."""
+    from src.server.api.client_address import on_this_machine
+
+    here = get_settings().lumiverb_reset_on_this_machine
+    if _smtp_ready() or (here and on_this_machine(request)):
+        return None
+    if here:
+        return ApiError(501, "reset_elsewhere", RESET_ELSEWHERE)
+    return ApiError(501, "reset_not_set_up", RESET_NOT_SET_UP)
+
+
 @router.post("/forgot-password", status_code=204, response_model=None)
 def forgot_password(
     body: ForgotPasswordRequest,
@@ -367,21 +386,8 @@ def forgot_password(
             PasswordResetTokenRepository(session).create(user.user_id, plaintext_token, utcnow() + timedelta(hours=1))
         return JSONResponse({"reset_url": f"/reset-password#token={plaintext_token}"})
 
-    smtp_ready = all(
-        [
-            settings.smtp_host,
-            settings.smtp_port,
-            settings.smtp_user,
-            settings.smtp_password,
-            settings.smtp_from,
-            settings.app_host,
-        ]
-    )
-    if not smtp_ready:
-        # The same for any email when reset is unavailable here.
-        if settings.lumiverb_reset_on_this_machine:
-            raise ApiError(501, "reset_elsewhere", RESET_ELSEWHERE)
-        raise ApiError(501, "reset_not_set_up", RESET_NOT_SET_UP)
+    if refused := why_no_reset(request):
+        raise refused
 
     # 204 always, at once: whether the email is known (and the mail's sent) happens after.
     background.add_task(_send_reset_email, body.email)

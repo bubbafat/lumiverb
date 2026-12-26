@@ -14,7 +14,7 @@ To let other devices on your network use it, a server admin, on the Mac itself:
 
 The page then lists the addresses to open on another device, such as `http://studio.local:6464` and `http://192.168.1.20:6464`: the Mac's name first, then its address on the network. Apple devices usually open the name; some Android phones and Windows PCs need the number. Nothing needs setting up on the device. Untick the box to go back to this Mac only.
 
-The change restarts Lumiverb's web server, so pages may not load for a few seconds. It can be made only on the Mac: elsewhere you get "Change this on the computer Lumiverb is installed on." Everyone signed in can see what's set.
+The change restarts Lumiverb's web server, so pages may not load for a few seconds. It can be made only on the Mac. On another device, the page shows what's set and says where to change it. Everyone signed in can see what's set.
 
 Invite links use these addresses too, so set this before inviting people who'll use another device. See [Users and roles](users-and-roles.md).
 
@@ -62,9 +62,25 @@ If you have a certificate for an address your devices already trust (from any ce
 
 Once a device has opened Lumiverb over HTTPS, the page says which one and when. Only then can you untick **Keep plain HTTP for other devices too**. Other devices coming over plain HTTP are then sent to HTTPS; the certificate download stays on plain HTTP, so a new device can still get it. The Mac itself keeps its own plain address, `http://localhost:6464`, either way. Turning HTTPS off brings plain HTTP back for everyone.
 
+## Only on the computer itself
+
+What opens a folder or the network is changed only on the computer Lumiverb is installed on, whoever's signed in. On another device, the page shows what's set, and where to change it:
+
+- **Settings › Network**: other devices, HTTPS, the certificate and the ports.
+- **Settings › Storage** and a library's **Previews**: moving the previews.
+- **Settings › Backups**: the backups folder.
+- On a Mac, a library's folder, so adding one that the Mac reads.
+- The first account of a new install.
+- On a Mac, **Forgot password?** going straight to a new password.
+- **Admin › Logs**, with more than one account.
+
+Open Lumiverb there at its own address, `http://localhost:6464` (or the port you chose). At any other address, such as `http://studio.local:6464`, Lumiverb can't tell it's the same computer, even on that computer. On a Linux server, an [SSH tunnel](install-linux.md) to it counts as there.
+
+Everything else in Settings can be changed from any device.
+
 ## Don't put a tunnel on the Mac itself
 
-Some things can only be done on the Mac itself: choosing library folders, moving previews, changing the network, and, on a Mac, Forgot password going straight to a new password. A tunnel or proxy running on the Mac (such as `tailscale serve`, cloudflared or ngrok) can bring other people's requests in as if they came from the Mac. Through one, anyone who reaches it could do those things, including resetting a password. Don't run one on the Lumiverb Mac. To use Lumiverb away from home, connect your device to your home network, for example with a VPN to it.
+A tunnel or proxy running on the Mac (such as `tailscale serve`, cloudflared or ngrok) can bring other people's requests in as if they came from the Mac. Through one, anyone who reaches it could do everything [above](#only-on-the-computer-itself), including resetting a password. Don't run one on the Lumiverb Mac. To use Lumiverb away from home, connect your device to your home network, for example with a VPN to it.
 
 ## A Linux server
 

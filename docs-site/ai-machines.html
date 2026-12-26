@@ -161,7 +161,7 @@
 <h2 id="adding-a-machine">Adding a machine<a class="anchor" href="#adding-a-machine" aria-label="Link to this section">#</a></h2>
 <ol>
 <li>Open <strong>Settings › AI</strong> and click <strong>Add machine</strong>.</li>
-<li>Under <strong>Where</strong>, choose Ollama on this computer, Ollama on another computer, OpenAI, Anthropic (Claude), Google Gemini, or Custom URL (any other OpenAI-compatible server). It fills in the <strong>Endpoint URL</strong> and <strong>Name</strong>, and says whether it needs a key.</li>
+<li>Under <strong>Where</strong>, choose Ollama on Lumiverb's computer, Ollama on another computer, OpenAI, Anthropic (Claude), Google Gemini, or Custom URL (any other OpenAI-compatible server). It fills in the <strong>Endpoint URL</strong> and <strong>Name</strong>, and says whether it needs a key.</li>
 <li>Paste the <strong>API key</strong>, if it needs one.</li>
 <li>For an <code>https://</code> URL whose certificate no public authority signed, such as Lumiverb's own <a href="ai-worker.html">AI worker</a>, paste its <strong>Certificate fingerprint</strong>: Lumiverb then takes that certificate from it and no other. Leave it empty for a cloud service: its certificate is checked as any https site's is.</li>
 <li>Click <strong>Connect</strong>. It lists the models the machine offers.</li>
@@ -180,7 +180,7 @@
 <p>On Linux, install the NVIDIA driver first (<code>nvidia-smi</code> should work): without it, Ollama runs on the processor and a photo takes minutes. Then:</p>
 <div class="cmd"><pre><code>curl -fsSL https://ollama.com/install.sh | sh</code></pre></div>
 <div class="cmd"><pre><code>ollama pull qwen3-vl:8b-instruct</code></pre></div>
-<p>In Settings › AI, add it with <strong>Ollama on this computer</strong> (<code>http://localhost:11434/v1</code>), tick <strong>Descriptions &amp; text</strong>, then choose <code>qwen3-vl:8b-instruct</code> under Models.</p>
+<p>In Settings › AI, add it with <strong>Ollama on Lumiverb's computer</strong> (<code>http://localhost:11434/v1</code>), tick <strong>Descriptions &amp; text</strong>, then choose <code>qwen3-vl:8b-instruct</code> under Models.</p>
 <p>For Ollama on another computer, choose <strong>Ollama on another computer</strong> and put that computer's address in the URL. Ollama there must listen on the network, and has no password: do this only on a network you trust. On Linux, add <code>Environment=&quot;OLLAMA_HOST=0.0.0.0&quot;</code> under <code>[Service]</code> in:</p>
 <div class="cmd"><pre><code>sudo systemctl edit ollama.service</code></pre></div>
 <div class="cmd"><pre><code>sudo systemctl restart ollama</code></pre></div>
