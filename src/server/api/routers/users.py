@@ -309,17 +309,17 @@ def delete_user(
         if user.server_admin and not repo.keeps_a_server_admin(without_user=user_id):
             raise ConflictError("last_server_admin", "They're the last server admin: name another first.")
 
+        # What they made first, then them: if any of it fails they're still here, and asking again finishes it.
         theirs = _theirs(session, tenant_id, user_id)
         projects = ProjectRepository(tenant_session)
-        # Read while they're here to have a sight.
         sights = {owner: sight_of(tenant_session, owner)
                   for owner in {p.owner_user_id for p in projects.made_by(theirs)} if owner}
+        # A key of theirs may be what asked: then nobody's, which is any account admin's to change.
+        projects.hand_over(sights, heir=None if asker in theirs else asker)
+        RatingRepository(tenant_session).delete_for_user(user_id)
+        SavedViewRepository(tenant_session).delete_for_user(user_id)
+        LibraryRoleRepository(tenant_session).forget(user_id)
+        tenant_session.commit()
+
         ApiKeyRepository(session).revoke_created_by(tenant_id, user_id)
         repo.delete(user_id)
-
-    # A key of theirs may be what asked: then nobody's, which is any account admin's to change.
-    projects.hand_over(sights, heir=None if asker in theirs else asker)
-    RatingRepository(tenant_session).delete_for_user(user_id)
-    SavedViewRepository(tenant_session).delete_for_user(user_id)
-    LibraryRoleRepository(tenant_session).forget(user_id)
-    tenant_session.commit()

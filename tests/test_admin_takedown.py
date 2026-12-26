@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from src.server.database import get_control_session
 from src.server.repository.control_plane import PublicProjectRepository, UserRepository
+from src.server.repository.ratings import RatingRepository
 from tests.test_library_access import _key, _person, _set
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
     File,
@@ -169,6 +170,19 @@ def test_removing_someone_settles_their_projects(place):
     assert env.client.delete(f"/v1/projects/{shared}", headers=place.boss_key).status_code == 204
     assert _ok(env.client.get(f"/v1/assets/{place.two}", headers=place.boss_key))
     assert env.client.get(asked, headers=place.boss_key).status_code == 404
+
+
+def test_removing_someone_can_be_asked_again_when_it_fails_part_way(place):
+    """They go last: a failure before that never leaves projects whose owner is gone."""
+    env = place.env
+    shared, private = _project(place, "shared", place.one), _project(place, "private", place.one)
+    with patch.object(RatingRepository, "delete_for_user", side_effect=RuntimeError("no database")), \
+            pytest.raises(RuntimeError):
+        env.client.delete(f"/v1/users/{place.ann}", headers=place.boss_key)
+    with get_control_session() as session:
+        assert UserRepository(session).get_by_id(place.ann) is not None
+    _remove(place)
+    assert _row(place, private) is None and _row(place, shared).owner_user_id != place.ann
 
 
 def test_an_admins_key_that_removes_its_own_maker_leaves_nobody_to_have_them(place):

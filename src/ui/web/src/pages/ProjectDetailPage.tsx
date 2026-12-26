@@ -189,6 +189,7 @@ export default function ProjectDetailPage() {
     queryClient.invalidateQueries({ queryKey: ["project", id] });
     queryClient.invalidateQueries({ queryKey: ["project-assets", id] });
     queryClient.invalidateQueries({ queryKey: ["projects"] });
+    queryClient.invalidateQueries({ queryKey: ["library-people"] }); // which public projects show a library's photos
   };
 
   // Settings mutations
@@ -280,6 +281,7 @@ export default function ProjectDetailPage() {
     mutationFn: (project: ProjectItem) => updateProject(project.project_id, { visibility: "private" }),
     onSuccess: (_saved, project) => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["library-people"] });
       if (project.project_id === shownProjectId.current) navigate("/projects", { state: { madePrivate: project.name } });
       queryClient.removeQueries({ queryKey: ["project", project.project_id] });
       queryClient.removeQueries({ queryKey: ["project-assets", project.project_id] });

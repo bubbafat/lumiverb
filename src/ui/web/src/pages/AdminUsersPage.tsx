@@ -146,7 +146,11 @@ export default function AdminUsersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (userId: string) => deleteUser(userId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "users"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      // Their shared and public projects are this admin's now.
+      for (const key of ["projects", "project", "library-people"]) qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 
   const linkMutation = useMutation({
