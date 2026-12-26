@@ -97,6 +97,7 @@ from src.server.api.routers.maintenance import router as maintenance_router
 from src.server.api.routers.upgrade import router as upgrade_router
 from src.server.api.routers.facets import router as facets_router
 from src.server.api.routers.similarity import router as similarity_router
+from src.server.api.routers.links import router as links_router
 from src.server.api.routers.public_projects import router as public_projects_router
 from src.server.api.routers.export import router as export_router
 from src.server.api.routers.ratings import router as ratings_router
@@ -227,6 +228,7 @@ app.include_router(ingest_router)
 app.include_router(ratings_router)
 app.include_router(query_router)
 app.include_router(views_router)
+app.include_router(links_router)
 app.include_router(people_router)
 app.include_router(faces_router)
 app.include_router(filters_router)

@@ -16,6 +16,7 @@ import { ProjectPicker } from "../components/ProjectPicker";
 import { ExportButton } from "../components/ExportButton";
 import { VisitsPanel } from "../components/VisitsPanel";
 import { Lightbox } from "../components/Lightbox";
+import { LinkModal } from "../components/LinkModal";
 import { LoadFailed } from "../components/LoadFailed";
 import { RatePicked } from "../components/SelectionActions";
 import { SelectionToolbar } from "../components/SelectionToolbar";
@@ -29,7 +30,7 @@ import { isGone } from "../lib/loadFailure";
 import { DEFAULT_ZOOM } from "../lib/gridLayout";
 import { loadNextPage } from "../lib/useLoadMore";
 import { useLocalStorage } from "../lib/useLocalStorage";
-import { useIsDemo, useRole } from "../lib/useCanEdit";
+import { useIsDemo, useMayLink, useRole } from "../lib/useCanEdit";
 import { usePageTitle } from "../lib/pageTitle";
 import { useNotice } from "../lib/useNotice";
 import { useOpenPhoto } from "../lib/useOpenPhoto";
@@ -73,6 +74,8 @@ export default function ProjectDetailPage() {
   const [editSort, setEditSort] = useState("manual");
   const [editVisibility, setEditVisibility] = useState("private");
   const [visitsOpen, setVisitsOpen] = useState(false);
+  const mayLink = useMayLink();
+  const [linking, setLinking] = useState(false);
   const [settingsError, setSettingsError] = useState("");
   // The page can move to another project (Back, Forward) while it stays on screen: settings opened for the one before
   // close then, or a Save would put its name and sort on this one.
@@ -388,6 +391,16 @@ export default function ProjectDetailPage() {
               Visits
             </button>
           )}
+          {mayLink && (
+            <button
+              type="button"
+              onClick={() => setLinking(true)}
+              aria-label="Link to this project"
+              className="rounded-lg border border-gray-600 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800/50"
+            >
+              Link<span className="hidden sm:inline"> to this</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={openSettings}
@@ -676,6 +689,9 @@ export default function ProjectDetailPage() {
       )}
 
       {/* Its visits (ADR-025): its owner's and an account admin's */}
+      {linking && (
+        <LinkModal what="project" target={{ project_id: project.project_id }} onClose={() => setLinking(false)} />
+      )}
       {visitsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
              onClick={(e) => { if (e.target === e.currentTarget) setVisitsOpen(false); }}>

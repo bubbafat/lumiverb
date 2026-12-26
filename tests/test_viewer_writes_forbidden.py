@@ -24,8 +24,8 @@ from tests.app_routes import api_routes
 from tests.conftest import PG_IMAGE, _ensure_psycopg2, _provision_tenant_db, _run_control_migrations
 from tests.made_keys import new_key
 
-# Writes a viewer may make: their own ratings, saved views and password, and
-# reads sent as POST (a body too big for a query string).
+# Writes a viewer may make: their own ratings, saved views, links and password,
+# and reads sent as POST (a body too big for a query string).
 VIEWER_WRITABLE = {
     ("POST", "/v1/me/password"),  # signed in only, never with a key (tests/test_change_password.py)
     ("POST", "/v1/me/failed-requests"),  # what their browser couldn't load, for the log (tests/test_failed_requests.py)
@@ -36,6 +36,8 @@ VIEWER_WRITABLE = {
     ("PATCH", "/v1/views/reorder"),
     ("PATCH", "/v1/views/{view_id}"),
     ("DELETE", "/v1/views/{view_id}"),
+    ("POST", "/v1/links"),  # to what they can see; it gives nobody access (tests/test_named_links.py)
+    ("DELETE", "/v1/links/{name}"),
     ("POST", "/v1/assets/project-usage"),
     ("POST", "/v1/similar/search-by-image"),
     ("POST", "/v1/similar/search-by-vector"),

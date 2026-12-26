@@ -24,6 +24,13 @@ export function useIsDemo(enabled = true): boolean {
   return useMe(enabled)?.demo === true;
 }
 
+/** Whether the person may give things a link (/media/<name>): anyone signed in, as it opens only what each person can
+ * see anyway, but someone trying a demo. False until it's known. */
+export function useMayLink(enabled = true): boolean {
+  const role = useRole(enabled);
+  return !useIsDemo(enabled) && role !== undefined;
+}
+
 /** Whether the person's account may change what belongs to no one library: projects (the API's require_editor, when a
  * request names no library). A clip goes by its library's role: useCanEditClips; people by the libraries their faces
  * are in, which the server says (PersonItem.can_edit, ClusterItem.editable). */

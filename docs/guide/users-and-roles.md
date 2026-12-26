@@ -36,7 +36,7 @@ In **Admin › Manage users**:
 
 - **Role**: choose another. You can't change your own, and the last admin can't be made anything else. API keys they made with a higher role than their new one stop working.
 - **Libraries**: **Every library**, or **Only those given** (see [Seeing only what they're given](#seeing-only-what-theyre-given)).
-- **Remove**: they can no longer sign in. Their ratings, saved searches and API keys go with them. You can't remove yourself or the last admin.
+- **Remove**: they can no longer sign in. Their ratings, saved searches and API keys go with them. [Links they named](ratings-projects-sharing.md#named-links) keep working until an admin ends them. You can't remove yourself or the last admin.
 
 Someone marked **Server admin** in the list is changed or removed only by another server admin: anyone else sees "Only a server admin changes a server admin." in place of the controls.
 

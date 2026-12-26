@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import BrowsePage from "./pages/BrowsePage";
 import AllPhotosPage from "./pages/AllPhotosPage";
+import NamedLinkPage from "./pages/NamedLinkPage";
 import PublicProjectPage from "./pages/PublicProjectPage";
 import LoginPage from "./pages/LoginPage";
 import { getApiKey, onSignIn } from "./api/client";
@@ -48,6 +49,7 @@ const StorageSection = page(() => import("./pages/settings/StorageSection"));
 const SecuritySection = page(() => import("./pages/settings/SecuritySection"));
 const ApiKeysSection = page(() => import("./pages/settings/ApiKeysSection"));
 const DevicesSection = page(() => import("./pages/settings/DevicesSection"));
+const LinksSection = page(() => import("./pages/settings/LinksSection"));
 const PluginsSection = page(() => import("./pages/settings/PluginsSection"));
 
 const queryClient = new QueryClient({
@@ -87,6 +89,7 @@ createRoot(document.getElementById("root")!).render(
                 path="/public/collections/:projectId"
                 element={<LegacyProjectRedirect base="/public/projects" />}
               />
+              <Route path="/media/:name" element={<FollowOtherTabs><NamedLinkPage /></FollowOtherTabs>} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/setup" element={<SetupPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -242,6 +245,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="ai" element={<AiSection />} />
                   <Route path="processing" element={<ProcessingSection />} />
                   <Route path="files" element={<FilesSection />} />
+                  <Route path="links" element={<LinksSection />} />
                   <Route path="network" element={<NetworkSection />} />
                   <Route path="backups" element={<BackupsSection />} />
                   <Route path="storage" element={<StorageSection />} />

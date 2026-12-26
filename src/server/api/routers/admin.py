@@ -30,6 +30,7 @@ from src.server.repository.control_plane import (
     UserRepository,
     scheduler_label,
 )
+from src.server.repository.named_links import NamedLinkRepository
 from src.shared.path_filter import has_control_character
 
 logger = logging.getLogger(__name__)
@@ -377,7 +378,8 @@ def delete_tenant(
             f"{tenant.name} will be deleted: nobody signs in to it again. Send confirm: its name, to go ahead.",
             {"name": tenant.name, **held})
     key_repo.revoke_all(tenant_id)
-    tenant_repo.update_status(tenant_id, DELETED)  # commits the keys with it
+    NamedLinkRepository(session).end_all(tenant_id)  # their names are free for the other accounts
+    tenant_repo.update_status(tenant_id, DELETED)  # commits the keys and links with it
     return None
 
 

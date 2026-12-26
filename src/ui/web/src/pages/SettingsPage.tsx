@@ -26,6 +26,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/settings/ai", label: "AI", notInDemo: true },
   { to: "/settings/processing", label: "Processing", notInDemo: true },
   { to: "/settings/files", label: "Files" },
+  { to: "/settings/links", label: "Links", notInDemo: true },
   { to: "/settings/network", label: "Network", notInDemo: true },
   { to: "/settings/backups", label: "Backups", requireServerAdmin: true },
   { to: "/settings/storage", label: "Storage", requireServerAdmin: true },

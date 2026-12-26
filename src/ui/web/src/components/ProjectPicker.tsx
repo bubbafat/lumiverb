@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   listProjects,
@@ -6,6 +6,7 @@ import {
   addAssetsToProject,
 } from "../api/client";
 import { loadFailure } from "../lib/loadFailure";
+import { useEscape } from "../lib/useEscape";
 import { useFocusBack } from "../lib/useFocusBack";
 
 interface ProjectPickerProps {
@@ -23,13 +24,7 @@ export function ProjectPicker({ assetIds, onClose, onDone }: ProjectPickerProps)
   const [error, setError] = useState("");
 
   useFocusBack();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const { data: projects, error: loadError } = useQuery({
     queryKey: ["projects"],

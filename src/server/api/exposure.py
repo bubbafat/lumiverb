@@ -39,6 +39,7 @@ DEMO: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/v1/me"),
     ("GET", "/v1/tenant/settings"),
     ("GET", "/v1/views"),
+    ("GET", "/v1/links/{name}"),
     ("GET", "/v1/libraries"), ("GET", "/v1/libraries/health"),
     ("GET", "/v1/libraries/{library_id}"), ("GET", "/v1/libraries/{library_id}/revision"),
     ("GET", "/v1/libraries/{library_id}/directories"),

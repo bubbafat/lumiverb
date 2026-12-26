@@ -74,6 +74,22 @@ Only an admin can make a project public. Its owner can take it back to private o
 
 A project's clips show only to people who can see their library, and a public project's visitors see only the clips its owner can still see. See [Users and roles](users-and-roles.md).
 
+## Named links
+
+A named link is an address you choose, such as `https://photos.example.com/media/picture-of-me`, that opens a photo, a video, a project or a library. Later you can point the same name at something else, and everyone who has the link sees the new one. It keeps working until you end it.
+
+To make one:
+
+1. Open the photo or video and click **Link to this photo** at the side, or **Link to this** at the top of a project or beside a library on the **Libraries** page.
+2. Type a name. It's kept in lowercase letters, numbers and hyphens: "Picture of me" becomes `picture-of-me`.
+3. Click **Save**, then **Copy**.
+
+To point it at something else, do the same there with the same name. Lumiverb says what the name opens now; click **Open this one instead**.
+
+**Settings › Links** lists your links and what each one opens, with **Copy** and **End**. Ending one stops it for everyone, and its name can be used again. The photo or project itself isn't touched. An admin sees and can end everyone's.
+
+A link gives nobody access. Someone who follows it signs in first, and sees only what they could already see; for anyone else it says "This link doesn't open anything you can see." Only what's already [public](#public-links) opens without signing in. Links open things in this Lumiverb and nowhere else.
+
 ## Public links
 
 **A public project.** Once a project is public, its page for visitors is its own address with `/public` in front of `/projects`. If you open it at `https://photos.example.com/projects/1a2b3c`, share `https://photos.example.com/public/projects/1a2b3c`. Moving the project to the trash stops the link until it's restored.
