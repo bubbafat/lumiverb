@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     lumiverb_demo_viewer: str = ""
     # What it answers from anywhere but this machine (src/server/api/exposure.py): unset, everything.
     lumiverb_exposure: str = ""
+    # Visitors to a public page can report a photo to the account's admins (src/server/api/routers/reports.py).
+    lumiverb_reports: bool = False
     # AI work (a photo's text, say) is skipped once the model has failed at it this many times in a row for the same
     # reason (src/server/repository/lineage.py record_failure). 0: only after ten tries, like any other work.
     lumiverb_ai_tries: int = Field(default=3, ge=0, le=10)

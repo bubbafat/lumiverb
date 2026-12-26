@@ -1,5 +1,5 @@
 import { NavLink, useParams } from "react-router-dom";
-import { AdminAlertDot } from "./HealthDot";
+import { AdminAlertDot, ReportsMark } from "./HealthDot";
 
 function HomeIcon() {
   return (
@@ -95,10 +95,10 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? "text-indigo-400" : "text-gray-400"
   }`;
 
-/** adminAlert: a yellow or red dot on Admin when the system needs a look (AppShell asks).
+/** adminAlert: a yellow or red dot on Admin when the system needs a look (AppShell asks). reports: how many wait there.
  * showAdmin: the Admin link, for admins only. showProjects: whether there's anything there for them (lib/useShowsProjects). */
-export function BottomNav({ adminAlert = null, showAdmin = false, showProjects = true }: {
-  adminAlert?: "yellow" | "red" | null; showAdmin?: boolean; showProjects?: boolean;
+export function BottomNav({ adminAlert = null, reports = 0, showAdmin = false, showProjects = true }: {
+  adminAlert?: "yellow" | "red" | null; reports?: number; showAdmin?: boolean; showProjects?: boolean;
 } = {}) {
   const { libraryId } = useParams<{ libraryId?: string }>();
 
@@ -134,6 +134,7 @@ export function BottomNav({ adminAlert = null, showAdmin = false, showProjects =
           <span className="relative flex">
             <GearIcon />
             <AdminAlertDot alert={adminAlert} />
+            <ReportsMark waiting={reports} onIcon />
           </span>
           <span>Admin</span>
         </NavLink>

@@ -7,6 +7,7 @@ import { PluginFactsSection } from "./PluginFactsSection";
 import { CorrectableTags, CorrectableText } from "./CorrectableFields";
 import { NoTranscript, TranscriptActions } from "./TranscriptActions";
 import { LinkModal } from "./LinkModal";
+import { ReportModal } from "./ReportModal";
 import { useCanEditClips, useMayLink } from "../lib/useCanEdit";
 import TranscriptViewer from "./TranscriptViewer";
 import VideoPlayer from "./VideoPlayer";
@@ -523,6 +524,7 @@ export function Lightbox({
   const canCorrect = useCanEditClips(detail?.library_id || libraryId, !isPublic) && !isPublic;
   const mayLink = useMayLink(!isPublic);
   const [linking, setLinking] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const correctionClient = useQueryClient();
   // The clip rides with each save: a save that returns after moving on
   // refreshes the clip it changed, not the one shown by then.
@@ -1914,6 +1916,15 @@ export function Lightbox({
                 </>
               )}
 
+              {isPublic && detail?.can_report && (
+                <>
+                  <hr className="border-gray-700" />
+                  <button type="button" onClick={() => setReporting(true)} className="text-sm text-gray-400 hover:text-gray-200">
+                    Report this {isVideo ? "video" : "photo"}
+                  </button>
+                </>
+              )}
+
               {canCorrect && (onArchive || onTrash) && (
                 <>
                   <hr className="border-gray-700" />
@@ -2047,6 +2058,10 @@ export function Lightbox({
       </div>
       {linking && (
         <LinkModal what={isVideo ? "video" : "photo"} target={{ asset_id: asset.asset_id }} onClose={() => setLinking(false)} />
+      )}
+      {reporting && (
+        <ReportModal what={isVideo ? "video" : "photo"} assetId={asset.asset_id} page={{ publicLibraryId, publicProjectId }}
+          onClose={() => setReporting(false)} />
       )}
     </div>
   );

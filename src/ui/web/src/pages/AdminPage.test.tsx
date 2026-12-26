@@ -13,7 +13,10 @@ const api = vi.hoisted(() => ({
   setSetupProgress: vi.fn(),
   getCurrentUser: vi.fn(),
   getAccountVisits: vi.fn(),
+  listReports: vi.fn(),
+  dismissReport: vi.fn(),
 }));
+vi.mock("../api/useAuthenticatedImage", () => ({ useAuthenticatedImage: () => ({ url: "blob:x" }) }));
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
   ...api,
@@ -48,6 +51,7 @@ const STEPS = ["storage", "network", "find", "ai", "people", "library"];
 
 beforeEach(() => {
   api.getAccountVisits.mockResolvedValue({ since: "2026-10-01", places: [] });
+  api.listReports.mockResolvedValue({ on: false, items: [] });
   api.getCurrentUser.mockResolvedValue({ user_id: "usr_1", email: "a@b.c", role: "admin", server_admin: true });
   api.getSetupProgress.mockResolvedValue({ steps: STEPS, done: STEPS, dismissed: false, finished: true });
   api.getSystemHealth.mockResolvedValue(health());
@@ -236,5 +240,52 @@ describe("AdminPage's visits (ADR-025)", () => {
   it("says when there are none", async () => {
     renderPage();
     expect(await screen.findByText("No visits in the last 30 days.")).toBeTruthy();
+  });
+});
+
+describe("AdminPage's reports from visitors", () => {
+  const beach = {
+    place: "project", place_id: "col_1", place_name: "Beach day", asset_id: "ast_1", library_id: "lib_1",
+    file_name: "beach.jpg", media_type: "image", reasons: { other: 1, me: 2 }, notes: ["Please take it down."],
+    last_at: new Date().toISOString(),
+  };
+  const above = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("puts what waits first: why, the notes, and the photo where it can be acted on", async () => {
+    api.listReports.mockResolvedValue({ on: true, items: [beach, { ...beach, place: "library", place_id: "lib_1",
+      place_name: "Trips", asset_id: "ast_2", file_name: "waves.jpg", reasons: { harmful: 1 }, notes: [] }] });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Reports" });
+    const [first, second] = within(list).getAllByRole("listitem");
+    expect(first.textContent).toContain("I'm in this (2) · Something else");
+    expect(first.textContent).toContain("“Please take it down.”");
+    expect(first.textContent).toContain("beach.jpg · Beach day");
+    expect(within(first).getByRole("link", { name: "Open beach.jpg" }).getAttribute("href")).toBe("/projects/col_1?asset=ast_1");
+    expect(within(second).getByRole("link", { name: "Open waves.jpg" }).getAttribute("href"))
+      .toBe("/libraries/lib_1/browse?asset=ast_2");
+    expect(above(list, screen.getByRole("heading", { name: "System health" }))).toBe(true);
+  });
+
+  it("dismisses one", async () => {
+    api.listReports.mockResolvedValueOnce({ on: true, items: [beach] }).mockResolvedValue({ on: true, items: [] });
+    api.dismissReport.mockResolvedValue(undefined);
+    renderPage();
+    (await screen.findByRole("button", { name: "Dismiss the report on beach.jpg" })).click();
+    expect(await screen.findByText(/Nothing reported\./)).toBeTruthy();
+    expect(api.dismissReport).toHaveBeenCalledWith(beach);
+    expect(screen.queryByRole("list", { name: "Reports" })).toBeNull();
+  });
+
+  it("says it's off to who can turn it on, and to no other admin", async () => {
+    renderPage();
+    expect(await screen.findByText(/Off: visitors can't report a photo\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Help: reports from visitors" }).getAttribute("href"))
+      .toBe("https://docs.lumiverb.io/ratings-projects-sharing.html#reports-from-visitors");
+    cleanup();
+    api.getCurrentUser.mockResolvedValue({ user_id: "usr_2", email: "b@b.c", role: "admin", server_admin: false });
+    renderPage();
+    await screen.findByText("No visits in the last 30 days.");
+    await vi.waitFor(() => expect(api.listReports).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("heading", { name: "Reports" })).toBeNull();
   });
 });

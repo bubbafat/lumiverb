@@ -14,7 +14,9 @@ import {
 import type { LibraryListItem } from "../api/types";
 import { HealthDot } from "../components/HealthDot";
 import { LoadFailed } from "../components/LoadFailed";
+import { ReportsSection } from "../components/ReportsSection";
 import { timeAgo } from "../lib/format";
+import { useReports } from "../lib/useReports";
 import { useSystemHealth } from "../lib/useSystemHealth";
 import { SETUP_QUERY_KEY } from "./WelcomePage";
 import { readByDevice, readerLine } from "../lib/readers";
@@ -112,6 +114,7 @@ export default function AdminPage() {
   usePageTitle("Admin");
   const health = useSystemHealth(POLL_INTERVAL);
   const { data: user } = useQuery({ queryKey: ["settings", "me"], queryFn: getCurrentUser });
+  const reports = useReports(user?.role === "admin").data;
   const { data: libraries, isLoading: libsLoading, error: libsError, refetch: refetchLibs } = useQuery({
     queryKey: ["admin", "libraries"],
     queryFn: () => listLibraries(false),
@@ -186,6 +189,8 @@ export default function AdminPage() {
 
       <SetupCard />
 
+      {!!reports?.items.length && <ReportsSection reports={reports} />}
+
       <section>
         <div className="flex items-center justify-between mb-4">
           <SectionHeader title="System health" />
@@ -227,6 +232,9 @@ export default function AdminPage() {
           </ul>
         )}
       </section>
+
+      {/* Off, it's said to who can turn it on: it's in the server's own settings file. */}
+      {reports?.items.length === 0 && (reports.on || user?.server_admin) && <ReportsSection reports={reports} />}
 
       <VisitsSection />
     </div>
