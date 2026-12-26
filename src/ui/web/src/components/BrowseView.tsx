@@ -114,16 +114,17 @@ export function BrowseView({ address, library, visitor = false, zoom, empty }: B
 
   const selection = useSelection(idsInOrder);
   const clipActions = useClipActions(selection.clear);
-  // Nothing stays picked on another page or search (opening a photo is neither).
+  const [sharing, setSharing] = useState<Shared | null>(null);
+  // Nothing stays picked on another page or search (opening a photo is neither), or being shared.
   const { pathname } = useLocation();
   const searched = withoutPhoto(params);
   useEffect(() => {
     selection.clear();
+    setSharing(null);
   }, [pathname, searched]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [addingToProject, setAddingToProject] = useState<string[] | null>(null);
   const [settingLocation, setSettingLocation] = useState<string[] | null>(null);
-  const [sharing, setSharing] = useState<Shared | null>(null);
   const [savingAsProject, setSavingAsProject] = useState(false);
 
   // The open photo, in the address (lib/useOpenPhoto). It steps through the best matches when opened from them, else
