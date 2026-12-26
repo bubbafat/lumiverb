@@ -6,7 +6,8 @@ import SwiftUI
 /// the day has.
 public enum DaysListed: Sendable {
     case all
-    /// More may come; the list is by day and ends in this one (YYYY-MM-DD).
+    /// More may come; the list is by day and ends in this one (YYYY-MM-DD), or
+    /// ("") among those with no date.
     case upTo(String)
     /// More may come, to any day: the list has another order.
     case some
@@ -14,7 +15,7 @@ public enum DaysListed: Sendable {
     func isWhole(_ day: String?) -> Bool {
         switch self {
         case .all: true
-        case .upTo(let last): day != last
+        case .upTo(let last): (day ?? "") != last
         case .some: false
         }
     }
@@ -56,6 +57,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     public let listed: DaysListed
     /// Chooses a day, or lets go of it. Nil: what's listed of it is chosen.
     public let chooseDay: ((DateBucket<Item>) -> Void)?
+    /// Where the list's days are, for a handle to jump through them. Only for
+    /// `browseState`'s own list, which it has list on.
+    public let rail: DaysRail?
     /// Where a day's photos are from, said beside its name.
     public let from: ((DateBucket<Item>) -> String)?
     /// Optional caption rendered below each cell. Used by search to
@@ -78,6 +82,10 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     @Environment(\.gridHeader) private var header
     @Environment(\.gridFooter) private var footer
     @State private var width: CGFloat = 0
+    @State private var made = Made()
+    @State private var place = GridPlace()
+    /// A finger has the handle: the photos rush by.
+    @State private var isRushing = false
 
     public init(
         browseState: BrowseState,
@@ -91,6 +99,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         isLoading: Bool = false,
         listed: DaysListed = .all,
         chooseDay: ((DateBucket<Item>) -> Void)? = nil,
+        rail: DaysRail? = nil,
         from: ((DateBucket<Item>) -> String)? = nil,
         onTap: @escaping (Item) -> Void,
         onLastItemAppear: @escaping (Item) -> Void = { _ in },
@@ -108,6 +117,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         self.isLoading = isLoading
         self.listed = listed
         self.chooseDay = chooseDay
+        self.rail = rail
         self.from = from
         self.onTap = onTap
         self.onLastItemAppear = onLastItemAppear
@@ -122,19 +132,67 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
             case day(DateBucket<Item>)
             case photos([(item: Item, size: CGSize)])
         }
-        let id: AnyHashable
+        let id: GridRowID
         let kind: Kind
     }
 
-    private func rows(of items: [Item]) -> [Row] {
-        guard width > 0 else { return [] } // not measured yet
-        guard groupByDate else { return photoRows(items) }
-        return bucketByDate(items, dateString: dateString, assetId: assetId).flatMap { day in
-            [Row(id: "day \(day.label)", kind: .day(day))] + photoRows(day.items)
+    /// The rows as they were last laid out. A long list has thousands, and most
+    /// of what draws the grid again (a photo chosen, a spinner) changes none.
+    private final class Made {
+        var all: [Item] = []
+        var trashed: Set<String> = []
+        var width: CGFloat = 0
+        var items: [Item] = []
+        var rows: [Row] = []
+        /// Each day's rows, the latest first.
+        var days: [(day: String, rows: Range<Int>)] = []
+
+        /// Where a point of the list is: a day that isn't in it, where the one
+        /// before it is.
+        func row(at point: DaysRail.Point) -> GridRowID? {
+            guard let day = days.first(where: { $0.day <= point.day }) ?? days.last else { return nil }
+            let part = day.day == point.day ? point.part : 0
+            return rows[min(day.rows.lowerBound + Int(part * Double(day.rows.count)), day.rows.upperBound - 1)].id
         }
     }
 
-    private func photoRows(_ items: [Item]) -> [Row] {
+    /// The items to show, laid out in rows.
+    private func laidOut() -> Made {
+        // The same array, not one that's equal: comparing them would take as long.
+        // It's kept, so another can't be where it was.
+        let isSame = all(self.items, isThe: made.all)
+        if isSame, made.width == width, made.trashed == browseState.trashedIds { return made }
+        made.all = self.items
+        made.trashed = browseState.trashedIds
+        made.width = width
+        // Before counting dates or finding the last one, which loads more.
+        made.items = browseState.inSight(self.items, id: assetId)
+        made.rows = []
+        made.days = []
+        guard width > 0 else { return made } // not measured yet
+        guard groupByDate else {
+            made.rows = photoRows(made.items, day: "")
+            return made
+        }
+        for day in bucketByDate(made.items, dateString: dateString, assetId: assetId) {
+            let first = made.rows.count
+            made.rows.append(Row(id: GridRowID(day: day.dateISO ?? "", item: nil), kind: .day(day)))
+            made.rows += photoRows(day.items, day: day.dateISO ?? "")
+            made.days.append((day.dateISO ?? "", first..<made.rows.count))
+        }
+        return made
+    }
+
+    private func all(_ items: [Item], isThe other: [Item]) -> Bool {
+        items.count == other.count && items.withUnsafeBufferPointer { a in
+            other.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+        }
+    }
+
+    private func photoRows(_ items: [Item], day: String) -> [Row] {
+        func id(_ at: Int) -> GridRowID {
+            GridRowID(day: day, item: items[at].id, part: Double(at) / Double(items.count))
+        }
         let spacing = MediaGridLayoutConstants.spacing
         let room = width - 2 * spacing
         if let shape, caption == nil {
@@ -146,24 +204,94 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                 nearestHeight: true
             )
             return layout.rows.map { row in
-                Row(id: items[row[0]].id, kind: .photos(row.map { (items[$0], layout.frames[$0]) }))
+                Row(id: id(row[0]), kind: .photos(row.map { (items[$0], layout.frames[$0]) }))
             }
         }
         let side = (room - spacing) / 2
         return stride(from: 0, to: items.count, by: 2).map { at in
             let pair = items[at..<min(at + 2, items.count)]
-            return Row(id: items[at].id, kind: .photos(pair.map { ($0, CGSize(width: side, height: side)) }))
+            return Row(id: id(at), kind: .photos(pair.map { ($0, CGSize(width: side, height: side)) }))
         }
     }
 
     public var body: some View {
-        // Before counting dates or finding the last one, which loads more.
-        let items = browseState.inSight(self.items, id: assetId)
+        let made = laidOut()
+        ScrollViewReader { reader in
+            photos(made)
+                .overlay {
+                    if let rail, !made.rows.isEmpty {
+                        JumpHandle(rail: rail, place: place) { point in
+                            place.wanted = .some(point)
+                            goWhereWanted(reader)
+                        } hold: { isHeld in
+                            isRushing = isHeld
+                            if isHeld { listOn() }
+                        }
+                    }
+                }
+                .onChange(of: made.items.count) { goWhereWanted(reader) }
+                // The last page may have nothing in it.
+                .onChange(of: browseState.hasMoreAssets) { goWhereWanted(reader) }
+        }
+        .environment(\.isRushing, isRushing)
+        .onChange(of: browseState.listing) { place.wanted = nil }
+        .onDisappear {
+            place.wanted = nil
+            isRushing = false
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { width = geo.size.width }
+                    .onChange(of: geo.size.width) { width = geo.size.width }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: browseState.isSelecting) { _, now in now }
+        .overlay {
+            // Every one it had was just moved to the trash.
+            if made.items.isEmpty && !self.items.isEmpty && !isLoading {
+                ContentUnavailableView("Nothing left here", systemImage: "photo.on.rectangle")
+            }
+        }
+    }
+
+    // MARK: - Jumping to a day
+
+    /// Scroll to where the handle was put, once that's listed.
+    private func goWhereWanted(_ reader: ScrollViewProxy) {
+        guard let wanted = place.wanted else { return }
+        if let point = wanted, !browseState.hasListed(point.day) { return listOn() }
+        place.wanted = nil
+        // Without a point, all the way up.
+        guard let row = wanted.map({ made.row(at: $0) }) ?? (header == nil ? made.rows.first?.id : .header) else { return }
+        reader.scrollTo(row, anchor: .top)
+        place.jumped(to: row)
+    }
+
+    /// List on, for as long as the handle is held or put where nothing is listed yet.
+    private func listOn() {
+        guard !place.isListingOn else { return }
+        place.isListingOn = true
+        Task {
+            await browseState.listOn { isRushing || place.wanted != nil }
+            place.isListingOn = false
+            // With all of it here, the grid goes there as it draws it.
+            guard place.wanted != nil, browseState.hasMoreAssets else { return }
+            place.wanted = nil
+            browseState.notice = Notice("Couldn't load that far back. Try again.", isProblem: true)
+        }
+    }
+
+    // MARK: - The rows
+
+    private func photos(_ made: Made) -> some View {
+        let items = made.items
         let lastId = items.last.map(assetId)
-        ScrollView {
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: MediaGridLayoutConstants.spacing) {
-                if !items.isEmpty, let header { header }
-                ForEach(rows(of: items)) { row in
+                if !items.isEmpty, let header { header.id(GridRowID.header) }
+                ForEach(made.rows) { row in
                     switch row.kind {
                     case .day(let day):
                         DateBucketHeader(
@@ -198,23 +326,12 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            .scrollTargetLayout()
             .padding(MediaGridLayoutConstants.spacing)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { width = geo.size.width }
-                    .onChange(of: geo.size.width) { width = geo.size.width }
-            }
-        }
-        .sensoryFeedback(.selection, trigger: browseState.isSelecting) { _, now in now }
-        .overlay {
-            // Every one it had was just moved to the trash.
-            if items.isEmpty && !self.items.isEmpty && !isLoading {
-                ContentUnavailableView("Nothing left here", systemImage: "photo.on.rectangle")
-            }
-        }
+        .scrollPosition(id: Binding(get: { place.top }, set: { place.scrolled(to: $0) }), anchor: .top)
+        // The handle says where this is in all of the list, not in what's come of it.
+        .scrollIndicators(rail == nil ? .automatic : .hidden)
     }
 
     @ViewBuilder

@@ -23,6 +23,10 @@ final class LibrarySearchTests: XCTestCase {
         private var kept: [Asked] = []
         /// What a query's answer is: its clips' (id, day) and next cursor.
         var answer: (@Sendable (Asked) -> (clips: [(String, String)], next: String?)?)?
+        /// What /v1/query/days answers, and what each asked for.
+        var days: [(String, Int)] = []
+        private var keptForDays: [Set<String>] = []
+        var askedForDays: [Set<String>] { lock.withLock { keptForDays } }
 
         var asked: [Asked] { lock.withLock { kept } }
 
@@ -46,6 +50,10 @@ final class LibrarySearchTests: XCTestCase {
                 } else {
                     (status, json) = (500, #"{"error": {"code": "x", "message": "no"}}"#)
                 }
+            } else if request.url!.path == "/v1/query/days" {
+                lock.withLock { keptForDays.append(Set(items.filter { $0.name == "f" }.compactMap(\.value))) }
+                let all = days.map { #"{"day": "\#($0.0)", "count": \#($0.1)}"# }
+                json = #"{"days": [\#(all.joined(separator: ","))], "undated": 1}"#
             }
             return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                     headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
@@ -255,6 +263,62 @@ final class LibrarySearchTests: XCTestCase {
         state.selectGroup(["b"], dateISO: "2024-06-04")
         await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c"] && !state.isCompletingSelection }
     }
+
+    func testChoosingThoseWithNoDateChoosesTheRestOfThem() async {
+        server.answer = { asked in asked.after == nil ? ([("a", "2024-06-04"), ("b", "")], "2") : ([("c", "")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        XCTAssertEqual(state.dayStillLoading, "")
+        state.selectGroup(["b"], dateISO: "")
+        await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c"] && !state.isCompletingSelection }
+    }
+
+    // MARK: - Jumping to a day
+
+    func testAListByDayHasAHandleForItsDays() async {
+        server.days = [("2024-06-04", 2), ("2019-12-24", 1)]
+        server.answer = { _ in ([("a", "2024-06-04"), ("b", "2024-06-04"), ("c", "2019-12-24")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        await state.loadRail()
+        XCTAssertEqual(server.askedForDays, [["library:l1"]])
+        XCTAssertEqual(state.rail?.years.map(\.year), ["2024", "2019"])
+
+        // A list in another order has none.
+        state.filters.sortField = "file_size"
+        XCTAssertNil(state.rail)
+        await state.loadRail()
+        XCTAssertEqual(server.askedForDays.count, 1)
+        XCTAssertNil(state.rail)
+    }
+
+    func testListingOnGoesNoFurtherThanWanted() async {
+        server.answer = { asked in
+            let page = Int(asked.after ?? "0")!
+            return ([("p\(page)", "20\(24 - page)-06-04")], page < 9 ? "\(page + 1)" : nil)
+        }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        XCTAssertTrue(state.hasListed("2024-06-05"))
+        XCTAssertFalse(state.hasListed("2024-06-04"), "more of it may come")
+        await state.listOn { !state.hasListed("2022-06-04") }
+        XCTAssertEqual(state.assets.count, 4)
+        XCTAssertEqual(server.asked.dropFirst().map(\.limit), ["500", "500", "500"])
+        await state.listOn { true }
+        XCTAssertEqual(state.assets.count, 10)
+        XCTAssertTrue(state.hasListed("2015-06-04"))
+    }
+
+    func testListingOnStopsWhenAPageDoesntCome() async {
+        server.answer = { asked in asked.after == nil ? ([("a", "2024-06-04")], "2") : nil }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        await state.listOn { true }
+        XCTAssertEqual(server.asked.count, 2)
+        XCTAssertFalse(state.hasListed("2019-01-01"))
+    }
+
+    // MARK: - A project's day
 
     /// The library's own list may end in the same day: it's left as it is.
     func testChoosingAProjectsDayAsksForAllOfItInThatProject() async {

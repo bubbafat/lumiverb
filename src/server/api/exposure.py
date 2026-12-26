@@ -43,7 +43,7 @@ DEMO: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/v1/libraries"), ("GET", "/v1/libraries/health"),
     ("GET", "/v1/libraries/{library_id}"), ("GET", "/v1/libraries/{library_id}/revision"),
     ("GET", "/v1/libraries/{library_id}/directories"),
-    ("GET", "/v1/query"), ("GET", "/v1/query/around"), ("GET", "/v1/assets/facets"), ("GET", "/v1/similar"),
+    ("GET", "/v1/query"), ("GET", "/v1/query/around"), ("GET", "/v1/query/days"), ("GET", "/v1/assets/facets"), ("GET", "/v1/similar"),
     ("GET", "/v1/assets/{asset_id}"), ("GET", "/v1/assets/{asset_id}/artifacts/{artifact_type}"),
     ("GET", "/v1/assets/{asset_id}/playback"), ("GET", "/v1/stream/{token}"),
     ("GET", "/v1/assets/{asset_id}/faces"), ("GET", "/v1/faces/{face_id}/crop"),

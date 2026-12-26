@@ -656,6 +656,36 @@ def around(
     return AroundResponse(years=[YearAround(**row) for row in rows])
 
 
+class DayCount(BaseModel):
+    day: date
+    count: int
+
+
+class DaysResponse(BaseModel):
+    days: list[DayCount]  # those with something, the latest first
+    undated: int  # those with no date: last in the list
+
+
+@router.get("/days", response_model=DaysResponse,
+            dependencies=[Depends(require_signed_in), Depends(anonymous_search_limited)])
+def days(
+    request: Request,
+    session: Annotated[Session, Depends(get_tenant_session)],
+    user_id: Annotated[str | None, Depends(get_optional_user_id)],
+    f: Annotated[list[str], Query(alias="f")] = [],  # noqa: B006
+) -> DaysResponse:
+    """How many clips each day has in the list these filters make (GET /v1/query with the same `f`), to jump
+    through it. By when they were taken; a text search's list isn't by date."""
+    spec = parsed_filters(f)
+    if spec.search_terms:
+        raise HTTPException(status_code=400, detail="A text search has no days: its list goes by relevance")
+    guard_project_filters(request, session, spec)
+    spec, _ = in_sight_spec(request, session, spec)
+    counts = UnifiedBrowseRepository(session).days(spec, user_id if spec.needs_rating_join else None)
+    return DaysResponse(days=[DayCount(day=day, count=count) for day, count in counts if day is not None],
+                        undated=sum(count for day, count in counts if day is None))
+
+
 def _items(request: Request, session: Session, browse_repo: UnifiedBrowseRepository, assets: list,
            search_contexts: dict[str, SearchContext]) -> list[QueryItem]:
     """The clips as a query answers them (a public library's visitor, as they see them)."""

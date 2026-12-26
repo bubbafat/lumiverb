@@ -1,9 +1,7 @@
 import Foundation
 
 /// A group of assets sharing the same calendar date, used to render
-/// date-separated sections in the browse grid. Mirrors the web client's
-/// `groupByDate.ts` logic exactly: same date-field priority, same
-/// "Unknown date" fallback, same most-recent-first sort order.
+/// date-separated sections in the browse grid.
 public struct DateGroup: Sendable, Equatable {
     /// Human-readable date label, e.g. "Tuesday, June 4, 2024" or "Unknown date".
     public let label: String
@@ -86,23 +84,18 @@ private let isoDateFormatter: DateFormatter = {
 /// all four iOS grids (Photos / Collections / People / Favorites) can
 /// share the same date-grouping logic regardless of their item shape.
 public struct DateBucket<Item>: Identifiable {
-    public let label: String
+    /// YYYY-MM-DD; nil for those with no date.
     public let dateISO: String?
     public let items: [Item]
     public let assetIds: [String]  // for select-all-in-date
 
-    public var id: String { label }
-}
+    public var id: String { dateISO ?? "" }
 
-/// Internal accumulator for `bucketByDate`. Defined at file scope
-/// because Swift doesn't allow generic structs nested inside generic
-/// functions.
-fileprivate struct DateBucketAccumulator<I> {
-    var label: String
-    var dateISO: String?
-    var items: [I] = []
-    var assetIds: [String] = []
-    var latestTimestamp: Date?
+    /// "Tuesday, June 4, 2024". Worked out when it's asked for: a long list has
+    /// thousands of days, and few on screen.
+    public var label: String {
+        dateISO.flatMap(isoDateFormatter.date).map(labelFormatter.string) ?? "Unknown date"
+    }
 }
 
 /// The ids in the order a grid grouped by date shows them, for next and
@@ -116,135 +109,42 @@ public func idsAsShownByDate<Item>(
     bucketByDate(items, dateString: dateString, assetId: assetId).flatMap(\.assetIds)
 }
 
-/// Generic version of `groupAssetsByDate`. Each item supplies its
-/// `takenAt` (or fallback) string via a closure and its assetId via
-/// another. Used by `DateGroupedGrid` to bucket any item shape.
+/// The day `iso` says, in the camera's own clock (YYYY-MM-DD); nil when it isn't a date.
+func dayKey(_ iso: String) -> String? {
+    // As the server writes it: read letter by letter, since a grid may ask for every clip of a library.
+    if iso.hasSuffix("+00:00") || iso.hasSuffix("Z") {
+        let day = iso.utf8.prefix(11)
+        let isDay = day.count == 11 && day.enumerated().allSatisfy { at, letter in
+            switch at {
+            case 4, 7: letter == UInt8(ascii: "-")
+            case 10: letter == UInt8(ascii: "T")
+            default: (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(letter)
+            }
+        }
+        if isDay { return String(iso.prefix(10)) }
+    }
+    return parseISO8601(iso).map(isoDateFormatter.string)
+}
+
+/// The items by the day `dateString` says, the latest day first, each day's in the order they came. Those with
+/// no date come last, under "Unknown date". For any item a grid shows (`DateGroupedGrid`).
 public func bucketByDate<Item>(
     _ items: [Item],
     dateString: (Item) -> String?,
     assetId: (Item) -> String
 ) -> [DateBucket<Item>] {
-    guard !items.isEmpty else { return [] }
-
-    var groupsByLabel: [String: DateBucketAccumulator<Item>] = [:]
-    var insertionOrder: [String] = []
-
+    var days: [String?: [Item]] = [:]
     for item in items {
-        let dateStr = dateString(item)
-        var label = "Unknown date"
-        var dateISO: String?
-        var timestamp: Date?
-
-        if let dateStr, let parsed = parseISO8601(dateStr) {
-            label = labelFormatter.string(from: parsed)
-            dateISO = isoDateFormatter.string(from: parsed)
-            timestamp = parsed
-        }
-
-        let id = assetId(item)
-        if var existing = groupsByLabel[label] {
-            existing.items.append(item)
-            existing.assetIds.append(id)
-            if let ts = timestamp {
-                if let current = existing.latestTimestamp {
-                    existing.latestTimestamp = max(current, ts)
-                } else {
-                    existing.latestTimestamp = ts
-                }
-            }
-            groupsByLabel[label] = existing
-        } else {
-            groupsByLabel[label] = DateBucketAccumulator<Item>(
-                label: label,
-                dateISO: dateISO,
-                items: [item],
-                assetIds: [id],
-                latestTimestamp: timestamp
-            )
-            insertionOrder.append(label)
-        }
+        days[dateString(item).flatMap(dayKey), default: []].append(item)
     }
-
-    var groups = insertionOrder.compactMap { groupsByLabel[$0] }
-
-    groups.sort { a, b in
-        switch (a.latestTimestamp, b.latestTimestamp) {
-        case (nil, nil): return false
-        case (nil, _): return false
-        case (_, nil): return true
-        case let (aTs?, bTs?): return aTs > bTs
-        }
-    }
-
-    return groups.map {
-        DateBucket(
-            label: $0.label,
-            dateISO: $0.dateISO,
-            items: $0.items,
-            assetIds: $0.assetIds
-        )
+    return days.sorted { ($0.key ?? "") > ($1.key ?? "") }.map { day, items in
+        DateBucket(dateISO: day, items: items, assetIds: items.map(assetId))
     }
 }
 
-/// Group assets by calendar date using `takenAt` with `createdAt` fallback.
-/// Sorted most-recent-first; assets with no parseable date go into an
-/// "Unknown date" group at the end.
+/// Clips by the day they were taken, the latest first; those with no date come last, as the server lists them.
 public func groupAssetsByDate(_ assets: [AssetPageItem]) -> [DateGroup] {
-    guard !assets.isEmpty else { return [] }
-
-    struct Accumulator {
-        var label: String
-        var dateISO: String?
-        var assets: [AssetPageItem] = []
-        var latestTimestamp: Date?
+    bucketByDate(assets, dateString: \.takenAt, assetId: \.assetId).map {
+        DateGroup(label: $0.label, dateISO: $0.dateISO, assets: $0.items)
     }
-
-    var groupsByLabel: [String: Accumulator] = [:]
-    var insertionOrder: [String] = []
-
-    for asset in assets {
-        let dateStr = asset.takenAt ?? asset.createdAt
-        var label = "Unknown date"
-        var dateISO: String?
-        var timestamp: Date?
-
-        if let dateStr, let parsed = parseISO8601(dateStr) {
-            label = labelFormatter.string(from: parsed)
-            dateISO = isoDateFormatter.string(from: parsed)
-            timestamp = parsed
-        }
-
-        if var existing = groupsByLabel[label] {
-            existing.assets.append(asset)
-            if let ts = timestamp {
-                if let current = existing.latestTimestamp {
-                    existing.latestTimestamp = max(current, ts)
-                } else {
-                    existing.latestTimestamp = ts
-                }
-            }
-            groupsByLabel[label] = existing
-        } else {
-            groupsByLabel[label] = Accumulator(
-                label: label,
-                dateISO: dateISO,
-                assets: [asset],
-                latestTimestamp: timestamp
-            )
-            insertionOrder.append(label)
-        }
-    }
-
-    var groups = insertionOrder.compactMap { groupsByLabel[$0] }
-
-    groups.sort { a, b in
-        switch (a.latestTimestamp, b.latestTimestamp) {
-        case (nil, nil): return false
-        case (nil, _): return false   // nil goes last
-        case (_, nil): return true
-        case let (aTs?, bTs?): return aTs > bTs  // most recent first
-        }
-    }
-
-    return groups.map { DateGroup(label: $0.label, dateISO: $0.dateISO, assets: $0.assets) }
 }

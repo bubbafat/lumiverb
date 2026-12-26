@@ -44,6 +44,7 @@ public struct AuthenticatedImageView: View {
     @State private var failed = false
 
     @Environment(\.cacheBundle) private var cacheBundle
+    @Environment(\.isRushing) private var isRushing
 
     private var cacheKey: String { "artifacts/\(type.file.rawValue)-\(assetId)" }
 
@@ -100,6 +101,12 @@ public struct AuthenticatedImageView: View {
         guard let client else {
             failed = true
             return
+        }
+
+        // Rushing by under a finger: only those that stay are asked for.
+        if isRushing {
+            try? await Task.sleep(for: .milliseconds(150))
+            if Task.isCancelled { return }
         }
 
         isLoading = true
