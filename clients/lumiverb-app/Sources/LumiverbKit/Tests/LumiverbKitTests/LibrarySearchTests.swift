@@ -52,12 +52,9 @@ final class LibrarySearchTests: XCTestCase {
         }
     }
 
+    /// It stays when its test ends: a list nobody waited for may still be
+    /// starting, and a request with nothing to answer it fails the next test.
     private let server = Server()
-
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
 
     private func state(_ scope: BrowseScope, library: String? = nil) -> BrowseState {
         let server = server
