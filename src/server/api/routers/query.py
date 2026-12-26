@@ -12,14 +12,15 @@ import base64
 import json
 import logging
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from src.server.api.dependencies import get_optional_user_id, get_tenant_session
-from src.server.api.library_access import seen
+from src.server.api.dependencies import get_optional_user_id, get_tenant_session, require_signed_in
+from src.server.api.library_access import names, seen
 from src.server.api.limits import MAX_PAGE
 from src.server.api.rate_limit import anonymous_search_limited
 from src.server.api.errors import ApiError
@@ -619,6 +620,40 @@ def unified_query(
         understood=understood,
         best=best_matches,
     )
+
+
+class YearAround(BaseModel):
+    """What was taken around a day of the year in one earlier year."""
+
+    year: int
+    # The first and last day any of it was taken: what a date: filter takes. Around New Year they may be in
+    # the year before or after.
+    date_from: date
+    date_to: date
+    count: int  # its clips
+    videos: int  # how many of them are videos
+    cover_asset_id: str  # one of them to show
+
+
+class AroundResponse(BaseModel):
+    years: list[YearAround]  # those with something, the latest first
+
+
+@router.get("/around", response_model=AroundResponse,
+            dependencies=[Depends(require_signed_in), Depends(anonymous_search_limited)])
+@names(sees=("query.library_id",))
+def around(
+    request: Request,
+    session: Annotated[Session, Depends(get_tenant_session)],
+    day: date,
+    within: int = Query(default=7, ge=0, le=30),
+    library_id: Annotated[list[str], Query()] = [],  # noqa: B006
+) -> AroundResponse:
+    """What was taken around this day of the year in the years before it: `within` days either side. The day is
+    the caller's own, as the server may be in another time zone. In the libraries named, or every one the caller
+    can see. Files with no date of their own aren't in it."""
+    rows = UnifiedBrowseRepository(session).around(day, within, library_id or seen(request, session))
+    return AroundResponse(years=[YearAround(**row) for row in rows])
 
 
 def _items(request: Request, session: Session, browse_repo: UnifiedBrowseRepository, assets: list,

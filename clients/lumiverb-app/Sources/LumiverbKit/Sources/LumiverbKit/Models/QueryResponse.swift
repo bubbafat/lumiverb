@@ -70,7 +70,8 @@ public struct QueryItem: Decodable, Identifiable, Sendable, Equatable {
             gpsLat: gpsLat,
             gpsLon: gpsLon,
             faceCount: faceCount,
-            createdAt: createdAt
+            createdAt: createdAt,
+            libraryName: libraryName
         )
     }
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import text
 from sqlmodel import Session, select
@@ -224,6 +224,38 @@ class UnifiedBrowseRepository:
                                      {"ids": list(asset_ids)}).all()
         return {asset_id: changed_at for asset_id, changed_at in rows}
 
+    def around(self, day: date, within: int, library_ids: list[str] | None = None) -> list[dict]:
+        """What was taken around that day of the year (within days either side) in each earlier year, the latest
+        first: the first and last day it was taken, how many clips and videos, and one of them to show, a photo as
+        near the day as there is. By when they were taken alone: a file with no date of its own (its last change
+        may be when it was copied) isn't in any."""
+        mine = "" if library_ids is None else " AND a.library_id = ANY(:library_ids)"
+        params: dict[str, object] = {} if library_ids is None else {"library_ids": library_ids}
+        oldest = self._session.execute(
+            text(f"SELECT MIN(a.taken_at) FROM active_assets a WHERE a.taken_at IS NOT NULL{mine}"), params).scalar()
+        if oldest is None:
+            return []
+        # From the year before the oldest: its last days may be around the first ones of the next.
+        days = {year: _that_day(day, year) for year in range(max(oldest.year - 1, _FIRST_PHOTO), day.year)}
+        params |= {
+            "years": list(days),
+            "noons": [_utc(d, 12) for d in days.values()],
+            "starts": [_utc(d - timedelta(days=within)) for d in days.values()],
+            "ends": [_utc(d + timedelta(days=within + 1)) for d in days.values()],
+        }
+        rows = self._session.execute(text(f"""
+            SELECT w.year, MIN(a.taken_at) AS first, MAX(a.taken_at) AS last, COUNT(*) AS count,
+                COUNT(*) FILTER (WHERE a.media_type = 'video') AS videos,
+                (array_agg(a.asset_id ORDER BY a.media_type = 'video', a.thumbnail_key IS NULL,
+                    ABS(EXTRACT(EPOCH FROM a.taken_at - w.noon)), a.asset_id))[1] AS cover_asset_id
+            FROM unnest(CAST(:years AS int[]), CAST(:noons AS timestamptz[]), CAST(:starts AS timestamptz[]),
+                CAST(:ends AS timestamptz[])) AS w(year, noon, starts, ends)
+            JOIN active_assets a ON a.taken_at >= w.starts AND a.taken_at < w.ends{mine}
+            GROUP BY w.year ORDER BY w.year DESC
+        """), params).mappings().all()
+        return [{**row, "date_from": row["first"].astimezone(timezone.utc).date(),
+                 "date_to": row["last"].astimezone(timezone.utc).date()} for row in rows]
+
     def facets(self, spec: "QuerySpec", candidate_ids: list[str] | None = None,
                rating_user_id: str | None = None):
         """Facets' row (routers/facets.py): the filter values among the clips
@@ -294,3 +326,18 @@ class UnifiedBrowseRepository:
         """
 
         return self._session.execute(text(sql).bindparams(**params)).one()
+
+
+_FIRST_PHOTO = 1826  # nothing was taken before; a date that says so is wrong
+
+
+def _utc(day: date, hour: int = 0) -> datetime:
+    return datetime.combine(day, time(hour), timezone.utc)
+
+
+def _that_day(day: date, year: int) -> date:
+    """The same day of another year; 29 February's is the 28th where there's none."""
+    try:
+        return day.replace(year=year)
+    except ValueError:
+        return date(year, 2, 28)

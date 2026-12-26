@@ -2,14 +2,15 @@ import SwiftUI
 import LumiverbKit
 
 /// Post-login root view. Tab bar mirrors Google Photos layout:
-/// Libraries (photo grid), Collections, People, Search, Settings.
+/// Photos, Collections, People, Search, Settings.
 ///
 /// Trying the demo (`iOSAppState.isDemo`), a session that may only read,
 /// leaves out Collections and every control that changes something
 /// (`\.readsOnly`), as the web app does.
 ///
-/// Owns the shared `BrowseState`, and the Search tab's own, which searches
-/// every library while a library's page searches only its own; injects the cache bundle +
+/// Owns the shared `BrowseState` (a library's page, Projects and People), the
+/// Photos tab's own for several libraries together, and the Search tab's,
+/// which searches every library; injects the cache bundle +
 /// collections state into the SwiftUI environment so all descendant
 /// views can read them via `@Environment`.
 struct MainTabView: View {
@@ -18,6 +19,7 @@ struct MainTabView: View {
     @ObservedObject var appState: iOSAppState
     @State private var tab = Tab.photos
     @StateObject private var browseState: BrowseState
+    @StateObject private var togetherState: BrowseState
     @StateObject private var searchState: BrowseState
     @StateObject private var peopleState: PeopleState
     @StateObject private var collectionsState: CollectionsState
@@ -32,6 +34,7 @@ struct MainTabView: View {
 
         let context = iOSBrowseAppContext(appState: appState)
         self._browseState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .openLibrary))
+        self._togetherState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .librariesTogether))
         self._searchState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .everyLibrary))
         self._peopleState = StateObject(wrappedValue: PeopleState(client: appState.client))
         self._collectionsState = StateObject(wrappedValue: CollectionsState(client: appState.client))
@@ -46,14 +49,18 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $tab) {
             // It has a NavigationStack of its own.
-            LibraryBrowseView(
+            PhotosTab(
                 appState: appState,
                 browseState: browseState,
-                searchAll: { words in
+                togetherState: togetherState,
+                searchAll: { words, page in
                     tab = .search
-                    Task { await searchState.search(for: words, filteredLike: browseState) }
+                    Task { await searchState.search(for: words, filteredLike: page) }
                 }
             )
+            .fullScreenCover(isPresented: lightbox(togetherState)) {
+                iOSLightboxView(browseState: togetherState, client: appState.client)
+            }
             .tag(Tab.photos)
             .tabItem {
                 Label("Photos", systemImage: "photo.fill")
@@ -128,7 +135,7 @@ struct MainTabView: View {
         // What just happened, above the tabs. The lightbox draws its own.
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
-                ForEach([browseState, searchState], id: \.scope) { state in
+                ForEach(states, id: \.scope) { state in
                     if state.selectedAssetId == nil { NoticeView(browseState: state) }
                 }
             }
@@ -139,8 +146,9 @@ struct MainTabView: View {
             if scenePhase == .active { Task { await appState.reloadLibraries() } }
         }
         // Moved to the trash in one tab, or put back: in the others too.
-        .onChange(of: browseState.trashedIds) { searchState.trashed(elsewhere: browseState.trashedIds) }
-        .onChange(of: searchState.trashedIds) { browseState.trashed(elsewhere: searchState.trashedIds) }
+        .onChange(of: browseState.trashedIds) { trashed(browseState.trashedIds) }
+        .onChange(of: togetherState.trashedIds) { trashed(togetherState.trashedIds) }
+        .onChange(of: searchState.trashedIds) { trashed(searchState.trashedIds) }
         // Top-level lightbox so any other tab can open it (People tab's
         // cluster review opens the lightbox to highlight a face for
         // tagging — without this it'd silently set selectedAssetId
@@ -154,6 +162,12 @@ struct MainTabView: View {
         .environment(\.cacheBundle, cacheBundle)
         .environment(\.collectionsState, collectionsState)
         .environmentObject(networkMonitor)
+    }
+
+    private var states: [BrowseState] { [browseState, togetherState, searchState] }
+
+    private func trashed(_ ids: Set<String>) {
+        for state in states { state.trashed(elsewhere: ids) }
     }
 
     private func lightbox(_ state: BrowseState) -> Binding<Bool> {

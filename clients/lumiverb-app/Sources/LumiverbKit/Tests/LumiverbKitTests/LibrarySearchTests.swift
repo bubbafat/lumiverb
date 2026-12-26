@@ -39,7 +39,7 @@ final class LibrarySearchTests: XCTestCase {
                 lock.withLock { kept.append(one) }
                 if let given = answer?(one) {
                     let clips = given.clips.map { id, day in
-                        #"{"asset_id": "\#(id)", "library_id": "l1", "library_name": "One", "rel_path": "\#(id).jpg", "file_size": 1, "media_type": "image", "status": "described", "taken_at": "\#(day)T12:00:00+00:00"}"#
+                        #"{"asset_id": "\#(id)", "library_id": "l1", "library_name": "One", "rel_path": "\#(id).jpg", "file_size": 1, "media_type": "image", "status": "described", "taken_at": \#(day.isEmpty ? "null" : "\"\(day)T12:00:00+00:00\"")}"#
                     }
                     let next = given.next.map { "\"\($0)\"" } ?? "null"
                     json = #"{"items": [\#(clips.joined(separator: ","))], "next_cursor": \#(next)}"#
@@ -123,6 +123,57 @@ final class LibrarySearchTests: XCTestCase {
         await wait("listed") { !tab.assets.isEmpty }
         XCTAssertEqual(server.asked.last?.filters, ["media:image"])
         XCTAssertEqual(tab.mode, .library)
+    }
+
+    // MARK: - Several libraries together
+
+    func testSeveralLibrariesAreListedAndSearchedTogether() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.librariesTogether)
+        state.list(only: nil)
+        await wait("listed") { !state.assets.isEmpty }
+        XCTAssertEqual(server.asked.map(\.filters), [[]], "every library's, with nothing chosen")
+        XCTAssertEqual(state.assets.first?.libraryName, "One")
+
+        await state.search(for: "cards")
+        XCTAssertEqual(server.asked.last?.filters, ["query:cards"])
+    }
+
+    func testALibraryLeftOutIsNeitherListedNorSearched() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.librariesTogether)
+        state.filters.mediaType = "video"
+        state.list(only: ["l1", "l3"])
+        await wait("listed") { !state.assets.isEmpty }
+        XCTAssertEqual(server.asked.last?.filters, ["library:l1,l3", "media:video"])
+
+        await state.search(for: "cards")
+        XCTAssertEqual(server.asked.last?.filters, ["library:l1,l3", "media:video", "query:cards"])
+        // Left out while a search is on: the search is asked for again.
+        state.toggleSelection(assetId: "a")
+        state.list(only: ["l1"])
+        await wait("searched again") {
+            server.asked.last?.filters == ["library:l1", "media:video", "query:cards"] && !state.isSearching
+        }
+        XCTAssertFalse(state.isSelecting, "what was chosen may not be here any more")
+        await state.refreshCurrent()
+        XCTAssertEqual(server.asked.last?.filters, ["library:l1", "media:video"])
+    }
+
+    func testDaysOfAnEarlierYearLeaveOutWhatHasNoDateOfItsOwn() async {
+        server.answer = { asked in
+            asked.after == nil ? ([("a", "2019-12-24"), ("b", "2019-12-20")], "c1") : ([("c", "2019-12-19"), ("d", "")], "c2")
+        }
+        let state = state(.librariesTogether)
+        state.leavesOutUndated = true
+        var days = BrowseFilter()
+        (days.dateFrom, days.dateTo) = ("2019-12-19", "2019-12-24")
+        state.list(only: ["l1"], filters: days)
+        await wait("listed") { state.assets.count == 2 }
+        XCTAssertEqual(server.asked.map(\.filters), [["library:l1", "date:2019-12-19,2019-12-24"]])
+        await state.loadNextPage()
+        XCTAssertEqual(state.assets.map(\.assetId), ["a", "b", "c"])
+        XCTAssertFalse(state.hasMoreAssets, "nothing with a date follows")
     }
 
     func testClearingWordsAndFiltersListsTheLibraryAgain() async {

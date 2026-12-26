@@ -1,17 +1,17 @@
 import SwiftUI
 import LumiverbKit
 
-/// Search and filters for one library, above its own photos: they narrow as
+/// Search and filters for the photos under it (`PhotosPage`): they narrow as
 /// each is picked. What's picked stays above them as chips when this closes
 /// (`FilterChicletBar`).
 struct LibrarySearchPanel: View {
     @ObservedObject var browseState: BrowseState
-    let library: Library
-    /// Who is in it, most photos first.
+    let prompt: String
+    /// Who is in them, most photos first.
     let people: [PersonItem]
     let client: APIClient?
-    /// Carries these words and filters on to every library; nil when this is
-    /// the only one.
+    /// Carries these words and filters on to every library; nil when they're
+    /// all here.
     let searchAll: ((String) -> Void)?
     let close: () -> Void
 
@@ -20,10 +20,10 @@ struct LibrarySearchPanel: View {
     @State private var words: String
     @State private var choosingDates = false
 
-    init(browseState: BrowseState, library: Library, people: [PersonItem], client: APIClient?,
+    init(browseState: BrowseState, prompt: String, people: [PersonItem], client: APIClient?,
          searchAll: ((String) -> Void)?, close: @escaping () -> Void) {
         self.browseState = browseState
-        self.library = library
+        self.prompt = prompt
         self.people = people
         self.client = client
         self.searchAll = searchAll
@@ -73,7 +73,7 @@ struct LibrarySearchPanel: View {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search \(library.name)", text: $words)
+            TextField(prompt, text: $words)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit(search)

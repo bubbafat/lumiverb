@@ -122,6 +122,8 @@ public struct MediaGridView<ScrollIntrospector: View>: View {
             isLoading: browseState.isLoadingAssets,
             listed: browseState.dayStillLoading.map { .upTo($0) } ?? .all,
             chooseDay: { browseState.selectGroup($0.assetIds, dateISO: $0.dateISO) },
+            from: browseState.scope == .librariesTogether
+                ? { day in Set(day.items.compactMap(\.libraryName)).sorted().joined(separator: ", ") } : nil,
             onTap: { asset in
                 if let idx = browseState.assets.firstIndex(where: { $0.assetId == asset.assetId }) {
                     browseState.focusedIndex = idx
