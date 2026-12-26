@@ -103,19 +103,7 @@ struct PhotosPage: View {
 
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        if let openLibraries {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: openLibraries) {
-                    // Not a Label: a bar shows only its picture, whatever its style.
-                    HStack(spacing: 4) {
-                        Image(systemName: "photo.stack")
-                        Text("Libraries")
-                    }
-                    .padding(.horizontal, 4)
-                }
-                .accessibilityLabel("Libraries")
-            }
-        }
+        if let openLibraries { LibrariesButton(open: openLibraries) }
         if let openDetails {
             ToolbarItem(placement: .principal) {
                 Button(action: openDetails) {
