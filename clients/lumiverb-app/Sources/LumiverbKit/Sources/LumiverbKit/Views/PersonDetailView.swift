@@ -198,6 +198,7 @@ struct PersonDetailView: View {
 
     /// Their faces as clips: a video they're seen in many times is one cell.
     private var clips: [PersonClip] { PersonClip.group(peopleState.personFaces) }
+    private var isWholeListed: Bool { peopleState.nextFacesCursor == nil }
 
     @ViewBuilder
     private var grid: some View {
@@ -223,6 +224,13 @@ struct PersonDetailView: View {
                 assetId: { $0.assetId },
                 isVideo: { $0.isVideo },
                 isLoading: peopleState.isLoadingFaces,
+                listed: isWholeListed ? .all : .some,
+                chooseDay: { day in
+                    guard let person = peopleState.selectedPerson else { return }
+                    browseState.selectDay(
+                        day.assetIds, day: day.dateISO, isWhole: isWholeListed,
+                        of: LeafFilter(type: "person", value: person.personId))
+                },
                 onTap: { clip in openLightbox(clip, clips: clips) },
                 onLastItemAppear: { _ in
                     Task { await peopleState.loadNextFacesPage() }

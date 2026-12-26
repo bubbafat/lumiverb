@@ -55,6 +55,7 @@ public struct SearchResultsGrid<ScrollIntrospector: View>: View {
             dateString: { $0.takenAt },
             assetId: { $0.assetId },
             isVideo: { $0.mediaType == "video" },
+            seconds: { $0.durationSec },
             isLoading: false,
             onTap: { hit in
                 if let idx = browseState.searchResults.firstIndex(where: { $0.id == hit.id }) {

@@ -135,6 +135,8 @@ public struct CollectionDetailView: View {
         .background(.bar)
     }
 
+    private var isWholeListed: Bool { collectionsState.nextCursor == nil }
+
     @ViewBuilder
     private var collectionAssetGrid: some View {
         #if os(iOS)
@@ -145,7 +147,16 @@ public struct CollectionDetailView: View {
             dateString: { $0.takenAt },
             assetId: { $0.assetId },
             isVideo: { $0.isVideo },
+            seconds: { $0.durationSec },
+            shape: { $0.aspectRatio },
             isLoading: collectionsState.isLoadingAssets,
+            listed: isWholeListed ? .all : .some,
+            chooseDay: { day in
+                guard let project = collectionsState.openCollection else { return }
+                browseState.selectDay(
+                    day.assetIds, day: day.dateISO, isWhole: isWholeListed,
+                    of: LeafFilter(type: "project", value: project.projectId))
+            },
             onTap: open,
             onLastItemAppear: { _ in
                 Task { await collectionsState.loadNextPage() }
@@ -178,23 +189,6 @@ public struct CollectionDetailView: View {
         }
         #endif
     }
-
-    #if os(iOS)
-    /// Thin wrapper over the shared `AssetGridCell`.
-    @ViewBuilder
-    private func iosCollectionCell(
-        asset: ProjectAsset,
-        isSelected: Bool
-    ) -> some View {
-        AssetGridCell(
-            assetId: asset.assetId,
-            isVideo: asset.isVideo,
-            isSelected: isSelected,
-            client: client,
-            onToggleSelect: { browseState.toggleSelection(assetId: asset.assetId) }
-        )
-    }
-    #endif
 
     @ViewBuilder
     private func collectionAssetRow(row: [Int], layout: MediaLayout) -> some View {

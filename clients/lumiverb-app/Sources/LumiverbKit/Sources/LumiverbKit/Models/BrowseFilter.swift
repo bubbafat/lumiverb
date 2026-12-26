@@ -74,7 +74,7 @@ public struct BrowseFilter: Equatable, Sendable {
         var result: [ActiveFilter] = []
 
         if let mediaType {
-            result.append(ActiveFilter(id: "mediaType", label: mediaType.capitalized) { f in f.mediaType = nil })
+            result.append(ActiveFilter(id: "mediaType", label: mediaType == "video" ? "Videos" : "Photos") { f in f.mediaType = nil })
         }
         if cameraMake != nil || cameraModel != nil {
             let label = [cameraMake, cameraModel].compactMap { $0 }.joined(separator: " ")
@@ -106,7 +106,7 @@ public struct BrowseFilter: Equatable, Sendable {
             result.append(ActiveFilter(id: "tag", label: "Tag: \(tag)") { f in f.tag = nil })
         }
         if let dateFrom {
-            let label = dateFrom == dateTo ? dateFrom : "\(dateFrom) – \(dateTo ?? "")"
+            let label = datesSaid ?? dateFrom
             result.append(ActiveFilter(id: "date", label: label) { f in f.dateFrom = nil; f.dateTo = nil })
         }
         if favorite == true {

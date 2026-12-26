@@ -143,12 +143,14 @@ class ClustersResponse(BaseModel):
 # ---------- What the caller sees (ADR-018 decision 8, roles per library) ----------
 
 
-def _people(request: Request, session: Session):
+def _people(request: Request, session: Session, library_id: str | None = None):
     """The people repository as the caller sees it: people with a face in a
-    library they can see, and only those faces."""
+    library they can see, and only those faces. library_id: in that one,
+    which the route has checked they see (names)."""
     from src.server.repository.people import PersonRepository
 
-    return PersonRepository(session, within=seen(request, session), by=get_current_user_id(request))
+    within = seen(request, session) if library_id is None else [library_id]
+    return PersonRepository(session, within=within, by=get_current_user_id(request))
 
 
 def _person_or_404(repo, person_id: str | None, detail: str = "Person not found"):
@@ -181,17 +183,20 @@ def _edits_every_face(request: Request, session: Session, repo, person_ids: list
 # ---------- Endpoints ----------
 
 @router.get("", response_model=PersonListResponse)
+@names(sees=("query.library_id",))
 def list_people(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     after: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     q: str | None = None,
+    library_id: str | None = None,
 ) -> PersonListResponse:
     """List people sorted by face count descending (those the caller sees,
-    by the faces they see). Optional q param for name search."""
-    repo = _people(request, session)
-    rows = repo.list_with_face_counts(after=after, limit=limit, q=q)
+    by the faces they see). Optional q param for name search. library_id:
+    only the people in that library, by their faces there."""
+    repo = _people(request, session, library_id)
+    rows = repo.list_with_face_counts(after=after, limit=limit, q=q, with_faces=library_id is not None)
 
     for person, face_count in rows:
         # Backfill representative face if missing. This heals people

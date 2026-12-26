@@ -88,6 +88,8 @@ struct FavoritesView: View {
                 dateString: { $0.takenAt },
                 assetId: { $0.assetId },
                 isVideo: { $0.isVideo },
+                seconds: { $0.durationSec },
+                shape: { $0.aspectRatio },
                 isLoading: isLoading,
                 onTap: { item in
                     // Next and previous walk the favorites.

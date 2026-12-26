@@ -8,12 +8,17 @@ import LumiverbKit
 /// leaves out Collections and every control that changes something
 /// (`\.readsOnly`), as the web app does.
 ///
-/// Owns the shared `BrowseState` and injects the cache bundle +
+/// Owns the shared `BrowseState`, and the Search tab's own, which searches
+/// every library while a library's page searches only its own; injects the cache bundle +
 /// collections state into the SwiftUI environment so all descendant
 /// views can read them via `@Environment`.
 struct MainTabView: View {
+    private enum Tab { case photos, projects, people, search, settings }
+
     @ObservedObject var appState: iOSAppState
+    @State private var tab = Tab.photos
     @StateObject private var browseState: BrowseState
+    @StateObject private var searchState: BrowseState
     @StateObject private var peopleState: PeopleState
     @StateObject private var collectionsState: CollectionsState
     @StateObject private var clusterReviewState: ClusterReviewState
@@ -25,7 +30,8 @@ struct MainTabView: View {
         self.appState = appState
 
         let context = iOSBrowseAppContext(appState: appState)
-        self._browseState = StateObject(wrappedValue: BrowseState(appContext: context))
+        self._browseState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .openLibrary))
+        self._searchState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .everyLibrary))
         self._peopleState = StateObject(wrappedValue: PeopleState(client: appState.client))
         self._collectionsState = StateObject(wrappedValue: CollectionsState(client: appState.client))
         self._clusterReviewState = StateObject(wrappedValue: ClusterReviewState(client: appState.client))
@@ -37,14 +43,17 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        TabView {
-            NavigationStack {
-                LibraryBrowseView(
-                    appState: appState,
-                    browseState: browseState
-                )
-                .navigationTitle("Libraries")
-            }
+        TabView(selection: $tab) {
+            // It has a NavigationStack of its own.
+            LibraryBrowseView(
+                appState: appState,
+                browseState: browseState,
+                searchAll: { words in
+                    tab = .search
+                    Task { await searchState.search(for: words, filteredLike: browseState) }
+                }
+            )
+            .tag(Tab.photos)
             .tabItem {
                 Label("Photos", systemImage: "photo.fill")
             }
@@ -73,6 +82,7 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Projects", systemImage: "rectangle.stack.fill")
                 }
+                .tag(Tab.projects)
             }
 
             // PeopleView wraps itself in a NavigationStack — don't
@@ -87,17 +97,23 @@ struct MainTabView: View {
             .tabItem {
                 Label("People", systemImage: "person.2.fill")
             }
+            .tag(Tab.people)
 
             NavigationStack {
                 SearchTab(
                     appState: appState,
-                    browseState: browseState,
-                    peopleState: peopleState
+                    browseState: searchState,
+                    peopleState: peopleState,
+                    openLibraryId: browseState.selectedLibraryId
                 )
+            }
+            .fullScreenCover(isPresented: lightbox(searchState)) {
+                iOSLightboxView(browseState: searchState, client: appState.client)
             }
             .tabItem {
                 Label("Search", systemImage: "magnifyingglass")
             }
+            .tag(Tab.search)
 
             NavigationStack {
                 iOSSettingsView(appState: appState)
@@ -106,20 +122,26 @@ struct MainTabView: View {
             .tabItem {
                 Label("Settings", systemImage: "gearshape.fill")
             }
+            .tag(Tab.settings)
         }
         // What just happened, above the tabs. The lightbox draws its own.
         .overlay(alignment: .bottom) {
-            if browseState.selectedAssetId == nil {
-                NoticeView(browseState: browseState)
-                    .padding(.bottom, 49) // the tab bar
+            VStack(spacing: 0) {
+                ForEach([browseState, searchState], id: \.scope) { state in
+                    if state.selectedAssetId == nil { NoticeView(browseState: state) }
+                }
             }
+            .padding(.bottom, 49) // the tab bar
         }
-        // Top-level lightbox so any tab can open it (People tab's
+        // Moved to the trash in one tab, or put back: in the others too.
+        .onChange(of: browseState.trashedIds) { searchState.trashed(elsewhere: browseState.trashedIds) }
+        .onChange(of: searchState.trashedIds) { browseState.trashed(elsewhere: searchState.trashedIds) }
+        // Top-level lightbox so any other tab can open it (People tab's
         // cluster review opens the lightbox to highlight a face for
         // tagging — without this it'd silently set selectedAssetId
         // and nothing would happen). Above the environment below, so it
         // gets it too.
-        .fullScreenCover(isPresented: lightboxBinding) {
+        .fullScreenCover(isPresented: lightbox(browseState)) {
             iOSLightboxView(browseState: browseState, client: appState.client)
         }
         .preferredColorScheme(.dark)
@@ -129,12 +151,12 @@ struct MainTabView: View {
         .environmentObject(networkMonitor)
     }
 
-    private var lightboxBinding: Binding<Bool> {
+    private func lightbox(_ state: BrowseState) -> Binding<Bool> {
         Binding(
-            get: { browseState.selectedAssetId != nil },
+            get: { state.selectedAssetId != nil },
             set: { isPresented in
                 if !isPresented {
-                    browseState.closeLightbox()
+                    state.closeLightbox()
                 }
             }
         )

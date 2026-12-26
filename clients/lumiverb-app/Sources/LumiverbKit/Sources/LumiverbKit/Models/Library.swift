@@ -13,11 +13,35 @@ public struct Library: Decodable, Identifiable, Sendable {
     public let role: String?
     /// Who reads its files: "server", or the id of a registered device.
     public let reader: String?
+    /// No new or changed files are found in it until scans are resumed.
+    public let scansPaused: Bool?
 
     public var id: String { libraryId }
 
     /// Its folder is the server's own, not one a registered device sees.
     public var isReadByServer: Bool { reader == nil || reader == "server" }
+}
+
+/// `GET /v1/libraries/{id}/revision`: how many photos and videos it has.
+public struct LibraryRevision: Decodable, Sendable {
+    public let revision: Int
+    public let assetCount: Int
+}
+
+/// `GET /v1/libraries/{id}/people`: everyone in the account with their role on
+/// it ("none": they don't see it). For its admins.
+public struct LibraryAccess: Decodable, Sendable {
+    public struct Person: Decodable, Identifiable, Sendable {
+        public let userId: String
+        public let email: String
+        public let role: String
+        public var id: String { userId }
+    }
+
+    public let people: [Person]
+
+    /// Those who can open it.
+    public var withAccess: [Person] { people.filter { $0.role != "none" } }
 }
 
 /// Response from `GET /v1/libraries` is a JSON array.

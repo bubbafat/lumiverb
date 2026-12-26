@@ -284,6 +284,30 @@ def test_people_show_only_the_faces_they_can_see(env, hidden):
 
 
 @pytest.mark.slow
+def test_the_people_of_one_library_are_those_with_a_face_there(env, hidden):
+    def people(library, headers):
+        r = _ok(env.client.get("/v1/people", params={"library_id": library}, headers=headers))
+        return {p["person_id"]: (p["face_count"], p["representative_asset_id"]) for p in r["items"]}
+
+    assert people(hidden.a, env.admin) == {hidden.both: (1, hidden.a1)}, "shown by their face there"
+    in_c = people(hidden.c, env.admin)
+    assert set(in_c) == {hidden.both, hidden.only_c_person} and in_c[hidden.both][0] == 1
+    assert people(hidden.a, hidden.key) == {hidden.both: (1, hidden.a1)}
+    refused = env.client.get("/v1/people", params={"library_id": hidden.c}, headers=hidden.key)
+    assert refused.status_code == 404, refused.text
+    # Someone whose only photo there is in the trash isn't one of its people.
+    def trashed(when: str) -> None:
+        with env.db.begin() as conn:
+            conn.execute(text(f"UPDATE assets SET deleted_at = {when} WHERE asset_id = :a"), {"a": hidden.a1})
+
+    trashed("now()")
+    try:
+        assert people(hidden.a, env.admin) == {}
+    finally:
+        trashed("NULL")
+
+
+@pytest.mark.slow
 def test_groups_of_faces_show_only_the_faces_they_can_see(env, hidden):
     groups = _ok(env.client.get("/v1/faces/clusters", params={"min_cluster_size": 1}, headers=hidden.key))
     assert [(g["cluster_id"], g["size"], [f["face_id"] for f in g["faces"]]) for g in groups["clusters"]] == [

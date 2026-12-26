@@ -34,6 +34,12 @@ extension BrowseState {
         if !trashedIds.isEmpty { trashedIds.subtract(ids) }
     }
 
+    /// Moved to the trash, or put back, in another tab: it goes from these
+    /// lists, or comes back to them, too.
+    public func trashed(elsewhere ids: Set<String>) {
+        if trashedIds != ids { trashedIds = ids }
+    }
+
     /// Move the open clip to the trash, then open the next one (after the
     /// last, the one before it), or close when none is left. A clip in projects is asked about first
     /// (`trashAsk`); say yes with `removeFromProjects`.

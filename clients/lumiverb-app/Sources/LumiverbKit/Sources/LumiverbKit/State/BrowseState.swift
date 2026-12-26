@@ -8,10 +8,21 @@ public enum BrowseMode: Equatable, Sendable {
     case similar(String) // showing similar assets to the given asset ID
 }
 
+/// What a `BrowseState` lists and searches.
+public enum BrowseScope: Sendable {
+    /// The open library's clips; a search covers every library (the Mac app).
+    case libraryButSearchesAll
+    /// The open library, searches too (the iPhone's Photos tab).
+    case openLibrary
+    /// Every library the person sees; none is open (the iPhone's Search tab).
+    case everyLibrary
+}
+
 /// Observable state for the browse window.
 @MainActor
 public class BrowseState: ObservableObject {
     public let appContext: any BrowseAppContext
+    public let scope: BrowseScope
 
     // MARK: - Library selection
 
@@ -98,6 +109,11 @@ public class BrowseState: ObservableObject {
     @Published public var isLoadingAssets = false
     @Published public var hasMoreAssets = true
     private var nextCursor: String?
+    /// Goes up when the list starts over (another library, a filter): an
+    /// answer asked for before that is dropped.
+    private var listing = 0
+    /// The same for searches: the last one asked for is the one shown.
+    private var searching = 0
 
     /// True from the moment the user clicks a new library until the
     /// first page of that library's assets has come back (or failed).
@@ -162,6 +178,10 @@ public class BrowseState: ObservableObject {
     /// Date keys (YYYY-MM-DD) with active group selections. Assets arriving
     /// after a date-select click are auto-added if their date is in this set.
     private var selectedDateKeys: Set<String> = []
+    /// The rest of a chosen day is still being listed: what acts on the
+    /// selection waits, or it would act on part of the day.
+    public var isCompletingSelection: Bool { daysAskedFor > 0 }
+    @Published private var daysAskedFor = 0
 
     /// Toggle a single asset's selection. Enters select mode if not already.
     public func toggleSelection(assetId: String) {
@@ -175,23 +195,114 @@ public class BrowseState: ObservableObject {
         if selectedAssetIds.isEmpty { isSelecting = false }
     }
 
-    /// Toggle all assets in a date group. Tracks the date key so that
-    /// assets arriving later (from page completion) are auto-selected.
+    /// The days chosen in another list than this one's own, with all of each:
+    /// part of it may not be listed.
+    private var chosenElsewhere: [String: Set<String>] = [:]
+
+    /// All of a day is chosen, given what's listed of it.
+    func hasChosen(_ listed: [String], day: String?, isWhole: Bool) -> Bool {
+        guard !listed.isEmpty, Set(listed).isSubset(of: selectedAssetIds) else { return false }
+        return isWhole || day.map { chosenElsewhere[$0] != nil } == true
+    }
+
+    /// Toggle a day of another list than this one's own (a project's, a
+    /// person's). When it isn't all listed, the day is asked for: `list` is the
+    /// filter that finds that list's clips.
+    func selectDay(_ listed: [String], day: String?, isWhole: Bool, of list: LeafFilter) {
+        if hasChosen(listed, day: day, isWhole: isWhole) {
+            let rest = day.flatMap { chosenElsewhere.removeValue(forKey: $0) } ?? []
+            selectedAssetIds.subtract(rest.union(listed))
+            if selectedAssetIds.isEmpty { clearSelection() }
+            return
+        }
+        isSelecting = true
+        selectedAssetIds.formUnion(listed)
+        if isWhole { return }
+        guard let day else { return notice = Self.partOfTheDay } // those with no date can't be asked for
+        chosenElsewhere[day] = Set(listed)
+        daysAskedFor += 1
+        Task {
+            defer { daysAskedFor -= 1 }
+            let all = try? await clips(of: list, on: day)
+            // It was let go of, or its page left, in the meantime.
+            guard chosenElsewhere[day] != nil else { return }
+            if let all {
+                chosenElsewhere[day]?.formUnion(all)
+                selectedAssetIds.formUnion(all)
+            } else {
+                chosenElsewhere[day] = nil
+                notice = Self.partOfTheDay
+            }
+        }
+    }
+
+    private static let partOfTheDay = Notice(
+        "Couldn't load the rest of that day. Only the photos already loaded are selected.", isProblem: true)
+
+    /// The clips a filter finds that were taken on a day.
+    private func clips(of list: LeafFilter, on day: String) async throws -> Set<String> {
+        guard let client else { throw APIError.noToken }
+        var found: Set<String> = []
+        var after: String?
+        repeat {
+            var asked = [list, LeafFilter(type: "date", value: "\(day),\(day)")]
+                .map { URLQueryItem(name: "f", value: "\($0.type):\($0.value)") }
+            asked.append(URLQueryItem(name: "limit", value: "500"))
+            if let after { asked.append(URLQueryItem(name: "after", value: after)) }
+            let page: QueryResponse = try await client.get("/v1/query", queryItems: asked)
+            // The filter goes by the file's own date for one with no other.
+            found.formUnion(page.items.filter { $0.takenAt?.hasPrefix(day) == true }.map(\.assetId))
+            after = page.nextCursor
+        } while after != nil
+        return found
+    }
+
+    /// Toggle all assets in a date group of this list. Tracks the date key so
+    /// that assets arriving later (from page completion) are auto-selected; nil
+    /// for a day of another list, whose rest never comes here.
     public func selectGroup(_ assetIds: [String], dateISO: String?) {
         if !isSelecting { isSelecting = true }
         let groupSet = Set(assetIds)
-        if groupSet.isSubset(of: selectedAssetIds) {
+        // What's listed may have been chosen one by one: the rest wasn't.
+        let isPart = dateISO.map { $0 == dayStillLoading && !selectedDateKeys.contains($0) } ?? false
+        if groupSet.isSubset(of: selectedAssetIds), !isPart {
             // Deselect
             selectedAssetIds.subtract(groupSet)
             if let key = dateISO { selectedDateKeys.remove(key) }
         } else {
             // Select
             selectedAssetIds.formUnion(groupSet)
-            if let key = dateISO { selectedDateKeys.insert(key) }
+            if let key = dateISO {
+                selectedDateKeys.insert(key)
+                if key == dayStillLoading { Task { await completeDay(key) } }
+            }
         }
-        if selectedAssetIds.isEmpty {
-            isSelecting = false
-            selectedDateKeys.removeAll()
+        if selectedAssetIds.isEmpty { clearSelection() }
+    }
+
+    /// The day the list ends in, while there's more to list: the rest of it
+    /// may still come, so its count isn't known. Nil when every day is whole.
+    public var dayStillLoading: String? {
+        guard mode == .library, hasMoreAssets, let last = assets.last else { return nil }
+        return Self.dateKey(for: last)
+    }
+
+    /// List the rest of a day that was chosen whole, so all of it is.
+    func completeDay(_ key: String) async {
+        guard !isCompletingSelection else { return }
+        daysAskedFor += 1
+        defer { daysAskedFor -= 1 }
+        while dayStillLoading == key, selectedDateKeys.contains(key) {
+            if isLoadingAssets { // a page the grid asked for
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
+            }
+            let before = assets.count
+            await loadNextPage(limit: 500)
+            if assets.count == before, dayStillLoading == key {
+                selectedDateKeys.remove(key)
+                notice = Self.partOfTheDay
+            }
         }
     }
 
@@ -212,10 +323,17 @@ public class BrowseState: ObservableObject {
         selectedAssetIds = Set(inSight(assets, id: \.assetId).map(\.assetId))
     }
 
+    /// Start choosing, with nothing chosen yet (Select photos).
+    public func startSelecting() {
+        clearSelection()
+        isSelecting = true
+    }
+
     /// Exit select mode and clear the selection.
     public func clearSelection() {
         selectedAssetIds.removeAll()
         selectedDateKeys.removeAll()
+        chosenElsewhere.removeAll()
         isSelecting = false
         lastToggledAssetId = nil
     }
@@ -333,8 +451,9 @@ public class BrowseState: ObservableObject {
 
     @Published public var focusedIndex: Int = 0
 
-    public init(appContext: any BrowseAppContext) {
+    public init(appContext: any BrowseAppContext, scope: BrowseScope = .libraryButSearchesAll) {
         self.appContext = appContext
+        self.scope = scope
     }
 
     public var client: APIClient? { appContext.client }
@@ -390,6 +509,8 @@ public class BrowseState: ObservableObject {
         // this the overlay appears only after the cascade's render pass,
         // which defeats the purpose of "show something immediately".
         isChangingLibrary = selectedLibraryId != nil
+        // What was chosen in one library isn't on screen in the next.
+        if scope == .openLibrary { clearSelection() }
         resetAndLoad()
     }
 
@@ -433,6 +554,8 @@ public class BrowseState: ObservableObject {
         // reset has already populated new state.
         currentLoadTask?.cancel()
         currentLoadTask = nil
+        listing += 1
+        searching += 1
 
         // Guard so selectedPath/filters didSets don't fire their own
         // reloadAssets() Tasks during the clear — we fire exactly one
@@ -447,7 +570,10 @@ public class BrowseState: ObservableObject {
         error = nil
         mode = .library
         searchQuery = ""
+        committedSearchQuery = ""
         searchResults = []
+        searchTotal = 0
+        isSearching = false
         similarResults = []
         selectedAssetId = nil
         assetDetail = nil
@@ -476,28 +602,27 @@ public class BrowseState: ObservableObject {
     /// guard. Doing the fetch inline and atomically swapping `assets`
     /// avoids the race entirely.
     public func refreshCurrent() async {
-        guard let client, let libraryId = selectedLibraryId else { return }
+        guard let client, listsSomething else { return }
         // Cancel any in-flight load so its writeback doesn't race ours.
         currentLoadTask?.cancel()
         currentLoadTask = nil
+        listing += 1
+        let mine = listing
         isLoadingAssets = true
         defer {
-            if selectedLibraryId == libraryId {
-                isLoadingAssets = false
-            }
+            if listing == mine { isLoadingAssets = false }
         }
         do {
             let items = filters.queryItems(
-                libraryId: libraryId,
+                libraryId: selectedLibraryId,
                 pathPrefix: selectedPath,
-                searchQuery: mode == .search ? committedSearchQuery : nil,
                 after: nil,
                 limit: 100
             )
             let response: QueryResponse = try await client.get(
                 "/v1/query", queryItems: items
             )
-            guard selectedLibraryId == libraryId else { return }
+            guard listing == mine else { return }
             let pageItems = response.items.map { $0.toPageItem() }
             // Atomic swap — never empty the array, so the grid sentinel
             // doesn't re-fire mid-refresh.
@@ -506,24 +631,39 @@ public class BrowseState: ObservableObject {
             nextCursor = response.nextCursor
             hasMoreAssets = response.nextCursor != nil
             error = nil
+            libraryChangeError = nil // a first page that failed has come now
+            isChangingLibrary = false
         } catch {
             if (error as NSError).code == NSURLErrorCancelled { return }
+            guard listing == mine else { return }
             self.error = "Failed to refresh: \(error)"
         }
     }
 
     /// Reload assets when path filter changes (without resetting directory tree).
     private func reloadAssets() {
+        // A page asked for with the filters before these is no longer wanted.
+        currentLoadTask?.cancel()
+        listing += 1
+        isLoadingAssets = false
         assets = []
         nextCursor = nil
         hasMoreAssets = true
         focusedIndex = 0
-        Task { await loadNextPage() }
+        libraryChangeError = nil
+        currentLoadTask = Task { await loadNextPage() }
     }
 
-    public func loadNextPage() async {
-        guard let client, let libraryId = selectedLibraryId else { return }
+    /// There's a library open; or, across all of them, a filter to list by
+    /// (the Search tab lists nothing until something is chosen).
+    private var listsSomething: Bool {
+        scope == .everyLibrary ? filters.hasActiveFilters : selectedLibraryId != nil
+    }
+
+    public func loadNextPage(limit: Int = 100) async {
+        guard let client, listsSomething else { return }
         guard !isLoadingAssets, hasMoreAssets else { return }
+        let mine = listing
 
         // Track whether this is the FIRST page so we know when to clear
         // `isChangingLibrary`. Infinite-scroll pages shouldn't touch it.
@@ -534,11 +674,10 @@ public class BrowseState: ObservableObject {
 
         do {
             let items = filters.queryItems(
-                libraryId: libraryId,
+                libraryId: selectedLibraryId,
                 pathPrefix: selectedPath,
-                searchQuery: mode == .search ? committedSearchQuery : nil,
                 after: nextCursor,
-                limit: 100
+                limit: limit
             )
 
             // First page of a library switch races against a 10s timeout
@@ -557,13 +696,13 @@ public class BrowseState: ObservableObject {
             }
 
             // Between the await and here, the user may have switched
-            // libraries. If they did, the response is for the OLD library
-            // and must not be written back — otherwise we'd pollute the
-            // new library's grid with stale assets and corrupt its cursor.
+            // libraries or filters. If they did, the response is for the
+            // OLD list and must not be written back — otherwise we'd
+            // pollute the new one with stale assets and corrupt its cursor.
             // The cancelled-Task path from `resetAndLoad` usually throws
             // before we get here, but URLSession occasionally completes
             // fast enough that cancellation loses the race.
-            guard selectedLibraryId == libraryId else { return }
+            guard listing == mine else { return }
 
             let pageItems = response.items.map { $0.toPageItem() }
             assets.append(contentsOf: pageItems)
@@ -571,23 +710,20 @@ public class BrowseState: ObservableObject {
             autoSelectNewAssets(pageItems)
             nextCursor = response.nextCursor
             hasMoreAssets = response.nextCursor != nil
-
-            // Complete the last date group: if we have more pages and the
-            // last loaded asset's date matches the tail, keep loading so
-            // every visible date header covers 100% of its assets. This
-            // guarantees "select date" selects everything for that day.
-            if hasMoreAssets {
-                await completeLastDateGroup(client: client, libraryId: libraryId, isFirstPage: isFirstPage)
-            }
         } catch is CancellationError {
-            // Library change cancelled this load — nothing to report.
+            // Library change cancelled this load — nothing to report. A load
+            // the view gave up on isn't under way any more.
+            if listing == mine { isLoadingAssets = false }
             return
         } catch {
             // Swallow errors that surface from cancelled URLSession calls
             // (`NSURLErrorCancelled`) the same way as CancellationError.
-            if (error as NSError).code == NSURLErrorCancelled { return }
-            // Also guard error writeback if the library changed mid-flight.
-            if selectedLibraryId != libraryId { return }
+            if (error as NSError).code == NSURLErrorCancelled {
+                if listing == mine { isLoadingAssets = false }
+                return
+            }
+            // Also guard error writeback if the list changed mid-flight.
+            if listing != mine { return }
 
             // First-page failures populate the overlay's error state.
             // Subsequent-page failures go to the regular inline error.
@@ -598,10 +734,10 @@ public class BrowseState: ObservableObject {
             }
         }
 
-        // `isLoadingAssets` is reset here for the still-current library.
-        // If the library changed mid-flight, `resetAndLoad` already reset
-        // it before spawning the new task — don't clobber that.
-        if selectedLibraryId == libraryId {
+        // `isLoadingAssets` is reset here for the still-current list. If it
+        // started over mid-flight, that already reset it before spawning
+        // the new task — don't clobber that.
+        if listing == mine {
             isLoadingAssets = false
             // Clear the "changing library" overlay only once the first
             // page's outcome is known, AND only when there's no error —
@@ -680,65 +816,6 @@ public class BrowseState: ObservableObject {
         // Quick parse: ISO8601 dates start with "YYYY-MM-DD"
         guard dateStr.count >= 10 else { return nil }
         return String(dateStr.prefix(10))
-    }
-
-    /// After a page load, keep fetching if the last asset's date matches
-    /// what would be a partial group at the tail. Stops as soon as the
-    /// next page starts a new date (or there are no more pages).
-    private func completeLastDateGroup(
-        client: APIClient,
-        libraryId: String,
-        isFirstPage: Bool
-    ) async {
-        guard let lastAsset = assets.last,
-              let tailDate = Self.dateKey(for: lastAsset) else { return }
-
-        while hasMoreAssets {
-            guard let cursor = nextCursor else { break }
-            guard selectedLibraryId == libraryId else { break }
-
-            let items = filters.queryItems(
-                libraryId: libraryId,
-                pathPrefix: selectedPath,
-                searchQuery: mode == .search ? searchQuery : nil,
-                after: cursor,
-                limit: 100
-            )
-
-            do {
-                let response: QueryResponse = try await client.get(
-                    "/v1/query", queryItems: items
-                )
-                guard selectedLibraryId == libraryId else { return }
-
-                let pageItems = response.items.map { $0.toPageItem() }
-
-                // Check if the first item of this page is still on the same date
-                guard let firstItem = pageItems.first,
-                      Self.dateKey(for: firstItem) == tailDate else {
-                    // Different date — the previous group is complete.
-                    nextCursor = response.nextCursor
-                    hasMoreAssets = response.nextCursor != nil
-                    let matching = pageItems.prefix(while: { Self.dateKey(for: $0) == tailDate })
-                    assets.append(contentsOf: matching)
-                    autoSelectNewAssets(Array(matching))
-                    if matching.count < pageItems.count {
-                        let rest = Array(pageItems.dropFirst(matching.count))
-                        assets.append(contentsOf: rest)
-                        autoSelectNewAssets(rest)
-                    }
-                    break
-                }
-
-                // Entire page is still the same date — append and continue
-                assets.append(contentsOf: pageItems)
-                autoSelectNewAssets(pageItems)
-                nextCursor = response.nextCursor
-                hasMoreAssets = response.nextCursor != nil
-            } catch {
-                break
-            }
-        }
     }
 
     // MARK: - Asset detail
@@ -841,6 +918,41 @@ public class BrowseState: ObservableObject {
         await executeSearch()
     }
 
+    /// Search for these words, with the filters that are on; without any,
+    /// back to the list.
+    public func search(for words: String) async {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        if words.isEmpty {
+            clearSearch()
+        } else {
+            searchQuery = ""
+            committedSearchQuery = words
+            await executeSearch()
+        }
+    }
+
+    /// These words with another state's filters: a library's search carried
+    /// on across every library.
+    public func search(for words: String, filteredLike other: BrowseState) async {
+        isResetting = true // one search, not one for the filters too
+        filters = other.filters
+        isResetting = false
+        clearSelection()
+        await search(for: words)
+    }
+
+    /// No words and no filters: everything again.
+    public func clearSearchAndFilters() {
+        isResetting = true
+        filters.clearAll()
+        selectedPath = nil
+        isResetting = false
+        clearSearch()
+    }
+
+    /// The words the results on screen are for; empty when it's no search.
+    public var wordsSearched: String { mode == .search ? committedSearchQuery : "" }
+
     /// Internal search that preserves existing filters. Used when
     /// code (not the user) triggers a search — e.g., tag click from
     /// the lightbox, which is a refinement, not a new intent.
@@ -848,6 +960,8 @@ public class BrowseState: ObservableObject {
         let query = committedSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, let client else { return }
 
+        searching += 1
+        let mine = searching
         mode = .search
         isSearching = true
         searchResults = []
@@ -859,19 +973,16 @@ public class BrowseState: ObservableObject {
             // The filter algebra sends ALL structured filters alongside
             // the text search, eliminating the old search/browse gap.
             //
-            // Search is intentionally NOT scoped to selectedLibraryId.
-            // When a user types "Cards" they want to find their card
-            // photos, not "Cards in whichever library happens to be
-            // selected right now." Limiting search to the active
-            // library was the source of "I searched for Card and got
-            // nothing useful" — they were sitting on Empty Besters
-            // when the Cards live in Photos. Cross-library search is
-            // the only intuitive default. selectedPath is also
-            // dropped because path filters only make sense inside one
-            // library.
+            // A search covers every library unless it was started on a
+            // library's own page (`.openLibrary`), where the place says
+            // what it covers. Anywhere else, someone who types "Cards"
+            // wants their card photos, not those in whichever library
+            // happens to be open. selectedPath goes with the library: a
+            // folder only makes sense inside one.
+            let inLibrary = scope == .openLibrary
             let items = filters.queryItems(
-                libraryId: nil,
-                pathPrefix: nil,
+                libraryId: inLibrary ? selectedLibraryId : nil,
+                pathPrefix: inLibrary ? selectedPath : nil,
                 searchQuery: query,
                 limit: 500
             )
@@ -879,6 +990,7 @@ public class BrowseState: ObservableObject {
             let response: QueryResponse = try await client.get(
                 "/v1/query", queryItems: items
             )
+            guard searching == mine else { return } // another was asked for since
             // Convert QueryItem to SearchHit for compatibility with existing views
             searchResults = response.items.map { item in
                 SearchHit(
@@ -911,6 +1023,7 @@ public class BrowseState: ObservableObject {
             listed(searchResults.map(\.assetId))
             searchTotal = response.totalEstimate ?? response.items.count
         } catch {
+            guard searching == mine else { return }
             self.error = "Search failed: \(error)"
         }
 
@@ -918,6 +1031,8 @@ public class BrowseState: ObservableObject {
     }
 
     public func clearSearch() {
+        searching += 1
+        isSearching = false
         searchQuery = ""
         committedSearchQuery = ""
         searchResults = []
@@ -1051,10 +1166,15 @@ public class BrowseState: ObservableObject {
 
     /// Filter the grid to show only a specific person's assets.
     public func filterByPerson(_ person: PersonItem) {
+        isResetting = true // the reload below is the only one
         filters.personId = person.personId
         filters.personDisplayName = person.displayName
+        isResetting = false
         personSuggestions = []
+        searching += 1 // it replaces the search, one under way too
+        isSearching = false
         searchQuery = ""
+        committedSearchQuery = ""
         mode = .library
         // Reload assets with the person filter applied. Can't use
         // resetAndLoad() — it wipes filters. reloadAssets() preserves

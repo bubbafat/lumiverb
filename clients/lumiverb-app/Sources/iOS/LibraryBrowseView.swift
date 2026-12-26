@@ -1,33 +1,75 @@
 import SwiftUI
 import LumiverbKit
 
-/// Libraries tab content. When no library is selected, shows a visual
-/// picker grid with cover images for each library. After selection,
-/// shows the asset grid with a back button to return to the picker.
+/// The Photos tab: a card for each library, which opens its page
+/// (`LibraryPage`), and from there its details.
 struct LibraryBrowseView: View {
+    /// A page opened from the list. All of them are in one list of pages:
+    /// one that opens the next with a rule of its own
+    /// (`navigationDestination(isPresented:)`) made SwiftUI lay both out
+    /// without end.
+    private enum Page: Hashable {
+        case library(String)
+        case details(String)
+    }
+
     @ObservedObject var appState: iOSAppState
     @ObservedObject var browseState: BrowseState
+    /// Carries a library's search, with these words, on to every library.
+    let searchAll: (String) -> Void
 
     /// Preview asset IDs per library for 2x2 thumbnail grids.
     @State private var libraryPreviews: [String: [String]] = [:]
+    /// The library open last time has been opened again, or there was none:
+    /// going back to the list stays there.
+    @State private var hasReopenedLast = false
+    @State private var pages: [Page] = []
+    /// The open library's search panel.
+    @State private var isSearchOpen = false
 
     var body: some View {
-        Group {
-            if browseState.selectedLibraryId != nil {
-                libraryDetail
-            } else {
-                libraryPickerGrid
-            }
+        NavigationStack(path: $pages) {
+            libraryPickerGrid
+                .navigationTitle("Libraries")
+                .navigationDestination(for: Page.self) { page in
+                    switch page {
+                    case .library(let id): libraryPage(id)
+                    case .details(let id):
+                        LibraryDetailsView(appState: appState, libraryId: id) {
+                            isSearchOpen = true
+                            pages.removeLast()
+                        }
+                    }
+                }
         }
         // Lightbox is presented from MainTabView at the top level so
         // it works from any tab. No fullScreenCover here.
-        .onChange(of: browseState.selectedLibraryId) { _, newValue in
-            guard newValue != nil else { return }
+        .onChange(of: pages) {
+            guard case .library(let id)? = pages.first else {
+                browseState.selectedLibraryId = nil
+                return
+            }
+            guard id != browseState.selectedLibraryId else { return }
+            isSearchOpen = false
+            browseState.selectedLibraryId = id
             browseState.handleSelectedLibraryChange()
-            UserDefaults.standard.set(newValue, forKey: "lastLibraryId")
         }
         .onAppear {
             restoreLastOpenedLibrary()
+        }
+    }
+
+    @ViewBuilder
+    private func libraryPage(_ id: String) -> some View {
+        if let library = appState.libraries.first(where: { $0.libraryId == id }) {
+            LibraryPage(
+                appState: appState,
+                browseState: browseState,
+                library: library,
+                isSearchOpen: $isSearchOpen,
+                openDetails: { pages.append(.details(id)) },
+                searchAll: appState.libraries.count > 1 ? searchAll : nil
+            )
         }
     }
 
@@ -53,7 +95,7 @@ struct LibraryBrowseView: View {
                 ) {
                     ForEach(appState.libraries) { lib in
                         Button {
-                            browseState.selectedLibraryId = lib.libraryId
+                            pages = [.library(lib.libraryId)]
                         } label: {
                             LibraryCardView(
                                 library: lib,
@@ -80,107 +122,6 @@ struct LibraryBrowseView: View {
             }
         }
     }
-
-    // MARK: - Library detail (grid + lightbox)
-
-    private var libraryDetail: some View {
-        VStack(spacing: 0) {
-            FilterChicletBar(browseState: browseState)
-            contentArea
-        }
-        .navigationTitle(selectedLibraryName)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button {
-                    browseState.selectedLibraryId = nil
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Libraries")
-                    }
-                }
-            }
-        }
-    }
-
-    private var selectedLibraryName: String {
-        guard let id = browseState.selectedLibraryId else { return "Libraries" }
-        return appState.libraries.first(where: { $0.libraryId == id })?.name ?? "Library"
-    }
-
-    // MARK: - Content area (mode switch)
-
-    @ViewBuilder
-    private var contentArea: some View {
-        switch browseState.mode {
-        case .library:
-            libraryContent
-
-        case .search:
-            searchContent
-
-        case .similar(let sourceId):
-            similarContent(sourceId: sourceId)
-        }
-    }
-
-    @ViewBuilder
-    private var libraryContent: some View {
-        if browseState.assets.isEmpty && !browseState.isLoadingAssets {
-            ContentUnavailableView(
-                "No Assets",
-                systemImage: "photo.on.rectangle.angled",
-                description: Text("This library has no assets yet")
-            )
-        } else {
-            VStack(spacing: 0) {
-                SelectionToolbarView(browseState: browseState, client: appState.client)
-                MediaGridView(browseState: browseState, client: appState.client) {
-                    EmptyView()
-                }
-                .refreshable {
-                    await browseState.refreshCurrent()
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var searchContent: some View {
-        if browseState.isSearching {
-            ProgressView("Searching...")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if browseState.searchResults.isEmpty {
-            ContentUnavailableView.search(text: browseState.committedSearchQuery)
-        } else {
-            SearchResultsGrid(browseState: browseState, client: appState.client) {
-                EmptyView()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func similarContent(sourceId: String) -> some View {
-        if browseState.isFindingSimilar {
-            ProgressView("Finding similar...")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if browseState.similarResults.isEmpty {
-            ContentUnavailableView(
-                "No Similar Assets",
-                systemImage: "square.stack.3d.up",
-                description: Text("No similar assets were found")
-            )
-        } else {
-            SimilarResultsGrid(
-                browseState: browseState,
-                sourceAssetId: sourceId,
-                client: appState.client
-            ) {
-                EmptyView()
-            }
-        }
-    }
-
 
     // MARK: - Preview fetching
 
@@ -255,10 +196,11 @@ struct LibraryBrowseView: View {
     // MARK: - Last-opened library restore
 
     private func restoreLastOpenedLibrary() {
-        guard browseState.selectedLibraryId == nil else { return }
+        guard !hasReopenedLast else { return }
+        hasReopenedLast = true
         guard let lastId = UserDefaults.standard.string(forKey: "lastLibraryId") else { return }
         guard appState.libraries.contains(where: { $0.libraryId == lastId }) else { return }
-        browseState.selectedLibraryId = lastId
+        pages = [.library(lastId)]
     }
 }
 

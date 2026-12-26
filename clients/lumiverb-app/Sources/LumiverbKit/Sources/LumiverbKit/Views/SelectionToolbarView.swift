@@ -28,7 +28,8 @@ public struct SelectionToolbarView: View {
     }
 
     public var body: some View {
-        if !browseState.selectedAssetIds.isEmpty {
+        if browseState.isSelecting || !browseState.selectedAssetIds.isEmpty {
+            let chosen = browseState.selectedAssetIds.count
             HStack(spacing: 12) {
                 // Compact X to clear the selection. The previous
                 // "Deselect All" text button rendered awkwardly on
@@ -42,26 +43,42 @@ public struct SelectionToolbarView: View {
                         .foregroundColor(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Stop selecting")
 
-                Text("\(browseState.selectedAssetIds.count)")
+                Text(chosen == 0 ? "Select photos" : "\(chosen)")
                     .font(.subheadline.weight(.semibold))
+                    .accessibilityLabel(chosen == 0 ? "Select photos" : "\(chosen) selected")
 
-                Divider().frame(height: 20)
+                // The rest of a day chosen whole is on its way: acting now
+                // would act on part of it.
+                if browseState.isCompletingSelection {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Loading the rest of the day")
+                }
 
-                // Batch rating
-                batchRatingControls
+                if chosen > 0 {
+                    Group {
+                        Divider().frame(height: 20)
 
-                if collectionsState != nil && browseState.canAddToProjects {
-                    Divider().frame(height: 20)
+                        // Batch rating
+                        batchRatingControls
 
-                    Button {
-                        showAddToCollection = true
-                    } label: {
-                        Image(systemName: "folder.badge.plus")
-                            .font(.title3)
+                        if collectionsState != nil && browseState.canAddToProjects {
+                            Divider().frame(height: 20)
+
+                            Button {
+                                showAddToCollection = true
+                            } label: {
+                                Image(systemName: "folder.badge.plus")
+                                    .font(.title3)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add to a project")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add to a project")
+                    .disabled(browseState.isCompletingSelection)
+                    .opacity(browseState.isCompletingSelection ? 0.4 : 1)
                 }
 
                 Spacer()
@@ -140,6 +157,7 @@ public struct SelectionToolbarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(label.rawValue.capitalized)
+                .accessibilityLabel(label.rawValue.capitalized)
             }
         }
     }

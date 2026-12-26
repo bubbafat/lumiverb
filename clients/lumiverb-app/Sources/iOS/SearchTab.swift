@@ -7,8 +7,12 @@ import LumiverbKit
 /// recent searches, then results grouped by relevance.
 struct SearchTab: View {
     @ObservedObject var appState: iOSAppState
+    /// The tab's own: what's searched for here covers every library, and
+    /// leaves the Photos tab's library as it was.
     @ObservedObject var browseState: BrowseState
     @ObservedObject var peopleState: PeopleState
+    /// The library open in the Photos tab: a search by picture needs one.
+    let openLibraryId: String?
 
     // M7: similar-by-image state
     @State private var imageSimilarPickedItem: PhotosPickerItem?
@@ -24,8 +28,8 @@ struct SearchTab: View {
                 imageSimilarContent
             } else if browseState.mode == .search || browseState.isSearching {
                 searchResultsContent
-            } else if browseState.filters.personId != nil {
-                personFilterContent
+            } else if browseState.filters.hasActiveFilters {
+                filteredContent
             } else if case .similar(let sourceId) = browseState.mode {
                 similarResultsContent(sourceId: sourceId)
             } else {
@@ -73,8 +77,10 @@ struct SearchTab: View {
         .searchSuggestions {
             personSuggestions
         }
-        // Lightbox is presented from MainTabView at the top level so
-        // it works from any tab. No fullScreenCover here.
+        .onDisappear {
+            if browseState.isSelecting { browseState.clearSelection() }
+        }
+        // The lightbox is presented by MainTabView, on this tab.
     }
 
     // MARK: - Search home (no active search)
@@ -144,6 +150,7 @@ struct SearchTab: View {
     private var searchResultsContent: some View {
         VStack(spacing: 0) {
             FilterChicletBar(browseState: browseState)
+            SelectionToolbarView(browseState: browseState, client: appState.client)
             if browseState.isSearching {
                 ProgressView("Searching...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -160,21 +167,26 @@ struct SearchTab: View {
         }
     }
 
-    // MARK: - Person filter results
+    // MARK: - Filter results
 
-    /// Shows the asset grid filtered by a person (tapped from face circles).
-    /// `filterByPerson` sets mode to `.library` and adds a person filter,
-    /// so we reuse the standard grid views.
+    /// The photos of a person (tapped from the face circles), or with the
+    /// filters a library's search came with: no words, so by day in the
+    /// standard grid.
     @ViewBuilder
-    private var personFilterContent: some View {
+    private var filteredContent: some View {
         VStack(spacing: 0) {
             FilterChicletBar(browseState: browseState)
-            if browseState.assets.isEmpty && !browseState.isLoadingAssets {
-                ContentUnavailableView(
-                    "No Photos",
-                    systemImage: "person.crop.rectangle",
-                    description: Text("No photos found for this person")
-                )
+            SelectionToolbarView(browseState: browseState, client: appState.client)
+            if let problem = browseState.libraryChangeError {
+                ContentUnavailableView {
+                    Label("Couldn't load the photos", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text(problem)
+                } actions: {
+                    Button("Try again") { Task { await browseState.refreshCurrent() } }
+                }
+            } else if browseState.assets.isEmpty && !browseState.hasMoreAssets {
+                ContentUnavailableView("Nothing found", systemImage: "magnifyingglass")
             } else {
                 MediaGridView(browseState: browseState, client: appState.client) {
                     EmptyView()
@@ -337,8 +349,8 @@ struct SearchTab: View {
         // Pick a library: prefer the currently selected one, fall back
         // to the first available. The endpoint requires a library_id.
         let libraryId: String
-        if let selected = browseState.selectedLibraryId {
-            libraryId = selected
+        if let openLibraryId {
+            libraryId = openLibraryId
         } else if let first = appState.libraries.first {
             libraryId = first.libraryId
         } else {

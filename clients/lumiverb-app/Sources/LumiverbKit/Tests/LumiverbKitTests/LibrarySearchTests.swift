@@ -1,0 +1,316 @@
+import XCTest
+@testable import LumiverbKit
+
+/// What each tab lists and searches, a filter changed while the list is
+/// loading, and choosing a day that isn't all listed yet.
+@MainActor
+final class LibrarySearchTests: XCTestCase {
+
+    private final class Context: BrowseAppContext {
+        let client: APIClient?
+        var libraries: [Library] = []
+        var embeddingModelId = "a-model"
+        var embeddingModelVersion = "1"
+        init(client: APIClient) { self.client = client }
+    }
+
+    /// Answers /v1/query; keeps what each asked for, as its `f` values, and
+    /// its page size.
+    private final class Server: @unchecked Sendable {
+        struct Asked { let filters: Set<String>; let limit: String?; let after: String? }
+        private let lock = NSLock()
+        private var kept: [Asked] = []
+        /// What a query's answer is: its clips' (id, day) and next cursor.
+        var answer: (@Sendable (Asked) -> (clips: [(String, String)], next: String?)?)?
+
+        var asked: [Asked] { lock.withLock { kept } }
+
+        func answer(_ request: URLRequest) -> (HTTPURLResponse, Data) {
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            var status = 200
+            var json = "[]"
+            if request.url!.path == "/v1/query" {
+                let one = Asked(filters: Set(items.filter { $0.name == "f" }.compactMap(\.value)),
+                                limit: items.first { $0.name == "limit" }?.value,
+                                after: items.first { $0.name == "after" }?.value)
+                lock.withLock { kept.append(one) }
+                if let given = answer?(one) {
+                    let clips = given.clips.map { id, day in
+                        #"{"asset_id": "\#(id)", "library_id": "l1", "library_name": "One", "rel_path": "\#(id).jpg", "file_size": 1, "media_type": "image", "status": "described", "taken_at": "\#(day)T12:00:00+00:00"}"#
+                    }
+                    let next = given.next.map { "\"\($0)\"" } ?? "null"
+                    json = #"{"items": [\#(clips.joined(separator: ","))], "next_cursor": \#(next)}"#
+                } else {
+                    (status, json) = (500, #"{"error": {"code": "x", "message": "no"}}"#)
+                }
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                    headerFields: ["Content-Type": "application/json"])!, Data(json.utf8))
+        }
+    }
+
+    private let server = Server()
+
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        super.tearDown()
+    }
+
+    private func state(_ scope: BrowseScope, library: String? = nil) -> BrowseState {
+        let server = server
+        MockURLProtocol.requestHandler = { server.answer($0) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://photos.example")!,
+                               session: URLSession(configuration: config), accessToken: "jwt")
+        let state = BrowseState(appContext: Context(client: client), scope: scope)
+        state.selectedLibraryId = library
+        return state
+    }
+
+    private func wait(_ what: String, until done: () -> Bool) async {
+        for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    // MARK: - What's searched
+
+    func testALibrarysPageSearchesOnlyIt() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        state.filters.mediaType = "video"
+        await state.search(for: " cards ")
+        // The page's own list may be asked for at the same time.
+        XCTAssertTrue(server.asked.map(\.filters).contains(["library:l1", "media:video", "query:cards"]))
+        XCTAssertFalse(server.asked.map(\.filters).contains { !$0.contains("library:l1") })
+        XCTAssertEqual(state.wordsSearched, "cards")
+        XCTAssertEqual(state.searchResults.map(\.assetId), ["a"])
+    }
+
+    func testTheMacsSearchStillCoversEveryLibrary() async {
+        server.answer = { _ in ([], nil) }
+        let state = state(.libraryButSearchesAll, library: "l1")
+        await state.search(for: "cards")
+        XCTAssertEqual(server.asked.last?.filters, ["query:cards"])
+    }
+
+    func testTheSearchTabListsEveryLibraryOnceSomethingIsChosen() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.everyLibrary)
+        await state.loadNextPage()
+        XCTAssertTrue(server.asked.isEmpty, "nothing chosen, nothing listed")
+        state.filters.favorite = true
+        await wait("listed") { !state.assets.isEmpty }
+        XCTAssertEqual(server.asked.map(\.filters), [["favorite:yes"]])
+    }
+
+    func testALibrarysSearchCarriesOnToEveryLibrary() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let page = state(.openLibrary, library: "l1")
+        page.filters.mediaType = "image"
+        await wait("the page is listed") { !page.assets.isEmpty }
+        let tab = BrowseState(appContext: page.appContext, scope: .everyLibrary)
+
+        await tab.search(for: "cards", filteredLike: page)
+        XCTAssertEqual(server.asked.last?.filters, ["media:image", "query:cards"])
+        XCTAssertEqual(tab.mode, .search)
+
+        // Without words, the filters alone.
+        await tab.search(for: "", filteredLike: page)
+        await wait("listed") { !tab.assets.isEmpty }
+        XCTAssertEqual(server.asked.last?.filters, ["media:image"])
+        XCTAssertEqual(tab.mode, .library)
+    }
+
+    func testClearingWordsAndFiltersListsTheLibraryAgain() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        state.filters.mediaType = "video"
+        await state.search(for: "cards")
+        state.clearSearchAndFilters()
+        await wait("listed") { !state.assets.isEmpty }
+        XCTAssertEqual(server.asked.last?.filters, ["library:l1"])
+        XCTAssertFalse(state.filters.hasActiveFilters)
+        XCTAssertEqual(state.wordsSearched, "")
+    }
+
+    // MARK: - A filter picked while the photos are loading
+
+    func testAFilterPickedWhileLoadingIsTheOneShown() async {
+        server.answer = { asked in
+            if asked.filters.contains("media:video") { return ([("video", "2024-06-04")], nil) }
+            Thread.sleep(forTimeInterval: 0.2) // everything, slowly
+            return ([("photo", "2024-06-04")], nil)
+        }
+        let state = state(.openLibrary, library: "l1")
+        let first = Task { await state.loadNextPage() }
+        await wait("the first is under way") { state.isLoadingAssets }
+        state.filters.mediaType = "video"
+        await wait("the second came") { !state.assets.isEmpty }
+        await first.value
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(state.assets.map(\.assetId), ["video"])
+        XCTAssertFalse(state.isLoadingAssets)
+    }
+
+    // MARK: - Days
+
+    func testTheDayTheListEndsInIsntWholeUntilMoreIsListed() async {
+        server.answer = { asked in
+            asked.after == nil
+                ? ([("a", "2024-06-05"), ("b", "2024-06-04")], "more")
+                : ([("c", "2024-06-04")], nil)
+        }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        XCTAssertEqual(state.assets.count, 2, "a day isn't loaded whole before it's asked for")
+        XCTAssertEqual(state.dayStillLoading, "2024-06-04")
+        await state.loadNextPage()
+        XCTAssertNil(state.dayStillLoading)
+    }
+
+    func testChoosingADayListsAndChoosesTheRestOfIt() async {
+        server.answer = { asked in
+            switch asked.after {
+            case nil: return ([("a", "2024-06-05"), ("b", "2024-06-04")], "2")
+            case "2": return ([("c", "2024-06-04")], "3")
+            default: return ([("d", "2024-06-04"), ("e", "2024-06-03")], "4")
+            }
+        }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        state.selectGroup(["b"], dateISO: "2024-06-04")
+        await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c", "d"] && !state.isCompletingSelection }
+        XCTAssertEqual(server.asked.map(\.limit), ["100", "500", "500"])
+        XCTAssertEqual(state.dayStillLoading, "2024-06-03", "no more than that day")
+        XCTAssertNil(state.notice)
+    }
+
+    func testADayWhoseRestDoesntLoadSaysSo() async {
+        server.answer = { asked in asked.after == nil ? ([("b", "2024-06-04")], "2") : nil }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        state.selectGroup(["b"], dateISO: "2024-06-04")
+        await wait("it says so") { state.notice != nil && !state.isCompletingSelection }
+        XCTAssertEqual(state.notice?.isProblem, true)
+        XCTAssertEqual(state.selectedAssetIds, ["b"])
+    }
+
+    func testChoosingAPartOfADayOneByOneLeavesTheDayToChoose() async {
+        server.answer = { asked in asked.after == nil ? ([("b", "2024-06-04")], "2") : ([("c", "2024-06-04")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        state.toggleSelection(assetId: "b")
+        state.selectGroup(["b"], dateISO: "2024-06-04")
+        await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c"] && !state.isCompletingSelection }
+    }
+
+    /// The library's own list may end in the same day: it's left as it is.
+    func testChoosingAProjectsDayAsksForAllOfItInThatProject() async {
+        server.answer = { asked in
+            if !asked.filters.contains("project:p1") { return ([("mine", "2024-06-04")], "more") }
+            return asked.after == nil
+                ? ([("b", "2024-06-04"), ("c", "2024-06-04")], "2")
+                : ([("d", "2024-06-04"), ("undated", "2024-06-05")], nil)
+        }
+        let state = state(.openLibrary, library: "l1")
+        await state.loadNextPage()
+        XCTAssertEqual(state.dayStillLoading, "2024-06-04")
+        let project = LeafFilter(type: "project", value: "p1")
+
+        state.selectDay(["b"], day: "2024-06-04", isWhole: false, of: project)
+        await wait("the rest is chosen") { state.selectedAssetIds == ["b", "c", "d"] && !state.isCompletingSelection }
+        XCTAssertEqual(state.assets.map(\.assetId), ["mine"])
+        XCTAssertEqual(server.asked.last?.filters, ["project:p1", "date:2024-06-04,2024-06-04"])
+        XCTAssertTrue(state.hasChosen(["b"], day: "2024-06-04", isWhole: false))
+
+        state.selectDay(["b"], day: "2024-06-04", isWhole: false, of: project)
+        XCTAssertTrue(state.selectedAssetIds.isEmpty, "letting go of the day lets go of the rest too")
+        XCTAssertFalse(state.isSelecting)
+    }
+
+    func testTwoDaysChosenTogetherAreBothWhole() async {
+        server.answer = { asked in
+            asked.filters.contains("date:2024-06-04,2024-06-04")
+                ? ([("a", "2024-06-04"), ("b", "2024-06-04")], nil)
+                : ([("c", "2024-06-03"), ("d", "2024-06-03")], nil)
+        }
+        let state = state(.openLibrary)
+        let person = LeafFilter(type: "person", value: "p1")
+        state.selectDay(["a"], day: "2024-06-04", isWhole: false, of: person)
+        state.selectDay(["c"], day: "2024-06-03", isWhole: false, of: person)
+        await wait("both are chosen") { state.selectedAssetIds == ["a", "b", "c", "d"] && !state.isCompletingSelection }
+    }
+
+    func testAProjectsDayWhoseRestDoesntLoadSaysSoAndCanBeChosenAgain() async {
+        server.answer = { _ in nil }
+        let state = state(.openLibrary)
+        let project = LeafFilter(type: "project", value: "p1")
+        state.selectDay(["a"], day: "2024-06-04", isWhole: false, of: project)
+        await wait("it says so") { state.notice != nil && !state.isCompletingSelection }
+        XCTAssertEqual(state.selectedAssetIds, ["a"])
+        XCTAssertFalse(state.hasChosen(["a"], day: "2024-06-04", isWhole: false))
+
+        server.answer = { _ in ([("a", "2024-06-04"), ("b", "2024-06-04")], nil) }
+        state.selectDay(["a"], day: "2024-06-04", isWhole: false, of: project)
+        await wait("now it's whole") { state.selectedAssetIds == ["a", "b"] }
+    }
+
+    func testSelectPhotosStartsWithNoneAndAnotherLibraryClearsThem() async {
+        server.answer = { _ in ([("a", "2024-06-04")], nil) }
+        let state = state(.openLibrary, library: "l1")
+        state.startSelecting()
+        XCTAssertTrue(state.isSelecting)
+        XCTAssertTrue(state.selectedAssetIds.isEmpty)
+        state.toggleSelection(assetId: "a")
+        XCTAssertEqual(state.selectedAssetIds, ["a"])
+        state.selectedLibraryId = "l2"
+        state.handleSelectedLibraryChange()
+        XCTAssertFalse(state.isSelecting)
+        XCTAssertTrue(state.selectedAssetIds.isEmpty)
+    }
+
+    // MARK: - Dates
+
+    func testTheDatesOffered() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        calendar.firstWeekday = 1
+        // Saturday 26 December 2026, late in the evening in New York.
+        let now = ISO8601DateFormatter().date(from: "2026-12-27T03:00:00Z")!
+        let days = DateChoice.allCases.map { choice -> [String] in
+            let (from, to) = choice.days(now: now, calendar: calendar)
+            return [from, to]
+        }
+        XCTAssertEqual(days, [
+            ["2026-12-26", "2026-12-26"], ["2026-12-20", "2026-12-26"], ["2026-12-01", "2026-12-26"],
+            ["2026-01-01", "2026-12-26"], ["2025-01-01", "2025-12-31"],
+        ])
+    }
+
+    func testTheDatesAsAPersonSaysThem() {
+        var filter = BrowseFilter()
+        XCTAssertNil(filter.datesSaid)
+        filter.dateFrom = "2024-06-01"
+        filter.dateTo = "2024-06-01"
+        XCTAssertEqual(filter.datesSaid?.contains("2024"), true)
+        XCTAssertEqual(filter.datesSaid?.contains("–"), false, "one day is one day")
+        filter.dateTo = "2024-06-04"
+        XCTAssertEqual(filter.datesSaid?.contains("–"), true)
+    }
+
+    // MARK: - Links
+
+    func testLinksToALibrary() {
+        let server = URL(string: "https://photos.example")!
+        XCTAssertEqual(ClipLink.library(server: server, libraryId: "l1").absoluteString,
+                       "https://photos.example/libraries/l1/browse")
+        XCTAssertEqual(ClipLink.librarySettings(server: server, libraryId: "l1").absoluteString,
+                       "https://photos.example/libraries/l1/settings")
+    }
+
+    func testAVideosLength() {
+        XCTAssertEqual([0, 34.6, 725, 3723, -1, .nan].map(clipLength),
+                       ["0:00", "0:34", "12:05", "1:02:03", "0:00", "0:00"])
+    }
+}

@@ -349,4 +349,38 @@ final class MediaLayoutTests: XCTestCase {
         // Going from first item by +1 row should give a valid index.
         XCTAssertNotNil(layout.indexAtRowOffset(0, rowDelta: 1))
     }
+
+    // MARK: - The iPhone's rows (nearestHeight)
+
+    /// How many of one shape go in a row on a phone this wide.
+    private func perRow(_ aspect: Double, width: CGFloat) -> Int {
+        MediaLayout.compute(
+            aspectRatios: Array(repeating: aspect, count: 24),
+            containerWidth: width - 4,
+            targetRowHeight: MediaGridLayoutConstants.rowHeight(inWidth: width),
+            spacing: 2,
+            nearestHeight: true
+        ).rows[0].count
+    }
+
+    func testRowsOnAnyPhone() {
+        for width: CGFloat in [375, 393, 402, 440] {
+            XCTAssertEqual(perRow(4.0 / 3, width: width), 2, "photos lying down, \(width) wide")
+            XCTAssertEqual(perRow(16.0 / 9, width: width), 2, "videos lying down, \(width) wide")
+            XCTAssertEqual(perRow(3.0 / 4, width: width), 3, "photos standing up, \(width) wide")
+            XCTAssertEqual(perRow(9.0 / 16, width: width), 4, "videos standing up, \(width) wide")
+        }
+    }
+
+    func testNearestHeightKeepsEveryItemOnceAndFillsTheWidth() {
+        let aspects: [Double] = [1.33, 0.56, 1.78, 0.75, 0.75, 3.0, 1.0, 0.56, 1.33, 1.33, 0.75]
+        let layout = MediaLayout.compute(aspectRatios: aspects, containerWidth: 398, targetRowHeight: 157,
+                                         spacing: 2, nearestHeight: true)
+        XCTAssertEqual(layout.rows.flatMap { $0 }, Array(aspects.indices))
+        for row in layout.rows.dropLast() {
+            let filled = row.reduce(0) { $0 + layout.frames[$1].width } + 2 * CGFloat(row.count - 1)
+            XCTAssertEqual(filled, 398, accuracy: 0.01)
+            XCTAssertEqual(Set(row.map { (layout.frames[$0].height * 100).rounded() }).count, 1)
+        }
+    }
 }

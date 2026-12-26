@@ -68,6 +68,10 @@ public struct MediaLayout: Sendable, Equatable {
     ///   - spacing: horizontal gap between cells in a row. Vertical gap
     ///     between rows is the caller's responsibility (LazyVStack
     ///     `spacing:`). Set both to the same value for a uniform grid.
+    ///   - nearestHeight: close a row where its height comes out nearest the
+    ///     target, letting one more item in when that's nearer than leaving
+    ///     it out. On a phone a row holds two or three: closing it before the
+    ///     first that doesn't fit would leave many a photo alone on a row.
     ///
     /// Empty `aspectRatios` returns an empty layout. `containerWidth ≤ 0`
     /// also returns an empty layout — there's nothing useful to compute
@@ -76,7 +80,8 @@ public struct MediaLayout: Sendable, Equatable {
         aspectRatios: [Double],
         containerWidth: CGFloat,
         targetRowHeight: CGFloat,
-        spacing: CGFloat
+        spacing: CGFloat,
+        nearestHeight: Bool = false
     ) -> MediaLayout {
         guard !aspectRatios.isEmpty, containerWidth > 0, targetRowHeight > 0 else {
             return MediaLayout(rows: [], frames: [], rowFor: [], columnFor: [])
@@ -103,6 +108,18 @@ public struct MediaLayout: Sendable, Equatable {
             // (we don't subdivide a single image). Otherwise, close the
             // current row when adding this item would push us over.
             if !current.isEmpty && withItem > containerWidth {
+                if nearestHeight {
+                    let aspects = current.reduce(0) { $0 + safeAspect(aspectRatios[$1]) }
+                    let gaps = spacing * CGFloat(current.count)
+                    let without = (containerWidth - gaps + spacing) / aspects
+                    let with = (containerWidth - gaps) / (aspects + safeAspect(aspectRatios[index]))
+                    if with > 0, targetRowHeight / with < without / targetRowHeight {
+                        rows.append(current + [index])
+                        current = []
+                        currentNaturalWidth = 0
+                        continue
+                    }
+                }
                 rows.append(current)
                 current = [index]
                 currentNaturalWidth = naturalWidth

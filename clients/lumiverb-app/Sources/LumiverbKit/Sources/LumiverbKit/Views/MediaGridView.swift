@@ -8,17 +8,19 @@ import SwiftUI
 /// "one line" — but it's harmless to expose.
 public enum MediaGridLayoutConstants {
     #if os(iOS)
-    // 180pt target row height gives ~2 cells per row on iPhone for
-    // typical landscape and square photos (390pt screen / 180pt ≈
-    // 2.2 cells of natural width). Tall portraits still squeeze 3
-    // per row, which is fine. The user explicitly asked for 2-wide
-    // consistency across Photos / Collections / People / Favorites.
+    // For the similar photos' rows; the other grids' is `rowHeight(inWidth:)`.
     public static let targetRowHeight: CGFloat = 180
     public static let spacing: CGFloat = 2
     #else
     public static let targetRowHeight: CGFloat = 180
     public static let spacing: CGFloat = 4
     #endif
+    /// How high the iPhone's rows aim to be in a grid this wide: two photos
+    /// or videos lying down side by side, or three or four standing up, on
+    /// any phone.
+    public static func rowHeight(inWidth width: CGFloat) -> CGFloat {
+        min(width * 0.39, 200)
+    }
     /// `verticalLineScroll` target for AppKit's `NSScrollView`. One arrow
     /// key tap should advance roughly one row.
     public static var verticalLineScrollHeight: CGFloat {
@@ -115,7 +117,11 @@ public struct MediaGridView<ScrollIntrospector: View>: View {
             dateString: { $0.takenAt ?? $0.createdAt },
             assetId: { $0.assetId },
             isVideo: { $0.isVideo },
+            seconds: { $0.durationSec },
+            shape: { $0.aspectRatio },
             isLoading: browseState.isLoadingAssets,
+            listed: browseState.dayStillLoading.map { .upTo($0) } ?? .all,
+            chooseDay: { browseState.selectGroup($0.assetIds, dateISO: $0.dateISO) },
             onTap: { asset in
                 if let idx = browseState.assets.firstIndex(where: { $0.assetId == asset.assetId }) {
                     browseState.focusedIndex = idx
@@ -201,7 +207,9 @@ struct DateHeaderView: View {
 
     var body: some View {
         let groupIds = group.assets.map(\.assetId)
-        let allSelected = !groupIds.isEmpty && Set(groupIds).isSubset(of: browseState.selectedAssetIds)
+        // The day the list ends in may have more to come: no count yet.
+        let isWhole = group.dateISO == nil || group.dateISO != browseState.dayStillLoading
+        let allSelected = browseState.hasChosen(groupIds, day: group.dateISO, isWhole: isWhole)
 
         HStack {
             Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
@@ -211,13 +219,15 @@ struct DateHeaderView: View {
                 .font(.headline)
                 .foregroundColor(.primary)
 
-            Text("\(group.assets.count)")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.quaternary)
-                .cornerRadius(8)
+            if isWhole {
+                Text("\(group.assets.count)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary)
+                    .cornerRadius(8)
+            }
 
             Spacer()
         }
@@ -372,7 +382,7 @@ public struct AssetCellView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if let duration = asset.durationSec {
-                    Text(formatDuration(duration))
+                    Text(clipLength(duration))
                         .font(.caption2)
                         .fontWeight(.medium)
                         .padding(.horizontal, 4)
@@ -386,15 +396,15 @@ public struct AssetCellView: View {
         .cornerRadius(2)
         .contentShape(Rectangle())
     }
+}
 
-    private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(seconds)
-        let m = total / 60
-        let s = total % 60
-        if m >= 60 {
-            let h = m / 60
-            return String(format: "%d:%02d:%02d", h, m % 60, s)
-        }
-        return String(format: "%d:%02d", m, s)
+/// A video's length as its cell says it: 0:34, 12:05, 1:02:03.
+func clipLength(_ seconds: Double) -> String {
+    let total = seconds.isFinite ? max(0, Int(seconds)) : 0
+    let m = total / 60
+    let s = total % 60
+    if m >= 60 {
+        return String(format: "%d:%02d:%02d", m / 60, m % 60, s)
     }
+    return String(format: "%d:%02d", m, s)
 }

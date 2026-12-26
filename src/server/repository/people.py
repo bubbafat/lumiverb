@@ -130,6 +130,7 @@ class PersonRepository:
         after: str | None = None,
         limit: int = 50,
         q: str | None = None,
+        with_faces: bool = False,
     ) -> list[tuple[Person, int]]:
         """Return people with *visible* face counts, sorted by count desc.
 
@@ -141,8 +142,9 @@ class PersonRepository:
 
         Cursor is base64-encoded JSON {"count": N, "id": person_id}.
         Optional q filters by display_name (case-insensitive substring match).
+        with_faces: only those with a visible face.
         """
-        having_conditions: list[str] = []
+        having_conditions: list[str] = ["COUNT(a.asset_id) > 0"] if with_faces else []
         params: dict[str, object] = {"limit": limit, "within": self.within}
 
         if q:

@@ -68,7 +68,7 @@ public struct FilterChicletBar: View {
                             .frame(minWidth: 32, minHeight: 32)
                     }
                 }
-                .padding(.horizontal, MediaGridLayoutConstants.spacing)
+                .padding(.horizontal, MediaGridLayoutConstants.spacing + 4)
                 .padding(.vertical, 6)
             }
             .background(.bar)
@@ -81,6 +81,15 @@ struct FilterChiclet: View {
     let label: String
     let onClear: () -> Void
 
+    #if os(iOS)
+    // A finger is wider than a pointer.
+    private static let height: CGFloat = 34
+    private static let crossSize: CGFloat = 11
+    #else
+    private static let height: CGFloat = 20
+    private static let crossSize: CGFloat = 8
+    #endif
+
     var body: some View {
         HStack(spacing: 4) {
             Text(label)
@@ -91,13 +100,17 @@ struct FilterChiclet: View {
                 onClear()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: Self.crossSize, weight: .bold))
                     .foregroundColor(.secondary)
+                    .padding(.leading, 4)
+                    .padding(.trailing, 8)
+                    .frame(minHeight: Self.height)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(label)")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.leading, 8)
         .background(.quaternary)
         .cornerRadius(12)
     }

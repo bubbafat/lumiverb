@@ -17,7 +17,15 @@ public struct Roles: Sendable {
 
     /// An editor or admin of that library: may move its clips to the trash.
     public func edits(library id: String) -> Bool {
-        Self.edits(libraries.first { $0.libraryId == id }?.role ?? account)
+        Self.edits(role(on: id))
+    }
+
+    /// An admin of that library: may see who has access to it.
+    public func administers(library id: String) -> Bool { role(on: id) == "admin" }
+
+    /// Their role on that library: "admin", "editor" or "viewer".
+    public func role(on id: String) -> String? {
+        libraries.first { $0.libraryId == id }?.role ?? account
     }
 
     /// An editor or admin of any library.
