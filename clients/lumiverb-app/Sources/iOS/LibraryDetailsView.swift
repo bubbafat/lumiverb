@@ -36,7 +36,10 @@ struct LibraryDetailsView: View {
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .refreshable { await load() }
+        .refreshable {
+            await load()
+            await appState.reloadLibraries()
+        }
         .alert("Change name", isPresented: $isRenaming) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}

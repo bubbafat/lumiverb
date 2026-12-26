@@ -245,6 +245,7 @@ class AppState: ObservableObject {
         guard let client else { return }
         do {
             let libs: LibraryListResponse = try await client.get("/v1/libraries")
+            guard client === self.client, libs != libraries else { return }
             libraries = libs
         } catch {
             // Non-fatal — keep stale list

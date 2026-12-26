@@ -1,7 +1,7 @@
 import Foundation
 
 /// A library as returned by `GET /v1/libraries`.
-public struct Library: Decodable, Identifiable, Sendable {
+public struct Library: Decodable, Identifiable, Equatable, Sendable {
     public let libraryId: String
     public let name: String
     public let rootPath: String

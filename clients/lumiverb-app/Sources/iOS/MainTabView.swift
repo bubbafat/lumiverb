@@ -23,6 +23,7 @@ struct MainTabView: View {
     @StateObject private var collectionsState: CollectionsState
     @StateObject private var clusterReviewState: ClusterReviewState
     @StateObject private var networkMonitor = NetworkMonitor()
+    @Environment(\.scenePhase) private var scenePhase
 
     private let cacheBundle: CacheBundle
 
@@ -132,6 +133,10 @@ struct MainTabView: View {
                 }
             }
             .padding(.bottom, 49) // the tab bar
+        }
+        // A library may have been deleted, or shared, while the app was away.
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { Task { await appState.reloadLibraries() } }
         }
         // Moved to the trash in one tab, or put back: in the others too.
         .onChange(of: browseState.trashedIds) { searchState.trashed(elsewhere: browseState.trashedIds) }

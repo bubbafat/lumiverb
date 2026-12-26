@@ -139,7 +139,10 @@ struct LibraryPage: View {
             MediaGridView(browseState: browseState, client: appState.client) {
                 EmptyView()
             }
-            .refreshable { await browseState.refreshCurrent() }
+            .refreshable {
+                await browseState.refreshCurrent()
+                await appState.reloadLibraries()
+            }
             .environment(\.gridFooter, isNarrowed ? everywhereToo : nil)
         case .library where browseState.libraryChangeError != nil:
             didNotLoad
@@ -149,6 +152,7 @@ struct LibraryPage: View {
             nothingFound
         default:
             ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle.angled")
+                .task { await appState.reloadLibraries() } // or it was deleted
         }
     }
 
