@@ -1,13 +1,26 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { FormEvent } from "react";
+import { fetchSetupStatus } from "../lib/setupStatus";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why it can do nothing from here, said before an email is asked for.
+  const [unavailable, setUnavailable] = useState<string | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let live = true;
+    void fetchSetupStatus().then((status) => {
+      if (live) setUnavailable(status?.reset_unavailable ?? null);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -49,10 +62,10 @@ export default function ForgotPasswordPage() {
           <h1 className="text-xl font-semibold text-gray-100">Reset password</h1>
         </div>
 
-        {submitted ? (
+        {submitted || unavailable ? (
           <div className="space-y-4 text-center">
             <p className="text-sm text-gray-300">
-              If that email is registered, you'll receive a reset link shortly.
+              {unavailable ?? "If that email is registered, you'll receive a reset link shortly."}
             </p>
             <Link
               to="/login"

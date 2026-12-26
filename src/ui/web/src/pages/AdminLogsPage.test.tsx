@@ -116,7 +116,7 @@ describe("AdminLogsPage", () => {
   });
 
   it("says a server with more than one account shows it only on its machine", async () => {
-    const message = "This server has more than one account and its log names every account's files: it's shown only on the machine Lumiverb runs on.";
+    const message = "With more than one account, the log is shown only on the computer Lumiverb is installed on.";
     answer = () => json({ error: { code: "logs_elsewhere", message, details: {} } }, 403);
     renderPage();
     expect(await screen.findByText(message)).toBeTruthy();

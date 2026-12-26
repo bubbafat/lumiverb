@@ -18,6 +18,13 @@ public struct Library: Decodable, Identifiable, Sendable {
 /// Response from `GET /v1/libraries` is a JSON array.
 public typealias LibraryListResponse = [Library]
 
+/// The part of `GET /v1/tenant/settings` the apps use.
+public struct AccountSettings: Decodable, Sendable {
+    /// Whether a library's folder on the server may be chosen from here: on a
+    /// Mac's Lumiverb, only on that Mac, at its own address (localhost).
+    public let libraryFoldersHere: Bool?
+}
+
 /// Request body for `POST /v1/libraries`. APIClient's encoder converts the
 /// camelCase field names to the snake_case the server expects.
 public struct CreateLibraryRequest: Encodable, Sendable {

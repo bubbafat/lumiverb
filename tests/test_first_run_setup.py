@@ -71,20 +71,25 @@ def _client(address=HERE) -> TestClient:
     return TestClient(app, client=address, base_url=LOCALHOST)
 
 
+def _status(client, **asked) -> tuple[bool, bool]:
+    said = client.get("/v1/setup", **asked).json()
+    return said["needed"], said["on_this_machine"]
+
+
 def test_a_page_from_anywhere_else_can_t_set_it_up(control):  # noqa: F811
     # A page whose name now points at this machine reaches it from 127.0.0.1,
     # with its own name.
     with _client() as client:
         headers = {"Host": "rebind.example:6464", "Origin": "http://rebind.example:6464"}
-        assert client.get("/v1/setup", headers=headers).json() == {"needed": True, "on_this_machine": False}
+        assert _status(client, headers=headers) == (True, False)
         refused = client.post("/v1/setup", json={"email": "x@example.com", "password": PASSWORD}, headers=headers)
         assert refused.status_code == 403 and refused.json()["error"]["code"] == "setup_elsewhere"
-        assert client.get("/v1/setup").json() == {"needed": True, "on_this_machine": True}, "still open here"
+        assert _status(client) == (True, True), "still open here"
 
 
 def test_a_new_install_makes_an_account_and_its_admin_then_setup_is_closed(control):
     with _client() as client:
-        assert client.get("/v1/setup").json() == {"needed": True, "on_this_machine": True}
+        assert _status(client) == (True, True)
 
         made = client.post("/v1/setup", json={"email": " robert@example.com ", "password": PASSWORD})
         assert made.status_code == 201, made.text
@@ -104,7 +109,7 @@ def test_a_new_install_makes_an_account_and_its_admin_then_setup_is_closed(contr
 
 def test_from_another_device_it_says_where_and_makes_nothing(control):
     with _client(LAN) as client:
-        assert client.get("/v1/setup").json() == {"needed": True, "on_this_machine": False}
+        assert _status(client) == (True, False)
         refused = client.post("/v1/setup", json={"email": "a@example.com", "password": PASSWORD})
     assert refused.status_code == 403
     assert refused.json()["error"] == {

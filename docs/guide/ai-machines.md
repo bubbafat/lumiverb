@@ -26,7 +26,7 @@ On a Mac, its transcripts run on the processor, not the GPU. To transcribe faste
 ## Adding a machine
 
 1. Open **Settings › AI** and click **Add machine**.
-2. Under **Where**, choose Ollama on this computer, Ollama on another computer, OpenAI, Anthropic (Claude), Google Gemini, or Custom URL (any other OpenAI-compatible server). It fills in the **Endpoint URL** and **Name**, and says whether it needs a key.
+2. Under **Where**, choose Ollama on Lumiverb's computer, Ollama on another computer, OpenAI, Anthropic (Claude), Google Gemini, or Custom URL (any other OpenAI-compatible server). It fills in the **Endpoint URL** and **Name**, and says whether it needs a key.
 3. Paste the **API key**, if it needs one.
 4. For an `https://` URL whose certificate no public authority signed, such as Lumiverb's own [AI worker](ai-worker.md), paste its **Certificate fingerprint**: Lumiverb then takes that certificate from it and no other. Leave it empty for a cloud service: its certificate is checked as any https site's is.
 5. Click **Connect**. It lists the models the machine offers.
@@ -65,7 +65,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 ollama pull qwen3-vl:8b-instruct
 ```
 
-In Settings › AI, add it with **Ollama on this computer** (`http://localhost:11434/v1`), tick **Descriptions & text**, then choose `qwen3-vl:8b-instruct` under Models.
+In Settings › AI, add it with **Ollama on Lumiverb's computer** (`http://localhost:11434/v1`), tick **Descriptions & text**, then choose `qwen3-vl:8b-instruct` under Models.
 
 For Ollama on another computer, choose **Ollama on another computer** and put that computer's address in the URL. Ollama there must listen on the network, and has no password: do this only on a network you trust. On Linux, add `Environment="OLLAMA_HOST=0.0.0.0"` under `[Service]` in:
 

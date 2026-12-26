@@ -753,3 +753,15 @@ final class MacThumbnailDiskCacheTests: XCTestCase {
         XCTAssertEqual(thumbCache.get(assetId: "shared_id"), Data("thumb-bytes".utf8))
     }
 }
+
+// MARK: - Account settings
+
+final class AccountSettingsTests: XCTestCase {
+    func testWhetherALibrarysFolderMayBeChosenFromHere() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let said = try decoder.decode(AccountSettings.self,
+                                      from: Data(#"{"trash_days": 30, "library_folders_here": false}"#.utf8))
+        XCTAssertEqual(said.libraryFoldersHere, false)
+    }
+}

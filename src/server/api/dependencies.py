@@ -183,6 +183,16 @@ def checked_root_path(root_path: str) -> str:
 FOLDER_ELSEWHERE = "Choose a library's folder on the computer Lumiverb is installed on."
 
 
+def folder_chosen_here(request: Request) -> bool:
+    """Whether this request may choose the folder of a library this server
+    reads (require_folder_chosen_here): the pages offer it only then."""
+    from src.processing.roots import reads_every_folder
+    from src.server.api.client_address import on_this_machine
+    from src.server.scheduler.settings import SchedulerSettings
+
+    return not reads_every_folder(SchedulerSettings().root_map) or on_this_machine(request)
+
+
 def require_folder_chosen_here(request: Request) -> None:
     """Where the scheduler reads every folder (a Mac with the files:
     LUMIVERB_ROOT_MAP maps "/"), a library's folder is chosen only on that
@@ -192,12 +202,9 @@ def require_folder_chosen_here(request: Request) -> None:
     on the Mac itself (tailscale serve, cloudflared, ngrok) brings other people's
     requests in over loopback: with one, choosing folders is open to whoever
     reaches it, for as long as the install exists."""
-    from src.processing.roots import reads_every_folder
-    from src.server.api.client_address import on_this_machine
     from src.server.api.errors import ApiError
-    from src.server.scheduler.settings import SchedulerSettings
 
-    if reads_every_folder(SchedulerSettings().root_map) and not on_this_machine(request):
+    if not folder_chosen_here(request):
         raise ApiError(403, "folder_elsewhere", FOLDER_ELSEWHERE)
 
 

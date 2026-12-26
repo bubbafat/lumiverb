@@ -368,6 +368,7 @@ class Network(BaseModel):
     # This install's own nginx (lumiverb-server run's): where it listens is
     # changed here. An nginx set up otherwise (a Linux install's) isn't.
     available: bool
+    changeable_here: bool  # changed only on the machine itself
     other_devices: bool  # may use it, or this machine only
     https: bool = False  # other devices over HTTPS too (each trusts the certificate once)
     plain_http: bool = True  # other devices over plain HTTP too: off only beside HTTPS, once seen working
@@ -411,7 +412,7 @@ def _ports():
     return defaults, network.ports(Path(settings.data_dir), defaults)
 
 
-def _network() -> Network:
+def _network(here: bool) -> Network:
     from src.server.config import get_settings
     from src.server.lifecycle import network
 
@@ -420,7 +421,7 @@ def _network() -> Network:
     settings = get_settings()
     data = Path(settings.data_dir)
     if settings.web_port <= 0 or not network.managed(data, settings.nginx_config):
-        return Network(available=False, other_devices=False, addresses=[])
+        return Network(available=False, changeable_here=False, other_devices=False, addresses=[])
     _, at = _ports()
     chosen = network.choice(data)
     served = tls.describe(data) if chosen.https else None
@@ -431,7 +432,7 @@ def _network() -> Network:
         ca_addresses=[f"{a}/lumiverb-ca.crt" for a in network.addresses(at.http, "http")] if ours else [],
         ca_fingerprint=tls.ca_fingerprint(data) if ours else None, names_left_out=list(served.left_out))
     seen = network.https_seen(data) if chosen.https else None
-    return Network(available=True, other_devices=chosen.other_devices, https=chosen.https,
+    return Network(available=True, changeable_here=here, other_devices=chosen.other_devices, https=chosen.https,
                    plain_http=chosen.plain_http, addresses=network.addresses(at.http, "http"),
                    https_addresses=network.addresses(at.https, "https"),
                    https_seen=None if seen is None else HttpsSeen(at=seen.at, address=seen.address),
@@ -439,9 +440,11 @@ def _network() -> Network:
 
 
 @router.get("/network", response_model=Network, dependencies=[Depends(require_signed_in)])
-def get_network() -> Network:
+def get_network(request: Request) -> Network:
     """Whether other devices on the network may use it, and where they reach it."""
-    return _network()
+    from src.server.api.client_address import on_this_machine
+
+    return _network(on_this_machine(request))
 
 
 NOT_SEEN = ("No device has opened Lumiverb over HTTPS yet. Open it at an HTTPS address on one first: "
@@ -489,16 +492,17 @@ def change_network(body: NetworkChange, request: Request) -> Network:
     if wanted != at:
         network.set_ports(data, wanted)
     logger.info("Network: %s (an admin's choice)", network.said_with_ports(chosen, wanted))
-    return _network()
+    return _network(here=True)
 
 
 def _here_and_admin(request: Request) -> None:
     from src.server.api.client_address import on_this_machine
     from src.server.api.errors import ApiError
 
-    if not _network().available:
+    here = on_this_machine(request)
+    if not _network(here).available:
         raise ApiError(409, "network_not_here", NOT_HERE)
-    if not on_this_machine(request):
+    if not here:
         raise ApiError(403, "network_elsewhere", ELSEWHERE)
 
 
@@ -523,7 +527,7 @@ def keep_your_certificate(body: YourCertificate, request: Request) -> Network:
         raise ApiError(422, "certificate_not_usable", str(exc)) from None
     network.forget_https_seen(data)  # what a device trusted may not be this one
     logger.info("Network: an admin's own certificate is served to other devices")
-    return _network()
+    return _network(here=True)
 
 
 @router.delete("/network/certificate", response_model=Network, dependencies=[Depends(require_server_admin)])
@@ -539,7 +543,7 @@ def forget_your_certificate(request: Request) -> Network:
     tls.forget_yours(data)
     network.forget_https_seen(data)
     logger.info("Network: Lumiverb's own certificate is served to other devices again")
-    return _network()
+    return _network(here=True)
 
 
 class BackupItem(BaseModel):
@@ -858,8 +862,7 @@ class ServiceLog(BaseModel):
     next_cursor: str | None
 
 
-LOG_ELSEWHERE = ("This server has more than one account and its log names every account's files: "
-                 "it's shown only on the machine Lumiverb runs on.")
+LOG_ELSEWHERE = "With more than one account, the log is shown only on the computer Lumiverb is installed on."
 
 
 def _accounts() -> int:

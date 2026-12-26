@@ -228,7 +228,7 @@ def test_full_length_is_the_default_and_public_pages_get_10_seconds(env):
     assert r.status_code == 200
     assert r.json() == {"video_preview_max_seconds": None, "public_video_preview_max_seconds": 10, "follow_moves": True,
                         "trash_days": 30, "key_idle_days": None, "folders": None,
-                        "assisted_search": False}
+                        "library_folders_here": True, "assisted_search": False}
 
 
 @pytest.mark.slow

@@ -30,7 +30,7 @@ Within a minute or so Lumiverb starts its first scan, then works through everyth
 
 ### On a Mac
 
-A Mac's Lumiverb can read any folder the Mac can, so a library's folder is chosen only on that Mac itself. From another device you get "Choose a library's folder on the computer Lumiverb is installed on."
+A Mac's Lumiverb can read any folder the Mac can, so a library's folder is chosen only on that Mac itself. From another device, Libraries says where to add one (see [Only on the computer itself](network.md#only-on-the-computer-itself)).
 
 ### On Linux
 

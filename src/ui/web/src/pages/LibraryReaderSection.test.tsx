@@ -71,6 +71,25 @@ describe("LibraryReaderSection", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("on the computer Lumiverb is installed on");
   });
 
+  it("on another device than the Mac, shows its folder there and says where to change it", async () => {
+    api.getTenantSettings.mockResolvedValue({ folders: null, library_folders_here: false });
+    renderSection();
+    expect(await screen.findByText(/^Change its folder on the computer Lumiverb is installed on/)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("/Volumes/Trips")).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Read by"), { target: { value: "dev_1" } });
+    expect(screen.getByLabelText("Its folder as Studio Mac sees it")).toBeTruthy(); // a device's is chosen anywhere
+  });
+
+  it("on another device, doesn't offer to have this server read a device's library", async () => {
+    api.getTenantSettings.mockResolvedValue({ folders: null, library_folders_here: false });
+    api.getLibrary.mockResolvedValue({ library_id: "lib_1", name: "Trips", root_path: "/Users/robert/Trips",
+                                       is_public: false, reader: "dev_1", reader_name: "Studio Mac" });
+    renderSection();
+    expect(await screen.findByText(/^Have this server read it on the computer Lumiverb is installed on/)).toBeTruthy();
+    expect([...(screen.getByLabelText("Read by") as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Studio Mac"]);
+  });
+
   it("says the account's folders under a folder on this server, as a server admin gave them", async () => {
     api.getTenantSettings.mockResolvedValue({ video_preview_max_seconds: null, public_video_preview_max_seconds: 10,
                                              folders: ["/Volumes/Ana", "/srv/ana"] });

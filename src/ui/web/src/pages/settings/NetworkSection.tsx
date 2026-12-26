@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { OnlyThere } from "../../components/OnlyThere";
 import {
   ApiError,
   forgetYourCertificate,
@@ -54,7 +55,13 @@ export default function NetworkSection() {
   }
   // The install's, not an account's: its server admin changes it.
   const isAdmin = user?.server_admin === true;
+  const canChange = isAdmin && network.changeable_here;
   const plain = httpForOthers(network);
+  /** Why a change was refused, said under the setting it was. */
+  const refused = (setting: keyof NetworkChange) =>
+    change.isError && change.variables?.[setting] !== undefined && (
+      <p role="alert" className="text-sm text-red-300">{said(change.error, "Couldn't change it. Try again.")}</p>
+    );
 
   return (
     <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-5">
@@ -69,7 +76,7 @@ export default function NetworkSection() {
         </p>
       ) : (
         <>
-          {isAdmin ? (
+          {canChange ? (
             <label className="flex items-start gap-3 text-sm text-gray-200">
               <input
                 type="checkbox"
@@ -93,32 +100,36 @@ export default function NetworkSection() {
                   ? "Other devices on your network can use Lumiverb."
                   : "Only the Mac Lumiverb is installed on can use it."}
               </p>
-              <p className="text-sm text-gray-500">Only a server admin can change this.</p>
+              {isAdmin ? (
+                <OnlyThere>Change this, HTTPS and the ports</OnlyThere>
+              ) : (
+                <p className="text-sm text-gray-500">Only a server admin can change this.</p>
+              )}
             </div>
           )}
 
-          {change.isError && (
-            <p className="text-sm text-red-300">{said(change.error, "Couldn't change it. Try again.")}</p>
-          )}
+          {refused("other_devices")}
 
           {network.other_devices && plain && (
             <div className="space-y-2">
               <p className="text-sm text-gray-300">On another device, open:</p>
               <Addresses addresses={network.addresses} />
-              <p className="text-xs text-gray-500">
-                If the Mac asks whether nginx may accept incoming network connections, choose Allow.
-              </p>
+              {canChange && (
+                <p className="text-xs text-gray-500">
+                  If the Mac asks whether nginx may accept incoming network connections, choose Allow.
+                </p>
+              )}
             </div>
           )}
 
           {network.other_devices && (
-            <Https network={network} isAdmin={isAdmin} pending={change.isPending} onChange={change.mutate}
-                   onSaved={saved} />
+            <Https network={network} canChange={canChange} pending={change.isPending} onChange={change.mutate}
+                   refused={refused} onSaved={saved} />
           )}
 
-          {isAdmin && <Ports network={network} onSaved={saved} />}
+          {canChange && <Ports network={network} onSaved={saved} />}
 
-          {isAdmin && (
+          {canChange && (
             <p className="text-xs text-gray-500">
               Changing this restarts Lumiverb's web server: pages may not load for a few seconds.
             </p>
@@ -200,21 +211,23 @@ function Ports({ network, onSaved }: { network: NetworkAccess; onSaved: (next: N
  * until they turn it off, once a device has used HTTPS. */
 function Https({
   network,
-  isAdmin,
+  canChange,
   pending,
   onChange,
+  refused,
   onSaved,
 }: {
   network: NetworkAccess;
-  isAdmin: boolean;
+  canChange: boolean;
   pending: boolean;
   onChange: (next: NetworkChange) => void;
+  refused: (setting: keyof NetworkChange) => ReactNode;
   onSaved: (next: NetworkAccess) => void;
 }) {
-  if (!isAdmin && !network.https) return null;
+  if (!canChange && !network.https) return null;
   return (
     <div className="space-y-4 border-t border-gray-700/50 pt-4">
-      {isAdmin ? (
+      {canChange ? (
         <label className="flex items-start gap-3 text-sm text-gray-200">
           <input
             type="checkbox"
@@ -234,6 +247,7 @@ function Https({
       ) : (
         <p className="text-sm text-gray-200">Other devices can use an encrypted connection (HTTPS) too.</p>
       )}
+      {refused("https")}
 
       {network.https && (
         <>
@@ -241,13 +255,13 @@ function Https({
             <p className="text-sm text-gray-300">Over HTTPS, open:</p>
             <Addresses addresses={network.https_addresses} />
           </div>
-          {network.certificate && <Certificate certificate={network.certificate} isAdmin={isAdmin} onSaved={onSaved} />}
+          {network.certificate && <Certificate certificate={network.certificate} canChange={canChange} onSaved={onSaved} />}
           <p className="text-xs text-gray-400" role="status">
             {network.https_seen
               ? `A device (${network.https_seen.address}) opened Lumiverb over HTTPS on ${seenAt(network.https_seen.at)}.`
               : "No device has opened Lumiverb over HTTPS yet."}
           </p>
-          {isAdmin && (
+          {canChange && (
             <label className="flex items-start gap-3 text-sm text-gray-200">
               <input
                 type="checkbox"
@@ -267,6 +281,7 @@ function Https({
               </span>
             </label>
           )}
+          {refused("plain_http")}
         </>
       )}
     </div>
@@ -277,11 +292,11 @@ function Https({
  * device trusts once (how, here), or one an admin gave (for a public address). */
 function Certificate({
   certificate,
-  isAdmin,
+  canChange,
   onSaved,
 }: {
   certificate: NetworkCertificate;
-  isAdmin: boolean;
+  canChange: boolean;
   onSaved: (next: NetworkAccess) => void;
 }) {
   const [giving, setGiving] = useState(false);
@@ -350,7 +365,7 @@ function Certificate({
         </p>
       )}
 
-      {isAdmin && certificate.source === "yours" && (
+      {canChange && certificate.source === "yours" && (
         <button
           type="button"
           className="block text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50"
@@ -362,7 +377,7 @@ function Certificate({
       )}
       {forget.isError && <p className="text-sm text-red-300">{said(forget.error, "Couldn't change it. Try again.")}</p>}
 
-      {isAdmin && certificate.source === "lumiverb" && !giving && (
+      {canChange && certificate.source === "lumiverb" && !giving && (
         <button
           type="button"
           className="block text-sm text-indigo-300 hover:text-indigo-200"
@@ -371,7 +386,7 @@ function Certificate({
           Use your own certificate
         </button>
       )}
-      {isAdmin && giving && (
+      {canChange && giving && (
         <form
           className="space-y-2"
           onSubmit={(e) => {

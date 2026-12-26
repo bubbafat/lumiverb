@@ -161,7 +161,7 @@ describe("BackupsSection", () => {
   it("from another device, the folder isn't changed here", async () => {
     state = backups({ changeable_here: false });
     renderSection();
-    expect(await screen.findByText("Choose it on the computer Lumiverb is installed on.")).toBeTruthy();
+    expect(await screen.findByText(/^Change it on the computer Lumiverb is installed on/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   });
 

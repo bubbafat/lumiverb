@@ -37,6 +37,8 @@ struct LibrarySettingsSheet: View {
     @State private var rootError: String?
     @State private var showRootChangeWarning = false
     @State private var pendingRootPath: String?
+    /// Nil until the server says.
+    @State private var foldersHere: Bool?
 
     // Filter section
     @State private var filters: LibraryFiltersResponse?
@@ -88,6 +90,7 @@ struct LibrarySettingsSheet: View {
             name = library.name
             rootPath = library.rootPath
             Task { await loadFilters() }
+            Task { foldersHere = await appState.mayChooseLibraryFolders() }
         }
     }
 
@@ -182,7 +185,7 @@ struct LibrarySettingsSheet: View {
 
             HStack {
                 // Moving a library's root is a tenant admin's (403 for an editor).
-                if appState.currentUser?.role == "admin" {
+                if appState.currentUser?.role == "admin", foldersHere == true {
                     Button("Change…") { chooseNewRoot() }
                         .disabled(isSavingRoot)
                 }
@@ -193,6 +196,10 @@ struct LibrarySettingsSheet: View {
                 if isSavingRoot {
                     ProgressView().controlSize(.small)
                 }
+            }
+
+            if appState.currentUser?.role == "admin", foldersHere == false {
+                OnlyThere(what: "Change it")
             }
 
             if showRootChangeWarning, let pending = pendingRootPath {

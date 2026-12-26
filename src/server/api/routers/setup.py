@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from src.server.accounts import AccountError
 from src.server.api.client_address import on_this_machine
 from src.server.api.errors import ApiError
-from src.server.api.routers.auth import LoginResponse, _issue_jwt
+from src.server.api.routers.auth import LoginResponse, _issue_jwt, why_no_reset
 from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.repository.control_plane import UserRepository
@@ -30,6 +30,7 @@ ELSEWHERE = "Open Lumiverb on the computer it's installed on to finish setting u
 class SetupStatus(BaseModel):
     needed: bool  # nobody can log in yet
     on_this_machine: bool  # this request may set it up
+    reset_unavailable: str | None = None  # why Forgot password can do nothing here; None when it can
 
 
 class SetupRequest(BaseModel):
@@ -42,7 +43,9 @@ class SetupRequest(BaseModel):
 def setup_status(request: Request) -> SetupStatus:
     with get_control_session() as session:
         needed = setup_needed(session)
-    return SetupStatus(needed=needed, on_this_machine=on_this_machine(request))
+    no_reset = why_no_reset(request)
+    return SetupStatus(needed=needed, on_this_machine=on_this_machine(request),
+                       reset_unavailable=no_reset.message if no_reset else None)
 
 
 @router.post("", response_model=LoginResponse, status_code=201)

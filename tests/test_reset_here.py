@@ -95,6 +95,7 @@ def test_on_the_mac_a_page_from_anywhere_else_gets_no_link(admin, mac, host, ori
 
 def test_on_the_mac_an_unknown_email_is_said(admin, mac):
     with TestClient(app, client=HERE, base_url=LOCALHOST) as client:
+        assert client.get("/v1/setup").json()["reset_unavailable"] is None
         asked = client.post("/v1/auth/forgot-password", json={"email": "nobody@example.com"})
     assert asked.status_code == 404 and asked.json()["error"]["code"] == "no_such_account"
 
@@ -102,6 +103,8 @@ def test_on_the_mac_an_unknown_email_is_said(admin, mac):
 def test_from_another_device_without_email_it_says_where_to_go(admin, mac):
     with TestClient(app, client=LAN) as client:
         asked = client.post("/v1/auth/forgot-password", json={"email": admin})
+        said = client.get("/v1/setup").json()["reset_unavailable"]  # before an email is typed
+    assert said == asked.json()["error"]["message"]
     assert asked.status_code == 501 and asked.json()["error"]["code"] == "reset_elsewhere"
     assert asked.json()["error"]["message"].startswith("Password reset isn't set up here. On the computer Lumiverb")
     assert "reset_url" not in asked.text

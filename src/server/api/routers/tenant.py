@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StrictBool
 from sqlmodel import Session
 
 from src.server.api import account_folders
-from src.server.api.dependencies import get_tenant_session, require_editor, require_tenant_admin
+from src.server.api.dependencies import folder_chosen_here, get_tenant_session, require_editor, require_tenant_admin
 from src.server.api.errors import DecisionRequiredError
 from src.server.api.routers.auth import person_confirms
 from src.server.tenant_settings import (
@@ -61,6 +61,9 @@ class TenantSettingsResponse(BaseModel):
     # The folders on this server its libraries may be in, a server admin's to give
     # (src/server/api/account_folders.py); None: every folder the server reads. Read only here.
     folders: list[str] | None = None
+    # Whether this request may choose a library's folder on this server (dependencies.folder_chosen_here):
+    # where the server reads every folder (a Mac's), only on the machine itself.
+    library_folders_here: bool = True
     # Whether a search may ask the account's AI machine about its words (assist:yes,
     # src/server/search/assist.py); off until an admin turns it on.
     assisted_search: bool = False
@@ -113,7 +116,7 @@ def get_tenant_settings(
     session: Annotated[Session, Depends(get_tenant_session)],
 ) -> TenantSettingsResponse:
     """Account-wide settings. Anyone signed in can read them."""
-    return _settings(session, request.state.tenant_id)
+    return _settings(session, request)
 
 
 def _key_idle_days(tenant_id: str) -> int | None:
@@ -124,7 +127,8 @@ def _key_idle_days(tenant_id: str) -> int | None:
         return TenantRepository(ctrl).key_idle_days(tenant_id)
 
 
-def _settings(session: Session, tenant_id: str) -> TenantSettingsResponse:
+def _settings(session: Session, request: Request) -> TenantSettingsResponse:
+    tenant_id = request.state.tenant_id
     return TenantSettingsResponse(
         video_preview_max_seconds=get_video_preview_max_seconds(session),
         public_video_preview_max_seconds=get_public_video_preview_max_seconds(session),
@@ -132,6 +136,7 @@ def _settings(session: Session, tenant_id: str) -> TenantSettingsResponse:
         trash_days=get_trash_days(session),
         key_idle_days=_key_idle_days(tenant_id),
         folders=account_folders.of(tenant_id),
+        library_folders_here=folder_chosen_here(request),
         assisted_search=get_assisted_search(session),
     )
 
@@ -150,7 +155,7 @@ def update_tenant_settings(
     or none, lets a key nobody uses live longer: the asker's own password is asked for first (person_confirms)."""
     from src.server.api.routers.playback import clear_cuts
 
-    before = _settings(session, request.state.tenant_id)
+    before = _settings(session, request)
     # Asked before anything is saved: a 409 changes nothing.
     if "trash_days" in body.model_fields_set:
         _ask_before_shortening(session, before.trash_days, body.trash_days, body.confirm_purge)
@@ -178,7 +183,7 @@ def update_tenant_settings(
 
         with get_control_session() as ctrl:
             TenantRepository(ctrl).set_key_idle_days(request.state.tenant_id, body.key_idle_days)
-    after = _settings(session, request.state.tenant_id)
+    after = _settings(session, request)
     caps = ("video_preview_max_seconds", "public_video_preview_max_seconds")
     if any(getattr(after, c) != getattr(before, c) for c in caps):
         clear_cuts(request.state.tenant_id)

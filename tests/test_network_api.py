@@ -74,7 +74,7 @@ def test_a_mac_starts_as_this_machine_only_and_an_admin_there_opens_it_over_plai
     with TestClient(app, client=HERE, base_url=LOCALHOST) as client:
         auth = _signed_in(client)
         assert client.get("/v1/system/network", headers=auth).json() == {
-            "available": True, "other_devices": False, "https": False, "plain_http": True,
+            "available": True, "changeable_here": True, "other_devices": False, "https": False, "plain_http": True,
             "addresses": HTTP, "https_addresses": HTTPS, "https_seen": None, "certificate": None,
             "http_port": 6464, "https_port": 6465}
         opened = client.put("/v1/system/network", json={"other_devices": True}, headers=auth)
@@ -156,7 +156,8 @@ def test_from_another_device_it_isn_t_changed(mac):
         auth = _signed_in(here)
     network.set_choice(mac, Choice(other_devices=True))
     with TestClient(app, client=LAN) as client:
-        assert client.get("/v1/system/network", headers=auth).json()["other_devices"] is True
+        seen = client.get("/v1/system/network", headers=auth).json()
+        assert seen["other_devices"] is True and seen["changeable_here"] is False
         refused = client.put("/v1/system/network", json={"other_devices": False}, headers=auth)
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "network_elsewhere"
     assert network.choice(mac).other_devices, "unchanged"
@@ -184,7 +185,7 @@ def test_where_lumiverb_doesn_t_run_the_web_server_it_isn_t_changed_here(control
     with TestClient(app, client=HERE, base_url=LOCALHOST) as client:
         auth = _signed_in(client)
         assert client.get("/v1/system/network", headers=auth).json() == {
-            "available": False, "other_devices": False, "https": False, "plain_http": True, "addresses": [],
+            "available": False, "changeable_here": False, "other_devices": False, "https": False, "plain_http": True, "addresses": [],
             "https_addresses": [], "https_seen": None, "certificate": None, "http_port": None, "https_port": None}
         refused = client.put("/v1/system/network", json={"other_devices": True}, headers=auth)
         client.get("/health", headers=THROUGH_NGINX_OVER_HTTPS)

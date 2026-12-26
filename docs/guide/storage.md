@@ -49,7 +49,7 @@ Each is refused saying why. Lumiverb never follows a symbolic link inside a prev
 
 If the move stops (the new drive full or unplugged, say), the page says why. It's tried again in 15 minutes, or click **Try again**. **Back to the data folder…** moves them back.
 
-From any other computer, the page says "Move them on the computer Lumiverb is installed on."
+From any other device, the page says where to do it (see [Only on the computer itself](network.md#only-on-the-computer-itself)).
 
 ## A library's own previews folder
 

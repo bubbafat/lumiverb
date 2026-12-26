@@ -13,6 +13,7 @@ let done: string[] = [];
 let detail = "normal";
 // The account's folders on this server (a server admin's to give); null: every folder the server reads.
 let folders: string[] | null = null;
+let foldersHere = true; // on the Mac itself, or another device
 // The face model's license: a server admin's to accept, once for the server.
 let accepted = true;
 let licenseVersion = "1";
@@ -48,6 +49,7 @@ beforeEach(() => {
   done = [];
   detail = "normal";
   folders = null;
+  foldersHere = true;
   accepted = true;
   licenseVersion = "1";
   vi.stubGlobal("fetch", fetchMock);
@@ -75,7 +77,7 @@ beforeEach(() => {
                     last_error: null, last_failed_at: null, next_at: new Date().toISOString(), backups: [] });
     }
     if (path === "/system/network") return json({ available: true, other_devices: false, addresses: [] });
-    if (path === "/tenant/settings") return json({ trash_days: 30, folders });
+    if (path === "/tenant/settings") return json({ trash_days: 30, folders, library_folders_here: foldersHere });
     if (path === "/ai" && method === "GET") return json(ai());
     if (path === "/ai/jobs/faces/license") {
       if (body.accepted !== licenseVersion) {
@@ -129,7 +131,7 @@ describe("WelcomePage", () => {
     renderPage();
     expect(await screen.findByRole("heading", { level: 2, name: "Where previews live" })).toBeTruthy();
     expect(screen.getByText(/Moving them later copies them all/)).toBeTruthy();
-    expect(screen.getByText(/They stay on this computer's drive/)).toBeTruthy();
+    expect(screen.getByText(/They stay in the data folder/)).toBeTruthy();
     expect(await screen.findByText("Backups")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Who can open it" })).toBeTruthy();
@@ -224,6 +226,14 @@ describe("WelcomePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
     expect(await screen.findByText("Libraries page")).toBeTruthy();
     expect(done).toEqual(STEPS);
+  });
+
+  it("says where to add the first library from another device than the Mac", async () => {
+    foldersHere = false;
+    done = STEPS.slice(0, 5);
+    renderPage();
+    expect(await screen.findByText(/^Add it on the computer Lumiverb is installed on/)).toBeTruthy();
+    expect(screen.queryByLabelText("Library folder")).toBeNull();
   });
 
   it("says where its first library may be when a server admin gave the account folders", async () => {

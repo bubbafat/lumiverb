@@ -15,6 +15,7 @@ import {
   type Producer,
 } from "../api/client";
 import { AccountFoldersNote } from "../components/AccountFoldersNote";
+import { OnlyThere } from "../components/OnlyThere";
 import { ModelLicense } from "../components/ModelLicense";
 import { useFacesJob, waitsForLicense } from "../lib/aiSettings";
 import { FACES, VIDEO_FACES } from "../lib/names";
@@ -48,7 +49,7 @@ const STEPS: Step[] = [
     why: "Previews grow with your libraries: about 15 GB per 100,000 photos and up to 1 GB per hour of video. "
       + "Moving them later copies them all, so choose a drive with room now. Backups of the database go to a folder "
       + "of their own; one on another drive keeps them if this one fails.",
-    skip: "They stay on this computer's drive, beside the database.",
+    skip: "They stay in the data folder, beside the database.",
     body: () => (
       <>
         <StorageSection />
@@ -59,7 +60,7 @@ const STEPS: Step[] = [
   {
     id: "network",
     title: "Who can open it",
-    why: "To begin with, only this computer can open Lumiverb. Let the devices on your network use it so your phone, "
+    why: "To begin with, only the computer it's installed on can open Lumiverb. Let the devices on your network use it so your phone, "
       + "other computers and the people you invite can reach it.",
     skip: <NetworkSkip />,
     body: () => <NetworkSection />,
@@ -201,7 +202,7 @@ export default function WelcomePage() {
 function NetworkSkip() {
   const { data } = useQuery({ queryKey: ["system", "network"], queryFn: getNetworkAccess });
   if (data && !data.available) return <>Nothing changes: who can reach it is set up where it&apos;s installed.</>;
-  return <>Only this computer can open it, and invite links won&apos;t open anywhere else.</>;
+  return <>Only the computer it&apos;s installed on can open it, and invite links won&apos;t open anywhere else.</>;
 }
 
 function BackupsFolder() {
@@ -305,6 +306,7 @@ function LibraryStep() {
     mutationFn: () => createLibrary(name.trim(), folder.trim(), undefined, guess),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["libraries"] }),
   });
+  if (settings?.library_folders_here === false) return <OnlyThere>Add it</OnlyThere>;
   if (add.isSuccess) {
     return (
       <p role="status" className="rounded-lg border border-emerald-600/40 bg-emerald-900/20 p-4 text-sm text-emerald-200">
