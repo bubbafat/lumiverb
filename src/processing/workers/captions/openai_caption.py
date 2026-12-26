@@ -29,6 +29,7 @@ from src.processing.workers.captions.base import (
     CaptionError,
     CaptionProvider,
     OutOfRoomError,
+    UnusableAnswer,
     is_endpoint_fault,
     out_of_room,
 )
@@ -175,11 +176,11 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         return " ".join(s if s[-1] in ".!?" else s + "." for s in sentences)
 
     def _parse_description(self, raw: str) -> dict:
-        """{"description", "tags"} from the model's reply; ValueError when it holds none."""
+        """{"description", "tags"} from the model's reply; UnusableAnswer when it holds none."""
         # Strip markdown code fences if present
         clean = raw.strip()
         if not clean:
-            raise ValueError("Empty completion content")
+            raise UnusableAnswer("Empty completion content")
         if clean.startswith("```"):
             clean = re.sub(r"^```[a-z]*\n?", "", clean)
             clean = re.sub(r"\n?```$", "", clean)
@@ -207,7 +208,7 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                            len(clean), len(salvaged["tags"]))
             return salvaged
         # Not the reply itself: a clip's failure is seen by everyone who sees the clip; the log keeps the reply.
-        raise ValueError(f"No JSON object found in response ({len(clean)} chars)")
+        raise UnusableAnswer(f"No JSON object found in response ({len(clean)} chars)")
 
     _WHOLE_STRING = re.compile(r'\s*("(?:[^"\\]|\\.)*")\s*(?=[,\]}])[,]?', re.DOTALL)
     MAX_SALVAGED_TAGS = 10
@@ -338,9 +339,15 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                     "OpenAI-compatible caption failed for %s after %d attempts: %s\n  Last raw response: %s",
                     what, attempt, e, last_raw[:500] if last_raw else "(empty)",
                 )
-                raise CaptionError(str(e) or type(e).__name__, endpoint_fault=is_endpoint_fault(e)) from e
+                raise self._failed(e, self._vision) from e
 
         raise CaptionError(str(last_error), endpoint_fault=False)
+
+    def _failed(self, error: Exception, settings: dict) -> CaptionError:
+        """What went wrong, once it isn't tried again here, for a request made with these settings."""
+        always_the_same = self._sends_temperature and float(settings["temperature"]) == 0
+        return CaptionError(str(error) or type(error).__name__, endpoint_fault=is_endpoint_fault(error),
+                            answered=isinstance(error, UnusableAnswer), varies=not always_the_same)
 
     def _given_room(self, content: list[dict], settings: dict, got: dict) -> tuple[list[dict], int]:
         """A reply (_asked's) cut off at its longest answer is asked again once, with twice the room (at most
@@ -426,7 +433,7 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                     self._sleep_with_countdown(sleep_time)
                     continue
                 logger.warning("OCR failed for %s after %d attempts: %s", proxy_path, attempt, e)
-                raise CaptionError(str(e) or type(e).__name__, endpoint_fault=is_endpoint_fault(e)) from e
+                raise self._failed(e, self._ocr) from e
 
         return ""
 

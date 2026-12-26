@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     lumiverb_demo_viewer: str = ""
     # What it answers from anywhere but this machine (src/server/api/exposure.py): unset, everything.
     lumiverb_exposure: str = ""
+    # AI work (a photo's text, say) is skipped once the model has failed at it this many times in a row for the same
+    # reason (src/server/repository/lineage.py record_failure). 0: only after ten tries, like any other work.
+    lumiverb_ai_tries: int = Field(default=3, ge=0, le=10)
     # When the backup and the cleanup run each night, "04:00 America/New_York" (src/server/nightly.py)
     lumiverb_nightly_at: str = ""
 

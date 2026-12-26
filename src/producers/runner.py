@@ -350,6 +350,14 @@ class Work:
         (the server's unless used says) and the clip's file."""
         return self.acct.producers.lineage(self.artifact, clip.get("content_hash") if clip else None, used=used)
 
+    def asked(self, error: object) -> dict | None:
+        """What the model was asked with, when it answered and nothing in it
+        can be used (CaptionError.answered); None for any other failure."""
+        if getattr(error, "answered", False) is not True:
+            return None
+        made = self.lineage(None, used=self.used)  # the settings its job's requests were made with
+        return {"version": made["version"], "settings_hash": made["settings_hash"], "varies": error.varies}
+
     def machines_or_clip(self, error: object) -> Exception:
         """A failure of the producer's AI job: the clip's (Failed) when its
         machines' guard says so (src/processing/job_guard.py), else theirs (Waits)."""
@@ -374,7 +382,7 @@ class _Job:
 
     def charge(self, clip: dict, error: object) -> None:
         self.in_a_row = 0
-        self.acct.failures.add(self.work.artifact, clip["asset_id"], error)
+        self.acct.failures.add(self.work.artifact, clip["asset_id"], error, asked=self.work.asked(error))
 
     def wait(self, clip: dict, reason: str = HELD) -> None:
         self.in_a_row = 0

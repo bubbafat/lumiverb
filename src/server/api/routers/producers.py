@@ -175,7 +175,7 @@ class ProducerCounts(BaseModel):
     # not stale and not current; made again only when asked (POST .../below/redo).
     below: int = 0
     failing: int  # the last try failed (whether or not an older artifact exists)
-    given_up: int = 0  # failing, and no longer tried (after 10 tries) until someone asks
+    given_up: int = 0  # failing, and skipped: no longer tried (lineage.record_failure) until someone asks
     # Clips of its media it doesn't apply to, by what they lack (an installed plug-in's: no location); not in
     # applicable, never missing.
     lacking: list[Lacking] = []
@@ -671,10 +671,21 @@ def held_by_error(paused: lineage.Pauses, holder: str, what: str) -> ConflictErr
                          {"held_by": holder, "ends_in": lineage.ends_in(pause)})
 
 
+class AskedWith(BaseModel):
+    """What a model was asked with (the lineage a save would have recorded). Asked the same again it most likely
+    answers the same: surely, when varies is false (a temperature of 0)."""
+
+    version: str = Field(max_length=100)
+    settings_hash: str = Field(max_length=100)
+    varies: bool = True
+
+
 class Failure(BaseModel):
     asset_id: str = Field(min_length=1, max_length=64)
     artifact: str = Field(max_length=100)
     error: str = Field(max_length=10_000)
+    # The model answered, and nothing in it can be used: what it was asked with.
+    asked: AskedWith | None = None
 
     @field_validator("artifact")
     @classmethod
@@ -697,7 +708,10 @@ def report_failures(body: FailuresIn, session: Annotated[Session, Depends(get_te
     originals (for the libraries it reads): each is kept with its error and
     not handed out (nor listed in reader-work) again for 5 minutes, then 10,
     20 and so on up to a day, and given up after 10 tries until someone asks
-    for it to be tried again. An artifact made earlier stays what it was.
+    for it to be tried again. One a model answered with nothing usable (asked)
+    is given up after LUMIVERB_AI_TRIES in a row (3) for the same reason,
+    until what it's asked with changes too (lineage.record_failure). An
+    artifact made earlier stays what it was.
     Clips that don't exist are left out. Returns {"recorded"}."""
     from src.server.repository.assets import AssetRepository
 
@@ -705,7 +719,8 @@ def report_failures(body: FailuresIn, session: Annotated[Session, Depends(get_te
     recorded = 0
     for f in body.items:
         if f.asset_id in known:
-            lineage.record_failure(session, f.asset_id, f.artifact, f.error or "failed", commit=False)
+            lineage.record_failure(session, f.asset_id, f.artifact, f.error or "failed",
+                                   asked=f.asked.model_dump() if f.asked else None, commit=False)
             recorded += 1
     session.commit()
     return {"recorded": recorded}

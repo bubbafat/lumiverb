@@ -12,11 +12,21 @@ class CaptionError(Exception):
     endpoint_fault: the endpoint was at fault (unreachable, timed out,
     refused the key, the model gone, overloaded, a server error), not the
     image; the worker then stops vision work instead of charging the clip.
+    answered: the model answered, and nothing in it can be used
+    (UnusableAnswer): asked the same again it most likely ends the same, so
+    the clip is skipped sooner (lineage.record_failure). varies: False when
+    it surely does (it was asked with a temperature of 0).
     """
 
-    def __init__(self, message: str, *, endpoint_fault: bool) -> None:
+    def __init__(self, message: str, *, endpoint_fault: bool, answered: bool = False, varies: bool = True) -> None:
         super().__init__(message)
         self.endpoint_fault = endpoint_fault
+        self.answered = answered
+        self.varies = varies
+
+
+class UnusableAnswer(ValueError):
+    """The model answered, with nothing that can be used."""
 
 
 # The most a machine's longest answer (its max_tokens) may be (Settings › Processing), and the most a reply cut off at
@@ -24,7 +34,7 @@ class CaptionError(Exception):
 LONGEST_ANSWER = 4000
 
 
-class OutOfRoomError(ValueError):
+class OutOfRoomError(UnusableAnswer):
     """A reply cut off at its longest answer with nothing to keep in it. said_nothing: not a word of an answer, all
     of it spent thinking (a model that thinks first, Claude Haiku 5.5 at 500 tokens): every request will end the
     same, so it's the machine's settings at fault, not the image."""

@@ -720,10 +720,10 @@ describe("ProcessingSection", () => {
     ];
     renderSection();
     const vision = await row("Descriptions and tags");
-    expect(vision.textContent).toContain("3 failing (1 given up)");
+    expect(vision.textContent).toContain("3 failing (1 skipped)");
     fireEvent.click(within(vision).getByRole("button", { name: "Show failures: Descriptions and tags" }));
     expect(await within(vision).findByText("the model said nothing")).toBeTruthy();
-    expect(vision.textContent).toContain("Gave up after 10 tries.");
+    expect(vision.textContent).toContain("Skipped after 10 tries.");
     expect(vision.textContent).toContain("Tried 2 times; next try");
     fireEvent.click(within(vision).getByRole("button", { name: "Try again: Day 1/a.jpg" }));
     expect(await within(vision).findByText("1 clip will be tried again shortly.")).toBeTruthy();
@@ -1334,8 +1334,10 @@ describe("Why work waits (no silent waits)", () => {
       "2 videos wait for a scan to see their file again, and its library's scans are paused.",
       "1 video is tried again within the hour: its last try couldn't finish.",
       "5 videos failed and wait to be tried again.",
-      "1 video failed too many times and isn't tried again until someone asks.",
+      "1 video skipped due to repeated errors. Help",
     ]);
+    expect(screen.getByRole("link", { name: "Help: Analysis proxies, skipped" }).getAttribute("href"))
+      .toBe("https://docs.lumiverb.io/processing.html#failures");
   });
 
   it("says a new version waits for an admin's OK in the remakes' box, with Remake", async () => {

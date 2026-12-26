@@ -725,7 +725,9 @@ class ArtifactLineage(SQLModel, table=True):
     stale. Faces and scenes count as one set per clip.
 
     outcome: "ok"; "empty" (made, and there was nothing: no audio, no faces,
-    no text); "failed" (tried and failed: error, attempts, retry_at).
+    no text); "failed" (tried and failed: error, attempts, retry_at; and
+    when an AI machine answered with nothing usable, what it was asked with
+    and how many times in a row for the same reason: asked_with, failed_alike).
 
     level: for a producer with a level setting (scenes' Detail), the level
     it was made at (its index, lowest 0), kept apart from the settings hash:
@@ -754,6 +756,8 @@ class ArtifactLineage(SQLModel, table=True):
         sa_column=Column(DateTime(timezone=True), nullable=True),
     )
     level: int | None = Field(default=None, sa_column=Column(SmallInteger, nullable=True))
+    asked_with: str | None = Field(default=None, nullable=True)
+    failed_alike: int = Field(default=0, sa_column=Column(SmallInteger, nullable=False, server_default="0"))
 
 
 class AssetLocation(SQLModel, table=True):

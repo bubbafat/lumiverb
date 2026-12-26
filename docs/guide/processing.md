@@ -119,13 +119,19 @@ Under each row a line says why some of its work waits, amber when someone has to
 | "… wait for Scenes first." | Look at that row. |
 | "… in Photos wait for its drive …" | Plug the drive in, or mount the share. |
 | "… wait for Studio Mac, which reads it …" | See [Libraries on another computer](devices.md). |
-| "… failed too many times and aren't tried again until someone asks." | **Show failures**, then **Try again**. |
+| "2 photos skipped due to repeated errors." | See [Failures](#failures). |
 | "12 files in Photos can't be read …" | See [Troubleshooting](troubleshooting.md). |
 | "2 files skipped due to repeated errors." | See [Skipped files](troubleshooting.md#skipped-files). |
 
 ## Failures
 
-A clip whose work fails is tried again after 5 minutes, then waiting twice as long each time, up to a day. After 10 tries it's given up. **Show failures** lists each clip with its error, its tries and the next one. Editors and admins click **Try again**, or **Try all again**, which starts the waits over. Work waiting for something else (an AI machine down, a drive away) never counts as failing.
+A clip whose work fails is tried again after 5 minutes, then waiting twice as long each time, up to a day. After 10 tries it's skipped. **Show failures** lists each clip with its error, its tries and the next one. Editors and admins click **Try again**, or **Try all again**, which starts over. Work waiting for something else (an AI machine down, a drive away) never counts as failing.
+
+**Descriptions and text in photos are skipped sooner.** Sometimes the model answers, but not with anything usable: on a photo full of small print, say, it can repeat itself until it runs out of room. Asking again rarely helps and keeps the machine from the next photo. So after 3 tries in a row with the same error, Lumiverb skips that work for that clip. With a temperature of 0, when the answer is the same every time, 1 try is enough. The clip and everything else about it stay as they are.
+
+Lumiverb tries a skipped one again by itself when something changes: the model, its settings, or the file. After changing something on the AI machine itself, click **Try all again**. **Longest answer** under the producer's settings helps when a clip "ran out of room" with a lot to say; one where the model repeats itself needs another model.
+
+To change the 3, set `LUMIVERB_AI_TRIES` in the env file and restart Lumiverb (0 tries 10 times, like other work).
 
 From the [command line](command-line.md):
 

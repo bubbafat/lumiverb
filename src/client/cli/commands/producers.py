@@ -275,7 +275,7 @@ def producers_failures(
     library: Annotated[str | None, typer.Option("--library", help="Only this library (name or id).")] = None,
     limit: Annotated[int, typer.Option("--limit", help="How many (newest failure first).")] = 50,
 ) -> None:
-    """Clips whose last try failed: why, how many tries, when the next one is (or that it was given up)."""
+    """Clips whose last try failed: why, how many tries, when the next one is (or that it's skipped)."""
     client = LumiverbClient()
     params: dict = {"limit": max(1, min(limit, 500))}
     if artifact:
@@ -295,7 +295,7 @@ def producers_failures(
     for col in ("Clip", "Producer", "Tries", "Next try", "Error"):
         table.add_column(col, overflow="fold")
     for f in items:
-        nxt = "given up" if f.get("given_up") else (f.get("retry_at") or "")[:16].replace("T", " ")
+        nxt = "skipped" if f.get("given_up") else (f.get("retry_at") or "")[:16].replace("T", " ")
         table.add_row(f"{escape(f['rel_path'])} [dim]({escape(f['library_name'])})[/dim]", escape(shown(f["artifact"])),
                       f"{f.get('attempts', 0):,}", escape(nxt), escape((f.get("error") or "")[:300]))
     console.print(table)
@@ -311,7 +311,7 @@ def producers_retry(
     library: Annotated[str | None, typer.Option("--library", help="A library (name or id).")] = None,
     every_library: Annotated[bool, typer.Option("--all", help="Every library.")] = False,
 ) -> None:
-    """Try failing clips again now, given up or not (editors and admins); the back-off starts over.
+    """Try failing clips again now, skipped or not (editors and admins); the back-off starts over.
     Name the producer (or all) and the clips: --library, --all or --asset."""
     if not artifact or (library is not None) + every_library + bool(asset) != 1:
         console.print("Usage: lumiverb producers retry PRODUCER|all (--library NAME | --all | --asset ID...)")

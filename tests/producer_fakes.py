@@ -29,7 +29,7 @@ class Failures:
     def __init__(self) -> None:
         self.charged: list[tuple[str, str, str]] = []
 
-    def add(self, artifact: str, asset_id: str, error: object) -> None:
+    def add(self, artifact: str, asset_id: str, error: object, *, asked: dict | None = None) -> None:
         self.charged.append((artifact, asset_id, str(error)))
 
 

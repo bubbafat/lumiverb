@@ -786,15 +786,21 @@ REDONE: tuple[str, ...] = LiveSeq(  # type: ignore[assignment]
 
 def _hold_new_versions_in_database(tenant_id: str) -> None:
     """lineage.hold_new_version and hold_new_defaults for each producer made
-    again, in the account's database (a read or two each once seen)."""
+    again, in the account's database (a read or two each once seen); and AI
+    work skipped for failing, tried again once it's asked for another way
+    (lineage.try_changed; while its job is off, nothing is asked)."""
     from src.server.database import get_tenant_session
     from src.server.repository import lineage
+    from src.shared.producers import PRODUCERS
 
     models = _job_models(tenant_id)
     with get_tenant_session(tenant_id) as session:
         for artifact in REDONE:
             lineage.hold_new_version(session, artifact)
             lineage.hold_new_defaults(session, artifact, models)
+        for artifact, p in PRODUCERS.items():
+            if p.job and models.get(p.job):
+                lineage.try_changed(session, artifact, lineage.desired(session, artifact, models))
 
 
 def _job_models(tenant_id: str) -> dict[str, str]:

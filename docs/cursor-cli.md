@@ -67,8 +67,8 @@ There is no worker command. Processing runs in the server-side scheduler (`lumiv
 - `lumiverb producers redo stop <producer>` — Stop redoing a producer's stale clips (admins); what's missing is still made. Resumed by `redo resume`, or by a new model or new settings for it whose question is answered with remake.
 - `lumiverb producers redo resume <producer>` — Redo a producer's stale clips again (admins), after anything missing.
 - `lumiverb producers settings <producer> [KEY=VALUE ...] [--new-only | --remake]` — A producer's settings with what each can be; with `KEY=VALUE` (admins), change the ones its code reads (`KEY=` puts one back to its default; a notch by its name, `quality=best`; a value may hold `=`, as a prompt can). Text the listing cuts short is printed whole below it. When clips were made with the old settings it says how many and asks (ADR-018 decision 6): new files only (the default; they stay as they are until `lumiverb producers redo resume <producer>` remakes them) or remake them too, after everything else; `--new-only` or `--remake` (`--yes`) answers ahead.
-- `lumiverb producers failures [<producer>] [--library NAME] [--limit N]` — Clips whose last try failed: the error, how many tries, when the next one is, or that it was given up (after 10 tries).
-- `lumiverb producers retry PRODUCER|all (--library NAME | --all | --asset ID ...)` — Try failing clips again now, given up or not (editors and admins): what's tried again is always named; without it the command does nothing and says how.
+- `lumiverb producers failures [<producer>] [--library NAME] [--limit N]` — Clips whose last try failed: the error, how many tries, when the next one is, or that it's skipped (after 10 tries; AI work after 3 with the same error).
+- `lumiverb producers retry PRODUCER|all (--library NAME | --all | --asset ID ...)` — Try failing clips again now, skipped or not (editors and admins): what's tried again is always named; without it the command does nothing and says how.
 
 #### Library
 - `lumiverb library create --name <name> --path <path>` — Create a library (an account admin's key).

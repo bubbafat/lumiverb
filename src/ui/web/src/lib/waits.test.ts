@@ -94,7 +94,7 @@ describe("Why work waits", () => {
     expect(waitSentence({ reason: "held", clips: 1 }, say)).toBe(
       "1 video is tried again within the hour: its last try couldn't finish.");
     expect(waitSentence({ reason: "given_up", clips: 2 }, say)).toBe(
-      "2 videos failed too many times and aren't tried again until someone asks.");
+      "2 videos skipped due to repeated errors.");
   });
 
   it("says which library's drive, and since when it can't be reached", () => {
