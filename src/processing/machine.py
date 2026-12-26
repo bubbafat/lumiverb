@@ -33,6 +33,10 @@ FILE_STUCK_MIN = 5.0
 # (src/shared/ai_requests.py), unless set (LUMIVERB_AI_SILENT_MIN). It says nothing while it loads the model, or while
 # others' requests are ahead of this one.
 AI_SILENT_MIN = 5.0
+# How much of the end of its answer, in characters, an AI machine's model may spend saying the same again and again
+# before the answer is stopped and what came before is kept (src/processing/workers/captions/repeats.py), unless set
+# (LUMIVERB_AI_REPEATS_CHARS; 0: never stopped). 600 is about 40 of a sign's words in a row.
+AI_REPEATS_CHARS = 600
 # A file that fails to scan is tried again after this many minutes, doubling up to a day, and skipped after this many
 # failures of its own in a row (src/server/scheduler/scans.py), unless set (LUMIVERB_FILE_RETRY_MIN,
 # LUMIVERB_FILE_RETRY_MAX_MIN, LUMIVERB_FILE_TRIES).
@@ -92,6 +96,8 @@ class Machine:
     file_stuck_min: float = FILE_STUCK_MIN
     # When an AI machine answering a job's request is given up on.
     ai_silent_min: float = AI_SILENT_MIN
+    # When one that repeats itself is stopped, in characters of it; 0: never.
+    ai_repeats_chars: int = AI_REPEATS_CHARS
     # Failures of its own after which a file is skipped (0: never), and how soon one that failed is tried again,
     # at first and at most, in minutes: the scheduler's.
     file_tries: int = FILE_TRIES

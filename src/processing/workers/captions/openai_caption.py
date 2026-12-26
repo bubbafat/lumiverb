@@ -29,16 +29,23 @@ from src.processing.workers.captions.base import (
     CaptionError,
     CaptionProvider,
     OutOfRoomError,
+    RepeatedItselfError,
     UnusableAnswer,
     is_endpoint_fault,
     out_of_room,
 )
+from src.processing.workers.captions.repeats import said_once
 from src.shared import ai_requests
 
 logger = logging.getLogger(__name__)
 
-# Asked again, these would most likely end the same: out of room at the most it was given, or silent as long again.
-ENDS_THE_SAME = (OutOfRoomError, ai_requests.WentQuiet)
+# Asked again, these would most likely end the same: out of room at the most it was given, repeating itself, or silent
+# as long again.
+ENDS_THE_SAME = (OutOfRoomError, RepeatedItselfError, ai_requests.WentQuiet)
+# Why an answer ended, when it's because the model repeated itself (repeats.py): not one of a machine's own reasons.
+REPEATED = "repeated"
+# How much more of an answer comes before its end is looked at again for that, in characters.
+LOOKED_AT_EVERY = 100
 
 
 class OpenAICompatibleCaptionProvider(CaptionProvider):
@@ -217,12 +224,12 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         """A reply cut off after its description (max_tokens, a loop in the
         tags): the description, and the tags that are whole (no repeats, at
         most MAX_SALVAGED_TAGS). A video's is its gist and the details that
-        are whole (VIDEO_PROMPT). None when neither is whole."""
+        are whole (VIDEO_PROMPT), each once. None when neither is whole."""
         description = " ".join(self._whole_strings(text, "description")[:1])
         if not description:
             gist = self._whole_strings(text, "gist")[:1]
-            description = self._gist_and_details({"gist": gist[0], "details": self._whole_strings(
-                text, "details", listed=True)}) if gist else ""
+            details = dict.fromkeys(self._whole_strings(text, "details", listed=True))
+            description = self._gist_and_details({"gist": gist[0], "details": list(details)}) if gist else ""
         if not description:
             return None
         tags = list(dict.fromkeys(self._whole_strings(text, "tags", listed=True)))
@@ -365,8 +372,14 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
 
     def _with_room(self, content: list[dict], got: dict) -> dict:
         """The description in a reply (_asked's), given more room when it's cut off (_given_room); still cut off,
-        what's whole in the longer reply is kept (_salvage), else OutOfRoomError."""
+        what's whole in the longer reply is kept (_salvage), else OutOfRoomError. So is what's whole in one that
+        repeated itself, else RepeatedItselfError."""
         replies, limit = self._given_room(content, self._vision, got)
+        if replies[0]["finish"] == REPEATED:
+            try:
+                return self._parse_description(replies[0]["reply"])
+            except ValueError:
+                raise RepeatedItselfError from None
         if replies[0]["finish"] != "length":
             return self._parse_description(replies[0]["reply"])
         for reply in replies:
@@ -413,7 +426,8 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                     raise OutOfRoomError(limit, said_nothing=not any(r["reply"].strip() for r in replies))
                 text = replies[0]["reply"].strip()
                 logger.info("OCR raw response (%d chars): %s", len(text), text[:200] if text else "(empty)")
-                cleaned = self._text_read(text)
+                cleaned = (self._text_before_repeating(text) if replies[0]["finish"] == REPEATED
+                           else self._text_read(text))
                 if cleaned:
                     logger.info("OCR found: %s", cleaned[:200])
                 return cleaned
@@ -472,6 +486,25 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         if self._says_none(reply):
             return ""
         return self._strip_ocr_reasoning(reply)
+
+    def _text_before_repeating(self, reply: str) -> str:
+        """The text a reply read before it began to repeat itself, and what it repeated once: the whole ones of its
+        list, or its lines. RepeatedItselfError when there's none: that isn't "no text"."""
+        reply = re.sub(r"^```(?:json)?\s*", "", reply.strip())
+        if re.search(r'"text"\s*:\s*\[', reply):
+            read = "\n".join(dict.fromkeys(self._whole_strings(reply, "text", listed=True)))
+        elif reply.startswith(("{", '["', "<think>")):  # another list than asked for, or still thinking: not text
+            read = ""
+        else:
+            *lines, last = reply.split("\n")
+            # Lines said again and again end partway through one that's there already. Words said again and again in
+            # one line are that line's, below others: a whole answer of them is no text.
+            if lines and not any(line.startswith(last) for line in lines):
+                lines.append(last)
+            read = "\n".join(dict.fromkeys(self._strip_ocr_reasoning("\n".join(lines)).split("\n")))
+        if not read:
+            raise RepeatedItselfError
+        return read
 
     # Phrases that indicate reasoning preamble (not OCR text)
     _REASONING_STARTS = (
@@ -598,8 +631,8 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         return self._asked(content, settings)["reply"]
 
     def _asked(self, content: list[dict], settings: dict, *, timeout: float | None = None) -> dict:
-        """One request, and what came back: {"reply": its text, "finish": why it ended ("stop", "length"…, or
-        None), "tokens": {"prompt", "answer"} when the machine says what it used, else None}.
+        """One request, and what came back: {"reply": its text, "finish": why it ended ("stop", "length"…, None, or
+        REPEATED: the reply up to there), "tokens": {"prompt", "answer"} when the machine says what it used, else None}.
 
         timeout: how long someone waiting gives it for the whole answer (a search, Settings › AI's Test). None, a
         job's work: as long as it takes, unless the machine goes silent (LUMIVERB_AI_SILENT_MIN); the answer is
@@ -662,19 +695,24 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
             raise err
 
         # A machine asked to send it as it's written may send it whole all the same.
-        data = self._as_whole(ai_requests.events(resp, url, silent_sec=silent_sec)) \
+        repeats_chars = machine.current().ai_repeats_chars
+        data = self._as_whole(ai_requests.events(resp, url, silent_sec=silent_sec), repeats_chars) \
             if ai_requests.in_events(resp) else resp.json()
         choice = data["choices"][0]
         msg = choice["message"]
         content = msg.get("content") or ""
         finish = choice.get("finish_reason")
+        if finish == "length" and repeats_chars and (once := said_once(content, repeats_chars)) is not None:
+            content, finish = once, REPEATED  # one sent whole, or whose end hadn't been looked at yet
         logger.debug("AI reply (finish_reason=%s): %s", finish, content[:2000])
-        if finish not in (None, "stop"):
+        if finish == REPEATED:
+            logger.info("AI reply repeated itself: kept what came before, %d chars", len(content))
+        elif finish not in (None, "stop"):
             logger.warning("AI reply ended with finish_reason=%s after %d chars (max_tokens %s)",
                            finish, len(content), payload["max_tokens"])
         # Reasoning models (e.g. Qwen 3.5) may put the answer in reasoning_content
         # when content is empty — fall back to it
-        if not content.strip():
+        if not content.strip() and finish != REPEATED:
             content = msg.get("reasoning_content") or ""
         usage = data.get("usage") or {}
         used = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
@@ -682,19 +720,28 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
                 "tokens": {"prompt": used[0], "answer": used[1]} if all(isinstance(n, int) for n in used) else None}
 
     @staticmethod
-    def _as_whole(events: Iterable[dict]) -> dict:
-        """An answer that came as it was written (ai_requests.events), as one sent whole says it."""
-        said: dict[str, list[str]] = {"content": [], "reasoning_content": []}
+    def _as_whole(events: Iterable[dict], repeats_chars: int) -> dict:
+        """An answer that came as it was written (ai_requests.events), as one sent whole says it. Once the model
+        repeats itself (said_once; repeats_chars 0: whatever it says) no more of it is read, which stops the model
+        when the request is closed: finish_reason is REPEATED, with what was said up to there."""
+        said = {"content": "", "reasoning_content": ""}
+        looked_at = dict.fromkeys(said, 0)
         finish = None
         for event in events:
             for choice in (event.get("choices") or [])[:1]:
                 delta = choice.get("delta") or {}
-                for part, words in said.items():
+                for part in said:
                     if isinstance(delta.get(part), str):
-                        words.append(delta[part])
+                        said[part] += delta[part]
                 finish = choice.get("finish_reason") or finish
-        return {"choices": [{"message": {part: "".join(words) for part, words in said.items()},
-                             "finish_reason": finish}]}
+            for part, words in said.items():
+                if not repeats_chars or len(words) < max(repeats_chars, looked_at[part] + LOOKED_AT_EVERY):
+                    continue
+                looked_at[part] = len(words)
+                if (once := said_once(words, repeats_chars)) is not None:
+                    said[part] = once
+                    return {"choices": [{"message": said, "finish_reason": REPEATED}]}
+        return {"choices": [{"message": said, "finish_reason": finish}]}
 
     def answer(self, prompt: str, *, max_tokens: int, timeout: float) -> str:
         """A question in words alone, and the reply's text (an AI-assisted search's: src/server/search/assist.py).
@@ -723,7 +770,9 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
         reply = got["reply"].strip()
         result: dict | str | None = None
         problem = ""
-        if what == "read":
+        if got["finish"] == REPEATED:
+            problem = str(RepeatedItselfError())
+        elif what == "read":
             result = self._text_read(reply)
         else:
             try:

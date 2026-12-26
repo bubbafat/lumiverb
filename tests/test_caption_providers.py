@@ -438,7 +438,7 @@ def test_the_reply_and_its_finish_reason_are_logged(caplog):
 
     p = OpenAICompatibleCaptionProvider("http://x/v1", "m")
     resp = MagicMock(ok=True, status_code=200)
-    reply = '{"description": "' + "x" * 3000
+    reply = '{"description": "' + " ".join(map(str, range(800)))  # nothing said again and again: that's stopped
     resp.json.return_value = {"choices": [{"message": {"content": reply}, "finish_reason": "length"}]}
     post = "src.shared.ai_requests.post"
     logger_name = "src.processing.workers.captions.openai_caption"
