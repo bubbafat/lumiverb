@@ -292,30 +292,35 @@ struct ClusterCardView: View {
     }
 
     private func faceButton(_ face: PersonFaceItem) -> some View {
-        Button {
+        let moment = face.isVideo ? face.frameMs.map(FaceMoments.clock) : nil
+        let from = face.isVideo ? "video" : "photo"
+        let spoken = moment.map { "Face in a video, at \($0)" } ?? "Face in a \(from)"
+        let help = moment.map { "Open this video at \($0) to tag just this face" }
+            ?? "Open this \(from) to tag just this face"
+        return Button {
             openLightbox(for: face)
         } label: {
             Color.gray.opacity(0.1)
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { FaceThumbnailView(faceId: face.faceId, client: client) }
                 .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(alignment: .bottomLeading) {
-                    // A video's face: the moment it's from.
+                .overlay(alignment: .bottomTrailing) {
+                    // From a video. Small, and no bigger with larger text: the
+                    // face is what's to be seen here.
                     if face.isVideo {
-                        Text("▶" + (face.frameMs.map { " " + FaceMoments.clock($0) } ?? ""))
-                            .font(.caption2.monospacedDigit())
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 7))
                             .foregroundColor(.white)
-                            .padding(.horizontal, 3)
-                            .background(Color.black.opacity(0.7))
-                            .cornerRadius(3)
+                            .frame(width: 14, height: 14)
+                            .background(Circle().fill(Color.black.opacity(0.55)))
                             .padding(3)
                     }
                 }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(face.isVideo ? "Open this video where the face is, to tag just this face"
-                           : "Open this photo to tag just this face")
+        .accessibilityLabel(spoken)
+        .help(help)
     }
 
     /// How many of its faces the card isn't showing.
