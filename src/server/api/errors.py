@@ -225,6 +225,17 @@ async def secrets_key_missing_handler(request: Request, exc: Exception) -> JSONR
     return envelope(503, "secrets_key_missing", str(exc))
 
 
+async def hung_up_handler(request: Request, exc: Exception) -> JSONResponse:
+    """The connection closed before all of the request was read (the iPhone app does it to a request it no longer
+    needs, on leaving a page): nothing went wrong here, so one line and no traceback. The route's pattern, not its
+    address: that may hold a playback link. Nobody is left to read the answer; 499 is nginx's number for it."""
+    import logging
+
+    route = getattr(request.scope.get("route"), "path", "a request")
+    logging.getLogger(__name__).info("%s %s: the connection closed before the request was read", request.method, route)
+    return envelope(499, "client_closed_request", "The connection closed before the request was read.")
+
+
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A 500 in the envelope. Starlette still logs the exception (and re-raises it to the server)."""
     return envelope(500, "internal_error", "Something went wrong on the server.")

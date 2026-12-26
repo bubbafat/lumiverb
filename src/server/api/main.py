@@ -10,7 +10,7 @@ from sqlalchemy.exc import DataError, InterfaceError, OperationalError
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 
 from src.server.database import set_application_name
 from src.server.telemetry import NO_TELEMETRY
@@ -20,6 +20,7 @@ from src.server.api.errors import (
     bad_cursor_handler,
     envelope,
     http_exception_handler,
+    hung_up_handler,
     not_text_handler,
     secrets_key_missing_handler,
     storage_unavailable_handler,
@@ -162,6 +163,7 @@ app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(Unavailable, storage_unavailable_handler)
 app.add_exception_handler(SecretsKeyMissingError, secrets_key_missing_handler)
 app.add_exception_handler(BadCursorError, bad_cursor_handler)
+app.add_exception_handler(ClientDisconnect, hung_up_handler)
 # A NUL or a lone surrogate the database refused, past no_nul.py's gates: the same 400 (any other is raised on;
 # a UnicodeEncodeError is a ValueError).
 app.add_exception_handler(ValueError, not_text_handler)
