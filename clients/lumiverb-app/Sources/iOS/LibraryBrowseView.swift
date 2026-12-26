@@ -11,6 +11,12 @@ struct LibraryBrowseView: View {
     private enum Page: Hashable {
         case library(String)
         case details(String)
+
+        var libraryId: String {
+            switch self {
+            case .library(let id), .details(let id): id
+            }
+        }
     }
 
     @ObservedObject var appState: iOSAppState
@@ -32,13 +38,10 @@ struct LibraryBrowseView: View {
             libraryPickerGrid
                 .navigationTitle("Libraries")
                 .navigationDestination(for: Page.self) { page in
-                    switch page {
-                    case .library(let id): libraryPage(id)
-                    case .details(let id):
-                        LibraryDetailsView(appState: appState, libraryId: id) {
-                            isSearchOpen = true
-                            pages.removeLast()
-                        }
+                    if let library = appState.libraries.first(where: { $0.libraryId == page.libraryId }) {
+                        self.page(page, of: library)
+                    } else {
+                        noLongerHere
                     }
                 }
         }
@@ -60,8 +63,9 @@ struct LibraryBrowseView: View {
     }
 
     @ViewBuilder
-    private func libraryPage(_ id: String) -> some View {
-        if let library = appState.libraries.first(where: { $0.libraryId == id }) {
+    private func page(_ page: Page, of library: Library) -> some View {
+        switch page {
+        case .library(let id):
             LibraryPage(
                 appState: appState,
                 browseState: browseState,
@@ -70,64 +74,93 @@ struct LibraryBrowseView: View {
                 openDetails: { pages.append(.details(id)) },
                 searchAll: appState.libraries.count > 1 ? searchAll : nil
             )
+        case .details(let id):
+            LibraryDetailsView(appState: appState, libraryId: id) {
+                isSearchOpen = true
+                pages.removeLast()
+            }
+        }
+    }
+
+    /// Instead of an open library's pages, once it's gone from the list.
+    private var noLongerHere: some View {
+        ContentUnavailableView {
+            Label("This library is no longer here", systemImage: "photo.stack")
+        } description: {
+            Text("It was deleted, or it isn't shared with you any more.")
+        } actions: {
+            Button("All libraries") { pages = [] }
         }
     }
 
     // MARK: - Library picker grid
 
-    @ViewBuilder
     private var libraryPickerGrid: some View {
-        if appState.libraries.isEmpty {
-            ContentUnavailableView(
-                "No Libraries",
-                systemImage: "photo.stack",
-                description: Text("No libraries available on this server")
-            )
-        } else {
-            ScrollView {
-                if appState.isDemo {
-                    DemoNotice()
-                        .padding(.horizontal)
-                }
-                LazyVGrid(
-                    columns: [GridItem(.flexible()), GridItem(.flexible())],
-                    spacing: 12
-                ) {
-                    ForEach(appState.libraries) { lib in
-                        Button {
-                            pages = [.library(lib.libraryId)]
-                        } label: {
-                            LibraryCardView(
-                                library: lib,
-                                previewAssetIds: libraryPreviews[lib.libraryId] ?? [],
-                                client: appState.client
-                            )
-                        }
-                        .buttonStyle(.plain)
+        ScrollView {
+            if appState.isDemo {
+                DemoNotice()
+                    .padding(.horizontal)
+            }
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                spacing: 12
+            ) {
+                ForEach(appState.libraries) { lib in
+                    Button {
+                        pages = [.library(lib.libraryId)]
+                    } label: {
+                        LibraryCardView(
+                            library: lib,
+                            previewAssetIds: libraryPreviews[lib.libraryId] ?? [],
+                            client: appState.client
+                        )
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
             }
-            .refreshable {
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+        }
+        .refreshable {
+            // In a task of its own: a change in the list draws this view
+            // again, which cancels the pull's.
+            await Task {
+                await appState.reloadLibraries()
                 await refreshAllPreviews()
+            }.value
+        }
+        // Over the list, which can still be pulled down.
+        .overlay {
+            if appState.libraries.isEmpty {
+                ContentUnavailableView(
+                    "No Libraries",
+                    systemImage: "photo.stack",
+                    description: Text("No libraries available on this server")
+                )
+                .allowsHitTesting(false)
             }
-            // Use an unstructured Task in onAppear (rather than `.task`)
-            // so the fetch survives a transient view teardown — `.task`
-            // cancels its work when the view disappears, which surfaces
-            // as a `cancelled` URL error and leaves us with no preview
-            // data. Same pattern as PeopleView.
-            .onAppear {
-                Task { await fetchAllPreviews() }
+        }
+        // Use an unstructured Task in onAppear (rather than `.task`)
+        // so the fetch survives a transient view teardown — `.task`
+        // cancels its work when the view disappears, which surfaces
+        // as a `cancelled` URL error and leaves us with no preview
+        // data. Same pattern as PeopleView.
+        .onAppear {
+            Task {
+                await appState.reloadLibraries()
+                await fetchAllPreviews()
             }
+        }
+        .onChange(of: appState.libraries.map(\.libraryId)) {
+            Task { await fetchAllPreviews() }
         }
     }
 
     // MARK: - Preview fetching
 
-    /// Fetch previews for libraries that don't have an entry yet (initial
-    /// load). Skips libraries we've already fetched so re-renders don't
-    /// re-hit the network.
+    /// Fetch previews for libraries that have none yet (initial load, or
+    /// nothing was in it). Skips the others so re-renders don't re-hit the
+    /// network.
     private func fetchAllPreviews() async {
         guard let client = appState.client else { return }
         // Snapshot which libraries already have previews. Reading
@@ -136,7 +169,7 @@ struct LibraryBrowseView: View {
         let alreadyFetched = libraryPreviews
         await withTaskGroup(of: (String, [String]).self) { group in
             for lib in appState.libraries {
-                guard alreadyFetched[lib.libraryId] == nil else { continue }
+                guard alreadyFetched[lib.libraryId]?.isEmpty ?? true else { continue }
                 group.addTask {
                     let ids = await Self.fetchPreviewIds(
                         client: client, libraryId: lib.libraryId

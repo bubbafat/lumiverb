@@ -192,6 +192,15 @@ class iOSAppState: ObservableObject {
         libraries = libs
     }
 
+    /// The libraries as they are now: one deleted since goes, one shared since
+    /// comes. They stay as they were when the server doesn't answer.
+    func reloadLibraries() async {
+        guard let client else { return }
+        let libs: LibraryListResponse? = try? await client.get("/v1/libraries")
+        guard let libs, client === self.client, libs != libraries else { return }
+        libraries = libs
+    }
+
     private func fetchUserAndLibraries() async {
         guard let client else { return }
         do {

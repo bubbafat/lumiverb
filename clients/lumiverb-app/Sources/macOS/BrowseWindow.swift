@@ -183,6 +183,14 @@ struct BrowseWindow: View {
         .onChange(of: appState.libraries.count) { _, _ in
             restoreLastOpenedLibraryIfNeeded()
         }
+        // A library may have been deleted, or shared, while another app was
+        // in front.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await appState.refreshLibraries() }
+        }
+        .onChange(of: appState.libraries.map(\.libraryId)) { _, now in
+            leaveLibraryNoLongerHere(now)
+        }
         .onAppear {
             // Honor any pending menu-bar request to open with a specific
             // library selected. Cleared after consuming so a subsequent
@@ -235,6 +243,14 @@ struct BrowseWindow: View {
         let exists = appState.libraries.contains(where: { $0.libraryId == lastId })
         guard exists else { return }
         browseState.selectedLibraryId = lastId
+    }
+
+    /// The open library was deleted, or isn't shared any more: none is open.
+    /// Signing out empties the list too, and leaves the last one remembered.
+    private func leaveLibraryNoLongerHere(_ libraryIds: [String]) {
+        guard appState.isAuthenticated, let open = browseState.selectedLibraryId,
+              !libraryIds.contains(open) else { return }
+        browseState.selectedLibraryId = nil
     }
 
     // MARK: - Detail pane
