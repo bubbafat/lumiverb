@@ -37,7 +37,8 @@ still there are listed with the rest.
 Restore (`lumiverb-server restore`, with Lumiverb stopped) puts each
 database back beside the live one and swaps it in only once whole, so a
 failed restore changes nothing; then migrates to this version (search is in
-the databases restored).
+the databases restored), and what the backup had in the trash counts its
+trash days from now (trash_days_again).
 """
 
 from __future__ import annotations
@@ -948,3 +949,53 @@ def restore(backup: Backup, control_url: str, *, tenant_url_template: str | None
         engine.dispose()
     restored = {make_url(url).database for _, url in targets}
     return sorted(d.name for d in now_there if d.name not in restored)
+
+
+# What a backup can hold in the trash, by the time each one's trash days count from (what upkeep's purges,
+# trash.py purge_expired_trash and plugin_install.py purge_trash, hold against now). Clips: those a person
+# trashed, and those that went with their library. Never a clip that's archived or whose file is missing: no
+# days delete those. A library in the trash with no time isn't counting, and stays so.
+_TRASHED = (
+    "UPDATE assets SET deleted_at = :now WHERE deleted_at IS NOT NULL AND deleted_reason IN ('user', 'library')",
+    "UPDATE libraries SET trashed_at = :now WHERE status = 'trashed' AND trashed_at IS NOT NULL",
+    "UPDATE projects SET deleted_at = :now WHERE deleted_at IS NOT NULL",
+)
+# In the control plane: a plug-in uninstalled to the trash. What it made is deleted from every account after this.
+_TRASHED_PLUGINS = "UPDATE removed_plugins SET purge_after = :after WHERE kept = 'trash'"
+
+
+def trash_days_again(control_url: str) -> int:
+    """After a restore, once migrated: what the backup had in the trash
+    counts its trash days from now, in every account, and so does a plug-in
+    uninstalled to the trash; as a library taken out of the trash gives its
+    clips theirs (LibraryRepository.restore). Left with the backup's times,
+    everything past its days since then would be deleted for good by upkeep's
+    first run, minutes after Lumiverb starts: often the very thing the backup
+    was restored for. Returns how many clips, libraries, projects and
+    plug-ins that is. Raises BackupError.
+
+    Only those times change: no clip counts as changed (browsing by last
+    modified keeps its order), and nothing leaves or enters the trash.
+
+    Not what was done to people (people_changes), though it's kept as long:
+    an undo leaves alone what a person said after its change was made, so
+    that time is never moved, and one past its days is dropped as ever."""
+    from src.server.plugin_install import TRASH_DAYS
+
+    now = datetime.now(UTC)
+    given = 0
+    for db in databases(control_url):
+        engine = create_engine(db.url)
+        try:
+            with engine.begin() as conn:
+                if db.role == "account":
+                    for statement in _TRASHED:
+                        given += conn.execute(text(statement), {"now": now}).rowcount
+                else:
+                    after = now + timedelta(days=TRASH_DAYS)
+                    given += conn.execute(text(_TRASHED_PLUGINS), {"after": after}).rowcount
+        except SQLAlchemyError as exc:
+            raise BackupError(f"What was in the trash didn't get its days again ({db.name}: {_first(exc)}).") from None
+        finally:
+            engine.dispose()
+    return given

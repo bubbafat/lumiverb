@@ -886,6 +886,13 @@ def _restore(args: argparse.Namespace) -> int:
     if not args.yes and input("Type restore to go on: ").strip() != "restore":
         print("✗ Nothing was changed", file=sys.stderr)
         return 1
+    partway = False  # some of the backup is put back, and the restore isn't finished
+
+    def put_back(line: str) -> None:  # restore() says each database once it's swapped in
+        nonlocal partway
+        partway = True
+        print(line)
+
     try:
         with up_while(Path(pg_bin) if pg_bin else None, data, url, env):
             try:
@@ -898,11 +905,17 @@ def _restore(args: argparse.Namespace) -> int:
                     raise backups.BackupError(f"Couldn't back up what's here first, so nothing was changed: {exc}") from None
             print("Putting back")
             left = backups.restore(backup, url, tenant_url_template=env.get("TENANT_DATABASE_URL_TEMPLATE") or None,
-                                   pg_bin=pg_bin)
+                                   pg_bin=pg_bin, say=put_back)
             print("Migrating to this version")
             migrate(url, say=lambda line: print(f"  {line}"))
+            # Before Lumiverb starts: its upkeep empties what's past its trash days within minutes.
+            if backups.trash_days_again(url):
+                print("✓ What was in the trash has its full days again")
+            partway = False
     except (backups.BackupError, PostgresError, MigrationError) as exc:
         print(f"✗ {exc}", file=sys.stderr)
+        if partway:  # started as it is, upkeep would delete what the backup has past its trash days
+            print("  The restore stopped partway. Run it again before starting Lumiverb.", file=sys.stderr)
         return 1
     for name in left:
         print(f"  ! {name} isn't in the backup: left as it was, no account lists it now")

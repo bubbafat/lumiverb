@@ -409,3 +409,20 @@ def test_a_look_at_whether_one_runs_never_stops_a_backup_starting(tmp_path, monk
         time.sleep(0.2)
     worker.join(60)
     assert made == ["now"], "it waited its turn and made the backup"
+
+
+def test_the_trash_s_days_say_which_database_they_couldn_t_be_given_in(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    class Away:
+        def begin(self):
+            raise OperationalError("UPDATE assets", {}, Exception("connection refused"))
+
+        def dispose(self):
+            pass
+
+    monkeypatch.setattr(backups, "databases", lambda url: [backups.Database("control", "postgresql://x/control"),
+                                                           backups.Database("account", "postgresql://x/ten_a", TEN)])
+    monkeypatch.setattr(backups, "create_engine", lambda url: Away())
+    with pytest.raises(BackupError, match=r"What was in the trash didn't get its days again \(control: "):
+        backups.trash_days_again("postgresql://x/control")
