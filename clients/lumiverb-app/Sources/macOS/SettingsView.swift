@@ -67,6 +67,10 @@ struct SettingsView: View {
                         .foregroundColor(.red)
                         .font(.caption)
                         .textSelection(.enabled)
+                    ForEach(appState.connectionLinks) { link in
+                        Link(link.title, destination: link.url)
+                    }
+                    .font(.caption)
                     Button("Copy Error") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(error, forType: .string)

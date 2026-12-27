@@ -86,10 +86,11 @@ def test_every_link_leads_somewhere():
                     )
 
 
-def test_every_link_the_app_has_to_the_guide_leads_somewhere():
+def test_every_link_the_apps_have_to_the_guide_leads_somewhere():
     ids = {p.name: {a["id"] for _, a in _tags(p) if "id" in a} for p in _pages()}
-    web = REPO / "src" / "ui" / "web" / "src"
-    links = {link for p in web.rglob("*.ts*") for link in re.findall(r"https://docs\.lumiverb\.io/[\w./#-]*", p.read_text())}
+    apps = [*(REPO / "src" / "ui" / "web" / "src").rglob("*.ts*"), *(REPO / "clients" / "lumiverb-app" / "Sources").rglob("*.swift")]
+    links = {link for p in apps for link in re.findall(r"https://docs\.lumiverb\.io/[\w./#-]*", p.read_text())}
+    assert "https://docs.lumiverb.io/updating.html#the-app-or-the-server-needs-an-update" in links
     assert "https://docs.lumiverb.io/troubleshooting.html#skipped-files" in links
     assert "https://docs.lumiverb.io/troubleshooting.html#names-lumiverb-cant-use" in links
     for link in links:

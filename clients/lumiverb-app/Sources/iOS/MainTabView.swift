@@ -141,9 +141,11 @@ struct MainTabView: View {
             }
             .padding(.bottom, 49) // the tab bar
         }
-        // A library may have been deleted, or shared, while the app was away.
+        // While the app was away, a library may have been deleted, or shared, and the server or the app updated.
         .onChange(of: scenePhase) {
-            if scenePhase == .active { Task { await appState.reloadLibraries() } }
+            guard scenePhase == .active else { return }
+            Task { await appState.checkVersions() }
+            Task { await appState.reloadLibraries() }
         }
         // Moved to the trash in one tab, or put back: in the others too.
         .onChange(of: browseState.trashedIds) { trashed(browseState.trashedIds) }

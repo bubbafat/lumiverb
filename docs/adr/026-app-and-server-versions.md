@@ -9,7 +9,7 @@ Accepted (2026-12-26), being built. Robert asked whether the design allows for a
 | Part | Description | Status |
 |------|-------------|--------|
 | 1 | The server says its number, turns away an app too old, and refuses what it doesn't know | Built |
-| 2 | The iPhone and Mac apps ask on connecting, say their number, show the messages, and put up with what they don't know | Not started |
+| 2 | The iPhone and Mac apps ask on connecting, say their number, show the messages, and put up with what they don't know | Built |
 | 3 | A check that fails the build when a change breaks an app still promised | Not started: before the first app other people get |
 
 ## Overview
@@ -46,7 +46,9 @@ Refusing (6) had to come before anyone else had an app: a server can be made les
 
 ### What people see (part 2)
 
-A short message, then links. "Update Lumiverb to use this server." (App Store, Help). "This server needs an update." (How to update for the server's admin, once signed in; Help). No Lumiverb at the address is said as that, never as a version. Neither signs anyone out, and other servers stay reachable.
+The app asks before it sends a password, and again when it comes back to the front. A short message, then links. "Update Lumiverb to use this server." (App Store, once the app is there; Use the web page; Help). "This server needs an update." (Help, which says how to update, and to ask whoever runs it). No Lumiverb at the address is said as that, never as a version. Neither signs anyone out, and other servers stay reachable.
+
+A server from before `/v1/server` refuses the question in Lumiverb's own words (401, or 404 on a demo): the app calls that number 0, and works with it. A list with something in it the app can't read shows the rest and logs the count; one it can't read at all fails, never "nothing here". What's about to be deleted or changed is always read whole.
 
 ## Not planned
 

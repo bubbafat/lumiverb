@@ -75,9 +75,9 @@ final class Phase1ModelDecodingTests: XCTestCase {
         """.data(using: .utf8)!
 
         let libs = try decoder.decode(LibraryListResponse.self, from: json)
-        XCTAssertEqual(libs.count, 2)
-        XCTAssertEqual(libs[0].name, "A")
-        XCTAssertEqual(libs[1].name, "B")
+        XCTAssertEqual(libs.wrappedValue.count, 2)
+        XCTAssertEqual(libs.wrappedValue[0].name, "A")
+        XCTAssertEqual(libs.wrappedValue[1].name, "B")
     }
 
     func testDecodesCurrentUser() throws {

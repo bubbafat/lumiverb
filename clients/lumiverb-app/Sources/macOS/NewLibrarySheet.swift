@@ -136,6 +136,8 @@ struct NewLibrarySheet: View {
                 errorMessage = "Unauthorized: \(message)"
             case .noToken:
                 errorMessage = "Not signed in."
+            case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb:
+                errorMessage = error.localizedDescription
             default:
                 errorMessage = "Failed to create library."
             }

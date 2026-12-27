@@ -25,7 +25,7 @@ public struct SimilarHit: Decodable, Identifiable, Sendable {
 /// Response from `GET /v1/similar`.
 public struct SimilarityResponse: Decodable, Sendable {
     public let sourceAssetId: String
-    public let hits: [SimilarHit]
+    @Readable public private(set) var hits: [SimilarHit]
     public let total: Int
     public let embeddingAvailable: Bool
 }
@@ -57,6 +57,6 @@ public struct ImageSimilarityRequest: Encodable, Sendable {
 /// Has `hits` + `total` but no `source_asset_id` (the source is the
 /// uploaded image, not a stored asset).
 public struct ImageSimilarityResponse: Decodable, Sendable {
-    public let hits: [SimilarHit]
+    @Readable public private(set) var hits: [SimilarHit]
     public let total: Int
 }

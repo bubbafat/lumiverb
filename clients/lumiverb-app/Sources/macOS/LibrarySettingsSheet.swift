@@ -591,6 +591,7 @@ struct LibrarySettingsSheet: View {
             case .inProjects(let usage): return usage.question
             case .unauthorized(let message): return "Unauthorized: \(message)"
             case .noToken: return "Not signed in."
+            case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb: return api.localizedDescription
             case .decodingError(let message): return "Decoding error: \(message)"
             }
         }

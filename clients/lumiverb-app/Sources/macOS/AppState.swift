@@ -6,7 +6,11 @@ import LumiverbKit
 class AppState: ObservableObject {
     @Published var isAuthenticated = false
     @Published var isConnecting = false
-    @Published var connectionError: String?
+    @Published var connectionError: String? {
+        didSet { connectionLinks = [] }
+    }
+    /// What to do about `connectionError`, beside it.
+    @Published private(set) var connectionLinks: [ErrorLink] = []
     @Published var currentUser: CurrentUser?
     @Published var libraries: [Library] = []
     @Published var serverURL: String = ""
@@ -124,23 +128,47 @@ class AppState: ObservableObject {
     /// elsewhere): its token is already forgotten, so back to sign-in.
     private func sessionEnded(_ auth: AuthManager) {
         guard auth === authManager else { return }
+        close()
+        connectionError = "Your session has ended. Please sign in again."
+    }
+
+    private func close() {
         isAuthenticated = false
         currentUser = nil
         libraries = []
         processing = nil
         processingError = nil
-        connectionError = "Your session has ended. Please sign in again."
+    }
+
+    /// The server or the app may have been updated since. When they no longer work together, what's open closes and
+    /// the menu says which one needs an update. Nobody is signed out: the session opens again after the update
+    /// (`MenuBarView`).
+    func checkVersions() async {
+        guard isAuthenticated, let client, let server = try? await client.serverAPI(), client === self.client,
+              let problem = server.problem else { return }
+        close()
+        say(problem)
+    }
+
+    private func say(_ error: Error, _ message: String? = nil) {
+        connectionError = message ?? APIError.said(error)
+        connectionLinks = (error as? APIError)?.links(server: URL(string: serverURL)) ?? []
     }
 
     func tryRestoreSession() async {
-        guard let authManager else { return }
+        guard let client, let authManager else { return }
 
         isConnecting = true
         connectionError = nil
 
         let restored = await authManager.restoreSession()
         if restored {
-            await fetchUserAndLibraries()
+            do {
+                try await client.checkVersions()
+                await fetchUserAndLibraries()
+            } catch {
+                say(error)
+            }
         }
         isConnecting = false
     }
@@ -162,6 +190,8 @@ class AppState: ObservableObject {
                 connectionError = message
             case .networkError(let message):
                 connectionError = "Connection failed: \(message)"
+            case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb:
+                say(error)
             default:
                 connectionError = "Login failed"
             }
@@ -173,11 +203,7 @@ class AppState: ObservableObject {
 
     func logout() async {
         await authManager?.logout()
-        isAuthenticated = false
-        currentUser = nil
-        libraries = []
-        processing = nil
-        processingError = nil
+        close()
     }
 
     // MARK: - Pausing the server's processing (admins)
@@ -245,8 +271,8 @@ class AppState: ObservableObject {
         guard let client else { return }
         do {
             let libs: LibraryListResponse = try await client.get("/v1/libraries")
-            guard client === self.client, libs != libraries else { return }
-            libraries = libs
+            guard client === self.client, libs.wrappedValue != libraries else { return }
+            libraries = libs.wrappedValue
         } catch {
             // Non-fatal — keep stale list
         }
@@ -368,7 +394,7 @@ class AppState: ObservableObject {
             let user: CurrentUser = try await client.get("/v1/me")
             let libs: LibraryListResponse = try await client.get("/v1/libraries")
             currentUser = user
-            libraries = libs
+            libraries = libs.wrappedValue
             isAuthenticated = true
             connectionError = nil
         } catch {
@@ -379,14 +405,14 @@ class AppState: ObservableObject {
                     let user: CurrentUser = try await client.get("/v1/me")
                     let libs: LibraryListResponse = try await client.get("/v1/libraries")
                     currentUser = user
-                    libraries = libs
+                    libraries = libs.wrappedValue
                     isAuthenticated = true
                     connectionError = nil
                 } catch {
-                    connectionError = APIError.said(error)
+                    say(error)
                 }
             } else if connectionError == nil {
-                connectionError = APIError.said(firstError)
+                say(firstError)
             }
             // Already set: the session ended, and said so (sessionEnded).
         }

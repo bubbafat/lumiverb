@@ -95,8 +95,10 @@ public actor AuthManager {
     }
 
     /// Attempt login with email and password. On success, stores the token
-    /// and configures the API client.
+    /// and configures the API client. The password is sent only once the app
+    /// and the server are known to work together.
     public func login(email: String, password: String) async throws {
+        try await client.checkVersions()
         let body = LoginRequest(email: email, password: password)
 
         let response: LoginResponse = try await client.postUnauthenticated(
@@ -110,6 +112,7 @@ public actor AuthManager {
     /// read, which `/v1/me` marks `demo`. A server without a demo, or whose
     /// demo is off, answers 404 (`APIError.serverError`).
     public func loginAsDemo() async throws {
+        try await client.checkVersions()
         let response: LoginResponse = try await client.postUnauthenticated("/v1/auth/demo")
         try await accept(response.accessToken)
     }

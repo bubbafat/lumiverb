@@ -5,7 +5,15 @@ import LumiverbKit
 class iOSAppState: ObservableObject {
     @Published var isAuthenticated = false
     @Published var isConnecting = false
-    @Published var connectionError: String?
+    @Published var connectionError: String? {
+        didSet { (connectionLinks, canTryAgain) = ([], false) }
+    }
+    /// What to do about `connectionError`, under it.
+    @Published private(set) var connectionLinks: [ErrorLink] = []
+    /// The last session is still kept, and only couldn't be opened: no password needed to try it again. Not when it's
+    /// the app that needs the update: that starts it afresh.
+    @Published private(set) var canTryAgain = false
+    private var appTooOld = false
     @Published var currentUser: CurrentUser?
     @Published var libraries: [Library] = []
     /// The server of the session now open.
@@ -61,9 +69,38 @@ class iOSAppState: ObservableObject {
         isConnecting = true
         if await auth.restoreSession() {
             use(client, auth, for: server)
-            await fetchUserAndLibraries()
+            do {
+                try await client.checkVersions()
+                await fetchUserAndLibraries()
+            } catch {
+                say(error, Self.openingMessage(for: error), about: server)
+            }
+            canTryAgain = !isAuthenticated && authManager === auth && !appTooOld
         }
         isConnecting = false
+    }
+
+    func tryAgain() async {
+        triedLastSession = false
+        connectionError = nil
+        await restoreLastSession()
+    }
+
+    /// The server or the app may have been updated while the app was away. When they no longer work together, back to
+    /// the sign-in screen, which says which one needs an update and where other servers are. Nobody is signed out: the
+    /// session opens again after the update.
+    func checkVersions() async {
+        guard let client, let server = try? await client.serverAPI(), client === self.client,
+              let problem = server.problem else { return }
+        endSession(message: nil, keepsDownloads: true)
+        say(problem, about: serverURL)
+        canTryAgain = !appTooOld
+    }
+
+    private func say(_ error: Error, _ message: String? = nil, about server: String) {
+        connectionError = message ?? error.localizedDescription
+        appTooOld = error as? APIError == .appTooOld
+        connectionLinks = (error as? APIError)?.links(server: URL(string: server)) ?? []
     }
 
     /// Sign in with a password. `server` joins the list only once the
@@ -94,7 +131,7 @@ class iOSAppState: ObservableObject {
         do {
             try await signIn(auth)
         } catch {
-            connectionError = Self.message(for: error, asDemo: asDemo)
+            say(error, Self.message(for: error, asDemo: asDemo), about: server)
             return
         }
         use(client, auth, for: server)
@@ -105,9 +142,10 @@ class iOSAppState: ObservableObject {
         } else if authManager === auth {
             // Signed in, but the session doesn't work: don't keep a token
             // nobody can sign out of from here.
-            let error = connectionError
+            let (error, links) = (connectionError, connectionLinks)
             await auth.logout()
             endSession(message: error)
+            connectionLinks = links
         }
     }
 
@@ -140,7 +178,7 @@ class iOSAppState: ObservableObject {
                    : "Your session has ended. Please sign in again.")
     }
 
-    private func endSession(message: String?) {
+    private func endSession(message: String?, keepsDownloads: Bool = false) {
         isAuthenticated = false
         currentUser = nil
         libraries = []
@@ -148,7 +186,7 @@ class iOSAppState: ObservableObject {
         authManager = nil
         connectionError = message
         // Another person, or another server, may sign in next.
-        Self.clearDownloads()
+        if !keepsDownloads { Self.clearDownloads() }
     }
 
     /// Every copy of the server's pictures and answers kept on this device.
@@ -168,6 +206,8 @@ class iOSAppState: ObservableObject {
             return message
         case .networkError(let message):
             return "Connection failed: \(message)"
+        case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb:
+            return error.localizedDescription
         default:
             return "Login failed"
         }
@@ -179,6 +219,8 @@ class iOSAppState: ObservableObject {
         switch error as? APIError {
         case .networkError(let message), .serverError(_, let message):
             return message
+        case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb:
+            return error.localizedDescription
         default:
             return "The server didn't answer as expected. Try again, or sign in again."
         }
@@ -189,7 +231,7 @@ class iOSAppState: ObservableObject {
         guard let client else { throw APIError.noToken }
         let _: Library = try await client.patch("/v1/libraries/\(id)", body: LibraryUpdateRequest(name: name))
         let libs: LibraryListResponse = try await client.get("/v1/libraries")
-        libraries = libs
+        libraries = libs.wrappedValue
     }
 
     /// The libraries as they are now: one deleted since goes, one shared since
@@ -197,8 +239,8 @@ class iOSAppState: ObservableObject {
     func reloadLibraries() async {
         guard let client else { return }
         let libs: LibraryListResponse? = try? await client.get("/v1/libraries")
-        guard let libs, client === self.client, libs != libraries else { return }
-        libraries = libs
+        guard let libs, client === self.client, libs.wrappedValue != libraries else { return }
+        libraries = libs.wrappedValue
     }
 
     private func fetchUserAndLibraries() async {
@@ -207,7 +249,7 @@ class iOSAppState: ObservableObject {
             let user: CurrentUser = try await client.get("/v1/me")
             let libs: LibraryListResponse = try await client.get("/v1/libraries")
             currentUser = user
-            libraries = libs
+            libraries = libs.wrappedValue
             isAuthenticated = true
             connectionError = nil
         } catch {
@@ -217,13 +259,13 @@ class iOSAppState: ObservableObject {
                     let user: CurrentUser = try await client.get("/v1/me")
                     let libs: LibraryListResponse = try await client.get("/v1/libraries")
                     currentUser = user
-                    libraries = libs
+                    libraries = libs.wrappedValue
                     isAuthenticated = true
                 } catch {
-                    connectionError = Self.openingMessage(for: error)
+                    say(error, Self.openingMessage(for: error), about: serverURL)
                 }
             } else if authManager != nil {
-                connectionError = Self.openingMessage(for: firstError)
+                say(firstError, Self.openingMessage(for: firstError), about: serverURL)
             }
             // authManager nil: the session ended, and said so (sessionEnded).
         }

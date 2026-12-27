@@ -15,6 +15,14 @@ public enum APIError: Error, Equatable, LocalizedError {
     /// 409 `in_projects`: moving these clips to the trash hides them in
     /// projects, so the person is asked first.
     case inProjects(ProjectUsage)
+    /// 426 `app_too_old`: the server no longer works with an app this old.
+    case appTooOld
+    /// The server is older than this app works with (`AppAPI.oldestServer`).
+    case serverTooOld
+    /// 400 `not_understood`: the request said something only a newer server knows.
+    case notUnderstood(String)
+    /// Something else answers at this address.
+    case notLumiverb
 
     public var errorDescription: String? {
         switch self {
@@ -30,6 +38,14 @@ public enum APIError: Error, Equatable, LocalizedError {
             return "No access token"
         case .inProjects(let usage):
             return usage.question
+        case .appTooOld:
+            return "Update Lumiverb to use this server."
+        case .serverTooOld:
+            return "This server needs an update."
+        case .notUnderstood:
+            return "This server needs an update to do that."
+        case .notLumiverb:
+            return "Can't reach a Lumiverb server at this address."
         }
     }
 
@@ -109,6 +125,57 @@ public actor APIClient {
         return String(data: data.prefix(200), encoding: .utf8) ?? "Unauthorized"
     }
 
+    /// Every request starts here: who's asking, and the API this app was written for, so a server that no longer
+    /// works with it says so.
+    private func outgoing(_ method: String, _ url: URL, token: String?) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("\(AppAPI.number)", forHTTPHeaderField: AppAPI.header)
+        if method != "GET" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
+
+    /// What a refusal (400 and up) says.
+    private func refusal(_ status: Int, _ data: Data) -> APIError {
+        guard let said = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error else {
+            return .serverError(statusCode: status, message: String(data: data, encoding: .utf8) ?? "Unknown error")
+        }
+        switch said.code {
+        case "app_too_old": return .appTooOld
+        case "not_understood": return .notUnderstood(said.message)
+        case "in_projects":
+            if let asked = try? decoder.decode(InProjectsEnvelope.self, from: data) {
+                return .inProjects(asked.error.details)
+            }
+        default: break
+        }
+        return .serverError(statusCode: status, message: said.message)
+    }
+
+    /// What the server at this address can do (`GET /v1/server`). A Lumiverb from before servers had a number
+    /// refuses the question in Lumiverb's own words; anything else there isn't one.
+    public func serverAPI() async throws -> ServerAPI {
+        var asking = outgoing("GET", baseURL.appendingPathComponent("/v1/server"), token: nil)
+        asking.cachePolicy = .reloadIgnoringLocalCacheData // an answer from before an update would keep them apart
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: asking)
+        } catch {
+            throw APIError.networkError(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 200, let server = try? decoder.decode(ServerAPI.self, from: data) { return server }
+        guard (try? decoder.decode(ErrorEnvelope.self, from: data)) != nil else {
+            // The web server's answer in Lumiverb's place, as for the seconds an update takes.
+            if status >= 500 { throw APIError.networkError("Lumiverb isn't running there right now.") }
+            throw APIError.notLumiverb
+        }
+        if status == 401 || status == 404 { return .beforeNumbers }
+        throw refusal(status, data)
+    }
+
     // MARK: - HTTP methods
 
     public func get<T: Decodable>(
@@ -167,11 +234,7 @@ public actor APIClient {
         token: String,
         body: (any Encodable)? = nil
     ) async throws -> T {
-        let url = baseURL.appendingPathComponent(path)
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "POST"
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        var urlRequest = outgoing("POST", baseURL.appendingPathComponent(path), token: token)
 
         if let body {
             let encoder = JSONEncoder()
@@ -196,11 +259,7 @@ public actor APIClient {
         }
 
         if http.statusCode >= 400 {
-            if let envelope = try? decoder.decode(ErrorEnvelope.self, from: data) {
-                throw APIError.serverError(statusCode: http.statusCode, message: envelope.error.message)
-            }
-            let body = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw APIError.serverError(statusCode: http.statusCode, message: body)
+            throw refusal(http.statusCode, data)
         }
 
         return try decoder.decode(T.self, from: data)
@@ -210,10 +269,8 @@ public actor APIClient {
     /// it from then on. Gives up after `timeout` seconds: a sign-out mustn't
     /// wait long on a server that doesn't answer. Throws unless it's a 2xx.
     public func signOut(token: String, timeout: TimeInterval) async throws {
-        var urlRequest = URLRequest(url: baseURL.appendingPathComponent("/v1/auth/logout"))
-        urlRequest.httpMethod = "POST"
+        var urlRequest = outgoing("POST", baseURL.appendingPathComponent("/v1/auth/logout"), token: token)
         urlRequest.timeoutInterval = timeout
-        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
         let response: URLResponse
         do {
@@ -252,13 +309,10 @@ public actor APIClient {
             throw APIError.noToken
         }
 
-        let url = baseURL.appendingPathComponent(path)
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "GET"
-        urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let urlRequest = outgoing("GET", baseURL.appendingPathComponent(path), token: token)
 
-        var data: Data
-        var response: URLResponse
+        let data: Data
+        let response: URLResponse
         do {
             (data, response) = try await session.data(for: urlRequest)
         } catch {
@@ -283,11 +337,7 @@ public actor APIClient {
         }
         if http.statusCode == 404 { return nil }
         if http.statusCode >= 400 {
-            if let envelope = try? decoder.decode(ErrorEnvelope.self, from: data) {
-                throw APIError.serverError(statusCode: http.statusCode, message: envelope.error.message)
-            }
-            let body = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw APIError.serverError(statusCode: http.statusCode, message: body)
+            throw refusal(http.statusCode, data)
         }
 
         return data
@@ -323,12 +373,8 @@ public actor APIClient {
         }
 
         let items = (query ?? [:]).map { URLQueryItem(name: $0.key, value: $0.value) }
-        var urlRequest = URLRequest(url: Self.requestURL(baseURL: baseURL, path: path, queryItems: items))
-        urlRequest.httpMethod = method
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if authenticated, let token = accessToken {
-            urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        var urlRequest = outgoing(method, Self.requestURL(baseURL: baseURL, path: path, queryItems: items),
+                                  token: authenticated ? accessToken : nil)
 
         if let body {
             let encoder = JSONEncoder()
@@ -377,18 +423,7 @@ public actor APIClient {
         }
 
         if http.statusCode >= 400 {
-            if let envelope = try? decoder.decode(ErrorEnvelope.self, from: data) {
-                if envelope.error.code == "in_projects",
-                   let asked = try? decoder.decode(InProjectsEnvelope.self, from: data) {
-                    throw APIError.inProjects(asked.error.details)
-                }
-                throw APIError.serverError(
-                    statusCode: http.statusCode,
-                    message: envelope.error.message
-                )
-            }
-            let body = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw APIError.serverError(statusCode: http.statusCode, message: body)
+            throw refusal(http.statusCode, data)
         }
 
         // Handle empty responses (204 No Content, or empty body)
@@ -432,12 +467,8 @@ public actor APIClient {
             throw APIError.noToken
         }
 
-        var urlRequest = URLRequest(url: Self.requestURL(baseURL: baseURL, path: path, queryItems: queryItems))
-        urlRequest.httpMethod = method
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if authenticated, let token = accessToken {
-            urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        let urlRequest = outgoing(method, Self.requestURL(baseURL: baseURL, path: path, queryItems: queryItems),
+                                  token: authenticated ? accessToken : nil)
 
         let data: Data
         let response: URLResponse
@@ -460,14 +491,7 @@ public actor APIClient {
         }
 
         if http.statusCode >= 400 {
-            if let envelope = try? decoder.decode(ErrorEnvelope.self, from: data) {
-                throw APIError.serverError(
-                    statusCode: http.statusCode,
-                    message: envelope.error.message
-                )
-            }
-            let body = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw APIError.serverError(statusCode: http.statusCode, message: body)
+            throw refusal(http.statusCode, data)
         }
 
         if data.isEmpty || http.statusCode == 204 {
@@ -492,13 +516,7 @@ public actor APIClient {
             throw APIError.noToken
         }
 
-        let url = baseURL.appendingPathComponent(path)
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = method
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token = accessToken {
-            urlRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
+        var urlRequest = outgoing(method, baseURL.appendingPathComponent(path), token: accessToken)
         urlRequest.httpBody = rawBody
 
         let data: Data
@@ -526,14 +544,7 @@ public actor APIClient {
         }
 
         if http.statusCode >= 400 {
-            if let envelope = try? decoder.decode(ErrorEnvelope.self, from: data) {
-                throw APIError.serverError(
-                    statusCode: http.statusCode,
-                    message: envelope.error.message
-                )
-            }
-            let body = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw APIError.serverError(statusCode: http.statusCode, message: body)
+            throw refusal(http.statusCode, data)
         }
 
         if data.isEmpty || http.statusCode == 204 {

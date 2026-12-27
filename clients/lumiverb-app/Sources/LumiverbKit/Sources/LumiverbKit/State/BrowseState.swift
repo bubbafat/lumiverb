@@ -907,8 +907,8 @@ public class BrowseState: ObservableObject {
                 return "Server response wasn't valid: \(message)"
             case .noToken:
                 return "Not signed in."
-            case .inProjects:
-                return api.localizedDescription // only a move to the trash
+            case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb, .inProjects: // the last: only a move to the trash
+                return api.localizedDescription
             }
         }
         if (error as NSError).code == NSURLErrorCancelled {

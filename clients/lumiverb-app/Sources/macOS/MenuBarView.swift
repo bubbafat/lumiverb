@@ -21,6 +21,8 @@ struct MenuBarView: View {
             if !appState.serverURL.isEmpty && !appState.isAuthenticated {
                 appState.configure(serverURL: appState.serverURL)
                 await appState.tryRestoreSession()
+            } else {
+                await appState.checkVersions()
             }
         }
         // The server's processing (admins): read when the menu opens, and every 30 seconds while
@@ -222,6 +224,10 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundColor(.red)
                     .textSelection(.enabled)
+                ForEach(appState.connectionLinks) { link in
+                    Link(link.title, destination: link.url)
+                }
+                .font(.caption)
                 Button("Copy Error") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(error, forType: .string)

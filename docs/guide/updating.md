@@ -34,6 +34,22 @@ up to miss Ubuntu's fixes for ffmpeg and libvips (Ubuntu Pro's ESM Apps off), or
 has: the server guide's "The software under Lumiverb" says what to do, and how to check the rest. On a Mac,
 `brew upgrade` brings them, then `brew services restart lumiverb`.
 
+## The app or the server needs an update
+
+The iPhone and Mac apps update on their own; a server is updated by whoever runs it. They don't have to match: an app
+works with older servers, and with newer ones for at least a year after the App Store replaces that app. When one of
+them is too old, the app says which:
+
+- **Update Lumiverb to use this server.** The server no longer works with an app this old. Update the app, or use the
+  server's web page in a browser until then.
+- **This server needs an update.** The app needs a newer server. If you run the server, update it as above. If someone
+  else does, ask them.
+- **This server needs an update to do that.** Everything else keeps working: only what you just tried needs a newer
+  server.
+
+Neither signs you out. An updated app opens where you were; after a server's update, choose **Try again** on the
+iPhone, or open Lumiverb's menu again on a Mac. Your other servers stay on the sign-in screen's list.
+
 ## What an update never does on its own
 
 Sometimes a new version makes something better: a newer face model, a better way to write descriptions. What was
