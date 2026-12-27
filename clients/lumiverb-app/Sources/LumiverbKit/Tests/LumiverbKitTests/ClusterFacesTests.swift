@@ -110,4 +110,53 @@ final class ClusterFacesTests: XCTestCase {
         XCTAssertEqual(state.error, "Couldn't show the other faces: The reason.")
         XCTAssertEqual(state.facesLeft(of: cluster), 30)
     }
+
+    func testAFailureIsSaidInPlainWords() async {
+        let state = review(Asked(), total: 0)
+        for (status, body, expected) in [
+            (500, #"{"error": {"code": "internal", "message": "Something went wrong.", "details": {}}}"#,
+             "Couldn't load the groups. Something went wrong."),
+            (200, "<html>", "Couldn't load the groups. The server didn't answer as expected."),
+        ] {
+            MockURLProtocol.requestHandler = { @Sendable request in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            }
+            await state.loadClusters()
+            XCTAssertEqual(state.error, expected)
+        }
+    }
+
+    func testAnUndoThatFailsCanBeAskedForAgain() async throws {
+        let state = review(Asked(), total: 0)
+        MockURLProtocol.requestHandler = { @Sendable request in
+            let isUndo = request.httpMethod == "DELETE"
+            let body = isUndo ? #"{"error": {"code": "internal", "message": "The reason.", "details": {}}}"#
+                : #"{"cluster_id": "fc_a", "person_id": "per_x", "face_count": 1, "faces": 1}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: isUndo ? 500 : 200, httpVersion: nil, headerFields: nil)!,
+                    Data(body.utf8))
+        }
+        await state.dismissCluster("fc_a")
+        XCTAssertEqual(state.lastDismissedPersonId, "per_x")
+        await state.undoLastDismiss()
+        XCTAssertEqual(state.error, "Couldn't undo that. The reason.")
+        XCTAssertEqual(state.lastDismissedPersonId, "per_x", "Undo is still there")
+        XCTAssertFalse(state.didNotLoad, "the list is fine")
+    }
+
+    func testPeopleThatDidntLoadCanBeAskedForAgain() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let state = PeopleState(client: APIClient(
+            baseURL: URL(string: "https://lumiverb.test")!, session: URLSession(configuration: config), accessToken: "jwt"))
+        MockURLProtocol.requestHandler = { @Sendable _ in throw URLError(.cannotConnectToHost) }
+        await state.loadIfNeeded()
+        XCTAssertEqual(state.peopleError, "Couldn't load the people. Can't reach the server.")
+        MockURLProtocol.requestHandler = { @Sendable request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(
+                #"{"items": [{"person_id": "per_a", "display_name": "Ada", "face_count": 1, "confirmation_count": 0, "can_edit": true}], "next_cursor": null}"#.utf8))
+        }
+        await state.tryAgain()
+        XCTAssertNil(state.peopleError)
+        XCTAssertEqual(state.people.map(\.displayName), ["Ada"])
+    }
 }

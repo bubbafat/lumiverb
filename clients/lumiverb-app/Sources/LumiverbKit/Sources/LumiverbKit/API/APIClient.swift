@@ -56,8 +56,16 @@ public enum APIError: Error, Equatable, LocalizedError {
         case .serverError(_, let message): return message
         case .networkError: return "Can't reach the server."
         case .unauthorized, .noToken: return "Sign in again."
+        case .decodingError: return "The server didn't answer as expected."
         default: return error.localizedDescription
         }
+    }
+
+    /// Stopped by the app itself, as when its page closed: nothing to tell anyone.
+    public static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return true }
+        if case .networkError(let message)? = error as? APIError { return message.lowercased().contains("cancel") }
+        return false
     }
 }
 
@@ -139,7 +147,9 @@ public actor APIClient {
     /// What a refusal (400 and up) says.
     private func refusal(_ status: Int, _ data: Data) -> APIError {
         guard let said = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error else {
-            return .serverError(statusCode: status, message: String(data: data, encoding: .utf8) ?? "Unknown error")
+            // Not Lumiverb's words: a web page, say, from what's in front of it.
+            return .serverError(statusCode: status, message: status >= 500
+                ? "Lumiverb isn't running there right now." : "The server didn't answer as expected.")
         }
         switch said.code {
         case "app_too_old": return .appTooOld
@@ -156,7 +166,18 @@ public actor APIClient {
     /// What the server at this address can do (`GET /v1/server`). A Lumiverb from before servers had a number
     /// refuses the question in Lumiverb's own words; anything else there isn't one.
     public func serverAPI() async throws -> ServerAPI {
+        try await serverAPI(timeout: nil).server
+    }
+
+    /// Whether Lumiverb answers at this address itself, within so many seconds, and doesn't send on to another.
+    public func answers(within seconds: TimeInterval) async -> Bool {
+        guard let at = try? await serverAPI(timeout: seconds).at else { return false }
+        return at.scheme == baseURL.scheme && at.host?.lowercased() == baseURL.host?.lowercased() && at.port == baseURL.port
+    }
+
+    private func serverAPI(timeout: TimeInterval?) async throws -> (server: ServerAPI, at: URL?) {
         var asking = outgoing("GET", baseURL.appendingPathComponent("/v1/server"), token: nil)
+        if let timeout { asking.timeoutInterval = timeout }
         asking.cachePolicy = .reloadIgnoringLocalCacheData // an answer from before an update would keep them apart
         let data: Data
         let response: URLResponse
@@ -166,13 +187,13 @@ public actor APIClient {
             throw APIError.networkError(error.localizedDescription)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 200, let server = try? decoder.decode(ServerAPI.self, from: data) { return server }
+        if status == 200, let server = try? decoder.decode(ServerAPI.self, from: data) { return (server, response.url) }
         guard (try? decoder.decode(ErrorEnvelope.self, from: data)) != nil else {
             // The web server's answer in Lumiverb's place, as for the seconds an update takes.
             if status >= 500 { throw APIError.networkError("Lumiverb isn't running there right now.") }
             throw APIError.notLumiverb
         }
-        if status == 401 || status == 404 { return .beforeNumbers }
+        if status == 401 || status == 404 { return (.beforeNumbers, response.url) }
         throw refusal(status, data)
     }
 
@@ -262,7 +283,11 @@ public actor APIClient {
             throw refusal(http.statusCode, data)
         }
 
-        return try decoder.decode(T.self, from: data)
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.decodingError(error.localizedDescription)
+        }
     }
 
     /// `POST /v1/auth/logout` with an explicit token, so the server refuses
@@ -500,7 +525,11 @@ public actor APIClient {
             }
         }
 
-        return try decoder.decode(T.self, from: data)
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.decodingError(error.localizedDescription)
+        }
     }
 
     /// Like `request` but accepts pre-serialized JSON `Data` instead of

@@ -6,7 +6,7 @@ class iOSAppState: ObservableObject {
     @Published var isAuthenticated = false
     @Published var isConnecting = false
     @Published var connectionError: String? {
-        didSet { (connectionLinks, canTryAgain) = ([], false) }
+        didSet { (connectionLinks, canTryAgain, plainServer) = ([], false, nil) }
     }
     /// What to do about `connectionError`, under it.
     @Published private(set) var connectionLinks: [ErrorLink] = []
@@ -14,6 +14,9 @@ class iOSAppState: ObservableObject {
     /// the app that needs the update: that starts it afresh.
     @Published private(set) var canTryAgain = false
     private var appTooOld = false
+    /// The server that couldn't be reached over `https://` answers here, without encryption: offered, never taken by
+    /// itself, as a password would go there.
+    @Published private(set) var plainServer: String?
     @Published var currentUser: CurrentUser?
     @Published var libraries: [Library] = []
     /// The server of the session now open.
@@ -105,8 +108,9 @@ class iOSAppState: ObservableObject {
 
     /// Sign in with a password. `server` joins the list only once the
     /// session works: signed in, and its libraries read.
-    func login(server: String, email: String, password: String) async {
-        await connect(to: server) { auth in
+    /// `hasNoScheme`: they typed no `https://`, so when that doesn't answer, `http://` may be what they meant.
+    func login(server: String, email: String, password: String, hasNoScheme: Bool = false) async {
+        await connect(to: server, mayBePlain: hasNoScheme) { auth in
             try await auth.login(email: email, password: password)
         }
     }
@@ -118,7 +122,7 @@ class iOSAppState: ObservableObject {
         }
     }
 
-    private func connect(to server: String, asDemo: Bool = false,
+    private func connect(to server: String, asDemo: Bool = false, mayBePlain: Bool = false,
                          signIn: (AuthManager) async throws -> Void) async {
         guard case let (client, auth)? = connection(to: server) else {
             connectionError = "That doesn't look like a server address."
@@ -132,6 +136,16 @@ class iOSAppState: ObservableObject {
             try await signIn(auth)
         } catch {
             say(error, Self.message(for: error, asDemo: asDemo), about: server)
+            guard mayBePlain else { return }
+            let plain = await SavedServers.plainAddress(insteadOf: server, after: error) { address in
+                guard let url = URL(string: address) else { return false }
+                return await APIClient(baseURL: url).answers(within: 5)
+            }
+            if let plain, connectionError != nil { // else another server was picked meanwhile
+                connectionError = "Can't connect with https there, but Lumiverb answers without encryption."
+                connectionLinks = [ErrorLink.encryptionHelp]
+                plainServer = plain
+            }
             return
         }
         use(client, auth, for: server)

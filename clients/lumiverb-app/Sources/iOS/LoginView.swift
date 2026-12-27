@@ -30,12 +30,13 @@ struct LoginView: View {
                         Text("Add a server…").tag(ServerChoice.add)
                     }
                     if choice == .add {
-                        TextField("Server address", text: $newServer, prompt: Text("https://photos.example.com"))
+                        TextField("Server address", text: $newServer, prompt: Text("http://studio.local:6464"))
                             .textContentType(.URL)
                             .autocapitalization(.none)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .focused($typing)
+                            .onChange(of: newServer) { appState.connectionError = nil } // it's about another address
                     }
                 } header: {
                     Text("Server")
@@ -45,6 +46,8 @@ struct LoginView: View {
                     } else if choice == .add, !newServer.trimmingCharacters(in: .whitespaces).isEmpty,
                               SavedServers.normalize(newServer) == nil {
                         Text("That doesn't look like a server address.")
+                    } else if choice == .add {
+                        Text("The address you open Lumiverb at in a browser.")
                     }
                 }
 
@@ -89,8 +92,16 @@ struct LoginView: View {
                             Button("Try again") { Task { await appState.tryAgain() } }
                                 .disabled(appState.isConnecting)
                         }
+                        if let plain = appState.plainServer {
+                            Button("Connect to \(plain)") { connect(to: plain) }
+                                .disabled(email.isEmpty || password.isEmpty || appState.isConnecting)
+                        }
                         ForEach(appState.connectionLinks) { link in
                             Link(link.title, destination: link.url)
+                        }
+                    } footer: {
+                        if appState.plainServer != nil {
+                            Text("Fine on a home network you trust, or over Tailscale.")
                         }
                     }
                 }
@@ -161,8 +172,12 @@ struct LoginView: View {
             appState.connectionError = "That doesn't look like a server address."
             return
         }
+        connect(to: server, hasNoScheme: choice == .add && !newServer.contains("://"))
+    }
+
+    private func connect(to server: String, hasNoScheme: Bool = false) {
         Task {
-            await appState.login(server: server, email: email, password: password)
+            await appState.login(server: server, email: email, password: password, hasNoScheme: hasNoScheme)
         }
     }
 

@@ -36,7 +36,7 @@ struct SettingsView: View {
             }
 
             Section("Server") {
-                TextField("Server URL", text: $serverURL, prompt: Text("https://app.lumiverb.io"))
+                TextField("Server URL", text: $serverURL, prompt: Text("http://studio.local:6464"))
                     .textFieldStyle(.roundedBorder)
                     .onAppear { serverURL = appState.serverURL }
             }

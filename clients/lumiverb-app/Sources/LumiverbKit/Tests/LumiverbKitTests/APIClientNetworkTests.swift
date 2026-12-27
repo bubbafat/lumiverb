@@ -251,7 +251,7 @@ final class APIClientNetworkTests: XCTestCase {
         } catch let error as APIError {
             if case .serverError(let statusCode, let message) = error {
                 XCTAssertEqual(statusCode, 500)
-                XCTAssertEqual(message, "Internal Server Error")
+                XCTAssertEqual(message, "Lumiverb isn't running there right now.")
             } else {
                 XCTFail("Expected .serverError, got \(error)")
             }

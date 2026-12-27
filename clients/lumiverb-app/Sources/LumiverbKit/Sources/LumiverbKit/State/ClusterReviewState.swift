@@ -21,6 +21,8 @@ public final class ClusterReviewState: ObservableObject {
     @Published public var pending: Bool = false
     @Published public var isLoading: Bool = false
     @Published public var error: String?
+    /// `error` is about the list itself, not about something done in it.
+    @Published public private(set) var didNotLoad = false
 
     // MARK: - Per-cluster suggestion cache
 
@@ -73,6 +75,7 @@ public final class ClusterReviewState: ObservableObject {
 
         isLoading = true
         error = nil
+        didNotLoad = false
         defer { isLoading = false }
 
         nearestPeople = [:]
@@ -93,8 +96,9 @@ public final class ClusterReviewState: ObservableObject {
             maxClusterSize = response.maxClusterSize
             pending = response.pending
         } catch {
-            if Self.isCancellation(error) { return }
-            self.error = "Failed to load clusters: \(error)"
+            if APIError.isCancellation(error) { return }
+            self.error = "Couldn't load the groups. \(APIError.said(error))"
+            didNotLoad = true
         }
     }
 
@@ -124,7 +128,7 @@ public final class ClusterReviewState: ObservableObject {
             moreFaces[id, default: []] += page.items.filter { !shown.contains($0.faceId) }
             nextFaces[id] = page.nextCursor.map(NextFaces.after) ?? .end
         } catch {
-            if Self.isCancellation(error) { return }
+            if APIError.isCancellation(error) { return }
             if case APIError.serverError(statusCode: 409, _) = error {
                 // The group isn't there any more: show the ones that are.
                 await loadClusters()
@@ -155,7 +159,7 @@ public final class ClusterReviewState: ObservableObject {
             nearestPeople[clusterId] = people
         } catch {
             // Non-fatal — empty suggestion list is the fallback.
-            if !Self.isCancellation(error) {
+            if !APIError.isCancellation(error) {
                 nearestPeople[clusterId] = []
             }
         }
@@ -201,8 +205,8 @@ public final class ClusterReviewState: ObservableObject {
             removeCluster(clusterId)
             startUndoWindow(personId: result.personId, clusterId: clusterId)
         } catch {
-            if Self.isCancellation(error) { return }
-            self.error = "Failed to dismiss cluster: \(error)"
+            if APIError.isCancellation(error) { return }
+            self.error = "Couldn't dismiss the group. \(APIError.said(error))"
         }
     }
 
@@ -210,7 +214,7 @@ public final class ClusterReviewState: ObservableObject {
     /// the server created. Only valid inside the 5-second window — after
     /// it expires the toast disappears and this is unreachable.
     func undoLastDismiss() async {
-        guard let client, let personId = lastDismissedPersonId else { return }
+        guard let client, let personId = lastDismissedPersonId, let clusterId = lastDismissedClusterId else { return }
         cancelUndoWindow()
         do {
             try await client.delete("/v1/people/\(personId)")
@@ -218,8 +222,9 @@ public final class ClusterReviewState: ObservableObject {
             // hides only clusters with named or dismissed faces).
             await loadClusters()
         } catch {
-            if Self.isCancellation(error) { return }
-            self.error = "Failed to undo dismiss: \(error)"
+            if APIError.isCancellation(error) { return }
+            self.error = "Couldn't undo that. \(APIError.said(error))"
+            startUndoWindow(personId: personId, clusterId: clusterId) // to try again
         }
     }
 
@@ -259,8 +264,8 @@ public final class ClusterReviewState: ObservableObject {
             try await op(client)
             removeCluster(clusterId)
         } catch {
-            if Self.isCancellation(error) { return }
-            self.error = "Failed to update cluster: \(error)"
+            if APIError.isCancellation(error) { return }
+            self.error = "Couldn't save the name. \(APIError.said(error))"
         }
     }
 
@@ -269,15 +274,5 @@ public final class ClusterReviewState: ObservableObject {
         nearestPeople.removeValue(forKey: clusterId)
         moreFaces.removeValue(forKey: clusterId)
         nextFaces.removeValue(forKey: clusterId)
-    }
-
-    private static func isCancellation(_ error: Error) -> Bool {
-        if error is CancellationError { return true }
-        if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
-        if case APIError.networkError(let msg) = error,
-           msg.lowercased().contains("cancel") {
-            return true
-        }
-        return false
     }
 }

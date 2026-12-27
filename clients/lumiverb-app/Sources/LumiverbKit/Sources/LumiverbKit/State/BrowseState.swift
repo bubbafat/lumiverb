@@ -737,7 +737,7 @@ public class BrowseState: ObservableObject {
         } catch {
             if (error as NSError).code == NSURLErrorCancelled { return }
             guard listing == mine else { return }
-            self.error = "Failed to refresh: \(error)"
+            self.error = "Couldn't load the photos. \(APIError.said(error))"
         }
     }
 
@@ -840,7 +840,7 @@ public class BrowseState: ObservableObject {
             if isFirstPage {
                 libraryChangeError = Self.describeLibraryChangeError(error)
             } else {
-                self.error = "Failed to load assets: \(error)"
+                self.error = "Couldn't load more. \(APIError.said(error))"
             }
         }
 
@@ -947,7 +947,7 @@ public class BrowseState: ObservableObject {
                 currentRating = ratings[assetId] ?? .empty
             }
         } catch {
-            self.error = "Failed to load asset: \(error)"
+            self.error = "Couldn't open it. \(APIError.said(error))"
         }
 
         isLoadingDetail = false
@@ -1131,7 +1131,7 @@ public class BrowseState: ObservableObject {
             searchTotal = response.totalEstimate ?? response.items.count
         } catch {
             guard searching == mine else { return }
-            self.error = "Search failed: \(error)"
+            self.error = APIError.said(error)
         }
 
         isSearching = false
@@ -1197,7 +1197,7 @@ public class BrowseState: ObservableObject {
             listed(similarResults.map(\.assetId))
             similarTotal = response.total
         } catch {
-            self.error = "Similarity search failed: \(error)"
+            self.error = "Couldn't look for similar photos. \(APIError.said(error))"
         }
 
         isFindingSimilar = false

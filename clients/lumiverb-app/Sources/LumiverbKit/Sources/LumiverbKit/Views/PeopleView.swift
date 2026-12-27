@@ -33,12 +33,12 @@ public struct PeopleView: View {
     /// fit 72pt circles; macOS uses wider spacing for 120pt circles.
     #if os(iOS)
     private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 8),
+        repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
         count: 4
     )
     #else
     private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 16),
+        repeating: GridItem(.flexible(), spacing: 16, alignment: .top),
         count: 4
     )
     #endif
@@ -57,7 +57,12 @@ public struct PeopleView: View {
                     .padding(.top, 12)
 
                 if peopleState.people.isEmpty && !peopleState.isLoadingPeople {
-                    emptyState
+                    if let error = peopleState.peopleError {
+                        DidNotLoad(error) { await peopleState.tryAgain() }
+                            .padding(.top, 80)
+                    } else {
+                        emptyState
+                    }
                 } else {
                     LazyVGrid(columns: columns, spacing: 20) {
                         ForEach(peopleState.people) { person in
@@ -83,7 +88,7 @@ public struct PeopleView: View {
                         .padding()
                 }
 
-                if let error = peopleState.peopleError {
+                if let error = peopleState.peopleError, !peopleState.people.isEmpty {
                     Text(error)
                         .foregroundColor(.red)
                         .font(.caption)
@@ -204,7 +209,7 @@ public struct PeopleView: View {
                 .foregroundColor(.secondary)
             Text(peopleState.mode == .active
                  ? "Use the lightbox face overlay to assign people to faces."
-                 : "Dismissed clusters will appear here so you can restore them.")
+                 : "Dismissed groups will appear here so you can restore them.")
                 .font(.caption)
                 .foregroundColor(.secondary)
         }
@@ -242,9 +247,12 @@ struct PersonCardView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
 
+            // On one line, however many: "1,089 clips" is wider than the picture.
             Text("\(person.faceCount) clip\(person.faceCount == 1 ? "" : "s")")
                 .font(.caption)
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())

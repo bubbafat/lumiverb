@@ -45,6 +45,8 @@ public struct ErrorLink: Equatable, Identifiable, Sendable {
     /// The app's own page in the App Store, once it's there.
     static let appStore: URL? = nil
     static let versionsHelp = URL(string: "https://docs.lumiverb.io/updating.html#the-app-or-the-server-needs-an-update")!
+    public static let encryptionHelp = ErrorLink(
+        title: "Help", url: URL(string: "https://docs.lumiverb.io/network.html#https")!)
     static let reachHelp = URL(string: "https://docs.lumiverb.io/troubleshooting.html#a-phone-or-another-computer-cant-reach-lumiverb")!
 }
 
