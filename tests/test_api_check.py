@@ -337,9 +337,9 @@ def test_a_break_is_refused_until_its_said_why(repo, monkeypatch, capsys):
         api_check.main(["keep", "--because", " "])
     assert json.loads((repo / "docs/api/1.json").read_text()) == SMALL  # nothing kept
 
-    assert api_check.main(["keep", "--because", "it never\nworked"]) == 0
+    assert api_check.main(["keep", "--because", "it never\nworked — ask anyone"]) == 0
     [line] = [x for x in (repo / "docs/api/breaks.md").read_text().splitlines() if x.startswith("- ")]
-    assert line.startswith(f"- {dt.date.today().isoformat()} `DELETE /v1/things") and line.endswith("— it never worked")
+    assert line.startswith(f"- {dt.date.today().isoformat()} `DELETE /v1/things") and line.endswith("— it never worked — ask anyone")
     capsys.readouterr()
     assert api_check.main([]) == 0
     assert "::warning title=API::" in capsys.readouterr().out  # said on the pull request all the same

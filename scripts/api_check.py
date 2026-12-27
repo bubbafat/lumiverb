@@ -317,15 +317,13 @@ def breaks_at(commit: str) -> str:
     return _git("show", f"{commit}:{BREAKS}") if _git("ls-tree", "--name-only", commit, BREAKS) else ""
 
 
-_LINE = re.compile(r"- (\d{4}-\d{2}-\d{2}) (.+) — \S.*")  # the day, the break, why
-
-
 def on_purpose(what: Break, kept: dict[str, Any], breaks: str, mains: str) -> bool:
     """Whether a break of `kept` is written down with why. A line main has already counts only against an app that
     was out by then: what was taken away once, and came back, isn't free to go again."""
     out, old = _out(kept), set(mains.splitlines())
-    return any(m[2] == str(what) and (line not in old or (out is not None and m[1] >= out))
-               for line in breaks.splitlines() if (m := _LINE.fullmatch(line)))
+    said = re.compile(rf"- (\d{{4}}-\d{{2}}-\d{{2}}) {re.escape(str(what))} — \S.*")  # the day, the break, why
+    return any(line not in old or (out is not None and m[1] >= out)
+               for line in breaks.splitlines() if (m := said.fullmatch(line)))
 
 
 class Found(NamedTuple):
