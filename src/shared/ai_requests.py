@@ -110,6 +110,11 @@ class BrokeOff(requests.ConnectionError):
         super().__init__(f"{url} broke off before the end of its answer.")
 
 
+class JustEnded(BrokeOff):
+    """Its answer ended as a whole one does, but saying nothing of why, nor of anything wrong. Ollama's does so too
+    when it stops a model that repeats itself (openai_caption._as_whole)."""
+
+
 # A certificate's SHA-256 fingerprint as Lumiverb keeps and shows it: as `openssl x509 -fingerprint -sha256` and a
 # browser show it, 32 pairs of hex, upper case, colon-separated.
 FINGERPRINT = re.compile(r"(?:[0-9A-F]{2}:){31}[0-9A-F]{2}")
@@ -297,7 +302,7 @@ def events(resp: requests.Response, url: str, *, silent_sec: float) -> Iterator[
     """What a machine says as it writes a chat answer (OpenAI's server-sent events: "data: {json}" lines, then
     "data: [DONE]"), inside stopped_by_silence. BrokeOff when it fails partway, when a line of it is cut or garbled,
     and when it ends saying neither why it finished nor, after some words, [DONE]: the start of an answer is never
-    taken for all of it."""
+    taken for all of it (JustEnded: the last of these)."""
     begun = finished = False
     last = time.monotonic()
     for line in resp.iter_lines():
@@ -325,7 +330,7 @@ def events(resp: requests.Response, url: str, *, silent_sec: float) -> Iterator[
             finished = finished or bool(choice.get("finish_reason"))
         yield event
     if not finished:
-        raise BrokeOff(url)
+        raise JustEnded(url)
 
 
 def answered(resp: requests.Response, *, model: str = "", api: str = "") -> str:

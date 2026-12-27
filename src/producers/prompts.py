@@ -41,11 +41,13 @@ VIDEO_PROMPT = (
     'screens copied exactly in quotes"], "tags": ["5-10 tags"]}'
 )
 # The text alone, as a list (Oct 30): in sentences, Claude Haiku 5.5 says where each text is and what it can't read,
-# and no filter of lines tells its commentary from the text it read.
+# and no filter of lines tells its commentary from the text it read. No rows of dots (Robert, Dec 27): Qwen copied
+# the ones between a menu's items and their prices, and never stopped.
 OCR_PROMPT = (
     "What text is visible in this image? "
     "Include text from signs, labels, products, screens, documents, or watermarks. "
     "Copy each piece of text exactly as written, and nothing else: not where it is, and not what you can't read. "
+    "Leave out rows of dots, dashes or lines that only join a name to its price. "
     'Respond only with valid JSON in this exact format: {"text": ["first text", "second text"]}. '
     'If there is no readable text, respond {"text": []}.'
 )

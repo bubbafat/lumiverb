@@ -46,6 +46,10 @@ ENDS_THE_SAME = (OutOfRoomError, RepeatedItselfError, ai_requests.WentQuiet)
 REPEATED = "repeated"
 # How much more of an answer comes before its end is looked at again for that, in characters.
 LOOKED_AT_EVERY = 100
+# An answer that just ends (JustEnded) while its last this many characters say the same again and again was stopped for
+# that. Ollama does so after the same piece a hundred times in a row, a menu's dots say, with no error and no reason
+# (0.40.16, llm/llama_server.go).
+STOPPED_FOR_IT = 100
 
 
 class OpenAICompatibleCaptionProvider(CaptionProvider):
@@ -723,24 +727,30 @@ class OpenAICompatibleCaptionProvider(CaptionProvider):
     def _as_whole(events: Iterable[dict], repeats_chars: int) -> dict:
         """An answer that came as it was written (ai_requests.events), as one sent whole says it. Once the model
         repeats itself (said_once; repeats_chars 0: whatever it says) no more of it is read, which stops the model
-        when the request is closed: finish_reason is REPEATED, with what was said up to there."""
+        when the request is closed: finish_reason is REPEATED, with what was said up to there. RepeatedItselfError when
+        the machine stopped it for that (STOPPED_FOR_IT): in the middle of a line, with more of the photo to read."""
         said = {"content": "", "reasoning_content": ""}
         looked_at = dict.fromkeys(said, 0)
         finish = None
-        for event in events:
-            for choice in (event.get("choices") or [])[:1]:
-                delta = choice.get("delta") or {}
-                for part in said:
-                    if isinstance(delta.get(part), str):
-                        said[part] += delta[part]
-                finish = choice.get("finish_reason") or finish
-            for part, words in said.items():
-                if not repeats_chars or len(words) < max(repeats_chars, looked_at[part] + LOOKED_AT_EVERY):
-                    continue
-                looked_at[part] = len(words)
-                if (once := said_once(words, repeats_chars)) is not None:
-                    said[part] = once
-                    return {"choices": [{"message": said, "finish_reason": REPEATED}]}
+        try:
+            for event in events:
+                for choice in (event.get("choices") or [])[:1]:
+                    delta = choice.get("delta") or {}
+                    for part in said:
+                        if isinstance(delta.get(part), str):
+                            said[part] += delta[part]
+                    finish = choice.get("finish_reason") or finish
+                for part, words in said.items():
+                    if not repeats_chars or len(words) < max(repeats_chars, looked_at[part] + LOOKED_AT_EVERY):
+                        continue
+                    looked_at[part] = len(words)
+                    if (once := said_once(words, repeats_chars)) is not None:
+                        said[part] = once
+                        return {"choices": [{"message": said, "finish_reason": REPEATED}]}
+        except ai_requests.JustEnded:
+            if any(said_once(words, STOPPED_FOR_IT) is not None for words in said.values()):
+                raise RepeatedItselfError from None
+            raise
         return {"choices": [{"message": said, "finish_reason": finish}]}
 
     def answer(self, prompt: str, *, max_tokens: int, timeout: float) -> str:
