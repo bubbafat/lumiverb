@@ -4,6 +4,8 @@ the Store, by key, one library at a time).
 Safety guards:
 - DB query failures skip the affected tenant/library (never treat empty results as "nothing expected")
 - Files newer than 1 hour are skipped (may be mid-ingest)
+- A file is the one a row names whatever way the drive spells its name (a Mac
+  OS Extended drive lists every name decomposed; rows have them composed)
 - If >25% of files in a library would be deleted, abort that library
 - A library whose storage can't be reached (a drive unplugged) is skipped, and
   says so: nothing there is taken for missing or orphaned
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 from sqlalchemy import text
@@ -133,6 +136,13 @@ def _get_expected_keys_for_library(
         return None
 
 
+def _one_spelling(key: str) -> str:
+    """The key spelled as rows spell it (NFC). A drive may list a name
+    another way: Mac OS Extended decomposes every name ("é" as "e" and an
+    accent), and a folder moved from such a drive keeps those names."""
+    return unicodedata.normalize("NFC", key)
+
+
 def _skipped(result: CleanupResult, why: str) -> CleanupResult:
     result.skipped_libraries += 1
     result.errors.append(why)
@@ -148,16 +158,19 @@ def _sweep_library(
     dry_run: bool,
 ) -> CleanupResult:
     """One library's stored files no row names, removed: those an hour old
-    or more, unless they're over a quarter of the library's files."""
+    or more, unless they're over a quarter of the library's files. A file's
+    name and a row's key are compared in one spelling; what's removed is
+    removed by the name as the drive lists it."""
     result = CleanupResult()
     unreachable = (f"Skipped library {library_id}: its previews can't be reached now "
                    "(is its drive plugged in?)")
     now = time.time()
+    named = {_one_spelling(key) for key in expected}
     try:
         keys = [key for key in store.list(f"{tenant_id}/{library_id}/") if stored.kind_of(key)]
         orphans: list[tuple[str, int]] = []
         for key in keys:
-            if key in expected:
+            if _one_spelling(key) in named:
                 continue
             try:
                 st = store.stat(key)

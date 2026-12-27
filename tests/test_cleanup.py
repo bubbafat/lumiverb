@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import time
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,7 +28,7 @@ from src.server.search.cleanup import (
     run_cleanup_single_tenant,
 )
 from src.server.storage import store as stored
-from src.server.storage.files import PARTIAL
+from src.server.storage.files import PARTIAL, SIDE_FILE, FileStore
 from src.server.storage.local import LocalStorage
 from src.shared import previews_location
 from tests.stored_in import stored_in
@@ -232,6 +233,92 @@ def test_scene_frames_no_column_names_are_never_taken_for_orphans(data):
     result = run_cleanup_for_tenant(T, db, dry_run=False)
     assert (result.orphan_files, result.skipped_libraries) == (0, 0), result.errors
     assert all((data / k).exists() for k in frames)
+
+
+# -- Names as the drive spells them --------------------------------------------------
+
+# File names as rows have them (composed, NFC). A Mac OS Extended drive lists
+# each decomposed: "é" as "e" and an accent, a Hangul syllable as its letters,
+# a voiced kana as the kana and its mark.
+RESPELLED = ["crème brûlée", "한글", "ガラス"]
+
+
+def _as_the_drive_lists_it(root: Path, name: str) -> tuple[str, Path]:
+    """A preview kept under the name spelled as such a drive spells it
+    (decomposed): its key as listed, and its file. Any drive will do: one
+    that doesn't respell names keeps the spelling a file was written under."""
+    listed = _proxy(unicodedata.normalize("NFD", name))
+    assert listed != _proxy(name)
+    path = _put(root, listed)
+    assert path.name in os.listdir(path.parent), "this drive spells names its own way: the test needs another"
+    return listed, path
+
+
+@pytest.mark.parametrize("name", RESPELLED)
+def test_a_file_a_row_names_stays_however_the_drive_spells_its_name(data, name):
+    known = [_proxy(n) for n in range(10)]
+    for key in known:
+        _put(data, key)
+    _listed, path = _as_the_drive_lists_it(data, name)
+
+    result = run_cleanup_for_tenant(T, _Db([LIB], keys={LIB: [*known, _proxy(name)]}), dry_run=False)
+
+    assert result == CleanupResult()
+    assert path.exists()
+
+
+def test_a_library_of_respelled_names_is_swept_as_any_other(data):
+    """Every name respelled: none is taken for a file no row names, so the
+    quarter isn't reached, and the one file no row names goes."""
+    paths = [_as_the_drive_lists_it(data, f"{name} {n}")[1] for name in RESPELLED for n in range(3)]
+    known = [_proxy(f"{name} {n}") for name in RESPELLED for n in range(3)]
+    orphan = _put(data, _proxy("ORPHAN"))
+
+    result = run_cleanup_for_tenant(T, _Db([LIB], keys={LIB: known}), dry_run=False)
+
+    assert (result.orphan_files, result.skipped_libraries, result.errors) == (1, 0, [])
+    assert not orphan.exists() and all(p.exists() for p in paths)
+
+
+def test_a_file_no_row_names_goes_by_the_name_the_drive_lists(data):
+    """Not by the name spelled as a row would: on a drive that tells the
+    two spellings apart that's another name, and the file would stay. It
+    was so before names were compared in one spelling: this keeps it so."""
+    known = [_proxy(n) for n in range(10)]
+    for key in known:
+        _put(data, key)
+    listed, path = _as_the_drive_lists_it(data, RESPELLED[0])
+    removed: list[str] = []
+    real = FileStore.delete
+
+    def delete(store, key):
+        removed.append(key)
+        real(store, key)
+
+    with patch.object(FileStore, "delete", delete):
+        result = run_cleanup_for_tenant(T, _Db([LIB], keys={LIB: known}), dry_run=False)
+
+    assert (result.orphan_files, result.errors) == (1, [])
+    assert removed == [listed]
+    assert not path.exists()
+
+
+def test_a_mac_s_side_files_are_neither_counted_nor_removed(data):
+    """On a drive that can't hold a file's extra attributes (exFAT, many
+    network shares) macOS writes them beside each file, under its name after
+    "._": the drive's, never a key. One per file would be half the library's
+    files: they don't count toward the quarter, and they stay."""
+    known = [_proxy(n) for n in range(4)]
+    for key in known:
+        _put(data, key)
+    orphan = _put(data, _proxy("ORPHAN"))
+    sides = [_put(data, f"{T}/{LIB}/proxies/00/{SIDE_FILE}ast_{n}_photo.webp") for n in (0, 1, 2, 3, "ORPHAN")]
+
+    result = run_cleanup_for_tenant(T, _Db([LIB], keys={LIB: known}), dry_run=False)
+
+    assert (result.orphan_files, result.skipped_libraries, result.errors) == (1, 0, [])
+    assert not orphan.exists()
+    assert all(p.exists() for p in sides) and all((data / key).exists() for key in known)
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
