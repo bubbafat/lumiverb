@@ -141,7 +141,7 @@ A clip whose work fails is tried again after 5 minutes, then waiting twice as lo
 
 Lumiverb tries a skipped one again by itself when something changes: the model, its settings, or the file. After changing something on the AI machine itself, click **Try all again**. **Longest answer** under the producer's settings helps when a clip "ran out of room" with a lot to say; one that says "It repeated itself instead of answering" needs another model.
 
-**A model that repeats itself is stopped.** On some photos it reads a few texts, then says the last one again and again. Lumiverb stops it after 600 characters of that and keeps what came before, each text once. To change the 600, set `LUMIVERB_AI_REPEATS_CHARS` in the env file and restart Lumiverb (100 or more; 0 never stops it).
+**A model that repeats itself is stopped.** On some photos it reads a few texts, then says the last one again and again. Lumiverb stops it after 600 characters of that and keeps what came before, each text once. To change the 600, set `LUMIVERB_AI_REPEATS_CHARS` in the env file and restart Lumiverb (100 or more; 0 never stops it). Ollama also stops a model by itself, sooner, when it repeats one small thing, such as the dots on a menu. The rest of the photo hasn't been read then, so that counts as a failure, and the photo is skipped after 3 tries.
 
 To change the 3, set `LUMIVERB_AI_TRIES` in the env file and restart Lumiverb (0 tries 10 times, like other work).
 

@@ -134,6 +134,42 @@ def test_with_nothing_to_keep_it_failed_and_isnt_asked_again(photo, ask, answer)
         assert len(server.sent) == 1
 
 
+# What Ollama does (Dec 27: two menus in Robert's library): after the same piece a hundred times in a row its answer
+# just ends, with no error, no reason and no [DONE], well before Lumiverb would stop it.
+DOTS = [".."] * 101
+
+
+@pytest.mark.parametrize("stops_at", [machine.AI_REPEATS_CHARS, 0])
+@pytest.mark.parametrize("ask, answer", [
+    pytest.param("extract_text", ['{"text": ["Soup ', *DOTS], id="text"),
+    # The rest of the menu wasn't read: what came before isn't its text.
+    pytest.param("extract_text", ['{"text": ["HARBOR CAFÉ", "Soup ', *DOTS], id="text, partway"),
+    pytest.param("describe", ['{"description": "A menu: Soup ', *DOTS], id="description"),
+])
+def test_an_answer_its_machine_stopped_for_repeating_itself_is_the_photos_failure(photo, ask, answer, stops_at) -> None:
+    """A menu's row of dots, copied and never ended. Called the machine's fault, it put every photo's work on hold."""
+    machine.use(machine.Machine(ai_silent_min=SILENT_SEC / 60, ai_repeats_chars=stops_at))
+    with local_machine((200, Written(*answer, finish=""), {})) as server:
+        with pytest.raises(CaptionError, match="It repeated itself instead of answering.") as e:
+            getattr(_provider(server), ask)(photo)
+        assert (e.value.endpoint_fault, e.value.answered) == (False, True), "skipped after three, and listed"
+        assert len(server.sent) == 1
+
+
+@pytest.mark.parametrize("answer", [
+    pytest.param(Written('{"text": ["Soup ', *DOTS, finish="", cut=True), id="the connection dropped"),
+    pytest.param(Written('{"text": ["Soup ', *DOTS, {"error": {"message": "out of memory"}}), id="it says it failed"),
+    pytest.param(Written('{"text": ["Soup ', *DOTS, b'data: {"choices": [{"del\n\n', finish=""), id="a garbled line"),
+    pytest.param(Written('{"text": ["Soup ', *DOTS[:40], finish=""), id="hardly begun to repeat itself"),
+    pytest.param(Written('{"text": ["Soup ', *DOTS, ' 4.99", "Bread', finish=""), id="it had gone on"),
+])
+def test_one_that_broke_off_for_anything_else_is_still_the_machines(photo, answer) -> None:
+    with local_machine((200, answer, {})) as server:
+        with pytest.raises(CaptionError, match="broke off before the end of its answer") as e:
+            _provider(server).extract_text(photo)
+        assert e.value.endpoint_fault
+
+
 def test_a_long_answer_that_doesnt_repeat_itself_is_never_stopped(photo) -> None:
     """A price list, a timetable, a page of the same few words: long, alike, and all of it there."""
     prices = [f"Item {n} $4.99" for n in range(200)]

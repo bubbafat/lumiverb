@@ -45,7 +45,8 @@ class OutOfRoomError(UnusableAnswer):
 
 
 class RepeatedItselfError(UnusableAnswer):
-    """The model said the same thing again and again (repeats.py), and nothing before that can be kept."""
+    """The model said the same thing again and again (repeats.py), and nothing before that can be kept, or its machine
+    stopped it for that."""
 
     def __init__(self) -> None:
         super().__init__("It repeated itself instead of answering.")
