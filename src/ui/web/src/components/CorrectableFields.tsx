@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from "react";
+import { Deleted } from "./Deleted";
+import { pressedByKeyboard } from "../lib/pressedByKeyboard";
+import { useRemoved } from "../lib/useRemoved";
 
 const labelClass = "text-xs font-medium uppercase tracking-wide text-gray-500";
 const linkClass = "text-xs text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
@@ -57,6 +60,8 @@ export function CorrectableText({ label, value, corrected, canEdit, emptyText, s
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const { error, run, clear } = useSave();
+  // What the person wrote, for a few seconds after Remove took it away: Undo saves it again.
+  const [removed, setRemoved] = useRemoved<string>(corrected);
 
   return (
     <div>
@@ -72,7 +77,10 @@ export function CorrectableText({ label, value, corrected, canEdit, emptyText, s
                 disabled={saving}
                 aria-label={`Remove your ${label.toLowerCase()} (the machine writes it again)`}
                 title={`Remove your ${label.toLowerCase()} (the machine writes it again)`}
-                onClick={() => run(() => onRemove())}
+                onClick={async (e) => {
+                  const takeFocus = pressedByKeyboard(e);
+                  if ((await run(() => onRemove())) && value) setRemoved({ was: value, takeFocus });
+                }}
               >
                 Remove
               </button>
@@ -83,6 +91,7 @@ export function CorrectableText({ label, value, corrected, canEdit, emptyText, s
               aria-label={`Edit ${label.toLowerCase()}`}
               onClick={() => {
                 setDraft(value ?? "");
+                setRemoved(null);
                 setEditing(true);
               }}
             >
@@ -133,6 +142,17 @@ export function CorrectableText({ label, value, corrected, canEdit, emptyText, s
       ) : (
         <p className="text-gray-500">{emptyText}</p>
       )}
+      {canEdit && removed && !editing && (
+        <Deleted
+          said="Removed."
+          className="mt-1"
+          takeFocus={removed.takeFocus}
+          onUndo={async () => {
+            await onSave(removed.was);
+          }}
+          onDone={() => setRemoved(null)}
+        />
+      )}
       <SaveError error={error} />
     </div>
   );
@@ -156,6 +176,8 @@ export function CorrectableTags({ tags, corrected, canEdit, saving, onSave, onRe
   const [draft, setDraft] = useState<string[]>([]);
   const [adding, setAdding] = useState("");
   const { error, run, clear } = useSave();
+  // The person's list, for a few seconds after Remove took it away: Undo saves it again.
+  const [removed, setRemoved] = useRemoved<string[]>(corrected);
 
   /** The draft with the tag being typed, if any. */
   const withTyped = () => {
@@ -181,7 +203,10 @@ export function CorrectableTags({ tags, corrected, canEdit, saving, onSave, onRe
                 disabled={saving}
                 aria-label="Remove your tags (the machine tags it again)"
                 title="Remove your tags (the machine tags it again)"
-                onClick={() => run(() => onRemove())}
+                onClick={async (e) => {
+                  const takeFocus = pressedByKeyboard(e);
+                  if (await run(() => onRemove())) setRemoved({ was: tags, takeFocus });
+                }}
               >
                 Remove
               </button>
@@ -192,6 +217,7 @@ export function CorrectableTags({ tags, corrected, canEdit, saving, onSave, onRe
               aria-label="Edit tags"
               onClick={() => {
                 setDraft(tags);
+                setRemoved(null);
                 setEditing(true);
               }}
             >
@@ -264,6 +290,17 @@ export function CorrectableTags({ tags, corrected, canEdit, saving, onSave, onRe
         <div className="mt-1 flex flex-wrap gap-1.5">{tags.map((tag) => renderTag(tag))}</div>
       ) : (
         <p className="text-gray-500">No tags yet</p>
+      )}
+      {canEdit && removed && !editing && (
+        <Deleted
+          said="Removed."
+          className="mt-1"
+          takeFocus={removed.takeFocus}
+          onUndo={async () => {
+            await onSave(removed.was);
+          }}
+          onDone={() => setRemoved(null)}
+        />
       )}
       <SaveError error={error} />
     </div>

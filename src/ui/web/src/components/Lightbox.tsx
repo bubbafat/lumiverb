@@ -1,21 +1,25 @@
 import { useEffect, useCallback, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ApiError, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations } from "../api/client";
+import { ApiError, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations, uploadTranscript, type SavedNote } from "../api/client";
 import { LocationRow } from "./LocationRow";
 import { PluginFactsSection } from "./PluginFactsSection";
 import { CorrectableTags, CorrectableText } from "./CorrectableFields";
 import { NoTranscript, TranscriptActions } from "./TranscriptActions";
+import { Deleted } from "./Deleted";
+import { LoadFailed } from "./LoadFailed";
 import { LinkModal } from "./LinkModal";
 import { ReportModal } from "./ReportModal";
 import { useCanEditClips, useMayLink } from "../lib/useCanEdit";
+import { pressedByKeyboard } from "../lib/pressedByKeyboard";
+import { useRemoved } from "../lib/useRemoved";
 import TranscriptViewer from "./TranscriptViewer";
 import VideoPlayer from "./VideoPlayer";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { usePlayback } from "../api/usePlayback";
 import { LiveMotion } from "./LiveMotion";
-import type { AssetPageItem, AssetRating, FaceItem, RatingColor, SimilarHit } from "../api/types";
+import type { AssetDetail, AssetPageItem, AssetRating, FaceItem, RatingColor, SimilarHit } from "../api/types";
 import { FaceCropImage } from "./FaceCropImage";
 import { momentLabel, moments } from "../lib/faceMoments";
 import { foundBy } from "../lib/foundBy";
@@ -138,6 +142,22 @@ function noteFailure(doing: "save" | "delete", err: unknown): string {
   return `Couldn't tell whether the note was ${done}.`;
 }
 
+/** The server's no to a note written over one its writer hasn't seen (PUT …/note `replaces`). */
+const NOTE_CHANGED = "note_changed";
+const NOTE_CHANGED_SAID = {
+  save: "Not saved: the note changed while you were writing.",
+  delete: "Not deleted: the note changed since you saw it.",
+};
+// After "Couldn't put it back: " (Deleted).
+const ANOTHER_NOTE_SINCE = "Not put back: another note has been written since.";
+
+/** A 409 note_changed's note as the server has it, or null when it didn't say. */
+function noteNow(err: ApiError): SavedNote | null {
+  const { note, note_author: author, note_updated_at: at } = err.details ?? {};
+  const text = (v: unknown): v is string | null => v === null || typeof v === "string";
+  return text(note) && text(author) && text(at) ? { note, note_author: author, note_updated_at: at } : null;
+}
+
 /** The note on one clip: the Lightbox keys it by the clip, so moving on drops a draft rather than saving it to the
  * next clip. */
 function NoteSection({
@@ -160,34 +180,61 @@ function NoteSection({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  // The note the editor opened on, by its time (null: none). A note that isn't it any more is shown beside the draft
+  // before anything is saved over it.
+  const [openedOn, setOpenedOn] = useState<string | null>(null);
   // What's on its way, one at a time (a second click before the page draws again does nothing), and what failed.
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // The note Delete just took away, for a few seconds: Undo saves it again. Not once another note is there.
+  const [deleted, setDeleted] = useRemoved<string>(!!note);
+  const clip = { queryKey: ["asset", asset.asset_id] };
 
   const startEdit = () => {
     // Not while a delete is on its way: the note it shows is going.
     if (busyRef.current) return;
     setDraft(note || "");
+    setOpenedOn(noteUpdatedAt);
     setError(null);
+    setDeleted(null);
     setEditing(true);
   };
 
+  /** The page shows the note the server just said the clip has, without waiting to ask again. */
+  const show = (now: SavedNote) =>
+    queryClient.setQueriesData<AssetDetail>(clip, (was) => was && {
+      ...was, note: now.note, note_author: now.note_author, note_updated_at: now.note_updated_at,
+    });
+
   /** Runs a save or delete; a failure is said and leaves things as they were (the draft kept). */
-  const run = async (doing: "save" | "delete", call: () => Promise<unknown>): Promise<boolean> => {
+  const run = async (doing: "save" | "delete", call: () => Promise<SavedNote | void>): Promise<boolean> => {
     if (busyRef.current) return false;
     busyRef.current = true;
     setBusy(doing);
     setError(null);
     try {
-      await call();
-      // The editor closes onto the note as it now is, not the one before.
-      await queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
+      const now = await call();
+      // The editor closes onto the note as it now is, not the one before, even when asking again fails.
+      if (now && "note_updated_at" in now) {
+        show(now);
+        setOpenedOn(now.note_updated_at);
+      }
+      await queryClient.invalidateQueries(clip);
     } catch (err) {
+      if (err instanceof ApiError && err.code === NOTE_CHANGED) {
+        // Another note is there by now: it's shown (beside the draft, which stays).
+        const now = noteNow(err);
+        if (now) show(now);
+        queryClient.invalidateQueries(clip);
+        // Deleted by someone else meanwhile: it's gone, as asked, and there's nothing to say.
+        if (!(doing === "delete" && now && !now.note)) setError(NOTE_CHANGED_SAID[doing]);
+        return false;
+      }
       setError(noteFailure(doing, err));
       // It may have been done: show the note as it is.
       if (!(err instanceof ApiError) && !(err instanceof TypeError)) {
-        queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
+        queryClient.invalidateQueries(clip);
       }
       return false;
     } finally {
@@ -198,13 +245,38 @@ function NoteSection({
   };
 
   const save = async () => {
-    if (await run("save", () => updateNote(asset.asset_id, draft))) setEditing(false);
+    // Over the note on the page, which is the one the editor opened on or the one shown beside the draft.
+    if (await run("save", () => updateNote(asset.asset_id, draft, noteUpdatedAt))) setEditing(false);
   };
 
   const cancel = () => {
     setEditing(false);
     setError(null);
   };
+
+  const remove = async (byKeyboard: boolean) => {
+    // The note on the page and no other: one saved since isn't deleted unseen.
+    const text = note;
+    if (text && (await run("delete", () => deleteNote(asset.asset_id, noteUpdatedAt)))) {
+      setDeleted({ was: text, takeFocus: byKeyboard });
+    }
+  };
+
+  /** Puts a deleted note back, unless another has been written since: then that one shows, and why. */
+  const undoDelete = async (text: string) => {
+    try {
+      show(await updateNote(asset.asset_id, text, null));
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === NOTE_CHANGED)) throw err;
+      const now = noteNow(err);
+      if (now) show(now);
+      setError(ANOTHER_NOTE_SINCE);
+    }
+    await queryClient.invalidateQueries(clip);
+  };
+
+  // The note isn't the one the editor opened on any more (someone else's save, another tab, a late answer).
+  const changed = editing && busy !== "save" && noteUpdatedAt !== openedOn;
 
   return (
     <>
@@ -233,7 +305,7 @@ function NoteSection({
                 type="button"
                 className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
                 disabled={busy !== null}
-                onClick={() => run("delete", () => deleteNote(asset.asset_id))}
+                onClick={(e) => remove(pressedByKeyboard(e))}
               >
                 {busy === "delete" ? "Deleting…" : "Delete"}
               </button>
@@ -258,6 +330,23 @@ function NoteSection({
               readOnly={busy === "save"}
               autoFocus
             />
+            {changed && (
+              <div role="alert" className="rounded-sm border border-amber-700/60 bg-amber-950/40 p-2 text-xs text-amber-200">
+                {note ? (
+                  <>
+                    <p>
+                      {openedOn === null
+                        ? "A note was added while you were writing. It says:"
+                        : "This note changed while you were writing. It now says:"}
+                    </p>
+                    <p className="my-1 whitespace-pre-wrap text-gray-200">{note}</p>
+                    <p>Save replaces it.</p>
+                  </>
+                ) : (
+                  <p>This note was deleted while you were writing. Save adds yours.</p>
+                )}
+              </div>
+            )}
             {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
             <div className="flex gap-2">
               <button
@@ -297,6 +386,14 @@ function NoteSection({
           >
             Add note
           </button>
+        )}
+        {deleted && !editing && !readOnly && (
+          <Deleted
+            className="mt-2"
+            takeFocus={deleted.takeFocus}
+            onUndo={() => undoDelete(deleted.was)}
+            onDone={() => setDeleted(null)}
+          />
         )}
       </div>
     </>
@@ -511,7 +608,7 @@ export function Lightbox({
           video.play().catch(() => {});
         }
       : undefined;
-  const { data: detail, isLoading: detailLoading } = useQuery({
+  const { data: detail, isLoading: detailLoading, error: detailError, refetch: loadDetail } = useQuery({
     ...photoDetail(asset.asset_id, { isPublic, publicLibraryId, publicProjectId }),
     enabled: !isPublic || !!publicLibraryId || !!publicProjectId,
     refetchInterval: 10_000,
@@ -523,6 +620,9 @@ export function Lightbox({
   // which the machine never replaces (Robert, Oct 9).
   // The clip's own library decides, even on a page across libraries: a role there can differ from the account's.
   const canCorrect = useCanEditClips(detail?.library_id || libraryId, !isPublic) && !isPublic;
+  // Its details never loaded: someone who may edit is told so in place of its description, tags and note, with
+  // nothing to edit. Shown as having none, a note typed there was saved over the one it has.
+  const detailFailed = canCorrect && detail === undefined ? detailError : null;
   const mayLink = useMayLink(!isPublic);
   const [linking, setLinking] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -562,6 +662,13 @@ export function Lightbox({
   const hasVideoFaces = !isPublic && isVideo && faceCount > 0;
 
   const queryClient = useQueryClient();
+
+  // A person's own transcript that Remove just took away, for a few seconds: Undo uploads it again. Not over
+  // another a person has uploaded since.
+  const [transcriptRemoved, setTranscriptRemoved] = useRemoved<{ assetId: string; srt: string; language: string | null }>(
+    !!detail?.transcript_srt && detail.transcript_source === "manual",
+  );
+  useEffect(() => setTranscriptRemoved(null), [asset.asset_id, setTranscriptRemoved]);
 
   const { data: facesData } = useQuery({
     queryKey: ["faces", asset.asset_id],
@@ -1436,7 +1543,9 @@ export function Lightbox({
               <hr className="border-gray-700" />
 
               {/* Section 2: description (a person's correction over the AI's) */}
-              {detailLoading && !detail ? (
+              {detailFailed ? (
+                <LoadFailed what="its details" error={detailFailed} onRetry={() => void loadDetail()} />
+              ) : detailLoading && !detail ? (
                 <div>
                   <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">Description</div>
                   <MetadataSkeleton />
@@ -1475,7 +1584,8 @@ export function Lightbox({
               )}
 
               {/* Section 3: Tags */}
-              {(detailLoading ||
+              {!detailFailed &&
+                (detailLoading ||
                 canCorrect ||
                 (detail?.ai_tags && detail.ai_tags.length > 0)) && (
                 <>
@@ -1536,6 +1646,9 @@ export function Lightbox({
                           source={detail.transcript_source}
                           canEdit={canCorrect}
                           onChanged={() => queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] })}
+                          onRemoved={(was, byKeyboard) =>
+                            setTranscriptRemoved({ was: { assetId: asset.asset_id, ...was }, takeFocus: byKeyboard })
+                          }
                           onDownload={() => {
                             const blob = new Blob([detail.transcript_srt!], { type: "text/srt" });
                             const url = URL.createObjectURL(blob);
@@ -1559,6 +1672,19 @@ export function Lightbox({
                         assetId={asset.asset_id}
                         canEdit={canCorrect}
                         onChanged={() => queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] })}
+                      />
+                    )}
+                    {canCorrect && transcriptRemoved?.was.assetId === asset.asset_id && (
+                      <Deleted
+                        said="Removed."
+                        className="mt-2"
+                        takeFocus={transcriptRemoved.takeFocus}
+                        onUndo={async () => {
+                          const { srt, language } = transcriptRemoved.was;
+                          await uploadTranscript(asset.asset_id, srt, language ?? undefined);
+                          await queryClient.invalidateQueries({ queryKey: ["asset", asset.asset_id] });
+                        }}
+                        onDone={() => setTranscriptRemoved(null)}
                       />
                     )}
                   </div>
@@ -1660,7 +1786,7 @@ export function Lightbox({
               )}
 
               {/* Section: Notes (a visitor sees one only if there's one to show) */}
-              {(!isPublic || !!detail?.note) && (
+              {!detailFailed && (!isPublic || !!detail?.note) && (
               <NoteSection
                 key={`${asset.asset_id}-note`}
                 readOnly={!canCorrect}

@@ -2585,14 +2585,25 @@ export async function deleteTranscript(assetId: string, which: "manual" | "machi
   await apiFetch<void>(apiPath`/assets/${assetId}/transcript` + `?which=${which}`, { method: "DELETE" });
 }
 
-/** Add or update a note on an asset. */
-export async function updateNote(assetId: string, text: string): Promise<void> {
-  await apiFetch<void>(apiPath`/assets/${assetId}/note`, { method: "PUT", body: { text } });
+/** A clip's note as the server has it. */
+export interface SavedNote {
+  note: string | null;
+  note_author: string | null;
+  note_updated_at: string | null;
 }
 
-/** Delete a note from an asset. */
-export async function deleteNote(assetId: string): Promise<void> {
-  await apiFetch<void>(apiPath`/assets/${assetId}/note`, { method: "DELETE" });
+/** Add or update a note on an asset. `replaces` says which note it's written over, by its `note_updated_at` (null:
+ * there was none): 409 note_changed, with the note as it is in `details`, when the clip's note is another by now.
+ * Left out, whatever is there is replaced. */
+export async function updateNote(assetId: string, text: string, replaces?: string | null): Promise<SavedNote> {
+  const body = replaces === undefined ? { text } : { text, replaces };
+  return apiFetch<SavedNote>(apiPath`/assets/${assetId}/note`, { method: "PUT", body });
+}
+
+/** Delete an asset's note: the one written at `replaces` (its `note_updated_at`), or 409 note_changed as updateNote
+ * when the clip's note is another by now, so a note nobody here has seen isn't deleted. */
+export async function deleteNote(assetId: string, replaces: string | null): Promise<SavedNote> {
+  return updateNote(assetId, "", replaces);
 }
 
 // ---------------------------------------------------------------------------

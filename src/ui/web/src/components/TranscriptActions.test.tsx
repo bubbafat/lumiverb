@@ -3,18 +3,26 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 vi.mock("../api/client", async (importOriginal) => {
   const real = await importOriginal<typeof import("../api/client")>();
-  return { ...real, deleteTranscript: vi.fn(), uploadTranscript: vi.fn() };
+  return { ...real, deleteTranscript: vi.fn(), uploadTranscript: vi.fn(), getAsset: vi.fn() };
 });
 
-import { ApiError, deleteTranscript, uploadTranscript } from "../api/client";
+import { ApiError, deleteTranscript, getAsset, uploadTranscript } from "../api/client";
 import { NoTranscript, TranscriptActions } from "./TranscriptActions";
 
 const remove = vi.mocked(deleteTranscript);
 const upload = vi.mocked(uploadTranscript);
+const read = vi.mocked(getAsset);
+
+const SRT = "1\n00:00:00,000 --> 00:00:01,000\nhello\n";
+/** The clip as the server has it just before its transcript goes. */
+const shows = (source: string | null, srt: string | null = SRT) =>
+  ({ asset_id: "ast_1", transcript_srt: srt, transcript_language: "en", transcript_source: source }) as never;
 
 beforeEach(() => {
   remove.mockReset();
   upload.mockReset();
+  read.mockReset();
+  read.mockResolvedValue(shows("manual"));
 });
 afterEach(cleanup);
 
@@ -47,6 +55,58 @@ describe("TranscriptActions", () => {
     expect(screen.queryByText(/Use the machine's/)).toBeNull();
   });
 
+  it("reads a person's transcript just before removing it, and hands it over to be put back", async () => {
+    const order: string[] = [];
+    read.mockImplementation(async () => (order.push("read"), shows("manual")));
+    remove.mockImplementation(async () => void order.push("remove"));
+    const onRemoved = vi.fn();
+    const onChanged = actions({ source: "manual", onRemoved });
+    fireEvent.click(screen.getByRole("button", { name: /Remove your transcript/ }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(order).toEqual(["read", "remove"]);
+    expect(read).toHaveBeenCalledWith("ast_1");
+    // Pressed with the keyboard (a click with no mouse press in it): Undo takes the focus.
+    expect(onRemoved).toHaveBeenCalledWith({ srt: SRT, language: "en" }, true);
+  });
+
+  it("says when Remove was clicked with the mouse, so Undo leaves the focus alone", async () => {
+    remove.mockResolvedValue(undefined);
+    const onRemoved = vi.fn();
+    actions({ source: "manual", onRemoved });
+    fireEvent.click(screen.getByRole("button", { name: /Remove your transcript/ }), { detail: 1 });
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith({ srt: SRT, language: "en" }, false));
+  });
+
+  it("removes nothing when a person's transcript couldn't be read first", async () => {
+    read.mockRejectedValue(new ApiError(503, "Try again in a moment"));
+    const onRemoved = vi.fn();
+    const onChanged = actions({ source: "manual", onRemoved });
+    fireEvent.click(screen.getByRole("button", { name: /Remove your transcript/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't remove it: Try again in a moment");
+    expect(remove).not.toHaveBeenCalled();
+    expect(onRemoved).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing to put back when removing a person's failed", async () => {
+    remove.mockRejectedValue(new ApiError(403, "Editor access required"));
+    const onRemoved = vi.fn();
+    actions({ source: "manual", onRemoved });
+    fireEvent.click(screen.getByRole("button", { name: /Remove your transcript/ }));
+    await screen.findByRole("alert");
+    expect(onRemoved).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing to put back for the machine's: it's removed for good", async () => {
+    remove.mockResolvedValue(undefined);
+    const onRemoved = vi.fn();
+    const onChanged = actions({ onRemoved });
+    fireEvent.click(screen.getByRole("button", { name: "Remove the machine's transcript for good" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(read).not.toHaveBeenCalled();
+    expect(onRemoved).not.toHaveBeenCalled();
+  });
+
   it("a transcript from before sources were kept is the machine's", async () => {
     remove.mockResolvedValue(undefined);
     actions({ source: null });
@@ -62,7 +122,8 @@ describe("TranscriptActions", () => {
     fireEvent.click(button);
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button);
-    expect(remove).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(read).toHaveBeenCalledTimes(1);
     finish();
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   });

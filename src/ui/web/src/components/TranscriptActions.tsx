@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ApiError, deleteTranscript, uploadTranscript } from "../api/client";
+import { ApiError, deleteTranscript, getAsset, uploadTranscript } from "../api/client";
+import { pressedByKeyboard } from "../lib/pressedByKeyboard";
 
 const linkClass = "text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50";
 
@@ -60,12 +61,15 @@ interface ActionsProps {
   onDownload: () => void;
   /** The clip's transcript changed: reload it. */
   onChanged: () => void;
+  /** A person's own was removed: what it said, for whoever offers to put it back (this row goes with it), and
+   * whether Remove was pressed with the keyboard. */
+  onRemoved?: (was: { srt: string; language: string | null }, byKeyboard: boolean) => void;
 }
 
 /** Download, and for editors Replace and Remove, beside a transcript. Goes in
  * a wrapping flex row after its label: the buttons move under the label when
  * they don't fit beside it, and a message takes a line of its own. */
-export function TranscriptActions({ assetId, source, canEdit, onDownload, onChanged }: ActionsProps) {
+export function TranscriptActions({ assetId, source, canEdit, onDownload, onChanged, onRemoved }: ActionsProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mine = source === "manual";
@@ -94,11 +98,17 @@ export function TranscriptActions({ assetId, source, canEdit, onDownload, onChan
               aria-label={label}
               title={label}
               disabled={busy}
-              onClick={async () => {
+              onClick={async (e) => {
+                const takeFocus = pressedByKeyboard(e);
                 setBusy(true);
                 setError(null);
                 try {
+                  // What a person wrote is read just before it goes: the server keeps no copy to undo with.
+                  const was = mine ? await getAsset(assetId) : null;
                   await deleteTranscript(assetId, mine ? "manual" : "machine");
+                  if (was?.transcript_srt) {
+                    onRemoved?.({ srt: was.transcript_srt, language: was.transcript_language ?? null }, takeFocus);
+                  }
                   onChanged();
                 } catch (err) {
                   if (err instanceof ApiError && err.code === "transcript_changed") {

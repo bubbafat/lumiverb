@@ -107,7 +107,9 @@ Click a clip to open it. The panel beside it shows the file name and its folders
 
 Close it with ×, the browser's Back (on a phone, a swipe back) or Esc. The page's address holds the open clip: a reload keeps it open, and you can send the address to someone who can see that clip. For anyone else, and for a clip that's gone, the page says "That photo isn't available".
 
-Editors and admins can click **Edit** beside the description, the text in a photo or the tags. What a person writes is marked **Edited** and the machine never writes over it; **Remove** lets the machine write its own again. They can also **Add note**: everyone who can see the clip reads it, with who wrote it and when.
+Editors and admins can click **Edit** beside the description, the text in a photo or the tags. What a person writes is marked **Edited** and the machine never writes over it; **Remove** lets the machine write its own again. They can also **Add note**: everyone who can see the clip reads it, with who wrote it and when. If someone else changes a note while you're editing it, the editor shows theirs before you save over it, and **Delete** leaves a note that changed since you last saw it and shows it instead.
+
+**Delete** on a note and **Remove** on what you wrote take it away at once, then offer **Undo** for a few seconds.
 
 Keys in the viewer:
 
