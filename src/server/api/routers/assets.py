@@ -372,6 +372,12 @@ def _asset_detail(session: Session, request: Request, asset: Asset) -> AssetResp
         response.location = AssetLocation(**location) if location else None
         response.facts = [PluginFacts(**made) for made in facts_of(session, asset.asset_id)]
         response.cut_off = AssetRepository(session).is_cut_off(asset.asset_id)
+    if getattr(request.state, "demo", False):
+        # Trying it as a viewer is anyone at all: the note and the place are shown, never whose they are (a
+        # person's email address).
+        response.note_author = None
+        if response.location is not None:
+            response.location.set_by = None
     return response
 
 
