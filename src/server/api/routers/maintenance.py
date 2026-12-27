@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from src.server.api.dependencies import get_tenant_session, require_tenant_admin
+from src.server.models.request_model import RequestModel
 from src.server.repository.system_metadata import SystemMetadataRepository
 
 router = APIRouter(prefix="/v1/tenant/maintenance", tags=["maintenance"])
@@ -47,7 +48,7 @@ class MaintenanceStatusResponse(BaseModel):
     started_at: str | None = None
 
 
-class MaintenanceStartRequest(BaseModel):
+class MaintenanceStartRequest(RequestModel):
     message: str = ""
 
 

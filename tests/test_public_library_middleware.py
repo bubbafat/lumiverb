@@ -373,7 +373,7 @@ def test_public_facets_stay_in_the_public_library(public_lib_client):
     client, _, library_id, private_library_id = public_lib_client
     assert client.get("/v1/assets/facets", params=[("f", f"library:{library_id}")]).status_code == 200
     # No library scope: the aggregation would cover the whole account.
-    assert client.get("/v1/assets/facets", params={"library_id": library_id}).status_code == 403
+    assert client.get("/v1/assets/facets", params={"public_library_id": library_id}).status_code == 403
     both = [("f", f"library:{library_id}"), ("f", f"library:{private_library_id}")]
     assert client.get("/v1/assets/facets", params=both).status_code == 404
     for private_filter in ("favorite:true", "stars:3+", "person:per_nope", "cut_off:yes"):

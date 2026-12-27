@@ -17,6 +17,7 @@ from sqlmodel import Session
 
 from src.server.config import get_settings
 from src.server.database import get_control_engine
+from src.server.models.request_model import RequestModel
 from src.shared.utils import utcnow
 from src.server.models.control_plane import User
 from src.server.repository.control_plane import (
@@ -67,7 +68,7 @@ def _get_db():
         yield session
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(RequestModel):
     email: str
     password: str
 
@@ -84,11 +85,11 @@ class RefreshResponse(BaseModel):
     expires_in: int = JWT_EXPIRY_SECONDS
 
 
-class ForgotPasswordRequest(BaseModel):
+class ForgotPasswordRequest(RequestModel):
     email: str
 
 
-class ResetPasswordRequest(BaseModel):
+class ResetPasswordRequest(RequestModel):
     token: str
     password: str
 

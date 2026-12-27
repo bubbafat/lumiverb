@@ -15,8 +15,9 @@ from src.producers.names import SCENE_DESCRIPTIONS, SCENE_LIKENESS, SCENES, VIDE
 from src.server.after_commit import AfterCommit
 from src.server.api.content_hashes import why_not
 from src.server.api.dependencies import get_tenant_session, require_editor
-from src.server.api.errors import ApiError, ConflictError, GoneError
+from src.server.api.errors import ApiError, ConflictError, GoneError, retired
 from src.server.api.routers.producers import LineageIn, require_lineage, with_source
+from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetMetadataRepository, AssetRepository
 from src.server.repository.faces import FaceRepository
 from src.server.repository.libraries import LibraryRepository
@@ -35,7 +36,7 @@ router = APIRouter(prefix="/v1/video", tags=["video"])
 # ---------------------------------------------------------------------------
 
 
-class InitChunksRequest(BaseModel):
+class InitChunksRequest(RequestModel):
     duration_sec: float
     # The scene window (src/producers/scenes/detail.py window_sec): chunks
     # are whole windows, so none ends inside a scene.
@@ -189,7 +190,7 @@ def claim_next_chunk(
 # ---------------------------------------------------------------------------
 
 
-class SceneResult(BaseModel):
+class SceneResult(RequestModel):
     # The server numbers them (scene_index), after the clip's scenes already stored.
     start_ms: int
     end_ms: int
@@ -202,7 +203,7 @@ class SceneResult(BaseModel):
     phash: str | None = None
 
 
-class ChunkCompleteRequest(BaseModel):
+class ChunkCompleteRequest(RequestModel):
     worker_id: str
     scenes: list[SceneResult]
     # How the scenes were found (with the level, its Detail); recorded when
@@ -307,7 +308,7 @@ def complete_chunk(
 # ---------------------------------------------------------------------------
 
 
-class ChunkFailRequest(BaseModel):
+class ChunkFailRequest(RequestModel):
     worker_id: str
     error_message: str
 
@@ -390,7 +391,7 @@ def get_scenes_for_asset(
 # Update scene vision # ---------------------------------------------------------------------------
 
 
-class SceneVisionUpdateRequest(BaseModel):
+class SceneVisionUpdateRequest(RequestModel):
     model_id: str
     model_version: str
     description: str
@@ -470,12 +471,12 @@ MAX_LIKENESS_SCENES = 500
 MAX_LIKENESS_NUMBERS = 4096
 
 
-class SceneLikenessIn(BaseModel):
+class SceneLikenessIn(RequestModel):
     scene_id: str = Field(max_length=100)
     vector: list[FiniteFloat] = Field(min_length=1, max_length=MAX_LIKENESS_NUMBERS)
 
 
-class SceneLikenessRequest(BaseModel):
+class SceneLikenessRequest(RequestModel):
     scenes: list[SceneLikenessIn] = Field(max_length=MAX_LIKENESS_SCENES)
     model_id: str = Field(max_length=100)  # "clip": the vectors photos have (asset_embeddings' model_id)
     model_version: str = Field(min_length=1, max_length=100)  # "ViT-B-32-openai"
@@ -530,6 +531,7 @@ def submit_scene_likeness(
 
 
 @router.post("/scenes/{scene_id}/sync", dependencies=[Depends(require_editor)])
+@retired
 def sync_scene(scene_id: str) -> None:
     """Retired (410 gone): a scene's description and tags are searchable as
     soon as they're saved (ADR-019: its words are computed with its row)."""

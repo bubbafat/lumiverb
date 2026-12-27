@@ -8,6 +8,7 @@ from sqlmodel import Session
 
 from src.server.api.dependencies import get_tenant_session, require_tenant_admin
 from src.server.api.errors import ConflictError
+from src.server.models.request_model import RequestModel
 from src.server.upgrade.context import UpgradeContext
 from src.server.upgrade.runner import TenantUpgradeRunner
 from src.server.upgrade.runner import UpgradeStepNotReadyError
@@ -29,7 +30,7 @@ class TenantUpgradeStatusResponse(BaseModel):
     steps: list[dict]
 
 
-class TenantUpgradeExecuteRequest(BaseModel):
+class TenantUpgradeExecuteRequest(RequestModel):
     max_steps: int = 1
     step_id: str | None = None
     force: bool = False

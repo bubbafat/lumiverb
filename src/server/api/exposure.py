@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 # (the web app hides them from a demo session): what a visitor doesn't need isn't there.
 DEMO: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/health"),
+    ("GET", "/v1/server"),
     ("GET", "/v1/setup"),
     ("GET", "/v1/auth/demo"), ("POST", "/v1/auth/demo"),
     ("POST", "/v1/auth/refresh"), ("POST", "/v1/auth/logout"),

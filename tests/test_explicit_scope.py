@@ -23,7 +23,7 @@ pytestmark = pytest.mark.slow
 ])
 def test_no_target_is_a_400(env, method, path, ids):
     client, headers, *_ = env
-    for body in ({}, {"remove_from_projects": True}):
+    for body in ({}, {"remove_from_projects": True}) if path != "/v1/projects/empty-trash" else ({},):
         r = client.request(method, path, json=body, headers=headers)
         assert r.status_code == 400, (body, r.text)
         assert r.json()["error"]["code"] == "scope_required"
@@ -47,6 +47,8 @@ def test_all_true_empties_the_trash(env):
     client, headers, *_ = env
     for method, path in (("DELETE", "/v1/trash/empty"), ("POST", "/v1/libraries/empty-trash"),
                          ("POST", "/v1/projects/empty-trash")):
-        r = client.request(method, path, json={"all": True, "remove_from_projects": True}, headers=headers)
+        # Emptying the projects' trash deletes no clips, so there's nothing to say of the projects that use them.
+        used = {} if "projects" in path else {"remove_from_projects": True}
+        r = client.request(method, path, json={"all": True, **used}, headers=headers)
         assert r.status_code == 200, (path, r.text)
         assert "deleted" in r.json()

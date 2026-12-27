@@ -19,6 +19,7 @@ from src.server.api.errors import ApiError
 from src.server.api.routers.auth import LoginResponse, _issue_jwt, why_no_reset
 from src.server.config import get_settings
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import UserRepository
 from src.server.setup import SetupError, create_first_admin, setup_needed
 
@@ -33,7 +34,7 @@ class SetupStatus(BaseModel):
     reset_unavailable: str | None = None  # why Forgot password can do nothing here; None when it can
 
 
-class SetupRequest(BaseModel):
+class SetupRequest(RequestModel):
     email: str
     password: str
     account_name: str | None = None  # a new account's; "Lumiverb" when not given

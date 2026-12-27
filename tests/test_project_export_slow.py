@@ -179,7 +179,9 @@ def test_there_is_no_media_location_to_give(env, job) -> None:
     # Robert, Oct 9: just the server's paths (the libraries'); the editor relinks.
     client, headers, _, _ = env
 
-    r = _export(client, headers, job, format="fcp7", prefix="/Volumes/Travel SSD/")
+    refused = _export(client, headers, job, format="fcp7", prefix="/Volumes/Travel SSD/")
+    assert refused.status_code == 400 and refused.json()["error"]["details"] == {"kind": "parameter", "name": "prefix"}
+    r = _export(client, headers, job, format="fcp7")
 
     urls = sorted(f.findtext("pathurl") for f in ET.fromstring(r.content).iter("file")
                   if f.find("pathurl") is not None)

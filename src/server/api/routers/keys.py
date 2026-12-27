@@ -8,6 +8,7 @@ from src.server.api.dependencies import require_editor, signed_in_only
 from src.server.api.middleware import _error_response
 from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import (
     SCHEDULER_LABEL_TAKEN,
     ApiKeyRepository,
@@ -56,7 +57,7 @@ def _is_own(request: Request, session, key) -> bool:
     return owner is not None and key.created_by_user_id == owner
 
 
-class CreateKeyRequest(BaseModel):
+class CreateKeyRequest(RequestModel):
     label: str | None = None
     role: str | None = None
     current_password: str | None = None  # the caller's own: 400 password_needed without it

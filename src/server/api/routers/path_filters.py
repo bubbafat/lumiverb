@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from src.server.api.dependencies import get_tenant_session, require_editor
+from src.server.models.request_model import RequestModel
 from src.shared.path_filter import validate_pattern
 from src.server.repository.assets import AssetRepository
 from src.server.repository.libraries import LibraryRepository, PathFilterRepository
@@ -35,7 +36,7 @@ class LibraryFiltersResponse(BaseModel):
     excludes: list[LibraryFilterItem]
 
 
-class CreateLibraryFilterRequest(BaseModel):
+class CreateLibraryFilterRequest(RequestModel):
     type: str  # "include" | "exclude"
     pattern: str
     trash_matching: bool = False
@@ -44,7 +45,7 @@ class CreateLibraryFilterRequest(BaseModel):
     remove_from_projects: bool = False
 
 
-class PreviewFilterRequest(BaseModel):
+class PreviewFilterRequest(RequestModel):
     type: str
     pattern: str
 

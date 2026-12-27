@@ -159,7 +159,8 @@ def test_every_upkeep_call_needs_an_account_admin(env, path, role) -> None:
     client, api_key, *_ = env
     _, key = _new_key(client, api_key, role)
 
-    r = client.post(path, params={"force": "true"}, headers={"Authorization": f"Bearer {key}"})
+    params = {"force": "true"} if path.endswith("/search-sync") else None
+    r = client.post(path, params=params, headers={"Authorization": f"Bearer {key}"})
 
     assert r.status_code == 403, r.text
 

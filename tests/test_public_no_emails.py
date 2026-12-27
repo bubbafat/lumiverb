@@ -17,8 +17,10 @@ import os
 import re
 
 import pytest
+from fastapi.routing import iter_route_contexts
 from PIL import Image
 
+from src.server.api import understood
 from src.server.api.main import app
 from src.server.api.middleware import _PUBLIC_ELIGIBLE_PATH
 from tests.app_routes import api_routes
@@ -114,6 +116,13 @@ def _param_sets(s: dict, asset_id: str) -> list[list[tuple[str, str]]]:
     ]
 
 
+def _taken(path: str, sets: list[list[tuple[str, str]]]) -> list[list[tuple[str, str]]]:
+    """Each set, without what the route doesn't take: a 400 would hide what it answers."""
+    route = next(c for c in iter_route_contexts(app.routes) if c.path == path and "GET" in (c.methods or ()))
+    takes = set(understood._takes(route.dependant)) | understood.ON_ANY_ROUTE
+    return [[(name, value) for name, value in params if name in takes] for params in sets]
+
+
 @pytest.mark.slow
 def test_no_public_response_holds_an_email(seeded):
     client = seeded["client"]
@@ -131,7 +140,7 @@ def test_no_public_response_holds_an_email(seeded):
     for path in routes:
         for asset_id in seeded["assets"]:
             for url in _urls(path, seeded, asset_id):
-                for params in _param_sets(seeded, asset_id):
+                for params in _taken(path, _param_sets(seeded, asset_id)):
                     r = client.get(url, params=params)
                     if r.status_code == 200:
                         answered.add(path)

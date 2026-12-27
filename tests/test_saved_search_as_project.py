@@ -240,9 +240,9 @@ def test_clips_or_a_search_not_both_and_not_too_many(search_env):
 
 @pytest.mark.slow
 def test_there_are_no_smart_projects_any_more(search_env):
-    # An old client's "smart" project is just a project of the clips it was given (none).
+    # What asks for one is told, never given an ordinary project in its place.
     client, api_key, library_id = search_env
     r = client.post("/v1/projects", json={"name": "Old smart", "type": "smart",
                                           "saved_query": {"filters": [{"type": "library", "value": library_id}]}},
                     headers=_headers(api_key))
-    assert r.status_code == 201 and r.json()["asset_count"] == 0 and "type" not in r.json()
+    assert r.status_code == 400 and r.json()["error"]["code"] == "not_understood", r.text

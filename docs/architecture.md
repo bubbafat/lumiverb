@@ -442,7 +442,7 @@ Not backed up: everything in the Store is made again from the originals (8.1). T
 - Pagination via cursor (not offset) for large collections
 - Consistent error envelope: `{error: {code, message, details}}`
 - OpenAPI spec generated from FastAPI route definitions
-- Versioning via URL prefix: `/v1/...`
+- Versioning: `/v1/...` only gains things; an app and a server compare one number each when they connect (ADR-026)
 - File uploads via multipart form (proxies, thumbnails)
 - File serving through the API from the Store (`stream_stored`, with ranges): never signed URLs to a storage service
 

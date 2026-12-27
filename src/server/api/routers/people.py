@@ -21,6 +21,7 @@ from src.server.api.dependencies import (
 from src.server.api.errors import ApiError, ConflictError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS
+from src.server.models.request_model import RequestModel
 from src.server.repository.faces import current_face_model
 
 logger = logging.getLogger(__name__)
@@ -80,21 +81,21 @@ class UndoneResult(PeopleChangeItem):
     stayed: int  # faces left as someone has set them since
 
 
-class PersonCreateRequest(BaseModel):
+class PersonCreateRequest(RequestModel):
     display_name: str = Field(..., min_length=1, max_length=255)
     face_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
 
 
-class PersonUpdateRequest(BaseModel):
+class PersonUpdateRequest(RequestModel):
     display_name: str = Field(..., min_length=1, max_length=255)
 
 
-class FaceAssignRequest(BaseModel):
+class FaceAssignRequest(RequestModel):
     person_id: str | None = None
     new_person_name: str | None = Field(default=None, max_length=255)
 
 
-class MergeRequest(BaseModel):
+class MergeRequest(RequestModel):
     source_person_id: str
 
 
@@ -342,7 +343,7 @@ def nearest_people_for_person(
     return _nearest(repo, person.centroid_vector, limit, exclude_id=person_id)
 
 
-class UndismissRequest(BaseModel):
+class UndismissRequest(RequestModel):
     display_name: str = Field(..., min_length=1, max_length=255)
 
 
@@ -555,7 +556,7 @@ def _changed(request: Request, session: Session, repo, person) -> ChangedPersonI
 faces_router = APIRouter(prefix="/v1/faces", tags=["faces"])
 
 
-class ClusterNameRequest(BaseModel):
+class ClusterNameRequest(RequestModel):
     # Either display_name (create new person) or person_id (merge into
     # existing). The handler validates exactly one is provided. Both
     # are optional at the schema level so Pydantic doesn't reject

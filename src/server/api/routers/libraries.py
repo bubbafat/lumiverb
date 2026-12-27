@@ -19,11 +19,12 @@ from src.server.api.dependencies import (
     require_signed_in,
     require_tenant_admin,
 )
-from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError
+from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError, retired
 from src.server.api.limits import MAX_IDS, require_scope
 from src.server.api.library_access import in_sight, names, roles_in_sight
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.repository import lineage
 from src.server.repository.control_plane import PublicLibraryRepository
 from src.server.repository.assets import AssetRepository
@@ -36,7 +37,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/libraries", tags=["libraries"])
 
 
-class CreateLibraryRequest(BaseModel):
+class CreateLibraryRequest(RequestModel):
     name: str
     # As its reader sees it.
     root_path: str
@@ -50,7 +51,7 @@ class CreateLibraryRequest(BaseModel):
     current_password: str | None = None  # the asker's own, asked for when it's public (opens_up)
 
 
-class ReaderChoice(BaseModel):
+class ReaderChoice(RequestModel):
     # "server" (this server), or a registered device's id (/v1/devices).
     reader: str
     # The folder as the new reader sees it; left out, the root stays as it is.
@@ -86,7 +87,7 @@ def require_admin_for(request: Request, body: BaseModel) -> None:
         require_library_admin(request)
 
 
-class LibraryUpdateRequest(BaseModel):
+class LibraryUpdateRequest(RequestModel):
     name: str | None = None
     root_path: str | None = None
     is_public: bool | None = None
@@ -195,7 +196,7 @@ def checked_in_of(row: dict | None) -> CheckedIn | None:
                      checked_in_at=row["checked_in_at"].isoformat(), remakes_held=row.get("remakes_held"))
 
 
-class ScansPauseRequest(BaseModel):
+class ScansPauseRequest(RequestModel):
     # Which libraries, or all: true for every one. Neither or both is a 400.
     library_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
     all: bool = False
@@ -214,7 +215,7 @@ class EmptyTrashResponse(BaseModel):
     deleted: int
 
 
-class EmptyLibraryTrashRequest(BaseModel):
+class EmptyLibraryTrashRequest(RequestModel):
     # Which trashed libraries to delete for good, or all: true for every one
     # in the trash. Neither is a 400.
     library_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
@@ -620,7 +621,7 @@ def choose_reader(
     return _response(request, session, library)
 
 
-class DeleteLibraryRequest(BaseModel):
+class DeleteLibraryRequest(RequestModel):
     # Required when any of the library's clips are in projects: in the trash
     # they're hidden there, and deleted for good with the library they leave them.
     remove_from_projects: bool = False
@@ -733,6 +734,7 @@ def scan_errors(
 
 
 @router.get("/{library_id}/ignored-paths", dependencies=[Depends(require_signed_in)])
+@retired
 def page_ignored_paths(library_id: str) -> None:
     """Retired (410 gone): a scan session skips these files on the server
     (src/server/scans.py REMOVED). Signed in only, as it always was."""
@@ -744,6 +746,7 @@ def page_ignored_paths(library_id: str) -> None:
 
 
 @router.delete("/{library_id}/ignored-paths", dependencies=[Depends(require_editor)])
+@retired
 def unignore_paths(library_id: str) -> None:
     """Retired (410 gone): a scan brings back the files a person removed when
     asked (force_add: `lumiverb scan --force-add`). An editor's, as it was."""
@@ -864,7 +867,7 @@ class LibraryPreviews(BaseModel):
     changeable_here: bool  # moved only on the machine itself
 
 
-class LibraryPreviewsChange(BaseModel):
+class LibraryPreviewsChange(RequestModel):
     folder: str | None  # None: back to the server's previews folder
     move: bool = False  # the user saw what moves (the 409 move_previews) and said yes
     make_folder: bool = False  # it isn't there: the user said to make it (the 409 make_folder)

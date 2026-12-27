@@ -6,8 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from src.server.models.request_model import RequestModel
 
-class CameraSpec(BaseModel):
+
+class CameraSpec(RequestModel):
     make: str | None = None
     model: str | None = None
 

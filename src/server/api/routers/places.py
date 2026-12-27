@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from src.server.api.dependencies import get_tenant_session, require_signed_in, require_tenant_admin
-from src.server.api.errors import ConflictError, GoneError
+from src.server.api.errors import ConflictError, GoneError, retired
 
 router = APIRouter(prefix="/v1/places", tags=["places"])
 
@@ -118,12 +118,14 @@ _GONE = ("The built-in Place names producer is retired: an installed plug-in's w
 
 
 @router.post("/nearest", dependencies=[Depends(require_tenant_admin)])
+@retired
 def nearest_places() -> None:
     """Retired (410 gone): an installed plug-in's work names each located clip."""
     raise GoneError(f"POST /v1/places/nearest is retired. {_GONE}", ["POST /v1/plugins/{plugin_id}/inputs"])
 
 
 @router.post("/names", dependencies=[Depends(require_tenant_admin)])
+@retired
 def save_place_names() -> None:
     """Retired (410 gone): an installed plug-in's work saves each clip's place names."""
     raise GoneError(f"POST /v1/places/names is retired. {_GONE}", ["POST /v1/plugins/{plugin_id}/outputs"])

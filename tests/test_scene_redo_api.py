@@ -41,7 +41,7 @@ def _find(lib, vid: str, made: dict, scenes: list[tuple[int, int]], frame: int |
         assert work.status_code == 200, work.text
         w = work.json()
         body = {"worker_id": w["worker_id"], "lineage": made, "scenes": [
-                    {"scene_index": i, "start_ms": a, "end_ms": b, "rep_frame_ms": a + frames[i], "keep_reason": "phash"}
+                    {"start_ms": a, "end_ms": b, "rep_frame_ms": a + frames[i], "keep_reason": "phash"}
                     for i, (a, b) in enumerate(scenes) if w["chunk_index"] == 0]}
         r = client.post(f"/v1/video/chunks/{w['chunk_id']}/complete", json=body, headers=headers)
         assert r.status_code == 200, r.text
@@ -599,7 +599,7 @@ def test_a_chunk_from_before_the_redo_saves_nothing(env):
     assert _start(lib, vid, redo=True, lineage=_want(lib, "lumiverb.video.scenes", sha)).status_code == 200
     r = client.post(f"/v1/video/chunks/{w['chunk_id']}/complete", headers=headers, json={
         "worker_id": w["worker_id"], "lineage": old,
-        "scenes": [{"scene_index": 0, "start_ms": 0, "end_ms": 30000, "rep_frame_ms": 0}]})
+        "scenes": [{"start_ms": 0, "end_ms": 30000, "rep_frame_ms": 0}]})
     assert r.status_code == 404, r.text
     assert _scenes(lib, vid) == shown and _scenes(lib, vid, describing=True) == shown
 
@@ -664,11 +664,12 @@ def test_found_again_deletes_only_images_at_keys_the_server_makes(env, tmp_path,
     beside.write_text("keep me too")
     assert _start(lib, vid).status_code == 200
     w = client.post(f"/v1/video/{vid}/chunks/next", headers=headers).json()
-    r = client.post(f"/v1/video/chunks/{w['chunk_id']}/complete", headers=headers, json={
-        "worker_id": w["worker_id"], "lineage": {**_want(lib, "lumiverb.video.scenes", sha), "settings_hash": OLD},
-        "scenes": [{"scene_index": 0, "start_ms": 0, "end_ms": 30000, "rep_frame_ms": 5000,
-                    "thumbnail_key": str(outside), "proxy_key": f"../{beside.name}"}]})
-    assert r.status_code == 200, r.text
+    scene = {"start_ms": 0, "end_ms": 30000, "rep_frame_ms": 5000}
+    for keys, status in (({"thumbnail_key": str(outside), "proxy_key": f"../{beside.name}"}, 400), ({}, 200)):
+        r = client.post(f"/v1/video/chunks/{w['chunk_id']}/complete", headers=headers, json={
+            "worker_id": w["worker_id"], "scenes": [{**scene, **keys}],
+            "lineage": {**_want(lib, "lumiverb.video.scenes", sha), "settings_hash": OLD}})
+        assert r.status_code == status, r.text
     image = storage.abs_path(storage.scene_rep_key(tenant_id, library_id, vid, 5000))
     storage.write(storage.scene_rep_key(tenant_id, library_id, vid, 5000), b"jpeg")
     new = _want(lib, "lumiverb.video.scenes", sha)

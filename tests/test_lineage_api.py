@@ -512,7 +512,7 @@ def test_every_machine_write_that_doesnt_say_is_refused_and_saves_nothing(env):
 
     vec = [0.0] * 512
     face = {"bounding_box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}, "detection_confidence": 0.9, "embedding": vec}
-    scene = {"scene_index": 0, "start_ms": 0, "end_ms": 999, "rep_frame_ms": 0}
+    scene = {"start_ms": 0, "end_ms": 999, "rep_frame_ms": 0}
     writes = [
         ("lumiverb.video.format", vid, lambda: client.put(f"/v1/assets/{vid}/video-facet", json={"duration_sec": 12.0},
                                           headers=headers)),

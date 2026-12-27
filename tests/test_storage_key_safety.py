@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from src.server.storage.local import LocalStorage, UnsafeKeyError
 
@@ -73,6 +74,6 @@ def test_routes_that_took_paths_from_the_client_are_gone() -> None:
 def test_scene_results_carry_no_storage_keys() -> None:
     from src.server.api.routers.video import SceneResult
 
-    scene = SceneResult(scene_index=0, start_ms=0, end_ms=1, rep_frame_ms=0,
-                        proxy_key="/etc/passwd", thumbnail_key="../x")  # type: ignore[call-arg]
-    assert "proxy_key" not in scene.model_dump() and "thumbnail_key" not in scene.model_dump()
+    for key in ("proxy_key", "thumbnail_key"):
+        with pytest.raises(ValidationError, match=key):
+            SceneResult(start_ms=0, end_ms=1, rep_frame_ms=0, **{key: "/etc/passwd"})

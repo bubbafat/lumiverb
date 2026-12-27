@@ -53,6 +53,7 @@ from src.server.models.query_filter import (
 from src.server.models.filter_registry import (
     PREFIX_MAP,
     TYPE_MAP,
+    FilterNotUnderstoodError,
     capabilities,
     from_json,
     parse_f_params,
@@ -743,9 +744,10 @@ class TestParseFParams:
         assert len(spec.search_terms) == 1
         assert spec.search_terms[0].q == "Disney"
 
-    def test_unknown_prefix_ignored(self):
-        spec = parse_f_params(["unknown:foo", "camera_make:Canon"])
-        assert len(spec.leaves) == 1
+    def test_unknown_prefix_is_refused(self):
+        with pytest.raises(FilterNotUnderstoodError) as refused:
+            parse_f_params(["unknown:foo", "camera_make:Canon"])
+        assert (refused.value.prefix, refused.value.value) == ("unknown", False)
 
     def test_bare_text_becomes_search_term(self):
         spec = parse_f_params(["Disney world"])
@@ -761,13 +763,11 @@ class TestParseFParams:
         spec = parse_f_params([])
         assert spec.leaves == []
 
-    def test_invalid_value_skipped(self):
-        spec = parse_f_params(["near:invalid", "camera_make:Canon"])
-        assert len(spec.leaves) == 1  # near:invalid should fail parsing
-
-    def test_path_traversal_rejected(self):
-        spec = parse_f_params(["path:../etc/passwd"])
-        assert len(spec.leaves) == 0
+    @pytest.mark.parametrize("raw", ["near:invalid", "path:../etc/passwd", "iso:fast"])
+    def test_a_value_a_filter_cant_read_is_refused(self, raw):
+        with pytest.raises(FilterNotUnderstoodError) as refused:
+            parse_f_params([raw, "camera_make:Canon"])
+        assert (refused.value.prefix, refused.value.value) == (raw.split(":")[0], True)
 
 
 # ---------------------------------------------------------------------------

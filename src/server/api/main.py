@@ -30,11 +30,12 @@ from src.server.api.errors import (
 from src.server.cursors import BadCursorError
 from src.server.sealing import SecretsKeyMissingError
 from src.server.storage.store import Unavailable
-from src.server.api import devices, library_access, no_nul
+from src.server.api import devices, library_access, no_nul, understood
 from src.server.api.exposure import ExposureGate
 from src.server.api.https_seen import NoteHttps
 from src.server.api.middleware import TenantResolutionMiddleware
 from src.server.api.no_nul import NoNul
+from src.server.api.versions import AppTooOld
 from src.shared import secrets_env
 from src.shared.logging_config import configure_api_logging, escape_log_lines, hide_stream_links
 
@@ -89,6 +90,7 @@ from src.server.api.routers import library_people
 from src.server.api.routers.visits import router as visits_router
 from src.server.api.routers.auth import router as auth_router
 from src.server.api.routers.users import router as users_router
+from src.server.api.routers.server import router as server_router
 from src.server.api.routers.setup import router as setup_router
 from src.server.api.routers.artifacts import router as artifacts_router
 from src.server.api.routers import playback
@@ -150,10 +152,12 @@ set_application_name("lumiverb-api")  # its connections, as PostgreSQL shows the
 # device's key goes no further than the routes a scan calls (src/server/api/devices.py); a person no further
 # than the libraries they can see, editing where they're an editor (library_access.py).
 # No docs pages or schema served (/docs, /redoc, /openapi.json), as the AI worker serves none: the API's
-# contract is docs/cursor-api.md, and a map of every route is no one's to read anonymously.
+# contract is docs/cursor-api.md, and a map of every route is no one's to read anonymously. A query parameter
+# a route doesn't take is refused last, after sign-in (understood.py).
 app = FastAPI(title="Lumiverb API", version="0.1.0", lifespan=lifespan, telemetry=NO_TELEMETRY,
               docs_url=None, redoc_url=None, openapi_url=None,
-              dependencies=[Depends(no_nul.gate), Depends(devices.gate), Depends(library_access.gate)])
+              dependencies=[Depends(no_nul.gate), Depends(devices.gate), Depends(library_access.gate),
+                            Depends(understood.gate)])
 
 
 # Every error in one envelope: {"error": {"code", "message", "details"}} (errors.py).
@@ -205,12 +209,15 @@ async def _database_unavailable(request: Request, exc: Exception) -> JSONRespons
     return envelope(503, "database_unavailable", "The database is unavailable; try again shortly.")
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(TenantResolutionMiddleware)
+# Before sign-in: an app older than this server works with is told so (versions.py).
+app.add_middleware(AppTooOld, headers=SECURITY_HEADERS)
 # Before sign-in and the public pages' lookups: text that isn't text (a NUL, a lone surrogate, bytes that aren't
 # UTF-8) in the path or a query parameter is a 400 (no_nul.py).
 app.add_middleware(NoNul, headers=SECURITY_HEADERS)
 app.add_middleware(NoteHttps)  # whether a device has used HTTPS yet (Settings › Network)
 # Outermost: what isn't exposed from elsewhere (LUMIVERB_EXPOSURE) reaches nothing else.
 app.add_middleware(ExposureGate, headers=SECURITY_HEADERS)
+app.include_router(server_router)
 app.include_router(auth_router)
 app.include_router(setup_router)
 app.include_router(users_router)

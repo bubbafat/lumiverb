@@ -23,6 +23,7 @@ from sqlmodel import Session
 from src.server.api.dependencies import get_tenant_session, require_editor, require_signed_in
 from src.server.api.devices import may_call
 from src.server.api.library_access import edited, in_sight
+from src.server.models.request_model import RequestModel
 from src.server.repository.libraries import LibraryChangeRepository, LibraryRepository
 
 router = APIRouter(tags=["changes"])
@@ -35,7 +36,7 @@ def _clean(path: str) -> str:
     return unicodedata.normalize("NFC", path).rstrip("/") or "/"
 
 
-class ChangeReport(BaseModel):
+class ChangeReport(RequestModel):
     paths: list[str] = Field(default_factory=list, max_length=MAX_PATHS_PER_REPORT)
 
     @field_validator("paths")
@@ -72,12 +73,12 @@ class PendingChangesResponse(BaseModel):
     truncated: bool
 
 
-class SeenChange(BaseModel):
+class SeenChange(RequestModel):
     change_id: str
     version: int
 
 
-class AckRequest(BaseModel):
+class AckRequest(RequestModel):
     changes: list[SeenChange] = Field(default_factory=list, max_length=MAX_PATHS_PER_REPORT)
 
 

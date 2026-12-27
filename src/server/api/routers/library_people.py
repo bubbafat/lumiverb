@@ -22,6 +22,7 @@ from src.server.api.errors import ConflictError
 from src.server.api.library_access import sight_of
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import UserRepository
 from src.server.repository.libraries import LibraryRepository
 from src.server.repository.library_roles import RANK, LibraryRoleRepository, Person
@@ -56,7 +57,7 @@ class LibraryPeople(BaseModel):
     public_projects: list[ProjectName]
 
 
-class RoleChoice(BaseModel):
+class RoleChoice(RequestModel):
     # Their role on the library; null: the rule's again (their account role, or none on a private library).
     role: Literal["admin", "editor", "viewer", "none"] | None
     current_password: str | None = None  # the asker's own, asked for when this gives them more than they had

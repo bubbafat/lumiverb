@@ -25,6 +25,8 @@ def _skip_tenant_middleware(path: str) -> bool:
     """Return True if path should not run tenant resolution."""
     if path == "/health":
         return True
+    if path == "/v1/server":
+        return True  # what an app asks before anyone signs in (versions.py)
     if path.startswith("/v1/auth/"):
         return True
     if path == "/v1/setup":

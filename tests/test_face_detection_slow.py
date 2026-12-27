@@ -371,7 +371,7 @@ def test_facets_has_face_count(face_client: Tuple[_AuthClient, str, str]) -> Non
     plant_faces(auth_client, asset_id,
             [{"bounding_box": {"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.1}, "detection_confidence": 0.9}])
 
-    r = auth_client.get(f"/v1/assets/facets?library_id={library_id}")
+    r = auth_client.get(f"/v1/assets/facets?f=library:{library_id}")
     assert r.status_code == 200, (r.status_code, r.text)
     data = r.json()
     assert "has_face_count" in data

@@ -37,9 +37,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.server.api.dependencies import is_install_key
-from src.server.api.errors import GoneError
+from src.server.api.errors import GoneError, retired
 from src.server.api.limits import MAX_IDS, require_scope
 from src.server.config import get_settings
+from src.server.models.request_model import RequestModel
 
 logger = logging.getLogger(__name__)
 
@@ -748,7 +749,7 @@ def run_cleanup(
     )
 
 
-class RemoveOrphanFoldersRequest(BaseModel):
+class RemoveOrphanFoldersRequest(RequestModel):
     folder_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
     all: bool = False
     dry_run: bool = False
@@ -801,6 +802,7 @@ def run_recluster(scope: Scope) -> ReclusterResult:
 
 
 @router.post("/recreate-search-indexes")
+@retired
 def recreate_search_indexes(scope: Scope) -> None:  # noqa: ARG001 — whose key it takes, as it was
     """Retired (410 gone): search is in each account's database (ADR-019),
     with nothing to make again; a search sync with force=true writes every

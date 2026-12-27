@@ -32,6 +32,7 @@ from src.server.api.errors import ApiError
 from src.server.api.library_access import names
 from src.server.api.limits import MAX_IDS
 from src.server.api.routers.plugins import require_on
+from src.server.models.request_model import RequestModel
 from src.server.plugin_catalog import Installed, find
 from src.server.repository import lineage
 from src.server.repository.clip_inputs import ClipInputsRepository
@@ -52,7 +53,7 @@ def _work_of(plugin_id: str) -> tuple[Installed, str]:
     return entry.installed, artifact
 
 
-class InputsIn(BaseModel):
+class InputsIn(RequestModel):
     asset_ids: list[str] = Field(min_length=1, max_length=MAX_IDS)
 
 
@@ -82,14 +83,14 @@ def plugin_inputs(
     return InputsOut(clips={a: ClipInputs(**c) for a, c in found.items()})
 
 
-class OutputItem(BaseModel):
+class OutputItem(RequestModel):
     asset_id: str
     inputs_hash: str = Field(max_length=64)  # as POST /inputs gave it
     outputs: dict[str, Any] = Field(max_length=20)  # by output key: a fact {"text", "url"?}, or null
     source_hash: ContentHash | None = None  # the clip's file, for lineage
 
 
-class OutputsIn(BaseModel):
+class OutputsIn(RequestModel):
     items: list[OutputItem] = Field(max_length=MAX_IDS)
     lineage: Any = None  # how they were made (LineageIn): require_lineage judges it
 

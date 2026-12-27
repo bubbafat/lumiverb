@@ -362,7 +362,7 @@ def test_remove_assets(projects_env):
     r2 = client.request(
         "DELETE",
         f"/v1/projects/{col_id}/assets",
-        json={"asset_ids": [a1], "reason": "missing"},
+        json={"asset_ids": [a1]},
         headers=_headers(api_key),
     )
     assert r2.status_code == 200

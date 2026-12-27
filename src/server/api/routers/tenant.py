@@ -14,6 +14,7 @@ from src.server.api import account_folders
 from src.server.api.dependencies import folder_chosen_here, get_tenant_session, require_editor, require_tenant_admin
 from src.server.api.errors import DecisionRequiredError
 from src.server.api.routers.auth import person_confirms
+from src.server.models.request_model import RequestModel
 from src.server.tenant_settings import (
     get_assisted_search,
     get_follow_moves,
@@ -69,7 +70,7 @@ class TenantSettingsResponse(BaseModel):
     assisted_search: bool = False
 
 
-class TenantSettingsUpdate(BaseModel):
+class TenantSettingsUpdate(RequestModel):
     """Fields left out stay as they are; null means the whole video, or (trash_days) never."""
 
     video_preview_max_seconds: _Seconds | None = None
@@ -105,7 +106,7 @@ class TenantFilterDefaultsResponse(BaseModel):
     excludes: list[TenantFilterDefaultItem]
 
 
-class CreateTenantFilterDefaultRequest(BaseModel):
+class CreateTenantFilterDefaultRequest(RequestModel):
     type: str  # "include" | "exclude"
     pattern: str
 
@@ -353,7 +354,7 @@ class SetupProgress(BaseModel):
     finished: bool  # every one of the caller's steps done
 
 
-class SetupChange(BaseModel):
+class SetupChange(RequestModel):
     """Fields left out stay as they are."""
 
     done: list[str] | None = Field(default=None, max_length=len(SETUP_STEPS))

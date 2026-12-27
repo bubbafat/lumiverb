@@ -8,24 +8,25 @@ from sqlmodel import Session
 
 from src.server.api.dependencies import get_current_user_id, get_tenant_session
 from src.server.api.limits import MAX_IDS
+from src.server.models.request_model import RequestModel
 from src.server.repository.views import SavedViewRepository
 
 router = APIRouter(prefix="/v1/views", tags=["views"])
 
 
-class CreateViewRequest(BaseModel):
+class CreateViewRequest(RequestModel):
     name: str
     query_params: str
     icon: str | None = None
 
 
-class UpdateViewRequest(BaseModel):
+class UpdateViewRequest(RequestModel):
     name: str | None = None
     query_params: str | None = None
     icon: str | None = None
 
 
-class ReorderViewsRequest(BaseModel):
+class ReorderViewsRequest(RequestModel):
     view_ids: list[str] = Field(max_length=MAX_IDS)
 
 

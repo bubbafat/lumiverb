@@ -28,6 +28,22 @@
 - 503 `storage_unavailable` (with `Retry-After`): where the previews are kept can't be reached now (a chosen folder's drive unplugged); try again when it's back. Nothing is taken for missing meanwhile.
 - OpenAPI spec is generated automatically from route definitions — keep docstrings accurate
 
+## Versions (ADR-026)
+
+An app and its server are often of different ages. `src/server/api/versions.py`.
+
+- **`/v1` only gains things.** Allowed: a new route, a parameter or request field that changes nothing when left out, a new field in an answer, a new value where an answer names one of several. Not allowed: removing, renaming or retyping one, making one required or possibly null, changing a default or a meaning, needing more rights. The same goes for cursors, signing in, media addresses and formats, error codes, and filter and sort names.
+- **GET /v1/server** — No sign-in. Returns `{ "api", "oldest_api" }`, with `Cache-Control: no-store`: what this server's API can do, as one whole number, and the oldest app it works with. An app asks before it sends a password, and again when it's opened or switches servers. A server from before this route answers 401 or 404 in the envelope: older than 1.
+- **`Lumiverb-Api: <number>`** — a header an app sends with every request: the number it was written for. Below `oldest_api`: 426 `app_too_old`, `details.api` and `details.oldest_api`, on every route but `GET /v1/server`, `/health`, `POST /v1/auth/logout` and `/v1/stream/...`. No header, or one that isn't a whole number, is never refused.
+- **What a request says that this server doesn't know is a 400 `not_understood`,** never ignored (`src/server/api/understood.py`). `details.kind`: `field` (in a JSON body; `details.name` says where, `items.0.mood`), `parameter` (in the query), `filter` (an `f`'s prefix), `filter_value` (a value that filter can't read), `sort` or `dir`. Not checked: headers, a multipart form's fields, and the check-in (`POST /v1/readers/check-in`), where a reader and a server settle which protocol they speak.
+- **A client puts up with what it doesn't know in an answer:** a new field, a new value.
+
+What each number added:
+
+| `api` | Added |
+|---|---|
+| 1 | Everything in this document when the number began (December 2026) |
+
 ## Database Model
 
 Two-layer Postgres architecture:
