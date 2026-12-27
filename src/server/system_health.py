@@ -342,11 +342,11 @@ def disk_row(*, free: int | None, total: int | None, now: datetime, error: str |
 
 def backups_row(*, newest: datetime | None, newest_bytes: int = 0, last_error: str | None = None,
                 last_failed_at: datetime | None = None, running: Mapping[str, Any] | None = None,
-                folder_error: str | None = None, now: datetime) -> Row:
+                folder_error: str | None = None, move_error: str | None = None, now: datetime) -> Row:
     """The databases' backups (src/server/backups.py): red with none for 2
     days or a folder Lumiverb can't write (`folder_error`: why,
-    src/server/write_check.py), yellow when the last one failed or none is
-    made yet."""
+    src/server/write_check.py), yellow when the last one failed, none is
+    made yet, or some didn't move to a folder chosen since (`move_error`: why)."""
     row = Row("backups", "Backups", GREEN, "", link="/settings/backups", checked_at=now)
     if folder_error:
         row.state, row.reason = RED, f"{folder_error} The next backup can't be made."
@@ -355,7 +355,8 @@ def backups_row(*, newest: datetime | None, newest_bytes: int = 0, last_error: s
     doing = ""
     if running:
         of = int(running.get("of") or 0)
-        doing = f" Backing up now ({int(running.get('done') or 0) + 1} of {of})." if of else " Backing up now."
+        what = "Moving the backups" if running.get("kind") == "moving" else "Backing up"
+        doing = f" {what} now ({int(running.get('done') or 0) + 1} of {of})." if of else f" {what} now."
     if newest is None:
         if failed:
             row.state, row.reason = RED, f"No backup yet: {last_error}"
@@ -371,6 +372,9 @@ def backups_row(*, newest: datetime | None, newest_bytes: int = 0, last_error: s
     elif failed:
         row.state = YELLOW
         row.reason = f"The last backup failed: {last_error} The one before is {ago(age)} old.{doing}"
+    elif move_error:
+        row.state = YELLOW
+        row.reason += f" Some backups aren't in the new folder yet. {move_error}"
     return row
 
 

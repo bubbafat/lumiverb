@@ -1858,7 +1858,11 @@ export interface Backups {
   default_folder: string;
   /** The folder is chosen on the machine itself. */
   changeable_here: boolean;
+  /** Its kind is "moving" while those made already go to a folder chosen since. */
   running: { kind: string; started_at: string | null; done: number; of: number } | null;
+  /** The folders some are still in (none: all moved), and why the move stopped (it's tried again an hour later). */
+  moving_from?: string[];
+  move_error?: string | null;
   last_error: string | null;
   last_failed_at: string | null;
   /** When the nightly one is made next (now or past: within minutes). */
@@ -1876,9 +1880,10 @@ export async function backUpNow(): Promise<Backups> {
   return apiFetch<Backups>("/system/backups", { method: "POST" });
 }
 
-/** An admin's choice, on the machine itself; null: back to the default. One not there: a 409 make_folder, unless makeFolder. */
-export async function setBackupsFolder(folder: string | null, makeFolder = false): Promise<Backups> {
-  return apiFetch<Backups>("/system/backups/folder", { method: "PUT", body: { folder, make_folder: makeFolder } });
+/** An admin's choice, on the machine itself; null: back to the default. One not there: a 409 make_folder, unless makeFolder.
+ * Those made already move there too, unless `move` is false. */
+export async function setBackupsFolder(folder: string | null, makeFolder = false, move = true): Promise<Backups> {
+  return apiFetch<Backups>("/system/backups/folder", { method: "PUT", body: { folder, make_folder: makeFolder, move } });
 }
 
 /** A folder not there yet: the 409 make_folder's details, for the user to say make it. */

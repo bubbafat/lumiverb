@@ -877,6 +877,10 @@
      "make_folder": {
       "default": false,
       "type": "boolean"
+     },
+     "move": {
+      "default": true,
+      "type": "boolean"
      }
     },
     "required": [
@@ -996,6 +1000,23 @@
         "type": "null"
        }
       ]
+     },
+     "move_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "moving_from": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
      },
      "next_at": {
       "format": "date-time",

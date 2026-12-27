@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import BackupsSection, { backupsHaveProblem, size } from "./BackupsSection";
@@ -146,7 +146,46 @@ describe("BackupsSection", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Make it" }));
     expect(await screen.findByText("/Volumes/Backup/New")).toBeTruthy();
     expect(sent.filter((s) => s.method === "PUT").map((s) => s.body)).toEqual([
-      { folder: "/Volumes/Backup/New", make_folder: false }, { folder: "/Volumes/Backup/New", make_folder: true }]);
+      { folder: "/Volumes/Backup/New", make_folder: false, move: true },
+      { folder: "/Volumes/Backup/New", make_folder: true, move: true }]);
+  });
+
+  it("moves the ones made already, unless told not to", async () => {
+    state = backups({ backups: [backup(), backup({ name: "lumiverb-2026-10-10-030000-nightly" })] });
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const move = screen.getByRole("checkbox", { name: "Move the 2 made already (24.0 MB)" }) as HTMLInputElement;
+    expect(move.checked).toBe(true);
+    fireEvent.click(move);
+    fireEvent.change(screen.getByRole("textbox", { name: "Backups folder" }), { target: { value: "/Volumes/Backup/Lumiverb" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("/Volumes/Backup/Lumiverb")).toBeTruthy();
+    expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ folder: "/Volumes/Backup/Lumiverb", make_folder: false, move: false });
+  });
+
+  it("says how far a move is", async () => {
+    state = backups({ running: { kind: "moving", started_at: null, done: 2, of: 18 } });
+    renderSection();
+    expect(await screen.findByText("Moving the backups (3 of 18)…")).toBeTruthy();
+  });
+
+  it("says why a move stopped, to try again or leave them", async () => {
+    state = backups({ folder: "/Volumes/Backup/Lumiverb", moving_from: ["/opt/homebrew/var/lumiverb/backups"],
+                      move_error: "The drive is full." });
+    renderSection();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Some backups haven't moved here");
+    expect(alert.textContent).toContain("The drive is full. Lumiverb tries again every hour.");
+    expect(alert.textContent).toContain("Still in /opt/homebrew/var/lumiverb/backups");
+    expect(within(alert).getByRole("link", { name: "Help" }).getAttribute("href")).toBe(
+      "https://docs.lumiverb.io/backups.html#where-backups-go");
+    expect(backupsHaveProblem(state)).toBe(true);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sent.filter((s) => s.method === "PUT")).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave them there" }));
+    await waitFor(() => expect(sent.filter((s) => s.method === "PUT").map((s) => s.body)).toEqual([
+      { folder: "/Volumes/Backup/Lumiverb", make_folder: false, move: true },
+      { folder: "/Volumes/Backup/Lumiverb", make_folder: false, move: false }]));
   });
 
   it("says when Lumiverb can't write to the folder any more", async () => {

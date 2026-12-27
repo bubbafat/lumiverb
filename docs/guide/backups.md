@@ -69,7 +69,25 @@ By default, `backups` in the data folder, on the same drive as Lumiverb's data. 
 1. In **Settings › Backups**, under Folder, click **Change**.
 2. Type the folder, such as `/Volumes/Backup/Lumiverb`, and click **Save**. If it isn't there yet, click **Make it**.
 
-It applies from now on: backups made already stay where they are. **Use the default** goes back. A folder on a drive that isn't plugged in is refused. So is a folder in the data folder with a name Lumiverb uses there, such as `tmp` (emptied every time Lumiverb starts), `models` or `plugins`: give it a name of its own, or choose one outside the data folder. On Linux, a folder outside the data folder needs the API's service allowed to write there first: see [Storage](storage.md#on-linux-folders-outside-the-data-folder).
+The backups made already move there too, in the background. To another drive, each is copied, checked against the original, and only then deleted from the old folder. To leave them where they are, untick **Move the ones made already**: Lumiverb then no longer lists them or removes the old ones. If the move stops (the new drive is full, or one isn't plugged in), the page says why. Lumiverb tries again an hour later, or click **Try again**.
+
+**Use the default** goes back to the data folder. A folder on a drive that isn't plugged in is refused. So is a folder in the data folder with a name Lumiverb uses there, such as `tmp` (emptied every time Lumiverb starts), `models` or `plugins`: give it a name of its own, or choose one outside the data folder. On Linux, a folder outside the data folder needs the API's service allowed to write there first: see [Storage](storage.md#on-linux-folders-outside-the-data-folder).
+
+From a terminal on that computer (over SSH too), `backups-folder` says where backups go. With a folder, it changes it and moves the backups made already. On a Mac:
+
+```bash
+lumiverb-server backups-folder --env "$(brew --prefix)/etc/lumiverb/env" /Volumes/Backup/Lumiverb
+```
+
+On Linux:
+
+```bash
+sudo /opt/lumiverb/.venv/bin/lumiverb-server backups-folder --env /etc/lumiverb/env /mnt/backup/lumiverb
+```
+
+`--leave` leaves the ones made already where they are, and `--default` goes back to the data folder.
+
+On a Mac, an external drive usually ignores who owns a file, so anyone who can use the Mac, or plugs the drive into another computer, can read the backups on it. To have the drive respect that on this Mac, select it in the Finder, choose **File › Get Info**, and untick **Ignore ownership on this volume**.
 
 ## Keep a copy of the env file
 
