@@ -82,6 +82,7 @@ the server's own settings.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import logging
 import os
@@ -108,6 +109,7 @@ from src.server.lifecycle.migrate import (
 )
 from src.server.lifecycle.postgres import (
     PostgresError,
+    lock_left_behind,
     make_cluster_if_missing,
     postgres_argv,
     postgres_env,
@@ -212,10 +214,11 @@ def server_children(env: dict[str, str], *, migrated: threading.Event | None = N
     if env.get("PG_BIN"):
         # Stopped last, once the API and the scheduler, its clients, have gone:
         # a fast shutdown (SIGINT), the postmaster stopping its own backends.
+        # A lock file a power cut left is looked at before each start (lock_left_behind).
         started_first.append(Child("postgres", postgres_argv(Path(env["PG_BIN"]), data,
-                                                             env["CONTROL_PLANE_DATABASE_URL"]),
+                                                             env["CONTROL_PLANE_DATABASE_URL"], env),
                                    postgres_env(no_secrets), cwd, restart_after=5, stop_within=60, term_main_only=True,
-                                   stop_signal=signal.SIGINT))
+                                   stop_signal=signal.SIGINT, more_env=functools.partial(lock_left_behind, data)))
     if env.get("NGINX_BIN"):
         started_first.append(Child("nginx", [env["NGINX_BIN"], "-p", f"{data / 'nginx'}/",
                                              "-c", env["NGINX_CONFIG"], "-e", "stderr"],

@@ -74,8 +74,14 @@ def test_what_the_env_file_names_runs_first_and_the_api_waits_for_migrations(tmp
     # Stopped in reverse: the plug-ins first, PostgreSQL (its clients gone) last.
     assert [c.name for c in children] == ["postgres", "nginx", "api", "scheduler", "plugins"]
     postgres, nginx, api, scheduler, plugins = children
-    assert postgres.argv == ["/pg/bin/postgres", "-D", str(tmp_path / "postgres"), "-p", "6468",
-                             "-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="]
+    assert postgres.argv[:9] == ["/pg/bin/postgres", "-D", str(tmp_path / "postgres"), "-p", "6468",
+                                 "-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="]
+    # On a Mac a save waits for the drive, unless the env file names another way.
+    assert postgres.argv[9:] == (["-c", "wal_sync_method=fsync_writethrough"] if sys.platform == "darwin" else [])
+    named = cli.server_children({**env, "LUMIVERB_PG_WAL_SYNC_METHOD": "open_datasync"}, python="/py", cwd=tmp_path)[0]
+    assert named.argv[9:] == ["-c", "wal_sync_method=open_datasync"]
+    # A lock file a power cut left is looked at before each start: nothing to add where there's no cluster.
+    assert postgres.more_env is not None and postgres.more_env() == {}
     assert postgres.term_main_only, "the postmaster stops its own backends"
     assert postgres.stop_signal == signal.SIGINT, "a fast shutdown: its clients have gone"
     assert postgres.env["LC_ALL"] == "C", "macOS's postmaster won't start without a locale"
