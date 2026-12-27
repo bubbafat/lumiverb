@@ -16,6 +16,10 @@ A file is never seen half written: write and writing put it beside its
 place under a name of its own (PARTIAL and a random part, ending in the
 suffix a tool reads the format from), which list never shows and a move
 leaves alone while it's young, and rename it into place.
+
+Nor does list show what macOS writes beside a file on a drive that can't
+hold a file's extra attributes (exFAT, many network shares): the same name
+after SIDE_FILE. It's the drive's, not a key.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ from src.server.storage.store import NotFound, Stat, Unavailable, check_key
 
 # What a write in progress is called while it's written: never a key.
 PARTIAL = ".partial-"
+# What macOS calls the file it keeps a file's extra attributes in, beside it: never a key.
+SIDE_FILE = "._"
 # Every key is an account's: its first part is the account's folder.
 ACCOUNT_PREFIX = "ten_"
 
@@ -167,8 +173,8 @@ class FileStore:
                     continue  # never followed: os.walk below goes into no linked folder either
                 for dirpath, _dirs, names in os.walk(account):
                     for name in names:
-                        if name.startswith(PARTIAL) or os.path.islink(os.path.join(dirpath, name)):
-                            continue  # a write in progress, or a link (never a key's)
+                        if name.startswith((PARTIAL, SIDE_FILE)) or os.path.islink(os.path.join(dirpath, name)):
+                            continue  # a write in progress, a Mac's side file, or a link (never a key's)
                         key = Path(dirpath, name).relative_to(root).as_posix()
                         if key.startswith(ACCOUNT_PREFIX) and key.startswith(prefix) and key not in seen:
                             seen.add(key)
