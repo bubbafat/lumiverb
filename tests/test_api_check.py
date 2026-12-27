@@ -218,6 +218,11 @@ def test_fits(change, tool):
     assert api_check.broken(SMALL, _changed(change), tool) == []
 
 
+def test_each_change_of_one_filter_is_told():
+    now = _changed(lambda api: api["x-lumiverb"]["filters"]["camera"].update(saved_as="make", kind="enum", values=["a"]))
+    assert len(api_check.names_gone(SMALL, now)) == 3
+
+
 def test_what_an_app_relies_on_is_kept_and_nothing_else():
     assert set(SMALL["paths"]) == {"/v1/things", "/v1/things/{thing_id}", "/v1/things/{thing_id}/picture"}
     assert set(_schemas(SMALL)["Owner"]["properties"]) == {"title", "since"}  # a field, not the schema's own title
@@ -351,8 +356,12 @@ def test_an_app_goes_out_and_the_api_goes_on(repo, monkeypatch):
     subprocess.run("git add . && git -c user.name=t -c user.email=t@example.test commit -qm out && "
                    "git update-ref refs/remotes/origin/main HEAD", shell=True, cwd=repo, check=True)
     assert api_check.main([]) == 0
+    went_out = (repo / "docs/api/1.json").read_text()
+    assert api_check.main(["keep"]) == 0  # nothing to keep
+    assert api_check.main(["keep", "--out", "2027-03-01"]) == 1
     _now(monkeypatch, MORE)
     assert api_check.main(["keep"]) == 1  # still 1: what that app relies on isn't written over
+    assert (repo / "docs/api/1.json").read_text() == went_out
     for number in (2, 3):
         _now(monkeypatch, _as(MORE, number))
         assert api_check.main(["keep"]) == 0

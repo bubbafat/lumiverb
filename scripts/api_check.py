@@ -189,11 +189,12 @@ def names_gone(kept: dict[str, Any], now: dict[str, Any]) -> list[Break]:
     for name, was in had["filters"].items():
         if (now_is := has["filters"].get(name)) is None:
             out.append(f"the filter {name} was removed")
-        elif now_is["saved_as"] != was["saved_as"]:
+            continue
+        if now_is["saved_as"] != was["saved_as"]:
             out.append(f"the filter {name} is {now_is['saved_as']} in a saved search now, not {was['saved_as']}")
-        elif now_is["kind"] != was["kind"]:
+        if now_is["kind"] != was["kind"]:
             out.append(f"the filter {name} takes {now_is['kind']} now, not {was['kind']}")
-        elif now_is["values"] is not None and was["values"] is None:
+        if now_is["values"] is not None and was["values"] is None:
             out.append(f"the filter {name} takes only {', '.join(now_is['values'])} now")
         elif now_is["values"] is not None:
             out += [f"the filter {name} no longer takes {v}" for v in was["values"] if v not in now_is["values"]]
@@ -214,7 +215,8 @@ def _named_no_more(api: dict[str, Any], everywhere: bool = False) -> dict[str, A
             return node
         name = node.get("$ref", "").rpartition("/")[2] if choice or everywhere else ""
         if name and name not in inside:
-            return written(schemas[name], inside | {name})
+            beside = {key: value for key, value in node.items() if key != "$ref"}  # its default, say
+            return {**written(schemas[name], inside | {name}), **written(beside, inside)}
         return {key: [written(v, inside, choice=True) for v in value] if key in _LISTS and isinstance(value, list)
                 else written(value, inside) for key, value in node.items()}
 
@@ -415,14 +417,17 @@ def run_keep(because: str | None, out: str | None, today: dt.date) -> int:
         _say("error", found.breaks)
         print('\nSay why, once the owner has decided: keep --because "why"')
         return 1
-    if _out(main.get(api)) and not same(main[api], now):
-        print(f"The app written for {api} is out: raise API in src/server/api/versions.py first.")
+    if day := _out(main.get(api)):
+        if same(main[api], now) and not out:
+            print(f"{KEPT}/{api}.json stays as it went out ({day}).")
+            return 0
+        print(f"The app written for {api} went out {day}: raise API in src/server/api/versions.py first.")
         return 1
     if found.breaks:
         with (REPO / BREAKS).open("a") as f:
             f.writelines(f"- {today.isoformat()} {b} — {because}\n" for b in found.breaks)
         print(f"Written in {BREAKS}: {len(found.breaks)}")
-    now["x-lumiverb"]["out"] = out or _out(main.get(api)) or _out(here.get(api))
+    now["x-lumiverb"]["out"] = out or _out(here.get(api))
     for n, kept in here.items():
         if n != api and not _out(kept):  # nobody has that app: this number's is what's next
             (REPO / KEPT / f"{n}.json").unlink()
