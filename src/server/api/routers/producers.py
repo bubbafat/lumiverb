@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/producers", tags=["producers"])
 
 
-class LineageIn(BaseModel):
+class LineageIn(RequestModel):
     """How an artifact a write carries was made: the producer and version that
     made it, the hash of the settings it used (as GET /v1/producers gave
     them), and the content hash of the source file it was made from

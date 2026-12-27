@@ -93,6 +93,11 @@ class RatingResponse(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _refused(e: ValidationError) -> RequestValidationError:
+    """As FastAPI says it of a body it reads itself."""
+    return RequestValidationError([{**error, "loc": ("body", *error["loc"])} for error in e.errors()])
+
+
 def _parse_color(body: dict, raw_json: bytes) -> str | object:
     """Determine if color was explicitly provided in the request body."""
     import json
@@ -126,9 +131,9 @@ async def rate_asset(
         body_dict = {}
 
     try:
-        body = RatingUpdate(**body_dict)
+        body = RatingUpdate.model_validate(body_dict)
     except ValidationError as e:
-        raise RequestValidationError(e.errors()) from None  # as FastAPI says of a body it read itself
+        raise _refused(e) from None
 
     # Verify asset exists and is active
     asset_repo = AssetRepository(session)
@@ -172,9 +177,9 @@ async def batch_rate_assets(
         raise HTTPException(status_code=400, detail="Invalid JSON")
 
     try:
-        body = BatchRatingUpdate(**body_dict)
+        body = BatchRatingUpdate.model_validate(body_dict)
     except ValidationError as e:
-        raise RequestValidationError(e.errors()) from None  # as FastAPI says of a body it read itself
+        raise _refused(e) from None
 
     # Verify all assets exist and are active
     asset_repo = AssetRepository(session)

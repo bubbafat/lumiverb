@@ -153,7 +153,7 @@ set_application_name("lumiverb-api")  # its connections, as PostgreSQL shows the
 # than the libraries they can see, editing where they're an editor (library_access.py).
 # No docs pages or schema served (/docs, /redoc, /openapi.json), as the AI worker serves none: the API's
 # contract is docs/cursor-api.md, and a map of every route is no one's to read anonymously. A query parameter
-# a route doesn't take is refused last, once who's asking is settled (understood.py).
+# a route doesn't take is refused last, after sign-in (understood.py).
 app = FastAPI(title="Lumiverb API", version="0.1.0", lifespan=lifespan, telemetry=NO_TELEMETRY,
               docs_url=None, redoc_url=None, openapi_url=None,
               dependencies=[Depends(no_nul.gate), Depends(devices.gate), Depends(library_access.gate),

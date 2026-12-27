@@ -10,9 +10,12 @@ library, a field left out says "saved" when part of it wasn't, a
 - a field in a JSON body, at any depth: every model a body is read as is a
   RequestModel (models/request_model.py; tests/test_understood.py holds every route to it), and its
   refusal becomes not_understood in errors.py;
-- a query parameter: `gate`, the last of the app's own dependencies (main.py), after who's asking is settled;
+- a query parameter: `gate`, the last of the app's own dependencies (main.py): after sign-in, before a route's own role;
 - a filter, or a value a filter can't read: models/filter_registry.py;
 - a sort or its direction: routers/query.py.
+
+What a body holds free-form is judged by what reads it: how a thing was made
+(LineageIn), a plug-in's settings and outputs, a location guess's reasons.
 
 Not checked: a header, a multipart form's fields, what's sent to a retired
 route (410 gone, naming what replaced it), and a scanning computer's check-in,

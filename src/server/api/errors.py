@@ -99,11 +99,12 @@ _NOT_UNDERSTOOD_SAYS = {
     "parameter": "This server doesn't know the parameter {} here.",
     "field": "This server doesn't know the field {} here.",
     "sort": "This server can't sort by {}.",
+    "dir": "This server can't sort in the direction {}.",
 }
 
 
 def not_understood(kind: str, name: str, more: dict[str, Any] | None = None) -> ApiError:
-    """400 not_understood: details.kind says what it was (a filter, filter_value, parameter, field or sort),
+    """400 not_understood: details.kind says what it was (a filter, filter_value, parameter, field, sort or dir),
     details.name which. Often an app newer than its server."""
     name = name if len(name) <= 100 else name[:100] + "…"
     return ApiError(400, NOT_UNDERSTOOD, _NOT_UNDERSTOOD_SAYS[kind].format(f'"{name}"'),
@@ -156,8 +157,8 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     errors = jsonable_encoder([{k: v for k, v in e.items() if k != "input"} for e in exc.errors()])
     # A field the server doesn't know, before anything else wrong with it (understood.py RequestModel).
     if unknown := next((e for e in errors if e.get("type") == "extra_forbidden"), None):
-        loc = [str(p) for p in unknown.get("loc", ()) if p != "body"]
-        return await api_error_handler(request, not_understood("field", ".".join(loc)))
+        _, *where = map(str, unknown["loc"])  # "body" first, as in every error a body gives
+        return await api_error_handler(request, not_understood("field", ".".join(where)))
     first = errors[0] if errors else {}
     where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
     # A validator's ValueError reads as its own words (Pydantic puts "Value error, " before them).

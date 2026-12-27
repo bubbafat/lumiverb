@@ -70,9 +70,23 @@ def test_a_body_a_route_reads_itself_is_held_to_the_same():
 
 def test_a_retired_route_says_so_whatever_its_sent():
     """An old app's request to one names things nothing takes any more: it's to be told what replaced the route."""
-    marked = {c.path for c in iter_route_contexts(app.routes) if getattr(c.endpoint, "retired", False)}
-    says = {c.path for c in iter_route_contexts(app.routes) if (c.endpoint.__doc__ or "").startswith("Retired (410")}
+    routes = {(c.path, *sorted(c.methods or ())): c.endpoint for c in iter_route_contexts(app.routes)}
+    marked = {route for route, handler in routes.items() if getattr(handler, "retired", False)}
+    says = {route for route, handler in routes.items() if (handler.__doc__ or "").startswith("Retired (410")}
     assert marked == says and len(marked) > 10
+
+
+@pytest.mark.parametrize(("method", "path"), [("PUT", "/v1/assets/ast_1/rating"), ("POST", "/v1/auth/login")])
+def test_a_field_named_body_is_named(client, method, path):
+    """However the route reads its body (a rating's reads its own)."""
+    from src.server.api.dependencies import get_current_user_id, get_tenant_session
+
+    app.dependency_overrides |= {get_current_user_id: lambda: "usr_1", get_tenant_session: lambda: None}
+    try:
+        r = client.request(method, path, json={"body": 1})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.json()["error"]["details"] == {"kind": "field", "name": "body"}, r.text
 
 
 @pytest.fixture
@@ -125,7 +139,7 @@ def test_a_long_name_is_cut(client):
     (["media:image", "near:here"], "taken_at", "desc", {"kind": "filter_value", "name": "near"}),
     (["path:../etc"], "taken_at", "desc", {"kind": "filter_value", "name": "path"}),
     ([], "loudness", "desc", {"kind": "sort", "name": "loudness"}),
-    ([], "taken_at", "sideways", {"kind": "sort", "name": "sideways"}),
+    ([], "taken_at", "sideways", {"kind": "dir", "name": "sideways"}),
 ])
 def test_a_filter_or_sort_there_isn_t_is_refused(f, sort, direction, says):
     with pytest.raises(ApiError) as refused:

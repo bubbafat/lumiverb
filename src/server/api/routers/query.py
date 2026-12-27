@@ -158,7 +158,7 @@ def parsed_filters(f: list[str], *, sort: str = "taken_at", direction: str = "de
     if sort not in SORT_COLUMNS:
         raise not_understood("sort", sort)
     if direction not in ("asc", "desc"):
-        raise not_understood("sort", direction)
+        raise not_understood("dir", direction)
     try:
         return parse_f_params(f, sort=sort, direction=direction)
     except FilterNotUnderstoodError as exc:
