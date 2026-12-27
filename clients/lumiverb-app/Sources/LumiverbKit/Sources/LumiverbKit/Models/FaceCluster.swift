@@ -44,7 +44,7 @@ public struct ClusterItem: Decodable, Identifiable, Sendable {
 /// minutes when faces changed. `computedAt` (ISO 8601) says when; nil
 /// before the first time. `pending` says faces changed since.
 public struct ClustersResponse: Decodable, Sendable {
-    public let clusters: [ClusterItem]
+    @Readable public private(set) var clusters: [ClusterItem]
     public let truncated: Bool
     public let maxClusterSize: Int
     public let computedAt: String?
@@ -60,7 +60,7 @@ public struct ClustersResponse: Decodable, Sendable {
 /// the cluster-scoped lightbox so they can scroll through every face the
 /// algorithm grouped together (handy for spotting wrong-cluster faces).
 public struct ClusterFacesResponse: Decodable, Sendable {
-    public let items: [PersonFaceItem]
+    @Readable public private(set) var items: [PersonFaceItem]
     public let total: Int
     public let nextCursor: String?
 }

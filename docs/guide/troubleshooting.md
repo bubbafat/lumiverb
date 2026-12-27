@@ -98,6 +98,8 @@ A page that says "Load failed" or "Couldn't reach the server" got no answer at a
 - The phone must be on the same network, and the Mac awake.
 - After a change of ports or HTTPS in Settings › Network, use the new address.
 - If one browser on the phone fails and another works, use the one that works.
+- **Can't reach a Lumiverb server at this address**, in the app, means something else answered there: another program,
+  a router's page, a hotel's Wi-Fi sign-in. Check the address and its port.
 
 More in [Network, phones and HTTPS](network.md).
 

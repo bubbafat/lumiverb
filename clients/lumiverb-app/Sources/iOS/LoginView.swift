@@ -10,6 +10,7 @@ struct LoginView: View {
     @State private var email: String = ""
     @State private var password: String = ""
     @State private var confirmRemove = false
+    @FocusState private var typing: Bool
 
     enum ServerChoice: Hashable {
         case demo
@@ -34,6 +35,7 @@ struct LoginView: View {
                             .autocapitalization(.none)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
+                            .focused($typing)
                     }
                 } header: {
                     Text("Server")
@@ -61,8 +63,10 @@ struct LoginView: View {
                             .textContentType(.emailAddress)
                             .autocapitalization(.none)
                             .keyboardType(.emailAddress)
+                            .focused($typing)
                         SecureField("Password", text: $password)
                             .textContentType(.password)
+                            .focused($typing)
                     }
 
                     Section {
@@ -73,15 +77,6 @@ struct LoginView: View {
                         }
                         .disabled(selectedServer == nil || email.isEmpty || password.isEmpty || appState.isConnecting)
                     }
-
-                    if case .saved = choice {
-                        Section {
-                            Button("Remove from this list", role: .destructive) {
-                                confirmRemove = true
-                            }
-                            .disabled(appState.isConnecting)
-                        }
-                    }
                 }
 
                 if let error = appState.connectionError {
@@ -90,6 +85,22 @@ struct LoginView: View {
                             .foregroundColor(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .copiesWhenHeld(error)
+                        if appState.canTryAgain {
+                            Button("Try again") { Task { await appState.tryAgain() } }
+                                .disabled(appState.isConnecting)
+                        }
+                        ForEach(appState.connectionLinks) { link in
+                            Link(link.title, destination: link.url)
+                        }
+                    }
+                }
+
+                if case .saved = choice {
+                    Section {
+                        Button("Remove from this list", role: .destructive) {
+                            confirmRemove = true
+                        }
+                        .disabled(appState.isConnecting)
                     }
                 }
 
@@ -145,6 +156,7 @@ struct LoginView: View {
     }
 
     private func connect() {
+        typing = false // the keyboard would cover what comes back
         guard let server = selectedServer else {
             appState.connectionError = "That doesn't look like a server address."
             return

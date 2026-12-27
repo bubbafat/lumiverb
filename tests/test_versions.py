@@ -3,6 +3,9 @@ what GET /v1/server says, to whom, and an app too old for this server."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -61,3 +64,20 @@ def test_an_app_too_old_can_still_ask_sign_out_and_play_what_it_was_given(client
     assert client.get("/health", headers=old).status_code == 200
     assert client.post("/v1/auth/logout", headers=old).status_code != 426
     assert client.get("/v1/stream/not-a-link", headers=old).status_code != 426
+
+
+def test_the_apps_here_work_with_the_server_here():
+    """The app's own numbers (clients/lumiverb-app): written for no newer an API than this one, still taken, and said in
+    the header this server reads."""
+    kit = Path(__file__).parents[1] / "clients/lumiverb-app/Sources/LumiverbKit/Sources/LumiverbKit"
+    app_says = (kit / "API/Versions.swift").read_text()
+
+    def number(name: str) -> int:
+        return int(re.search(rf"static let {name} = (\d+)", app_says)[1])
+
+    assert versions.OLDEST_API <= number("number") <= versions.API
+    assert number("oldestServer") <= number("number")
+    assert f'static let header = "{versions.HEADER}"' in app_says
+    # One place makes a request, so none goes without it.
+    made = {p.name: n for p in kit.rglob("*.swift") if (n := p.read_text().count("URLRequest(url:"))}
+    assert made == {"APIClient.swift": 1}

@@ -7,6 +7,9 @@ import Foundation
 /// Intercepts URLSession requests so tests never hit the network.
 final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+    /// Every sign-in asks the server what it can do first (`APIClient.checkVersions`): answered here as today's
+    /// server does, unless a test is about that.
+    nonisolated(unsafe) static var answersForServer = true
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -17,7 +20,9 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         do {
-            let (response, data) = try handler(request)
+            let (response, data) = Self.answersForServer && request.url?.path == "/v1/server"
+                ? jsonResponse(200, json: #"{"api": \#(AppAPI.number), "oldest_api": 1}"#, for: request)
+                : try handler(request)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

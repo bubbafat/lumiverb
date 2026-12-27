@@ -52,7 +52,7 @@ public struct Project: Codable, Sendable, Equatable, Identifiable {
 // MARK: - List response
 
 public struct ProjectListResponse: Codable, Sendable {
-    public let items: [Project]
+    @Readable public private(set) var items: [Project]
 }
 
 // MARK: - Project asset
@@ -83,7 +83,7 @@ public struct ProjectAsset: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct ProjectAssetsResponse: Codable, Sendable {
-    public let items: [ProjectAsset]
+    @Readable public private(set) var items: [ProjectAsset]
     public let nextCursor: String?
 }
 

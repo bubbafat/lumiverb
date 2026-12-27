@@ -67,11 +67,17 @@ struct SettingsView: View {
                         .foregroundColor(.red)
                         .font(.caption)
                         .textSelection(.enabled)
-                    Button("Copy Error") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(error, forType: .string)
+                    HStack {
+                        Button("Copy Error") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(error, forType: .string)
+                        }
+                        .controlSize(.small)
+                        ForEach(appState.connectionLinks) { link in
+                            Link(link.title, destination: link.url)
+                        }
+                        .font(.caption)
                     }
-                    .controlSize(.small)
                 }
 
                 if appState.isAuthenticated {

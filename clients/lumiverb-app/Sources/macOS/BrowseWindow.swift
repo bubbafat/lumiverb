@@ -183,9 +183,10 @@ struct BrowseWindow: View {
         .onChange(of: appState.libraries.count) { _, _ in
             restoreLastOpenedLibraryIfNeeded()
         }
-        // A library may have been deleted, or shared, while another app was
-        // in front.
+        // While another app was in front, a library may have been deleted, or
+        // shared, and the server or this app updated.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await appState.checkVersions() }
             Task { await appState.refreshLibraries() }
         }
         .onChange(of: appState.libraries.map(\.libraryId)) { _, now in

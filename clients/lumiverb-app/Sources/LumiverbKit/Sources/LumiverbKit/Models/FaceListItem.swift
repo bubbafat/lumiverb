@@ -107,7 +107,7 @@ public struct FaceListItem: Decodable, Identifiable, Sendable {
 
 /// Response from `GET /v1/assets/{asset_id}/faces`.
 public struct FaceListResponse: Decodable, Sendable {
-    public let faces: [FaceListItem]
+    @Readable public private(set) var faces: [FaceListItem]
 }
 
 // MARK: - Face assignment

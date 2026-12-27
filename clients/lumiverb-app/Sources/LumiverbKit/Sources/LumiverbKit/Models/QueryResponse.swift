@@ -78,7 +78,7 @@ public struct QueryItem: Decodable, Identifiable, Sendable, Equatable {
 
 /// Response from GET /v1/query.
 public struct QueryResponse: Decodable, Sendable {
-    public let items: [QueryItem]
+    @Readable public private(set) var items: [QueryItem]
     public let nextCursor: String?
     public let totalEstimate: Int?
 }

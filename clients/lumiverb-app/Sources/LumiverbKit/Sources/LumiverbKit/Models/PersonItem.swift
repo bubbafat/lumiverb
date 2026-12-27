@@ -19,7 +19,7 @@ public struct PersonItem: Decodable, Identifiable, Hashable, Sendable {
 
 /// Response from `GET /v1/people` and `GET /v1/people/dismissed`.
 public struct PersonListResponse: Decodable, Sendable {
-    public let items: [PersonItem]
+    @Readable public private(set) var items: [PersonItem]
     public let nextCursor: String?
 }
 
@@ -97,7 +97,7 @@ public struct PersonFaceItem: Decodable, Identifiable, Sendable {
 
 /// Response from `GET /v1/people/{person_id}/faces`. Cursor-paginated.
 public struct PersonFacesResponse: Decodable, Sendable {
-    public let items: [PersonFaceItem]
+    @Readable public private(set) var items: [PersonFaceItem]
     public let nextCursor: String?
 }
 

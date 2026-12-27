@@ -56,7 +56,7 @@ public struct LibraryAccess: Decodable, Sendable {
 }
 
 /// Response from `GET /v1/libraries` is a JSON array.
-public typealias LibraryListResponse = [Library]
+public typealias LibraryListResponse = Readable<Library>
 
 /// The part of `GET /v1/tenant/settings` the apps use.
 public struct AccountSettings: Decodable, Sendable {
