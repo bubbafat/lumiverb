@@ -313,7 +313,7 @@ struct SearchTab: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Only in “\(library.name)”. Your server needs an update to look in all of them.")
                     .foregroundColor(.secondary)
-                Link("Help", destination: ErrorLink.versionsHelp)
+                Link(ErrorLink.serverUpdateHelp.title, destination: ErrorLink.serverUpdateHelp.url)
             }
             .font(.caption)
         } else if appState.libraries.count > 1 {
@@ -365,6 +365,9 @@ struct SearchTab: View {
             let found = try await client.clipsLike(imageB64: imageB64, limit: 30, orOnlyIn: open)
             imageSimilarHits = found.hits
             imageSimilarOnlyIn = found.onlyIn
+            if found.hits.isEmpty, appState.libraries.isEmpty {
+                imageSimilarError = "There's no library to look in yet."
+            }
         } catch {
             imageSimilarError = "Search failed: \(error.localizedDescription)"
         }

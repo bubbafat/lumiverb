@@ -1411,7 +1411,7 @@ class AssetMetadataRepository:
         return list(self._session.exec(stmt).all())
 
 
-def _scope_conditions(scope: SimilarityScope | None, params: dict) -> list[str]:
+def scope_conditions(scope: SimilarityScope | None, params: dict) -> list[str]:
     """The conditions a similarity scope puts on the clips found (active_assets, as a), its values put in params."""
     conditions: list[str] = []
     if scope is None:
@@ -1570,7 +1570,7 @@ class AssetEmbeddingRepository:
         if exclude_asset_id is not None:
             conditions.append("ae.asset_id != :exclude_id")
             params["exclude_id"] = exclude_asset_id
-        conditions += _in_libraries(library_ids, params) + _scope_conditions(scope, params)
+        conditions += _in_libraries(library_ids, params) + scope_conditions(scope, params)
         where = " AND ".join(conditions)
         sql = f"""
                 SELECT ae.asset_id,
@@ -1611,7 +1611,7 @@ class AssetEmbeddingRepository:
         if before_ms is not None:
             conditions.append("s.start_ms < :before_ms")
             params["before_ms"] = before_ms
-        conditions += _in_libraries(library_ids, params) + _scope_conditions(scope, params)
+        conditions += _in_libraries(library_ids, params) + scope_conditions(scope, params)
         rows = self._session.execute(text(f"""
                 {_ASKED}
                 SELECT asset_id, start_ms, distance FROM (
@@ -1649,7 +1649,7 @@ class AssetEmbeddingRepository:
         if exclude_asset_id is not None:
             conditions.append("ae.asset_id != :exclude_id")
             params["exclude_id"] = exclude_asset_id
-        conditions += _in_libraries(library_ids, params) + _scope_conditions(scope, params)
+        conditions += _in_libraries(library_ids, params) + scope_conditions(scope, params)
         rows = self._session.execute(text(f"""
                 {_ASKED}
                 SELECT ae.asset_id, min(ae.embedding_vector <=> q.vec) AS distance

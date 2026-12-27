@@ -1496,24 +1496,23 @@ def _print_similar_results(hits: list, data: dict, output: str, total: int, *, s
         console.print("No similar assets.")
         return
 
+    def where(hit: dict) -> str:
+        path = hit.get("rel_path", "")
+        return f"{hit.get('library_name', '')}: {path}" if says_library else path
+
     if output == "json":
         sys.stdout.write(_json.dumps(data, indent=2))
         sys.stdout.write("\n")
     elif output == "text":
         for hit in hits:
-            library = f"{hit.get('library_name', '')}: " if says_library else ""
-            console.print(escape(library + hit["rel_path"]))
+            console.print(escape(where(hit)))
     else:
         table = Table(show_header=True, show_lines=False)
-        if says_library:
-            table.add_column("Library", no_wrap=False)
         table.add_column("Path", style="cyan", no_wrap=False)
         table.add_column("Distance", justify="right", style="dim", width=10)
         table.add_column("Asset ID", style="dim", width=28)
         for hit in hits:
-            library = [escape(hit.get("library_name", ""))] if says_library else []
-            table.add_row(*library, escape(hit.get("rel_path", "")), f"{hit.get('distance', 0.0):.4f}",
-                          escape(hit.get("asset_id", "")))
+            table.add_row(escape(where(hit)), f"{hit.get('distance', 0.0):.4f}", escape(hit.get("asset_id", "")))
         console.print(table)
         console.print(f"[dim]{total:,} result(s)[/dim]")
 

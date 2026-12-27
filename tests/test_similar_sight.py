@@ -105,7 +105,7 @@ def _picture() -> str:
 
 def _asked(env, places, how: str, headers, **more):
     """The same question each way: like a clip, by a vector, with a picture sent."""
-    if how == "clip":
+    if how == "like":
         return env.client.get("/v1/similar", params={"asset_id": places.clips["asked"], **more}, headers=headers)
     if how == "vector":
         return env.client.post("/v1/similar/search-by-vector", headers=headers, json={
@@ -128,7 +128,7 @@ def seen_picture(monkeypatch):
             return ASKED
 
     def faces(_bytes):
-        asked.append("faces")
+        asked.append("who")
         return [FaceDetection(bounding_box={"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5}, detection_confidence=0.99,
                               embedding=FACE, sharpness=100.0)]
 
@@ -142,11 +142,11 @@ def _found(r) -> list[str]:
     return [h["asset_id"] for h in r.json()["hits"]]
 
 
-@pytest.mark.parametrize("how", ["clip", "vector", "image"])
+@pytest.mark.parametrize("how", ["like", "vector", "image"])
 def test_every_library_they_can_see_and_nothing_of_the_others(env, places, seen_picture, how):
     c = places.clips
     r = _asked(env, places, how, places.viewer)
-    seen = {c["near"], c["far"], c["film"]} | (set() if how == "clip" else {c["asked"]})
+    seen = {c["near"], c["far"], c["film"]} | (set() if how == "like" else {c["asked"]})
     assert set(_found(r)) == seen and r.json()["total"] == len(seen)
     for secret in places.secrets:
         assert secret not in r.text, (how, secret)
@@ -156,7 +156,7 @@ def test_every_library_they_can_see_and_nothing_of_the_others(env, places, seen_
         if clip in seen}
 
 
-@pytest.mark.parametrize("how", ["clip", "vector", "image"])
+@pytest.mark.parametrize("how", ["like", "vector", "image"])
 def test_a_short_page_is_filled_from_what_they_see(env, places, seen_picture, how):
     """The hidden clips are the most alike: left out after the search, they'd leave the page short."""
     r = _asked(env, places, how, places.viewer, limit=2)
@@ -164,7 +164,7 @@ def test_a_short_page_is_filled_from_what_they_see(env, places, seen_picture, ho
     assert not set(_found(r)) & {places.clips[n] for n in ("hidden", "hidden2", "hidden_film", "trashed")}
 
 
-@pytest.mark.parametrize("how", ["clip", "vector", "image"])
+@pytest.mark.parametrize("how", ["like", "vector", "image"])
 def test_an_account_admin_and_the_accounts_own_key_look_everywhere_but_the_trash(env, places, seen_picture, how):
     admin = _key(env, _person(env, f"admin-{uuid.uuid4().hex[:8]}@example.com", "admin"), "admin")
     for headers in (admin, env.admin):
@@ -173,7 +173,7 @@ def test_an_account_admin_and_the_accounts_own_key_look_everywhere_but_the_trash
         assert places.clips["trashed"] not in found
 
 
-@pytest.mark.parametrize("how", ["clip", "vector", "image"])
+@pytest.mark.parametrize("how", ["like", "vector", "image"])
 def test_one_library_named_is_that_one_alone(env, places, seen_picture, how):
     r = _asked(env, places, how, places.viewer, library_id=places.near)
     assert places.clips["near"] in _found(r)
@@ -189,7 +189,19 @@ def test_someone_who_sees_no_library_finds_nothing_and_nothing_is_worked_out(env
     r = _asked(env, places, how, places.sees_none)
     assert _found(r) == [] and r.json()["total"] == 0
     assert seen_picture == [], "the picture isn't even looked at"
-    assert _asked(env, places, "clip", places.sees_none).status_code == 404
+    assert _asked(env, places, "like", places.sees_none).status_code == 404
+
+
+def test_someone_who_sees_no_library_sends_a_picture_with_a_vector(env, places, seen_picture):
+    """The empty answer comes first: even something that isn't a picture isn't looked at."""
+    r = _asked(env, places, "vector", places.sees_none, image_b64="bm90IGEgcGljdHVyZQ==")
+    assert _found(r) == [] and seen_picture == []
+
+
+def test_who_is_in_a_picture_keeps_to_what_was_asked_for(env, places, seen_picture):
+    """The far photo has the picture's face in it, and isn't a video."""
+    assert places.clips["far"] in _found(_asked(env, places, "image", places.viewer))
+    assert _found(_asked(env, places, "image", places.viewer, asset_types=["video"])) == [places.clips["film"]]
 
 
 def test_a_clip_they_cant_see_is_one_that_never_was(env, places):
@@ -203,13 +215,13 @@ def test_a_clip_they_cant_see_is_one_that_never_was(env, places):
 def test_a_person_in_a_library_they_cant_see_raises_nothing(env, places):
     """Clips that show a named person the asked clip shows come nearer. A face of theirs in the hidden library is
     no part of that: the distances are the same with it and without."""
-    before = {h["asset_id"]: h["distance"] for h in _asked(env, places, "clip", places.viewer).json()["hits"]}
+    before = {h["asset_id"]: h["distance"] for h in _asked(env, places, "like", places.viewer).json()["hits"]}
     with Session(env.db) as session:
         person = PersonRepository(session).create("In the far one and the hidden one",
                                                   face_ids=[places.faces["far"], places.faces["hidden"]]).person_id
         session.commit()
     try:
-        after = {h["asset_id"]: h["distance"] for h in _asked(env, places, "clip", places.viewer).json()["hits"]}
+        after = {h["asset_id"]: h["distance"] for h in _asked(env, places, "like", places.viewer).json()["hits"]}
         assert after == before, "the asked clip shows no one"
     finally:
         assert env.client.delete(f"/v1/people/{person}", headers=env.admin).status_code == 200
@@ -219,7 +231,7 @@ def test_a_shared_projects_clips_dont_widen_it(env, places):
     project = _ok(env.client.post("/v1/projects", headers=env.admin, json={
         "name": "mixed", "visibility": "shared", "asset_ids": [places.clips["near"], places.clips["hidden"]]}), 201)
     try:
-        assert places.clips["hidden"] not in _found(_asked(env, places, "clip", places.viewer))
+        assert places.clips["hidden"] not in _found(_asked(env, places, "like", places.viewer))
         assert env.client.get("/v1/similar", params={"asset_id": places.clips["hidden"]},
                               headers=places.viewer).status_code == 404
     finally:

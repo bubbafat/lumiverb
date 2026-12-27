@@ -444,7 +444,7 @@ def test_similar_by_picture_without_a_library(tmp_path) -> None:
     assert result.exit_code == 0, result.output
     mock_client.get.assert_not_called()
     assert "library_id" not in mock_client.post.call_args[1]["json"]
-    assert "Library" in result.output and "Family" in result.output
+    assert "Family: a/one.jpg" in result.output
 
 
 @pytest.mark.fast

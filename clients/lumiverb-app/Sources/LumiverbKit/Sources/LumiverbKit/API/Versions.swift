@@ -44,8 +44,10 @@ public struct ErrorLink: Equatable, Identifiable, Sendable {
 
     /// The app's own page in the App Store, once it's there.
     static let appStore: URL? = nil
-    public static let versionsHelp = URL(string: "https://docs.lumiverb.io/updating.html#the-app-or-the-server-needs-an-update")!
+    static let versionsHelp = URL(string: "https://docs.lumiverb.io/updating.html#the-app-or-the-server-needs-an-update")!
     static let reachHelp = URL(string: "https://docs.lumiverb.io/troubleshooting.html#a-phone-or-another-computer-cant-reach-lumiverb")!
+    /// Beside something the server is too old for.
+    public static let serverUpdateHelp = ErrorLink(title: "Help", url: versionsHelp)
 }
 
 /// Servers' numbers the app looks at before it offers something: what each added (docs/cursor-api.md, Versions).

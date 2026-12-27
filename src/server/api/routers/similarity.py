@@ -358,10 +358,10 @@ def search_by_image(
             detail=f"Server can only embed with model 'clip'. Use /search-by-vector for '{resolved_model_id}'.",
         )
 
-    image_bytes = _decode_image(body.image_b64)
     library_ids = _looked_in(request, session, body.library_id)
-    if library_ids == []:
+    if library_ids == []:  # the asker sees none: the picture isn't looked at
         return ImageSimilarityResponse(hits=[], total=0)
+    image_bytes = _decode_image(body.image_b64)
     try:
         pil_image = images.rgb(image_bytes)
     except images.NotAnImageError as exc:
@@ -399,6 +399,9 @@ def search_by_vector(
     if body.from_ts is not None and body.to_ts is not None and body.from_ts > body.to_ts:
         raise HTTPException(status_code=422, detail="from_ts must be <= to_ts")
 
+    library_ids = _looked_in(request, session, body.library_id)
+    if library_ids == []:
+        return ImageSimilarityResponse(hits=[], total=0)
     image_bytes = None
     if body.image_b64 is not None:
         # The face model looks at the picture, as a search by picture's does: it counts as one (rate_limit).
@@ -410,7 +413,7 @@ def search_by_vector(
             raise _invalid_image(exc) from None
 
     return _search_by_vector(
-        session, _looked_in(request, session, body.library_id), body.vector, body.model_id, body.model_version,
+        session, library_ids, body.vector, body.model_id, body.model_version,
         body.limit, body.offset, body.from_ts, body.to_ts, body.asset_types, body.cameras,
         image_bytes=image_bytes,
     )
@@ -462,8 +465,6 @@ def _search_by_vector(
     cameras: list[CameraSpec] | None,
     image_bytes: bytes | None = None,
 ) -> ImageSimilarityResponse:
-    if library_ids == []:  # the asker sees none: nothing to look in
-        return ImageSimilarityResponse(hits=[], total=0)
     scope: SimilarityScope | None = None
     date_range = (
         DateRange(from_ts=from_ts, to_ts=to_ts)
@@ -524,6 +525,7 @@ def _search_by_vector(
                     library_ids=library_ids,
                     vector=det.embedding,
                     limit=scene_pool_size,
+                    scope=scope,
                 )
                 for aid, dist in hits:
                     if aid not in per_asset_best or dist < per_asset_best[aid]:
