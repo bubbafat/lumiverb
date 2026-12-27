@@ -2,27 +2,6 @@ import SwiftUI
 
 #if os(iOS)
 
-/// How much of a grid's list has come: a day's count is shown only once all of
-/// the day has.
-public enum DaysListed: Sendable {
-    case all
-    /// More may come; the list is by day and ends in this one (YYYY-MM-DD), or
-    /// ("") among those with no date.
-    case upTo(String)
-    /// More may come, to any day: the list has another order.
-    case some
-
-    func isWhole(_ day: String?) -> Bool {
-        switch self {
-        case .all: true
-        case .upTo(let last): (day ?? "") != last
-        case .some: false
-        }
-    }
-
-    var isAll: Bool { if case .all = self { true } else { false } }
-}
-
 /// The iPhone's grid, by day: one place for Photos, Projects, People and
 /// Favorites (and search results, which stay in their own order), so a change
 /// here shows in all of them.
@@ -57,8 +36,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     public let listed: DaysListed
     /// Chooses a day, or lets go of it. Nil: what's listed of it is chosen.
     public let chooseDay: ((DateBucket<Item>) -> Void)?
-    /// Where the list's days are, for a handle to jump through them. Only for
-    /// `browseState`'s own list, which it has list on.
+    /// Where the days are of `browseState`'s own list, for a handle to jump
+    /// through them: it has the list go on. Another list has a handle once all
+    /// of it is here.
     public let rail: DaysRail?
     /// Where a day's photos are from, said beside its name.
     public let from: ((DateBucket<Item>) -> String)?
@@ -146,6 +126,8 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         var rows: [Row] = []
         /// Each day's rows, the latest first.
         var days: [(day: String, rows: Range<Int>)] = []
+        /// Where those days are, from what's listed.
+        var rail: DaysRail?
 
         /// Where a point of the list is: a day that isn't in it, where the one
         /// before it is.
@@ -169,17 +151,22 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         made.items = browseState.inSight(self.items, id: assetId)
         made.rows = []
         made.days = []
+        made.rail = nil
         guard width > 0 else { return made } // not measured yet
         guard groupByDate else {
             made.rows = photoRows(made.items, day: "")
             return made
         }
-        for day in bucketByDate(made.items, dateString: dateString, assetId: assetId) {
+        let days = bucketByDate(made.items, dateString: dateString, assetId: assetId)
+        for day in days {
             let first = made.rows.count
             made.rows.append(Row(id: GridRowID(day: day.dateISO ?? "", item: nil), kind: .day(day)))
             made.rows += photoRows(day.items, day: day.dateISO ?? "")
             made.days.append((day.dateISO ?? "", first..<made.rows.count))
         }
+        made.rail = DaysRail(days.compactMap { day in
+            day.dateISO.map { DaysRail.Day(day: $0, count: day.items.count) }
+        })
         return made
     }
 
@@ -216,8 +203,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
 
     public var body: some View {
         let made = laidOut()
+        let rail = self.rail ?? (listed.isAll ? made.rail : nil)
         ScrollViewReader { reader in
-            photos(made)
+            photos(made, hasHandle: rail != nil)
                 .overlay {
                     if let rail, !made.rows.isEmpty {
                         JumpHandle(rail: rail, place: place) { point in
@@ -261,7 +249,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     /// Scroll to where the handle was put, once that's listed.
     private func goWhereWanted(_ reader: ScrollViewProxy) {
         guard let wanted = place.wanted else { return }
-        if let point = wanted, !browseState.hasListed(point.day) { return listOn() }
+        if rail != nil, let point = wanted, !browseState.hasListed(point.day) { return listOn() }
         place.wanted = nil
         // Without a point, all the way up.
         guard let row = wanted.map({ made.row(at: $0) }) ?? (header == nil ? made.rows.first?.id : .header) else { return }
@@ -271,7 +259,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
 
     /// List on, for as long as the handle is held or put where nothing is listed yet.
     private func listOn() {
-        guard !place.isListingOn else { return }
+        guard rail != nil, !place.isListingOn else { return }
         place.isListingOn = true
         Task {
             await browseState.listOn { isRushing || place.wanted != nil }
@@ -285,7 +273,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
 
     // MARK: - The rows
 
-    private func photos(_ made: Made) -> some View {
+    private func photos(_ made: Made, hasHandle: Bool) -> some View {
         let items = made.items
         let lastId = items.last.map(assetId)
         return ScrollView {
@@ -331,7 +319,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         }
         .scrollPosition(id: Binding(get: { place.top }, set: { place.scrolled(to: $0) }), anchor: .top)
         // The handle says where this is in all of the list, not in what's come of it.
-        .scrollIndicators(rail == nil ? .automatic : .hidden)
+        .scrollIndicators(hasHandle ? .hidden : .automatic)
     }
 
     @ViewBuilder

@@ -219,7 +219,7 @@ public class BrowseState: ObservableObject {
     /// Toggle a day of another list than this one's own (a project's, a
     /// person's). When it isn't all listed, the day is asked for: `list` is the
     /// filter that finds that list's clips.
-    func selectDay(_ listed: [String], day: String?, isWhole: Bool, of list: LeafFilter) {
+    public func selectDay(_ listed: [String], day: String?, isWhole: Bool, of list: LeafFilter) {
         if hasChosen(listed, day: day, isWhole: isWhole) {
             let rest = day.flatMap { chosenElsewhere.removeValue(forKey: $0) } ?? []
             selectedAssetIds.subtract(rest.union(listed))

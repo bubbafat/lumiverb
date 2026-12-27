@@ -57,7 +57,11 @@ public final class PeopleState: ObservableObject {
     // MARK: - Person detail
 
     @Published public var selectedPerson: PersonItem?
-    @Published public var personFaces: [PersonFaceItem] = []
+    @Published public var personFaces: [PersonFaceItem] = [] {
+        didSet { personClips = PersonClip.group(personFaces) }
+    }
+    /// Their faces as clips: a video they're seen in many times is one.
+    private(set) var personClips: [PersonClip] = []
     @Published public var isLoadingFaces = false
     @Published public var hasMoreFaces = true
     @Published public var personFacesError: String?
@@ -125,6 +129,7 @@ public final class PeopleState: ObservableObject {
         personFaces = []
         nextFacesCursor = nil
         hasMoreFaces = true
+        isLoadingFaces = false // what's still on its way is for whoever was open
         personFacesError = nil
         Task { await loadNextFacesPage() }
     }
@@ -135,6 +140,7 @@ public final class PeopleState: ObservableObject {
         personFaces = []
         nextFacesCursor = nil
         hasMoreFaces = true
+        isLoadingFaces = false // what's still on its way is for whoever was open
         personFacesError = nil
     }
 
@@ -144,22 +150,46 @@ public final class PeopleState: ObservableObject {
 
         isLoadingFaces = true
         personFacesError = nil
-        defer { isLoadingFaces = false }
+        defer { if selectedPerson?.personId == personId { isLoadingFaces = false } }
 
         do {
-            var query: [String: String] = ["limit": "50"]
-            if let cursor = nextFacesCursor { query["after"] = cursor }
-            let response: PersonFacesResponse = try await client.get(
-                "/v1/people/\(personId)/faces", query: query
-            )
-            personFaces.append(contentsOf: response.items)
-            nextFacesCursor = response.nextCursor
-            hasMoreFaces = response.nextCursor != nil
+            let page = try await Self.faces(of: personId, after: nextFacesCursor, client: client)
+            guard selectedPerson?.personId == personId else { return }
+            personFaces.append(contentsOf: page.items)
+            nextFacesCursor = page.next
+            hasMoreFaces = page.next != nil
         } catch {
-            if APIError.isCancellation(error) { return }
-            self.personFacesError = "Couldn't load the faces. \(APIError.said(error))"
-            hasMoreFaces = false
+            guard selectedPerson?.personId == personId, !APIError.isCancellation(error) else { return }
+            personFacesError = "Couldn't load the photos. \(APIError.said(error))"
         }
+    }
+
+    /// List the rest of the person's photos. They don't come by day.
+    func loadRestOfFaces() async {
+        guard let client, let personId = selectedPerson?.personId else { return }
+        guard !isLoadingFaces, let cursor = nextFacesCursor else { return }
+
+        isLoadingFaces = true
+        personFacesError = nil
+        defer { if selectedPerson?.personId == personId { isLoadingFaces = false } }
+
+        let rest = await restOfList(after: cursor) { try await Self.faces(of: personId, after: $0, client: client) }
+        guard selectedPerson?.personId == personId else { return }
+        personFaces.append(contentsOf: rest.items)
+        nextFacesCursor = rest.next
+        hasMoreFaces = rest.next != nil
+        if let problem = rest.problem, !APIError.isCancellation(problem) {
+            personFacesError = "Couldn't load all of the photos. \(APIError.said(problem))"
+        }
+    }
+
+    private static func faces(
+        of personId: String, after cursor: String?, client: APIClient
+    ) async throws -> (items: [PersonFaceItem], next: String?) {
+        var query = ["limit": "100"]
+        if let cursor { query["after"] = cursor }
+        let page: PersonFacesResponse = try await client.get("/v1/people/\(personId)/faces", query: query)
+        return (page.items, page.nextCursor)
     }
 
     // MARK: - Mode switching

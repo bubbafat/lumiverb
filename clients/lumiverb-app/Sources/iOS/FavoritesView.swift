@@ -1,10 +1,9 @@
 import SwiftUI
 import LumiverbKit
 
-/// "Favorites" virtual collection — a 3-column grid of every favorited
-/// photo across all libraries. Fetches `/v1/query?f=favorite:yes`
-/// directly so it doesn't have to mutate the shared `BrowseState`'s
-/// browse filters. Tapping a thumbnail opens the shared lightbox via
+/// "Favorites" virtual collection — a grid of every favorited photo
+/// across all libraries. It has a list of its own (`FavoritesState`), so it
+/// doesn't have to mutate the shared `BrowseState`'s browse filters. Tapping a thumbnail opens the shared lightbox via
 /// `browseState.loadAssetDetail`, the same way the cluster review
 /// per-face flow does.
 ///
@@ -16,9 +15,7 @@ struct FavoritesView: View {
     @ObservedObject var appState: iOSAppState
     @ObservedObject var browseState: BrowseState
 
-    @State private var items: [QueryItem] = []
-    @State private var isLoading = false
-    @State private var error: String?
+    @StateObject private var favorites = FavoritesState()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,10 +69,11 @@ struct FavoritesView: View {
 
     @ViewBuilder
     private var content: some View {
-        if isLoading && items.isEmpty {
+        let items = favorites.items
+        if favorites.isLoading && items.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if items.isEmpty, let error {
+        } else if items.isEmpty, let error = favorites.error {
             DidNotLoad(error) { await loadFavorites() }
                 .frame(maxHeight: .infinity)
         } else if items.isEmpty {
@@ -85,6 +83,8 @@ struct FavoritesView: View {
                 description: Text("Tap the star in the lightbox to favorite a photo.")
             )
         } else {
+            let listed = favorites.listed
+            if let error = favorites.error { SomeDidNotLoad(error) { await loadFavorites() } }
             DateGroupedGrid(
                 browseState: browseState,
                 items: items,
@@ -94,7 +94,13 @@ struct FavoritesView: View {
                 isVideo: { $0.isVideo },
                 seconds: { $0.durationSec },
                 shape: { $0.aspectRatio },
-                isLoading: isLoading,
+                isLoading: favorites.isLoading,
+                listed: listed,
+                chooseDay: { day in
+                    browseState.selectDay(
+                        day.assetIds, day: day.dateISO, isWhole: listed.isWhole(day.dateISO),
+                        of: LeafFilter(type: "favorite", value: "yes"))
+                },
                 onTap: { item in
                     // Next and previous walk the favorites.
                     browseState.displayedAssetIdsOverride = idsAsShownByDate(
@@ -107,22 +113,6 @@ struct FavoritesView: View {
 
     private func loadFavorites() async {
         guard let client = appState.client else { return }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            let response: QueryResponse = try await client.get(
-                "/v1/query",
-                queryItems: [
-                    URLQueryItem(name: "f", value: "favorite:yes"),
-                    URLQueryItem(name: "limit", value: "500"),
-                ]
-            )
-            items = response.items
-            browseState.listed(items.map(\.assetId))
-            error = nil
-        } catch {
-            if APIError.isCancellation(error) { return }
-            self.error = "Couldn't load your favorites. \(APIError.said(error))"
-        }
+        browseState.listed(await favorites.load(client))
     }
 }

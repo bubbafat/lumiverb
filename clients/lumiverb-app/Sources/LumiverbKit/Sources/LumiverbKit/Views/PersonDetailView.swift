@@ -25,15 +25,7 @@ struct PersonDetailView: View {
     @State private var showRestoreSheet = false
     @State private var confirmDelete = false
 
-    /// 2 columns on iOS to match the user's preference for the
-    /// browse density. macOS keeps 4 columns since its window is
-    /// wider.
-    #if os(iOS)
-    private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 2),
-        count: 2
-    )
-    #else
+    #if os(macOS)
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 2),
         count: 4
@@ -55,31 +47,7 @@ struct PersonDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                if let error = peopleState.mutationError {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.octagon.fill")
-                            .foregroundColor(.red)
-                        Text(error)
-                            .font(.callout)
-                            .copiesWhenHeld(error)
-                        Spacer()
-                        Button("Dismiss") { peopleState.mutationError = nil }
-                            .controlSize(.small)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color.red.opacity(0.12))
-                }
-                if browseState.isSelecting {
-                    SelectionToolbarView(browseState: browseState, client: client, nameToShare: current.displayName)
-                }
-                Divider()
-                grid
-            }
-        }
+        page
         .onDisappear {
             // Clear shared browseState selection so it doesn't leak
             // into other tabs after the user navigates back.
@@ -167,6 +135,74 @@ struct PersonDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private var page: some View {
+        #if os(iOS)
+        // The grid scrolls, with the person above its first photo.
+        VStack(alignment: .leading, spacing: 0) {
+            changeProblem
+            if browseState.isSelecting { selectionBar }
+            if peopleState.personFaces.isEmpty {
+                ScrollView {
+                    header
+                    grid
+                }
+            } else {
+                listProblem
+                grid.environment(\.gridHeader, AnyView(header))
+            }
+        }
+        #else
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                changeProblem
+                if browseState.isSelecting { selectionBar }
+                Divider()
+                grid
+                if !peopleState.personFaces.isEmpty { listProblem }
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var changeProblem: some View {
+        if let error = peopleState.mutationError {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.octagon.fill")
+                    .foregroundColor(.red)
+                Text(error)
+                    .font(.callout)
+                    .copiesWhenHeld(error)
+                Spacer()
+                Button("Dismiss") { peopleState.mutationError = nil }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.red.opacity(0.12))
+        }
+    }
+
+    private var selectionBar: some View {
+        SelectionToolbarView(browseState: browseState, client: client, nameToShare: current.displayName)
+    }
+
+    /// Some of the photos didn't come.
+    @ViewBuilder
+    private var listProblem: some View {
+        if let error = peopleState.personFacesError {
+            SomeDidNotLoad(error) {
+                #if os(iOS)
+                await peopleState.loadRestOfFaces()
+                #else
+                await peopleState.loadNextFacesPage()
+                #endif
+            }
+        }
+    }
+
     // MARK: - Header
 
     private var header: some View {
@@ -196,14 +232,15 @@ struct PersonDetailView: View {
 
     // MARK: - Grid
 
-    /// Their faces as clips: a video they're seen in many times is one cell.
-    private var clips: [PersonClip] { PersonClip.group(peopleState.personFaces) }
     private var isWholeListed: Bool { peopleState.nextFacesCursor == nil }
 
     @ViewBuilder
     private var grid: some View {
-        let clips = self.clips
-        if peopleState.personFaces.isEmpty && !peopleState.isLoadingFaces {
+        let clips = peopleState.personClips
+        if peopleState.personFaces.isEmpty, let error = peopleState.personFacesError {
+            DidNotLoad(error) { await peopleState.loadNextFacesPage() }
+                .padding(.top, 60)
+        } else if peopleState.personFaces.isEmpty && !peopleState.isLoadingFaces {
             VStack(spacing: 8) {
                 Image(systemName: "photo.on.rectangle")
                     .font(.system(size: 32))
@@ -233,13 +270,14 @@ struct PersonDetailView: View {
                 },
                 onTap: { clip in openLightbox(clip, clips: clips) },
                 onLastItemAppear: { _ in
-                    Task { await peopleState.loadNextFacesPage() }
+                    Task { await peopleState.loadRestOfFaces() } // when some didn't come
                 },
                 caption: { clip in
                     clip.moments.isEmpty ? nil
                         : AttributedString(clip.moments.prefix(4).map(\.label).joined(separator: " · "))
                 }
             )
+            .task(id: peopleState.nextFacesCursor) { await peopleState.loadRestOfFaces() }
             #else
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(clips) { clip in
@@ -272,14 +310,6 @@ struct PersonDetailView: View {
                     .padding()
             }
             #endif
-        }
-
-        if let error = peopleState.personFacesError {
-            Text(error)
-                .foregroundColor(.red)
-                .font(.caption)
-                .copiesWhenHeld(error)
-                .padding()
         }
     }
 
