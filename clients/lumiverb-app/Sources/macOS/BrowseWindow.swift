@@ -61,7 +61,7 @@ struct BrowseWindow: View {
             wrappedValue: ClusterReviewState(client: appState.client)
         )
         self._collectionsState = StateObject(
-            wrappedValue: CollectionsState(client: appState.client)
+            wrappedValue: CollectionsState(client: appState.client, auth: appState.authManager)
         )
     }
 

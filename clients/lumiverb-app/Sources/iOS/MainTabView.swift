@@ -37,7 +37,7 @@ struct MainTabView: View {
         self._togetherState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .librariesTogether))
         self._searchState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .everyLibrary))
         self._peopleState = StateObject(wrappedValue: PeopleState(client: appState.client))
-        self._collectionsState = StateObject(wrappedValue: CollectionsState(client: appState.client))
+        self._collectionsState = StateObject(wrappedValue: CollectionsState(client: appState.client, auth: appState.authManager))
         self._clusterReviewState = StateObject(wrappedValue: ClusterReviewState(client: appState.client))
 
         self.cacheBundle = CacheBundle(

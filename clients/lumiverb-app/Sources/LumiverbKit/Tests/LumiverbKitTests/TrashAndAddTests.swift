@@ -339,9 +339,86 @@ final class TrashAndAddTests: XCTestCase {
     func testSharingOnesOwnProjectChangesOnlyWhoSeesIt() async throws {
         let state = await projects()
         server.answers["PATCH /v1/projects/p2"] = (200, shared("p2", "Prints", count: 4))
-        _ = try await state.share(state.collections[1])
+        _ = try await state.change(state.collections[1], to: .shared)
         XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").map { $0 as? [String: String] }, [["visibility": "shared"]])
         XCTAssertEqual(state.collections.map(\.parsedVisibility), [.private, .shared])
+    }
+
+    // MARK: - Public
+
+    private func refusal(_ code: String, _ message: String) -> (Int, String) {
+        (400, #"{"error": {"code": "\#(code)", "message": "\#(message)"}}"#)
+    }
+
+    func testMakingItPublicAsksForThePasswordTheServerWants() async throws {
+        let state = await projects()
+        let prints = state.collections[1]
+        server.answers["PATCH /v1/projects/p2"] = refusal("password_needed", "Type your password to do this.")
+        do {
+            _ = try await state.change(prints, to: .public)
+            XCTFail("it asks first")
+        } catch APIError.passwordNeeded {}
+        server.answers["PATCH /v1/projects/p2"] = refusal("wrong_password", "That isn't your current password.")
+        do {
+            _ = try await state.change(prints, to: .public, password: "guess")
+            XCTFail("not theirs")
+        } catch APIError.wrongPassword {}
+        XCTAssertEqual(state.collections.map(\.parsedVisibility), [.private, .private], "nothing changed yet")
+
+        server.answers["PATCH /v1/projects/p2"] =
+            (200, project("p2", "Prints", count: 4).replacingOccurrences(of: "private", with: "public"))
+        let changed = try await state.change(prints, to: .public, password: "theirs")
+        XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").map { $0 as? [String: String] }, [
+            ["visibility": "public"],
+            ["visibility": "public", "current_password": "guess"],
+            ["visibility": "public", "current_password": "theirs"],
+        ])
+        XCTAssertEqual(state.collections.map(\.parsedVisibility), [.private, .public])
+        XCTAssertEqual(ClipLink.project(server: URL(string: "https://photos.example")!, changed).absoluteString,
+                       "https://photos.example/public/projects/p2", "the page anyone can open")
+        XCTAssertFalse(state.remembersPassword, "no session to keep it in")
+    }
+
+    func testDontAskAgainGoesOnWithASessionThatIsntAsked() async throws {
+        let client = client()
+        let store = InMemoryTokenStore()
+        let auth = AuthManager(client: client, tokenStore: store)
+        server.answers["GET /v1/server"] = (200, #"{"product": "lumiverb", "api": 1, "oldest_api": 1}"#)
+        server.answers["POST /v1/auth/login"] = (200, #"{"access_token": "first", "token_type": "bearer", "expires_in": 3600}"#)
+        try await auth.login(email: "a@b.test", password: "theirs")
+        let state = CollectionsState(client: client, auth: auth)
+        XCTAssertTrue(state.remembersPassword)
+        server.answers["GET /v1/projects"] = (200, #"{"items": [\#(project("p2", "Prints", count: 4))]}"#)
+        await state.loadCollections()
+
+        // Another's password: nothing's made public, and the session goes on as it was.
+        server.answers["POST /v1/me/password/remember"] = refusal("wrong_password", "That isn't your current password.")
+        do {
+            _ = try await state.change(state.collections[0], to: .public, password: "guess", remember: true)
+            XCTFail("not theirs")
+        } catch APIError.wrongPassword {}
+        XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").count, 0)
+        XCTAssertEqual(try store.read(key: auth.tokenKey), "first")
+
+        server.answers["POST /v1/me/password/remember"] = (200, #"{"access_token": "second", "token_type": "bearer", "expires_in": 3600}"#)
+        server.answers["PATCH /v1/projects/p2"] =
+            (200, project("p2", "Prints", count: 4).replacingOccurrences(of: "private", with: "public"))
+        _ = try await state.change(state.collections[0], to: .public, password: "theirs", remember: true)
+        XCTAssertEqual(server.bodies("POST /v1/me/password/remember").last as? [String: String], ["current_password": "theirs"])
+        XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").map { $0 as? [String: String] }, [["visibility": "public"]],
+                       "sent once: the session isn't asked any more")
+        XCTAssertEqual(try store.read(key: auth.tokenKey), "second", "kept for the next time the app opens")
+    }
+
+    func testOnlyAnAccountsAdminIsOfferedPublic() {
+        for (role, readsOnly, offered) in [("admin", false, true), ("admin", true, false), ("editor", false, false),
+                                           ("viewer", false, false), (nil, false, false)] as [(String?, Bool, Bool)] {
+            let context = Context(client: client())
+            context.accountRole = role
+            context.readsOnly = readsOnly
+            context.libraries = [library("l1", "admin")] // a library's admin isn't the account's
+            XCTAssertEqual(BrowseState(appContext: context).canMakePublic, offered, "\(role ?? "-") \(readsOnly)")
+        }
     }
 
     func testOneThatCantBeSharedSaysWhy() async {
