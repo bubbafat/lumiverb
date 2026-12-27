@@ -344,11 +344,9 @@ def _bare(kept: dict[str, Any] | None) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 def _say(level: str, lines: Iterable[object]) -> None:
-    """Each line, and on GitHub as a note on the pull request."""
+    """A line each; on GitHub, a note on the pull request."""
     for line in lines:
-        print(f"  {line}")
-        if os.environ.get("GITHUB_ACTIONS"):
-            print(f"::{level} title=API::{line}")
+        print(f"::{level} title=API::{line}" if os.environ.get("GITHUB_ACTIONS") else f"  {line}")
 
 
 def _found(against: str | None) -> tuple[Found, dict[str, Any], dict[int, dict[str, Any]], dict[int, dict[str, Any]]]:

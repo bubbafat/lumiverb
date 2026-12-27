@@ -32,4 +32,4 @@ jobs:
       - name: Check
         run: uv run --frozen python scripts/api_check.py --against HEAD^1
       - name: The check's own tests
-        run: uv run --frozen pytest -q tests/test_api_check.py
+        run: uv run --frozen --extra test pytest -q tests/test_api_check.py
