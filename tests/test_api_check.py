@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 import tarfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -104,8 +104,11 @@ def _small() -> dict[str, Any]:
     @app.get("/health")
     def health() -> None: ...
 
-    return api_check.trimmed(app.openapi(), 1, {"out": None, "filters": {"camera": None, "media": ["photo", "video"]},
-                                                "sorts": ["size", "taken_at"]})
+    return api_check.trimmed(app.openapi(), 1, {
+        "out": None, "sorts": ["size", "taken_at"],
+        "filters": {"camera": {"saved_as": "camera_make", "kind": "text", "values": None},
+                    "media": {"saved_as": "media", "kind": "enum", "values": ["photo", "video"]}},
+    })
 
 
 SMALL = _small()
@@ -173,7 +176,12 @@ BREAKS: dict[str, Change] = {
     "a picture of another kind": lambda api: api["paths"]["/v1/things/{thing_id}/picture"]["get"]["responses"]["200"]
         .update(content={"image/avif": {"schema": {"type": "string", "format": "binary"}}}),
     "a filter removed": lambda api: api["x-lumiverb"]["filters"].pop("camera"),
-    "a filter's value removed": lambda api: api["x-lumiverb"]["filters"]["media"].pop(),
+    "a filter's value removed": lambda api: api["x-lumiverb"]["filters"]["media"]["values"].pop(),
+    "a filter that took anything takes a few now": lambda api: api["x-lumiverb"]["filters"]["camera"].update(
+        values=["canon"]),
+    "a filter that takes something else": lambda api: api["x-lumiverb"]["filters"]["camera"].update(kind="date"),
+    "a filter of another name in a saved search": lambda api: api["x-lumiverb"]["filters"]["camera"].update(
+        saved_as="make"),
     "a sort removed": lambda api: api["x-lumiverb"]["sorts"].pop(),
 }
 FITS: dict[str, Change] = {
@@ -187,8 +195,9 @@ FITS: dict[str, Change] = {
     "an answer's field never null now": _field("Thing", "owner", {"$ref": "#/components/schemas/Owner"}),
     "a class renamed": _renamed("Thing", "Item"),
     "a class renamed, of a field that can be null": _renamed("Owner", "Person"),
-    "a new filter": lambda api: api["x-lumiverb"]["filters"].update(lens=None),
-    "a filter that takes any value now": lambda api: api["x-lumiverb"]["filters"].update(media=None),
+    "a new filter": lambda api: api["x-lumiverb"]["filters"].update(
+        lens={"saved_as": "lens", "kind": "text", "values": None}),
+    "a filter that takes any value now": lambda api: api["x-lumiverb"]["filters"]["media"].update(values=None),
     "a new sort": lambda api: api["x-lumiverb"]["sorts"].append("rating"),
 }
 
@@ -237,8 +246,8 @@ GONE, MORE = _changed(BREAKS["a route removed"]), _changed(FITS["a new route"])
 OUT = "2027-02-01"
 
 
-def _check(now, here, main, tool, breaks="", oldest=1):
-    return api_check.check(now, here, main, breaks, oldest, tool)
+def _check(now, here, main, tool, breaks="", mains_breaks="", oldest=1):
+    return api_check.check(now, here, main, breaks, mains_breaks, oldest, tool)
 
 
 def test_a_pull_request_cant_change_what_its_compared_with(tool):
@@ -250,6 +259,20 @@ def test_a_break_written_down_with_why_is_told_and_lets_it_through(tool):
     [broke] = _check(GONE, {1: GONE}, {1: SMALL}, tool).breaks
     found = _check(GONE, {1: GONE}, {1: SMALL}, tool, breaks=f"- 2026-12-26 {broke} — nobody uses it\n")
     assert found == ([], [broke], [])
+    for not_why in (f"{broke}", f"- 2026-12-26 {broke}", f"- 2026-12-26 {broke} — ", f"<!-- - 2026-12-26 {broke} — x -->"):
+        assert _check(GONE, {1: GONE}, {1: SMALL}, tool, breaks=not_why).breaks == [broke]
+
+
+def test_what_was_written_down_once_isnt_free_to_go_again(tool):
+    """A route taken away, and back since: its old line is main's by now, and says nothing of this change."""
+    [broke] = _check(GONE, {1: GONE}, {1: SMALL}, tool).breaks
+    line = f"- 2026-12-26 {broke} — nobody uses it\n"
+    assert _check(GONE, {1: GONE}, {1: SMALL}, tool, breaks=line, mains_breaks=line).breaks == [broke]
+    # But an app that was out by then stays broken by it, change after change.
+    for out, breaks in (("2026-12-01", []), ("2027-02-01", [broke])):
+        kept = _as(SMALL, out=out)
+        found = _check(_as(GONE, 2), {1: kept, 2: _as(GONE, 2)}, {1: kept}, tool, breaks=line, mains_breaks=line)
+        assert found.breaks == breaks
 
 
 def test_an_app_thats_out_keeps_what_it_relies_on(tool):
@@ -274,6 +297,8 @@ def test_what_the_api_gains_is_kept_too(tool):
     out = _as(SMALL, out=OUT)
     assert "raise API" in _check(MORE, {1: out}, {1: out}, tool).wrong[0]
     assert _check(_as(MORE, 2), {1: out, 2: _as(MORE, 2)}, {1: out}, tool) == ([], [], [])
+    for renamed in ("a class renamed", "a class renamed, of a field that can be null"):
+        assert _check(_changed(FITS[renamed]), {1: out}, {1: out}, tool) == ([], [], [])  # nothing an app would see
 
 
 @pytest.fixture
@@ -308,6 +333,8 @@ def test_a_break_is_refused_until_its_said_why(repo, monkeypatch, capsys):
     assert api_check.main([]) == 1
     assert "::error title=API::`DELETE /v1/things/{thing_id}`" in capsys.readouterr().out
     assert api_check.main(["keep"]) == 1
+    with pytest.raises(SystemExit):
+        api_check.main(["keep", "--because", " "])
     assert json.loads((repo / "docs/api/1.json").read_text()) == SMALL  # nothing kept
 
     assert api_check.main(["keep", "--because", "it never\nworked"]) == 0
@@ -372,28 +399,48 @@ def test_every_computer_lumiverb_runs_on_has_its_tool():
 # Lumiverb's own API
 # ---------------------------------------------------------------------------
 
-# Answers, and parts of them, whose fields depend on something else (a plug-in, a producer, a guess's reasons): said as
-# "an object", so a change in one isn't seen. No app reads them. Never one more without a reason.
+# Parts of requests and answers said only as "an object" or "anything": what's in them depends on a plug-in, a producer
+# or a guess's reasons, so the check can't see a change there. The iPhone and Mac apps read and send none of them.
+# (And how a thing was made, `lineage`, in whatever a producer sends.) Never one more without a reason.
 VAGUE = {
-    "GET /v1/assets/locations/context/{asset_id}",
-    "POST /v1/assets/locations/clocks",
+    "ClipInputs.inputs", "GuessIn.basis", "LibraryPreviews.moving",
+    "LibraryScans.waits", "MadeWith.settings", "OutputItem.outputs", "PauseSwitch.waits", "ProducerItem.plugin",
+    "ProducerItem.settings", "SchedulerStatus.jobs", "SettingField.default", "SettingField.value",
+    "SettingsIn.settings", "TenantUpgradeExecuteResponse.ran_steps", "TenantUpgradeStatusResponse.steps",
+    "Tried.result", "Wait",
+    "GET /v1/assets/locations/context/{asset_id}", "POST /v1/assets/locations/clocks",
 }
+
+
+def _vague(schema: dict[str, Any], where: str) -> Iterator[str]:
+    """The parts of it that don't say what they hold."""
+    fields = {**schema.get("properties", {})}
+    for name, field in fields.items():
+        yield from _vague(field, f"{where}.{name}")
+    for part in [*schema.get("anyOf", []), *schema.get("oneOf", []), *schema.get("allOf", [])]:
+        yield from _vague(part, where)
+    for key in ("items", "additionalProperties"):
+        if isinstance(schema.get(key), dict):
+            yield from _vague(schema[key], where)
+    if not set(schema) - {"default"} or schema.get("type") == "object" and not fields and not isinstance(
+            schema.get("additionalProperties"), dict) or schema.get("type") == "array" and "items" not in schema:
+        yield where
 
 
 READS = re.compile(r"request\.(body|json|stream|form)\(\)")  # a route that reads its request's body itself
 
 
-def test_every_answer_is_described():
+def test_what_a_request_takes_and_an_answer_holds_is_described():
     api = json.loads((REPO / "docs/api" / f"{API}.json").read_text())
-    vague = set()
+    vague = {v for name, schema in api["components"]["schemas"].items() for v in _vague(schema, name)}
     for path, item in api["paths"].items():
         for method, operation in item.items():
             for code, answer in operation["responses"].items():
-                content = answer.get("content")
-                if (code != "204" and not content) or any(
-                        set(c["schema"]) <= {"type", "additionalProperties"} for c in (content or {}).values()):
-                    vague.add(f"{method.upper()} {path}")
-    assert vague == VAGUE
+                assert "content" in answer or code == "204", f"{method} {path}"
+            for said in (*operation["responses"].values(), operation.get("requestBody", {})):
+                for content in said.get("content", {}).values():
+                    vague |= set(_vague(content["schema"], f"{method.upper()} {path}"))
+    assert {v for v in vague if not v.endswith(".lineage")} == VAGUE
 
 
 def test_a_body_a_route_reads_itself_is_described():

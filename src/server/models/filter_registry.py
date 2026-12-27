@@ -138,6 +138,21 @@ def parse_f_params(
 # Deserialization: a search as JSON → QuerySpec
 # ---------------------------------------------------------------------------
 
+# What from_json reads, for the API's description (its words are clearer than a schema's refusal would be).
+SEARCH_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "filters": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["type", "value"],
+            "properties": {"type": {"type": "string"}, "value": {"type": "string"}},
+        }},
+        "sort": {"type": "string", "default": "taken_at"},
+        "direction": {"type": "string", "enum": ["asc", "desc"], "default": "desc"},
+    },
+}
+
+
 def from_json(data: object) -> QuerySpec:
     """A search as JSON (a project's from_search) → QuerySpec.
 

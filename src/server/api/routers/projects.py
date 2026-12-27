@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 from sqlmodel import Session
 
 from src.server.api.answers import Done
@@ -23,6 +23,7 @@ from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
+from src.server.models.filter_registry import SEARCH_SCHEMA
 from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetRepository
 from src.server.repository.control_plane import ApiKeyRepository, PublicProjectRepository
@@ -55,7 +56,7 @@ class CreateProjectRequest(RequestModel):
     # A search saved as a project (Robert, Oct 9): the clips that match it now,
     # an explicit list from then on. The query as GET /v1/query takes it, saved
     # as JSON (filter_registry.from_json).
-    from_search: dict | None = None
+    from_search: Annotated[dict, WithJsonSchema(SEARCH_SCHEMA)] | None = None
     current_password: str | None = None  # the asker's own, asked for when it's public (_require_admin_to_publish)
 
 

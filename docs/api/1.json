@@ -2997,7 +2997,40 @@
      "from_search": {
       "anyOf": [
        {
-        "additionalProperties": true,
+        "additionalProperties": false,
+        "properties": {
+         "direction": {
+          "default": "desc",
+          "enum": [
+           "asc",
+           "desc"
+          ],
+          "type": "string"
+         },
+         "filters": {
+          "items": {
+           "additionalProperties": false,
+           "properties": {
+            "type": {
+             "type": "string"
+            },
+            "value": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "type",
+            "value"
+           ],
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "sort": {
+          "default": "taken_at",
+          "type": "string"
+         }
+        },
         "type": "object"
        },
        {
@@ -23483,44 +23516,156 @@
  },
  "x-lumiverb": {
   "filters": {
-   "aperture": null,
-   "assist": null,
-   "camera_make": null,
-   "camera_model": null,
-   "color": [
-    "blue",
-    "green",
-    "orange",
-    "purple",
-    "red",
-    "yellow"
-   ],
-   "cut_off": null,
-   "date": null,
-   "exposure": null,
-   "favorite": null,
-   "focal_length": null,
-   "has_color": null,
-   "has_exposure": null,
-   "has_faces": null,
-   "has_gps": null,
-   "has_rating": null,
-   "include_guesses": null,
-   "iso": null,
-   "lens": null,
-   "library": null,
-   "media": [
-    "image",
-    "video"
-   ],
-   "near": null,
-   "not_project": null,
-   "path": null,
-   "person": null,
-   "project": null,
-   "query": null,
-   "stars": null,
-   "tag": null
+   "aperture": {
+    "kind": "float_range",
+    "saved_as": "aperture",
+    "values": null
+   },
+   "assist": {
+    "kind": "boolean",
+    "saved_as": "assist",
+    "values": null
+   },
+   "camera_make": {
+    "kind": "string",
+    "saved_as": "camera_make",
+    "values": null
+   },
+   "camera_model": {
+    "kind": "string",
+    "saved_as": "camera_model",
+    "values": null
+   },
+   "color": {
+    "kind": "enum",
+    "saved_as": "color",
+    "values": [
+     "red",
+     "orange",
+     "yellow",
+     "green",
+     "blue",
+     "purple"
+    ]
+   },
+   "cut_off": {
+    "kind": "boolean",
+    "saved_as": "cut_off",
+    "values": null
+   },
+   "date": {
+    "kind": "date_range",
+    "saved_as": "date",
+    "values": null
+   },
+   "exposure": {
+    "kind": "int_range",
+    "saved_as": "exposure",
+    "values": null
+   },
+   "favorite": {
+    "kind": "boolean",
+    "saved_as": "favorite",
+    "values": null
+   },
+   "focal_length": {
+    "kind": "float_range",
+    "saved_as": "focal_length",
+    "values": null
+   },
+   "has_color": {
+    "kind": "boolean",
+    "saved_as": "has_color",
+    "values": null
+   },
+   "has_exposure": {
+    "kind": "boolean",
+    "saved_as": "has_exposure",
+    "values": null
+   },
+   "has_faces": {
+    "kind": "boolean",
+    "saved_as": "has_faces",
+    "values": null
+   },
+   "has_gps": {
+    "kind": "boolean",
+    "saved_as": "has_gps",
+    "values": null
+   },
+   "has_rating": {
+    "kind": "boolean",
+    "saved_as": "has_rating",
+    "values": null
+   },
+   "include_guesses": {
+    "kind": "boolean",
+    "saved_as": "include_guesses",
+    "values": null
+   },
+   "iso": {
+    "kind": "int_range",
+    "saved_as": "iso",
+    "values": null
+   },
+   "lens": {
+    "kind": "string",
+    "saved_as": "lens",
+    "values": null
+   },
+   "library": {
+    "kind": "string",
+    "saved_as": "library",
+    "values": null
+   },
+   "media": {
+    "kind": "enum",
+    "saved_as": "media",
+    "values": [
+     "image",
+     "video"
+    ]
+   },
+   "near": {
+    "kind": "location",
+    "saved_as": "near",
+    "values": null
+   },
+   "not_project": {
+    "kind": "string",
+    "saved_as": "not_project",
+    "values": null
+   },
+   "path": {
+    "kind": "string",
+    "saved_as": "path",
+    "values": null
+   },
+   "person": {
+    "kind": "string",
+    "saved_as": "person",
+    "values": null
+   },
+   "project": {
+    "kind": "string",
+    "saved_as": "project",
+    "values": null
+   },
+   "query": {
+    "kind": "text",
+    "saved_as": "query",
+    "values": null
+   },
+   "stars": {
+    "kind": "int_range",
+    "saved_as": "stars",
+    "values": null
+   },
+   "tag": {
+    "kind": "string",
+    "saved_as": "tag",
+    "values": null
+   }
   },
   "out": null,
   "sorts": [

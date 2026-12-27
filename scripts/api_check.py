@@ -83,12 +83,13 @@ def describe() -> dict[str, Any]:
     from src.server.api import versions
     from src.server.api.main import app
     from src.server.api.routers.query import SORT_COLUMNS
-    from src.server.models.filter_registry import capabilities
+    from src.server.models.filter_registry import PREFIX_MAP, capabilities
 
     return trimmed(app.openapi(), versions.API, {
         # What the description doesn't say, and an app names all the same (names_gone).
         "out": None,
-        "filters": {f["prefix"]: sorted(f["enum_values"]) if f.get("enum_values") else None for f in capabilities()},
+        "filters": {f["prefix"]: {"saved_as": PREFIX_MAP[f["prefix"]].type_name(), "kind": f["value_kind"],
+                                  "values": f.get("enum_values")} for f in capabilities()},
         "sorts": sorted(SORT_COLUMNS),
     })
 
@@ -184,16 +185,26 @@ def broken(kept: dict[str, Any], now: dict[str, Any], tool: Path) -> list[Break]
 def names_gone(kept: dict[str, Any], now: dict[str, Any]) -> list[Break]:
     """Filters, their values and the sorts: words an app sends, which the server refuses when it doesn't know them."""
     had, has = kept["x-lumiverb"], now["x-lumiverb"]
-    out = [Break("filters", f"the filter {name} was removed") for name in had["filters"] if name not in has["filters"]]
-    for name, values in had["filters"].items():
-        if values and name in has["filters"] and (left := has["filters"][name]) is not None:
-            out += [Break("filters", f"the filter {name} no longer takes {v}") for v in values if v not in left]
-    return out + [Break("sorts", f"sorting by {s} was removed") for s in had["sorts"] if s not in has["sorts"]]
+    out = []
+    for name, was in had["filters"].items():
+        if (now_is := has["filters"].get(name)) is None:
+            out.append(f"the filter {name} was removed")
+        elif now_is["saved_as"] != was["saved_as"]:
+            out.append(f"the filter {name} is {now_is['saved_as']} in a saved search now, not {was['saved_as']}")
+        elif now_is["kind"] != was["kind"]:
+            out.append(f"the filter {name} takes {now_is['kind']} now, not {was['kind']}")
+        elif now_is["values"] is not None and was["values"] is None:
+            out.append(f"the filter {name} takes only {', '.join(now_is['values'])} now")
+        elif now_is["values"] is not None:
+            out += [f"the filter {name} no longer takes {v}" for v in was["values"] if v not in now_is["values"]]
+    return [*(Break("filters", what) for what in out),
+            *(Break("sorts", f"sorting by {s} was removed") for s in had["sorts"] if s not in has["sorts"])]
 
 
-def _named_no_more(api: dict[str, Any]) -> dict[str, Any]:
+def _named_no_more(api: dict[str, Any], everywhere: bool = False) -> dict[str, Any]:
     """With each part of an anyOf written out: oasdiff tells those apart by their names, which are our classes'. An
-    app never sees one, so renaming a class isn't a break. One inside itself stays a name."""
+    app never sees one, so renaming a class isn't a break. (Everywhere: every other name too.) One inside itself
+    stays a name."""
     schemas = api["components"]["schemas"]
 
     def written(node: Any, inside: frozenset[str], choice: bool = False) -> Any:
@@ -201,7 +212,7 @@ def _named_no_more(api: dict[str, Any]) -> dict[str, Any]:
             return [written(v, inside) for v in node]
         if not isinstance(node, dict):
             return node
-        name = node.get("$ref", "").rpartition("/")[2] if choice else ""
+        name = node.get("$ref", "").rpartition("/")[2] if choice or everywhere else ""
         if name and name not in inside:
             return written(schemas[name], inside | {name})
         return {key: [written(v, inside, choice=True) for v in value] if key in _LISTS and isinstance(value, list)
@@ -225,7 +236,8 @@ def _compared(kept: dict[str, Any], now: dict[str, Any], tool: Path) -> list[Bre
     found = json.loads(done.stdout or "[]") or []
     # Its "removed without deprecation": here it couldn't have been removed with it either (_PROSE).
     return sorted({Break(f"{f.get('operation', '')} {f.get('path', '')}".strip() or "the API",
-                         f["text"].replace("removed without deprecation", "removed")) for f in found})
+                         " ".join(f["text"].replace("removed without deprecation", "removed").split()))
+                   for f in found})
 
 
 # ---------------------------------------------------------------------------
@@ -296,13 +308,24 @@ def kept_at(commit: str) -> dict[int, dict[str, Any]]:
 
 
 def mains_commit(against: str | None) -> str:
-    """Main, as it was when this branch left it."""
+    """The commit of main to compare with: the one named, else where this branch left it."""
     return _git("rev-parse", "--verify", f"{against}^{{commit}}").strip() if against else \
         _git("merge-base", "HEAD", "origin/main").strip()
 
 
-def written_down(what: Break, breaks: str) -> bool:
-    return any(str(what) in line for line in breaks.splitlines())
+def breaks_at(commit: str) -> str:
+    return _git("show", f"{commit}:{BREAKS}") if _git("ls-tree", "--name-only", commit, BREAKS) else ""
+
+
+_LINE = re.compile(r"- (\d{4}-\d{2}-\d{2}) (.+) — \S.*")  # the day, the break, why
+
+
+def on_purpose(what: Break, kept: dict[str, Any], breaks: str, mains: str) -> bool:
+    """Whether a break of `kept` is written down with why. A line main has already counts only against an app that
+    was out by then: what was taken away once, and came back, isn't free to go again."""
+    out, old = _out(kept), set(mains.splitlines())
+    return any(m[2] == str(what) and (line not in old or (out is not None and m[1] >= out))
+               for line in breaks.splitlines() if (m := _LINE.fullmatch(line)))
 
 
 class Found(NamedTuple):
@@ -317,43 +340,56 @@ def _out(kept: dict[str, Any] | None) -> str | None:
 
 
 def check(now: dict[str, Any], here: dict[int, dict[str, Any]], main: dict[int, dict[str, Any]], breaks: str,
-          oldest: int, tool: Path) -> Found:
+          mains_breaks: str, oldest: int, tool: Path) -> Found:
+    """The API now, against what this checkout keeps (here) and what main does."""
     api = int(now["info"]["version"])
-    found, wrong = [], []
+    found: dict[Break, bool] = {}  # whether it's on purpose
+    wrong = []
+
+    def add(what: Break, kept: dict[str, Any]) -> None:
+        found[what] = found.get(what, True) and on_purpose(what, kept, breaks, mains_breaks)
+
     for n, kept in main.items():
         if _out(kept) and n < oldest:
-            found.append(Break("apps", f"an app written for {n} is turned away"))
+            add(Break("apps", f"an app written for {n} is turned away"), kept)
         elif _out(kept) and here.get(n) != kept:
             wrong.append(f"{KEPT}/{n}.json was changed, and that app is out: put it back as it is on main")
     for kept in (*main.values(), *here.values()):
         if int(kept["info"]["version"]) >= oldest:
-            found += broken(kept, now, tool)
-    found = sorted(set(found))
-    left = [b for b in found if not written_down(b, breaks)]
-    if not left and not wrong and _bare(here.get(api)) != _bare(now):  # a break is said first: keeping it is its answer
+            for what in broken(kept, now, tool):
+                add(what, kept)
+    left = sorted(b for b, purpose in found.items() if not purpose)
+    if not left and not wrong and not same(here.get(api), now):  # a break is said first: keeping it is its answer
         wrong.append(f"{KEPT}/{api}.json isn't the API as it is now: " + (
             f"the app written for {api} is out, so raise API in src/server/api/versions.py, then run keep"
             if _out(here.get(api)) else "run keep"))
-    return Found(left, [b for b in found if b not in left], wrong)
+    return Found(left, sorted(b for b, purpose in found.items() if purpose), wrong)
 
 
-def _bare(kept: dict[str, Any] | None) -> dict[str, Any] | None:
-    return kept and {**kept, "x-lumiverb": {**kept["x-lumiverb"], "out": None}}
+def same(kept: dict[str, Any] | None, now: dict[str, Any]) -> bool:
+    """Whether an app would see any difference: not a class's name, nor when it went out."""
+    def seen(api: dict[str, Any]) -> tuple[Any, ...]:
+        names = api["x-lumiverb"]
+        return _named_no_more(api, everywhere=True)["paths"], names["filters"], names["sorts"]
+
+    return kept is not None and seen(kept) == seen(now)
 
 
 # ---------------------------------------------------------------------------
 
 def _say(level: str, lines: Iterable[object]) -> None:
-    """A line each; on GitHub, a note on the pull request."""
-    for line in lines:
-        print(f"::{level} title=API::{line}" if os.environ.get("GITHUB_ACTIONS") else f"  {line}")
+    """A line each; on GitHub, a note on the pull request (where a % begins a code)."""
+    for line in map(str, lines):
+        print(f"::{level} title=API::{line.replace('%', '%25')}" if os.environ.get("GITHUB_ACTIONS") else f"  {line}")
 
 
 def _found(against: str | None) -> tuple[Found, dict[str, Any], dict[int, dict[str, Any]], dict[int, dict[str, Any]]]:
-    now, here, main = describe(), kept_here(), kept_at(mains_commit(against))
+    commit = mains_commit(against)
+    now, here, main = describe(), kept_here(), kept_at(commit)
     from src.server.api.versions import OLDEST_API
 
-    return check(now, here, main, (REPO / BREAKS).read_text(), OLDEST_API, the_tool()), now, here, main
+    found = check(now, here, main, (REPO / BREAKS).read_text(), breaks_at(commit), OLDEST_API, the_tool())
+    return found, now, here, main
 
 
 def run_check(against: str | None) -> int:
@@ -381,20 +417,27 @@ def run_keep(because: str | None, out: str | None, today: dt.date) -> int:
         _say("error", found.breaks)
         print('\nSay why, once the owner has decided: keep --because "why"')
         return 1
-    if _out(main.get(api)) and _bare(main[api]) != _bare(now):
+    if _out(main.get(api)) and not same(main[api], now):
         print(f"The app written for {api} is out: raise API in src/server/api/versions.py first.")
         return 1
     if found.breaks:
         with (REPO / BREAKS).open("a") as f:
-            f.writelines(f"- {today.isoformat()} {b} — {' '.join(because.split())}\n" for b in found.breaks)
+            f.writelines(f"- {today.isoformat()} {b} — {because}\n" for b in found.breaks)
         print(f"Written in {BREAKS}: {len(found.breaks)}")
-    now["x-lumiverb"]["out"] = out or _out(here.get(api))
+    now["x-lumiverb"]["out"] = out or _out(main.get(api)) or _out(here.get(api))
     for n, kept in here.items():
         if n != api and not _out(kept):  # nobody has that app: this number's is what's next
             (REPO / KEPT / f"{n}.json").unlink()
     (REPO / KEPT / f"{api}.json").write_text(json.dumps(now, indent=1, sort_keys=True) + "\n")
-    print(f"Kept: {KEPT}/{api}.json. If the API gained something an app could want, API goes up by one with it.")
+    print(f"Kept: {KEPT}/{api}.json. If the API gained something an app could want, raise API by one too "
+          "(src/server/api/versions.py), say what in docs/cursor-api.md (Versions), and keep it again.")
     return 0
+
+
+def _why(text: str) -> str:
+    if not (why := " ".join(text.split())):
+        raise argparse.ArgumentTypeError("say why")
+    return why
 
 
 def _date(text: str) -> str:
@@ -408,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--against", metavar="COMMIT", help="main's commit to compare with (as this branch left it)")
     commands = parser.add_subparsers(dest="command")
     keep = commands.add_parser("keep", help="keep today's API as what the current app relies on")
-    keep.add_argument("--because", help="why it breaks an app, written down in breaks.md")
+    keep.add_argument("--because", type=_why, metavar="WHY", help="why it breaks an app, written down in breaks.md")
     keep.add_argument("--out", type=_date, metavar="DATE", help="the day an app written for it goes to the App Store")
     args = parser.parse_args(argv)
     try:
