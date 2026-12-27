@@ -1264,6 +1264,9 @@ def delete_transcript(
 
 class NoteUpdateRequest(RequestModel):
     text: str
+    # The note this one is written over, by its note_updated_at as the clip's detail gave it; null: there was none.
+    # Left out, whatever is there is replaced.
+    replaces: datetime | None = None
 
 
 class NoteUpdateResponse(BaseModel):
@@ -1281,11 +1284,29 @@ def update_note(
     session: Annotated[Session, Depends(get_tenant_session)],
     user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> NoteUpdateResponse:
-    """Add, update, or clear a freeform note on an asset."""
+    """Add, update, or clear a freeform note on an asset.
+
+    `replaces` (optional) says which note the writer started from: when the
+    clip's note is another one by now, or gone, or there is one where there
+    was none, 409 note_changed with the note as it is, and nothing is saved
+    (nobody writes over a note they haven't seen)."""
     asset_repo = AssetRepository(session)
     asset = asset_repo.get_by_id(asset_id)
     if asset is None or asset.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Asset not found")
+
+    if "replaces" in body.model_fields_set:
+        asset_repo.lock_for_update(asset)  # looked at and written as one
+        if asset.note_updated_at != body.replaces:  # as moments, however each is written; none is only none
+            raise ConflictError(
+                "note_changed",
+                "The clip's note changed since this one was started. Nothing was saved.",
+                {
+                    "note": asset.note,
+                    "note_author": asset.note_author,
+                    "note_updated_at": asset.note_updated_at.isoformat() if asset.note_updated_at else None,
+                },
+            )
 
     text = body.text.strip() if body.text else ""
     # The author by email, for display.

@@ -61,7 +61,7 @@ The viewer's **Transcript** shows each line with its start time, and the languag
 
 - **Download** saves it as an `.srt` file.
 - **Replace** (editors and admins) uploads an `.srt` of your own. It's shown instead, and the machine never writes over it.
-- **Remove** (editors and admins) takes your transcript away, and the machine makes one again; or removes the machine's for good.
+- **Remove** (editors and admins) takes your transcript away, and the machine makes one again (**Undo**, for a few seconds, puts yours back); or removes the machine's for good.
 - A video with no transcript offers editors and admins **Upload SRT**.
 
 On a public page, the transcript stops where playback does.
