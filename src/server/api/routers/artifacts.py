@@ -433,17 +433,27 @@ def download_artifact(
     if artifact_type in (PREVIEW, THUMBNAIL):
         media_type = _IMAGE_TYPES.get(Path(key).suffix.lower(), media_type)
     etag = None
+    if artifact_type == ANALYSIS_PROXY and asset.analysis_proxy_sha256:
+        etag = f'"{asset.analysis_proxy_sha256}"'
+    max_seconds = None
+    if artifact_type == VIDEO_PREVIEW:
+        from src.server.tenant_settings import playback_cap
+
+        max_seconds = playback_cap(session, public=public)
+    # Everything the database is asked is asked by here, so its connection goes back now: looking the
+    # file up and sending it need none, and FastAPI closes a route's session only once the answer is
+    # sent. A screenful of pictures asked for at once would each hold one for as long as it takes to
+    # send, and a previews drive slow to answer would hold them longer. (Reporting a missing file
+    # below opens a session of its own.)
+    session.close()
     try:
-        if artifact_type == ANALYSIS_PROXY and asset.analysis_proxy_sha256:
-            etag = f'"{asset.analysis_proxy_sha256}"'
         if artifact_type == VIDEO_PREVIEW:
             # Within the playback cap for whoever is asking, like /playback.
             from src.server.api.routers.playback import capped
-            from src.server.tenant_settings import playback_cap
 
             st = store.stat(key)
             store, key = capped(
-                store, key, playback_cap(session, public=public),
+                store, key, max_seconds,
                 tenant_id=request.state.tenant_id, asset_id=asset_id, source=VIDEO_PREVIEW,
                 version=f"{int(st.modified)}-{st.size}", strip=public,
             )

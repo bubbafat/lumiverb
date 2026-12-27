@@ -1063,3 +1063,94 @@ def test_a_download_while_the_previews_cant_be_reached_is_503_never_missing(arti
         r = auth.get(path)
         assert r.status_code == 503 and r.json()["error"]["code"] == "storage_unavailable", (path, r.text)
     assert reported == [], "nothing is taken for missing"
+
+
+@pytest.mark.slow
+def test_pictures_being_sent_hold_no_database_connection(artifact_env, monkeypatch) -> None:
+    """More pictures asked for at once than the account's database has
+    connections to give, each stopped part way through being sent: every one
+    is being sent, none holds a connection, and a request that needs the
+    database is answered meanwhile, as /health is. (A route's session is
+    closed only once its answer is sent, so the download gives its own back
+    before it looks the file up.)"""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.server import database
+    from src.server.api.routers import artifacts
+
+    auth, raw_client, library_id, asset_id, _, tenant_url, _ = artifact_env
+    up = auth.post(f"/v1/assets/{asset_id}/artifacts/lumiverb.preview.thumbnail",
+                   files={"file": ("thumb.jpg", _make_jpeg(64), "image/jpeg")},
+                   data={"lineage": made_json("lumiverb.preview")})
+    assert up.status_code == 200, up.text
+    video_id = make_clip(tenant_url, library_id, f"held_{secrets.token_hex(4)}.mp4", media_type="video",
+                         file_size=5000)
+    up = auth.post(f"/v1/assets/{video_id}/artifacts/lumiverb.video.preview",
+                   files={"file": ("preview.mp4", playable(), "video/mp4")},
+                   data={"lineage": made_json("lumiverb.video.preview")})
+    assert up.status_code == 200, up.text
+    # A video's preview too: its playback cap is read from the database before the file is looked up.
+    whole = {url: auth.get(url) for url in (f"/v1/assets/{asset_id}/artifacts/lumiverb.preview.thumbnail",
+                                            f"/v1/assets/{video_id}/artifacts/lumiverb.video.preview")}
+    assert [(r.status_code, len(r.content) > 0) for r in whole.values()] == [(200, True)] * 2
+
+    connections, asked = 2, 6
+    urls = [url for url in whole for _ in range(asked // len(whole))]
+    monkeypatch.setattr(database, "_engine_kwargs", lambda: {"pool_pre_ping": True, "pool_size": connections,
+                                                             "max_overflow": 0, "pool_timeout": 5})
+    usual = _engines.pop(tenant_url, None)  # the next request makes the small one
+    real, being_sent, go_on = artifacts.get_store(), threading.Semaphore(0), threading.Event()
+
+    class Waits:
+        """A stored file whose first read waits to be told to go on."""
+
+        def __init__(self, f) -> None:
+            self._f, self._waited = f, False
+
+        def __getattr__(self, name):
+            return getattr(self._f, name)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> None:
+            self._f.close()
+
+        def read(self, n: int = -1) -> bytes:
+            if not self._waited:
+                self._waited = True
+                being_sent.release()
+                go_on.wait(60)
+            return self._f.read(n)
+
+    class Held:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def open(self, key: str):
+            return Waits(real.open(key))
+
+    monkeypatch.setattr(artifacts, "get_store", lambda: Held())
+    try:
+        with ThreadPoolExecutor(asked) as threads:
+            answers = [threads.submit(auth.get, url) for url in urls]
+            try:
+                for n in range(asked):
+                    assert being_sent.acquire(timeout=15), f"only {n} of {asked} pictures are being sent"
+                assert _engines[tenant_url].pool.checkedout() == 0, "a picture being sent holds a connection"
+                assert database.get_control_engine().pool.checkedout() == 0, "or one to the control database"
+                monkeypatch.setattr(artifacts, "get_store", lambda: real)
+                assert auth.get(f"/v1/assets/{asset_id}").status_code == 200, "a request that needs the database"
+                assert raw_client.get("/health").status_code == 200
+            finally:
+                go_on.set()
+            got = [answer.result(timeout=60) for answer in answers]
+        assert [r.status_code for r in got] == [200] * asked
+        assert [r.content == whole[url].content for url, r in zip(urls, got, strict=True)] == [True] * asked
+    finally:
+        small = _engines.pop(tenant_url, None)
+        if small is not None:
+            small.dispose()
+        if usual is not None:
+            _engines[tenant_url] = usual
