@@ -79,8 +79,9 @@ final class WholeListsTests: XCTestCase {
 
         XCTAssertEqual(favorites.items.map(\.assetId), ["a", "b"])
         XCTAssertTrue(favorites.hasMore, "its last day may not be whole")
-        XCTAssertNotNil(favorites.error)
-        XCTAssertEqual(came, [])
+        XCTAssertFalse(favorites.listed.isWhole(nil))
+        XCTAssertTrue(favorites.error!.hasPrefix("Couldn't load all of your favorites."), favorites.error!)
+        XCTAssertEqual(came, ["a", "b"])
     }
 
     func testARefreshThatFailsKeepsTheFavoritesShown() async {
@@ -93,7 +94,8 @@ final class WholeListsTests: XCTestCase {
         pages.refuse(["1"])
         await favorites.load(client)
         XCTAssertEqual(favorites.items.map(\.assetId), ["a", "b"])
-        XCTAssertNotNil(favorites.error)
+        XCTAssertTrue(favorites.error!.hasPrefix("Couldn't refresh your favorites."), favorites.error!)
+        XCTAssertTrue(favorites.listed.isWhole(nil), "those shown are all of what there was")
 
         pages.refuse([])
         await favorites.load(client)
@@ -115,13 +117,33 @@ final class WholeListsTests: XCTestCase {
         await state.loadRest()
         XCTAssertEqual(state.collectionAssets.map(\.assetId), ["a", "b"])
         XCTAssertEqual(state.nextCursor, "2", "where to go on from")
-        XCTAssertNotNil(state.error)
+        XCTAssertNotNil(state.assetsError)
+        XCTAssertNil(state.error, "not what's wrong with the list of projects")
 
         pages.refuse([])
         await state.loadRest()
         XCTAssertEqual(state.collectionAssets.map(\.assetId), ["a", "b", "c"])
         XCTAssertNil(state.nextCursor)
+        XCTAssertNil(state.assetsError)
         XCTAssertEqual(pages.asked, ["0", "1", "2", "2"])
+    }
+
+    func testAProjectThatDidNotLoadSaysSoAndLoadsAgain() async {
+        let pages = Pages("/v1/projects/p/assets", [["a"]], item: { Self.clip($0) })
+        pages.refuse(["0"])
+        pages.serve()
+        let state = CollectionsState(client: client)
+        let project = Project(
+            projectId: "p", name: "P", description: nil, coverAssetId: nil, ownerUserId: "u", visibility: "private",
+            ownership: "own", sortOrder: "manual", assetCount: 1, createdAt: "", updatedAt: "")
+        await state.openCollectionDetail(project)
+        XCTAssertTrue(state.collectionAssets.isEmpty)
+        XCTAssertNotNil(state.assetsError, "not the same as an empty one")
+
+        pages.refuse([])
+        await state.openCollectionDetail(project)
+        XCTAssertEqual(state.collectionAssets.map(\.assetId), ["a"])
+        XCTAssertNil(state.assetsError)
     }
 
     func testTheRestOfAPersonsPhotosComeInTogether() async {

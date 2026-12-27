@@ -21,6 +21,8 @@ public final class CollectionsState: ObservableObject {
     @Published public var collectionAssets: [ProjectAsset] = []
     @Published public var isLoadingAssets = false
     @Published public var nextCursor: String?
+    /// Why the open project's clips didn't load, or not all of them.
+    @Published public private(set) var assetsError: String?
 
     // MARK: - Mutations
 
@@ -51,13 +53,16 @@ public final class CollectionsState: ObservableObject {
         openCollection = collection
         collectionAssets = []
         nextCursor = nil
+        assetsError = nil
         isLoadingAssets = true
         do {
             let response = try await client.listProjectAssets(id: collection.projectId)
             collectionAssets = response.items
             nextCursor = response.nextCursor
         } catch {
-            self.error = "Couldn't load the project: \(APIError.said(error))"
+            if !APIError.isCancellation(error) {
+                assetsError = "Couldn't load the project. \(APIError.said(error))"
+            }
         }
         isLoadingAssets = false
     }
@@ -68,6 +73,7 @@ public final class CollectionsState: ObservableObject {
               let cursor = nextCursor,
               !isLoadingAssets else { return }
         isLoadingAssets = true
+        assetsError = nil
         do {
             let response = try await client.listProjectAssets(
                 id: collection.projectId, after: cursor
@@ -75,7 +81,9 @@ public final class CollectionsState: ObservableObject {
             collectionAssets.append(contentsOf: response.items)
             nextCursor = response.nextCursor
         } catch {
-            self.error = "Couldn't load more of the project: \(APIError.said(error))"
+            if !APIError.isCancellation(error) {
+                assetsError = "Couldn't load all of the project. \(APIError.said(error))"
+            }
         }
         isLoadingAssets = false
     }
@@ -84,6 +92,7 @@ public final class CollectionsState: ObservableObject {
     func loadRest() async {
         guard let client, let id = openCollection?.projectId, let cursor = nextCursor, !isLoadingAssets else { return }
         isLoadingAssets = true
+        assetsError = nil
         defer { isLoadingAssets = false }
         let rest = await restOfList(after: cursor) { after in
             let page = try await client.listProjectAssets(id: id, after: after, limit: 500)
@@ -93,7 +102,7 @@ public final class CollectionsState: ObservableObject {
         collectionAssets += rest.items
         nextCursor = rest.next
         if let problem = rest.problem, !APIError.isCancellation(problem) {
-            error = "Couldn't load all of the project. \(APIError.said(problem))"
+            assetsError = "Couldn't load all of the project. \(APIError.said(problem))"
         }
     }
 
@@ -101,6 +110,7 @@ public final class CollectionsState: ObservableObject {
         openCollection = nil
         collectionAssets = []
         nextCursor = nil
+        assetsError = nil
     }
 
     // MARK: - CRUD

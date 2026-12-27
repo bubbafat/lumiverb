@@ -7,8 +7,13 @@ public final class FavoritesState: ObservableObject {
     @Published public private(set) var isLoading = false
     /// There are more than `items` has.
     @Published public private(set) var hasMore = false
-    /// Why they didn't load, or not all of them.
+    /// Why they didn't load, or not all of them, or those shown may be out of date.
     @Published public private(set) var error: String?
+
+    /// How much of the list, which is by day, is here.
+    public var listed: DaysListed {
+        hasMore ? .upTo(items.last?.takenAt.flatMap(dayKey) ?? "") : .all
+    }
 
     private var loads = 0
 
@@ -29,22 +34,26 @@ public final class FavoritesState: ObservableObject {
             let answer: QueryResponse = try await client.get("/v1/query", queryItems: asked)
             return (answer.items, answer.nextCursor)
         }
+        let isNew = items.isEmpty
+        func say(_ what: String, _ problem: Error) {
+            if !APIError.isCancellation(problem) { error = "\(what) \(APIError.said(problem))" }
+        }
         do {
             let first = try await page(after: nil)
             guard loads == mine else { return [] }
-            let isNew = items.isEmpty
             if isNew { (items, hasMore) = (first.items, first.next != nil) }
             let rest = if let next = first.next { await restOfList(after: next, page: page) } else {
                 (items: [QueryItem](), next: String?.none, problem: Error?.none)
             }
             guard loads == mine else { return [] }
-            if isNew || rest.problem == nil { (items, hasMore) = (first.items + rest.items, rest.next != nil) }
-            if let problem = rest.problem { throw problem }
+            if let problem = rest.problem {
+                say(isNew ? "Couldn't load all of your favorites." : "Couldn't refresh your favorites.", problem)
+                guard isNew else { return [] }
+            }
+            (items, hasMore) = (first.items + rest.items, rest.next != nil)
             return items.map(\.assetId)
         } catch {
-            if loads == mine, !APIError.isCancellation(error) {
-                self.error = "Couldn't load your favorites. \(APIError.said(error))"
-            }
+            if loads == mine { say(isNew ? "Couldn't load your favorites." : "Couldn't refresh your favorites.", error) }
             return []
         }
     }

@@ -37,7 +37,21 @@ public struct CollectionDetailView: View {
                 Divider()
 
                 // Asset grid
-                if collectionsState.collectionAssets.isEmpty && !collectionsState.isLoadingAssets {
+                if let error = collectionsState.assetsError {
+                    if collectionsState.collectionAssets.isEmpty {
+                        DidNotLoad(error) { await collectionsState.openCollectionDetail(col) }
+                            .frame(maxHeight: .infinity)
+                    } else {
+                        SomeDidNotLoad(error) {
+                            #if os(iOS)
+                            await collectionsState.loadRest()
+                            #else
+                            await collectionsState.loadNextPage()
+                            #endif
+                        }
+                        collectionAssetGrid
+                    }
+                } else if collectionsState.collectionAssets.isEmpty && !collectionsState.isLoadingAssets {
                     VStack(spacing: 8) {
                         Image(systemName: "photo.on.rectangle")
                             .font(.largeTitle)

@@ -193,17 +193,13 @@ struct PersonDetailView: View {
     @ViewBuilder
     private var listProblem: some View {
         if let error = peopleState.personFacesError {
-            HStack {
-                Text(error)
-                    .foregroundColor(.red)
-                    .font(.caption)
-                    .copiesWhenHeld(error)
-                Spacer()
-                Button("Try again") { Task { await peopleState.loadRestOfFaces() } }
-                    .controlSize(.small)
+            SomeDidNotLoad(error) {
+                #if os(iOS)
+                await peopleState.loadRestOfFaces()
+                #else
+                await peopleState.loadNextFacesPage()
+                #endif
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
         }
     }
 

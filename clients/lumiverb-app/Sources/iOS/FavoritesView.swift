@@ -83,6 +83,8 @@ struct FavoritesView: View {
                 description: Text("Tap the star in the lightbox to favorite a photo.")
             )
         } else {
+            let listed = favorites.listed
+            if let error = favorites.error { SomeDidNotLoad(error) { await loadFavorites() } }
             DateGroupedGrid(
                 browseState: browseState,
                 items: items,
@@ -109,16 +111,8 @@ struct FavoritesView: View {
         }
     }
 
-    private var listed: DaysListed {
-        favorites.hasMore ? .upTo(favorites.items.last?.takenAt.map { String($0.prefix(10)) } ?? "") : .all
-    }
-
     private func loadFavorites() async {
         guard let client = appState.client else { return }
         browseState.listed(await favorites.load(client))
-        // Those shown may be out of date, or not all of them.
-        if let error = favorites.error, !favorites.items.isEmpty {
-            browseState.notice = Notice(error, isProblem: true)
-        }
     }
 }
