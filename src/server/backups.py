@@ -24,7 +24,8 @@ before migrations not run yet) and before-restore
 Kept: every backup of the last 7 days, the newest of each of the 4 latest
 weeks that have one, the newest 3 before an upgrade and 3 before a
 restore, and always the newest. Only folders it made are removed (a lumiverb- name and a
-manifest); anything else in the folder is left alone.
+manifest); anything else in the folder is left alone. A backup prunes once made, except a
+restore's own: the one about to be put back may be the next to go (just past its 7 days).
 
 Moved: when another folder is chosen, the backups made already go to it
 (unless the admin says to leave them), newest first, one at a time: renamed
@@ -594,7 +595,8 @@ def busy(data_dir: Path) -> str:
 def back_up(data_dir: Path, control_url: str, kind: str, *, pg_bin: str | None = None,
             dest: Path | None = None) -> Backup:
     """A backup now, into the backups folder (or `dest`), then the old ones
-    pruned. Records how it went for Settings › Backups and the Admin page.
+    pruned; not after a restore's own (before-restore), which removes nothing.
+    Records how it went for Settings › Backups and the Admin page.
     Raises BackupError."""
     with _one_at_a_time(data_dir, wait=LOOK_WAIT_SEC):
         started = datetime.now(UTC)
@@ -613,7 +615,9 @@ def back_up(data_dir: Path, control_url: str, kind: str, *, pg_bin: str | None =
         _update_state(data_dir, running=None, last_error=None, last_failed_at=None,
                       last_made_at=backup.made_at.isoformat())
         logger.info("Backed up %d database(s) to %s (%d bytes)", len(backup.databases), backup.path, backup.bytes)
-        if dest is None:
+        # Not as a restore starts: the backup it's about to put back may be the next to go, a nightly one just
+        # past its 7 days. The next backup prunes as usual.
+        if dest is None and kind != "before-restore":
             prune(folder(data_dir))
         return backup
 
