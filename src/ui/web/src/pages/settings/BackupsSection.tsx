@@ -21,6 +21,8 @@ const inputClass =
 const buttonClass = "rounded-md px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200 disabled:opacity-50";
 
+const FOLDER_HELP = "https://docs.lumiverb.io/backups.html#where-backups-go";
+
 /** None for this long is a problem (the Admin page's row turns red too). */
 const STALE_MS = 2 * 24 * 3600 * 1000;
 
@@ -31,10 +33,11 @@ const KIND: Record<string, string> = {
   "before-restore": "Before a restore",
 };
 
-/** The last one failed (after the newest made), none for two days, or a folder Lumiverb can't write: Settings flags it. */
+/** The last one failed (after the newest made), none for two days, a folder Lumiverb can't write, or some that didn't
+ * move to a folder chosen since: Settings flags it. */
 export function backupsHaveProblem(b: Backups | undefined, now: number = Date.now()): boolean {
   if (!b) return false;
-  if (b.folder_write_error) return true;
+  if (b.folder_write_error || b.move_error) return true;
   const newest = b.backups[0] ? new Date(b.backups[0].made_at).getTime() : null;
   const failed = b.last_failed_at ? new Date(b.last_failed_at).getTime() : null;
   if (failed !== null && (newest === null || failed > newest)) return true;
@@ -107,7 +110,8 @@ export default function BackupsSection() {
       <section className="space-y-3" aria-label="Status">
         {data.running ? (
           <p role="status" className="text-sm text-indigo-200">
-            Backing up now{data.running.of ? ` (${data.running.done + 1} of ${data.running.of})` : ""}…
+            {data.running.kind === "moving" ? "Moving the backups" : "Backing up now"}
+            {data.running.of ? ` (${data.running.done + 1} of ${data.running.of})` : ""}…
           </p>
         ) : failedLast ? (
           <div role="alert" className="rounded-md border border-red-500/60 bg-red-500/15 px-4 py-3 text-sm text-red-100">
@@ -176,9 +180,10 @@ export function FolderChoice({ backups }: { backups: Backups }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [folder, setFolder] = useState(backups.folder);
+  const [move, setMove] = useState(true);
   const [toMake, setToMake] = useState<{ folder: string | null; text: string; facts: NewFolderFacts } | null>(null);
   const change = useMutation({
-    mutationFn: ({ to, make }: { to: string | null; make: boolean }) => setBackupsFolder(to, make),
+    mutationFn: ({ to, make, move }: { to: string | null; make: boolean; move: boolean }) => setBackupsFolder(to, make, move),
     onSuccess: (next) => {
       queryClient.setQueryData(BACKUPS_QUERY_KEY, next);
       setToMake(null);
@@ -191,6 +196,8 @@ export function FolderChoice({ backups }: { backups: Backups }) {
   });
   const refused = change.isError && !asked(change.error, ["make_folder"]);
   const isDefault = backups.folder === backups.default_folder;
+  const made = backups.backups.length;
+  const same = isDefault ? null : backups.folder;
 
   return (
     <section className="space-y-2" aria-labelledby="backups-folder">
@@ -202,7 +209,7 @@ export function FolderChoice({ backups }: { backups: Backups }) {
           text={toMake.text}
           facts={toMake.facts}
           pending={change.isPending}
-          onMake={() => change.mutate({ to: toMake.folder, make: true })}
+          onMake={() => change.mutate({ to: toMake.folder, make: true, move })}
           onCancel={() => setToMake(null)}
         />
       ) : !editing ? (
@@ -213,13 +220,38 @@ export function FolderChoice({ backups }: { backups: Backups }) {
               {backups.folder_write_error} The next backup can&apos;t be made.
             </p>
           )}
+          {backups.move_error && !backups.running && (
+            <div role="alert" className="space-y-2 rounded-md border border-red-500/60 bg-red-500/15 px-4 py-3 text-sm text-red-100">
+              <p className="font-semibold text-red-200">Some backups haven&apos;t moved here</p>
+              <p>{backups.move_error} Lumiverb tries again every hour.</p>
+              {backups.moving_from?.map((old) => (
+                <p key={old}>Still in <span className="break-all font-mono text-xs">{old}</span></p>
+              ))}
+              <div className="flex flex-wrap items-center gap-3">
+                {backups.changeable_here && (
+                  <>
+                    <button type="button" className={linkClass} disabled={change.isPending}
+                            onClick={() => change.mutate({ to: same, make: false, move: true })}>
+                      Try again
+                    </button>
+                    <button type="button" className={linkClass} disabled={change.isPending}
+                            onClick={() => change.mutate({ to: same, make: false, move: false })}>
+                      Leave them there
+                    </button>
+                  </>
+                )}
+                <a href={FOLDER_HELP} target="_blank" rel="noopener noreferrer" className={linkClass}>Help</a>
+              </div>
+              {refused && <p>{message(change.error)}</p>}
+            </div>
+          )}
           {isDefault && (
             <p className="text-xs text-gray-500">
               On the same drive as Lumiverb&apos;s data. A folder on another drive keeps them if this one fails.
             </p>
           )}
           {backups.changeable_here ? (
-            <button type="button" className={linkClass} onClick={() => { setFolder(backups.folder); setEditing(true); }}>
+            <button type="button" className={linkClass} onClick={() => { setFolder(backups.folder); setMove(true); change.reset(); setEditing(true); }}>
               Change
             </button>
           ) : (
@@ -231,7 +263,7 @@ export function FolderChoice({ backups }: { backups: Backups }) {
           className="space-y-2"
           onSubmit={(e) => {
             e.preventDefault();
-            change.mutate({ to: folder.trim(), make: false });
+            change.mutate({ to: folder.trim(), make: false, move });
           }}
         >
           <input
@@ -241,7 +273,12 @@ export function FolderChoice({ backups }: { backups: Backups }) {
             placeholder="/Volumes/Backup/Lumiverb"
             onChange={(e) => setFolder(e.target.value)}
           />
-          <p className="text-xs text-gray-500">From now on. Those made already stay where they are.</p>
+          {made > 0 && (
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={move} onChange={(e) => setMove(e.target.checked)} />
+              Move the {made === 1 ? "one" : made} made already ({size(backups.backups.reduce((n, b) => n + b.bytes, 0))})
+            </label>
+          )}
           {refused && <p role="alert" className="text-sm text-red-300">{message(change.error)}</p>}
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className={`${buttonClass} bg-indigo-600 text-white hover:bg-indigo-500`}
@@ -250,7 +287,7 @@ export function FolderChoice({ backups }: { backups: Backups }) {
             </button>
             {!isDefault && (
               <button type="button" className={linkClass} disabled={change.isPending}
-                      onClick={() => change.mutate({ to: null, make: false })}>
+                      onClick={() => change.mutate({ to: null, make: false, move })}>
                 Use the default
               </button>
             )}

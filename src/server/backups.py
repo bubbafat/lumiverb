@@ -6,7 +6,8 @@ again from the databases and the originals.
 
 A backup is a folder, `lumiverb-<local time>-<kind>`, in the install's
 backups folder (DATA_DIR/backups, or the one an admin chose on the machine
-itself: DATA_DIR/backups.json). It holds one pg_dump archive per database
+itself: DATA_DIR/backups.json; those made already move there, see below).
+It holds one pg_dump archive per database
 and manifest.json (when, which kind, each database's file, size and
 SHA-256). It's written as `<name>.partial` and renamed when whole, so a
 folder without .partial is a whole backup. Readable by this machine's user
@@ -25,6 +26,14 @@ weeks that have one, the newest 3 before an upgrade and 3 before a
 restore, and always the newest. Only folders it made are removed (a lumiverb- name and a
 manifest); anything else in the folder is left alone.
 
+Moved: when another folder is chosen, the backups made already go to it
+(unless the admin says to leave them), newest first, one at a time: renamed
+on the same disk, else copied, compared with the original, written through
+to the drive, and only then the original deleted. backups.json holds the folders they're still in
+(moving_from) until it's done, so a move that stopped (an error, or the API
+restarted) goes on at an upkeep, an hour after an error. Meanwhile those
+still there are listed with the rest.
+
 Restore (`lumiverb-server restore`, with Lumiverb stopped) puts each
 database back beside the live one and swaps it in only once whole, so a
 failed restore changes nothing; then migrates to this version (search is in
@@ -34,6 +43,7 @@ the databases restored).
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -60,6 +70,7 @@ from src.shared.secrets_env import without_secrets
 logger = logging.getLogger(__name__)
 
 KINDS = ("nightly", "now", "before-upgrade", "before-restore")
+MOVING = "moving"  # what `running` says is being done when it's no backup
 SETTINGS_FILE = "backups.json"
 STATE_FILE = "backups-state.json"
 LOCK_FILE = "backups.lock"
@@ -142,13 +153,43 @@ def default_folder(data_dir: Path) -> Path:
     return data_dir / "backups"
 
 
+def _settings(data_dir: Path) -> dict:
+    try:
+        settings = json.loads((data_dir / SETTINGS_FILE).read_text())
+        return settings if isinstance(settings, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def folder(data_dir: Path) -> Path:
     """The backups folder: an admin's choice, else DATA_DIR/backups."""
-    try:
-        chosen = json.loads((data_dir / SETTINGS_FILE).read_text()).get("folder")
-    except (OSError, ValueError, AttributeError):
-        chosen = None
+    chosen = _settings(data_dir).get("folder")
     return Path(chosen) if isinstance(chosen, str) and chosen else default_folder(data_dir)
+
+
+def moving_from(data_dir: Path) -> list[Path]:
+    """The folders backups are still to be moved from, into folder()."""
+    listed = _settings(data_dir).get("moving_from")
+    return [Path(p) for p in listed if isinstance(p, str) and p] if isinstance(listed, list) else []
+
+
+def _choose(data_dir: Path, chosen: Path, left_in: list[Path]) -> None:
+    """Writes the choice; the default with nothing left to move needs no file."""
+    settings: dict = {} if chosen == default_folder(data_dir) else {"folder": str(chosen)}
+    if left_in:
+        settings["moving_from"] = [str(p) for p in left_in]
+    if settings:
+        _write_json(data_dir / SETTINGS_FILE, settings)
+    else:
+        (data_dir / SETTINGS_FILE).unlink(missing_ok=True)
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    """One folder, however it's written: a Mac's disk takes /Volumes/backup for /Volumes/Backup."""
+    try:
+        return a == b or os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def check_name(data_dir: Path, path: str | Path | None) -> None:
@@ -179,17 +220,62 @@ def check_folder(path: str | Path) -> Path:
     return chosen
 
 
-def set_folder(data_dir: Path, path: str | Path | None) -> Path:
+def _cant_look(old: Path) -> str | None:
+    """Why it can't be told what's in a folder backups were in (its drive isn't plugged in, or this machine won't let
+    Lumiverb read it); None when it can, a folder that's gone too: nothing's in that."""
+    if (why := drives.missing(old)) is not None:
+        return why
+    try:
+        os.listdir(old)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        return f"Lumiverb can't read {old}: {_why(exc)}"
+    return None
+
+
+def set_folder(data_dir: Path, path: str | Path | None, *, move: bool = True) -> Path:
     """Backups go to `path` from now on (None: back to DATA_DIR/backups).
-    Those already made stay where they are."""
-    settings = data_dir / SETTINGS_FILE
+    Those already made are to be moved there (move_there or start_move does
+    it), or with `move` False stay where they are. Those in a folder that
+    can't be read now (_cant_look) are waited for. Raises BackupError: a folder that
+    can't be used, no room there for them, or one being made or moved now."""
     if path is None:
-        settings.unlink(missing_ok=True)
-        return default_folder(data_dir)
-    check_name(data_dir, path)
-    chosen = check_folder(path)
-    _write_json(settings, {"folder": str(chosen)})
+        chosen = default_folder(data_dir)
+    else:
+        check_name(data_dir, path)
+        chosen = check_folder(path)
+    with _one_at_a_time(data_dir, wait=LOOK_WAIT_SEC):
+        left_in: list[Path] = []
+        if move:
+            now_in = folder(data_dir)
+            some = bool(list_backups(now_in)) or _cant_look(now_in) is not None
+            for old in [*moving_from(data_dir), *([now_in] if some else [])]:
+                if not any(_same_folder(old, p) for p in (chosen, *left_in)):
+                    left_in.append(old)
+            _check_room(chosen, left_in)
+        _choose(data_dir, chosen, left_in)
+        _update_state(data_dir, move_error=None, move_failed_at=None)
     return chosen
+
+
+def leave_them(data_dir: Path) -> None:
+    """Those not moved yet stay where they are, and the folder chosen stays chosen, plugged in or not."""
+    with _one_at_a_time(data_dir, wait=LOOK_WAIT_SEC):
+        _choose(data_dir, folder(data_dir), [])
+        _update_state(data_dir, move_error=None, move_failed_at=None)
+
+
+def _check_room(chosen: Path, left_in: list[Path]) -> None:
+    from src.server.storage.move import same_disk, size_text
+
+    there = drives.nearest(chosen)
+    need = sum(b.bytes for old in left_in if not same_disk(old, there) for b in list_backups(old)
+               if not (chosen / b.name).exists())
+    free = shutil.disk_usage(there).free
+    if need > free:
+        raise BackupError(f"There isn't room: the backups made already are {size_text(need)} and {chosen} has "
+                          f"{size_text(free)} free. Leave them where they are, or make room.")
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -376,6 +462,15 @@ def list_backups(where: Path) -> list[Backup]:
     return sorted(found, key=lambda b: b.made_at, reverse=True)
 
 
+def every_backup(data_dir: Path) -> list[Backup]:
+    """The whole backups in the folder, and those still to be moved there, newest first."""
+    found: dict[str, Backup] = {}
+    for where in (folder(data_dir), *moving_from(data_dir)):
+        for b in list_backups(where):
+            found.setdefault(b.name, b)  # copied, its original not deleted yet: the copy
+    return sorted(found.values(), key=lambda b: b.made_at, reverse=True)
+
+
 def to_keep(backups: list[Backup], now: datetime) -> set[Path]:
     """Which backups the keeping rule keeps (module docstring)."""
     keep: set[Path] = set()
@@ -469,7 +564,7 @@ def _one_at_a_time(data_dir: Path, *, wait: float = 0.0) -> Iterator[None]:
                 break
             except BlockingIOError:
                 if monotonic() >= deadline:
-                    raise BackupError("A backup is being made already.") from None
+                    raise BackupError(busy(data_dir), "backup_running", 409) from None
                 sleep(0.02)
         try:
             yield
@@ -486,6 +581,13 @@ def running(data_dir: Path) -> bool:
         return True
     except OSError:
         return False
+
+
+def busy(data_dir: Path) -> str:
+    """What's being done, said to someone who asks for something else meanwhile."""
+    doing = read_state(data_dir).get("running")
+    moving = isinstance(doing, dict) and doing.get("kind") == MOVING
+    return "The backups are being moved. Try again when that's done." if moving else "A backup is being made already."
 
 
 def back_up(data_dir: Path, control_url: str, kind: str, *, pg_bin: str | None = None,
@@ -518,14 +620,19 @@ def back_up(data_dir: Path, control_url: str, kind: str, *, pg_bin: str | None =
 def start_nightly_if_due(data_dir: Path, control_url: str, nightly: Nightly, *, pg_bin: str | None = None,
                          now: datetime | None = None) -> str:
     """Upkeep's turn: starts the nightly backup in the background when it's
-    due. Returns "started", "running" or "not due"."""
+    due, else a move that stopped goes on. Returns "started", "running" (a
+    move is that too) or "not due"."""
     now = now or datetime.now(UTC)
     if running(data_dir):
         return "running"
-    backups = list_backups(folder(data_dir))
     state = read_state(data_dir)
+    backups = every_backup(data_dir)
     failed = parse_time(state.get("last_failed_at"))
     if not nightly_due(nightly, backups[0].made_at if backups else None, now, failed):
+        stopped = parse_time(state.get("move_failed_at"))
+        if moving_from(data_dir) and (stopped is None or now - stopped >= RETRY_AFTER):
+            start_move(data_dir)
+            return "running"
         return "not due"
     start(data_dir, control_url, "nightly", pg_bin=pg_bin)
     return "started"
@@ -539,6 +646,133 @@ def start(data_dir: Path, control_url: str, kind: str, *, pg_bin: str | None = N
             back_up(data_dir, control_url, kind, pg_bin=pg_bin)
 
     thread = threading.Thread(target=work, name=f"backup-{kind}", daemon=True)
+    thread.start()
+    return thread
+
+
+# -- Moving to another folder ------------------------------------------------------
+
+
+def _why(exc: Exception) -> str:
+    """As a sentence."""
+    if isinstance(exc, BackupError):
+        return str(exc)
+    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return "The new folder's drive is full."
+    said = (exc.strerror if isinstance(exc, OSError) else None) or _first(exc)
+    return said if said.endswith((".", "?", "!")) else f"{said}."
+
+
+def _sums(path: Path) -> dict[str, str]:
+    """Each file in a backup's folder, and its SHA-256."""
+    return {str(p.relative_to(path)): _sha256(p) for p in sorted(path.rglob("*")) if p.is_file()}
+
+
+def _on_the_drive(path: Path) -> None:
+    """Waits until what was written is on the drive itself, not in this machine's memory: the original goes next,
+    and an external drive can be unplugged at any moment."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        try:
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)  # a Mac's fsync leaves it in the drive's own memory
+        except AttributeError:  # Linux
+            os.fsync(fd)
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOTTY):
+                raise  # it isn't on the drive
+            os.fsync(fd)  # a network drive without it
+    finally:
+        os.close(fd)
+
+
+def _move_one(backup: Backup, to: Path) -> None:
+    """`backup` into the folder `to`. The original is deleted only once every
+    file there is the same as its own, and on the drive; one that was damaged
+    already moves as it is. Raises OSError or BackupError with nothing lost."""
+    old, final = backup.path, to / backup.name
+    if _same_folder(old, final):
+        return
+    if not final.exists():
+        try:
+            old.rename(final)
+            return
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+        work = final.with_name(final.name + PARTIAL)
+        shutil.rmtree(work, ignore_errors=True)
+        try:
+            work.mkdir(mode=0o700)
+            for entry in old.iterdir():
+                (shutil.copytree if entry.is_dir() else shutil.copy2)(entry, work / entry.name)
+            if _sums(work) != _sums(old):
+                raise BackupError(f"The copy of {backup.name} isn't the same as the original.")
+            for path in work.rglob("*"):
+                if path.is_file():
+                    _on_the_drive(path)
+            work.rename(final)
+        except (BackupError, OSError):
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+    elif not _sums(old).items() <= _sums(final).items():  # else copied, and a move stopped deleting the original
+        raise BackupError(f"Another {backup.name} is in {to} already.")
+    for made in (final, to):
+        with contextlib.suppress(OSError):  # a network drive may not take it for a folder
+            _on_the_drive(made)
+    for path in old.iterdir():
+        if path.is_file() and path.name != MANIFEST:  # the manifest last: until then it's listed, and tried again
+            path.unlink()
+    shutil.rmtree(old)
+
+
+def move_there(data_dir: Path) -> int:
+    """Moves the backups made before into the folder chosen since (the module's
+    docstring): how many. One that can't be read doesn't stop the others; a
+    new drive that's full does. Raises BackupError saying
+    why some are left; upkeep tries again an hour later."""
+    with _one_at_a_time(data_dir, wait=LOOK_WAIT_SEC):
+        to, froms = folder(data_dir), moving_from(data_dir)
+        left: list[str] = []  # why, for each still in its old folder
+        started = datetime.now(UTC).isoformat()
+        try:
+            if (why := drives.missing(to)) is not None:
+                raise BackupError(why)
+            every = []
+            for old in froms:
+                if (why := _cant_look(old)) is not None:
+                    left.append(why)
+                every += list_backups(old)
+            every.sort(key=lambda b: b.made_at, reverse=True)
+            to.mkdir(parents=True, exist_ok=True)
+            for done, b in enumerate(every):
+                _update_state(data_dir, running={"kind": MOVING, "started_at": started, "done": done, "of": len(every)})
+                try:
+                    _move_one(b, to)
+                except (BackupError, OSError) as exc:
+                    left.append(_why(exc))
+                    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                        break
+            if not left:
+                _choose(data_dir, to, [])
+        except Exception as exc:  # noqa: BLE001 — whatever stopped it is what Settings › Backups says
+            left.append(_why(exc))
+        if left:
+            _update_state(data_dir, running=None, move_error=left[0], move_failed_at=datetime.now(UTC).isoformat())
+            logger.error("Backups not all moved to %s: %s", to, " ".join(dict.fromkeys(left)))
+            raise BackupError(left[0])
+        _update_state(data_dir, running=None, move_error=None, move_failed_at=None)
+        logger.info("Moved %d backup(s) to %s", len(every), to)
+        return len(every)
+
+
+def start_move(data_dir: Path) -> threading.Thread:
+    """move_there in a thread of its own (the API answers meanwhile)."""
+
+    def work() -> None:
+        with contextlib.suppress(BackupError):
+            move_there(data_dir)
+
+    thread = threading.Thread(target=work, name="backups-move", daemon=True)
     thread.start()
     return thread
 

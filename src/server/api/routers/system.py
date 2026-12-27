@@ -324,12 +324,13 @@ def _backups_row(now: datetime) -> h.Row:
     from src.server.config import get_settings
 
     data = Path(get_settings().data_dir)
-    made = backups.list_backups(backups.folder(data))
+    made = backups.every_backup(data)
     state = backups.read_state(data)
     return h.backups_row(
         newest=made[0].made_at if made else None, newest_bytes=made[0].bytes if made else 0,
         last_error=state.get("last_error"), last_failed_at=backups.parse_time(state.get("last_failed_at")),
         running=state.get("running") if backups.running(data) else None, folder_error=_backups_unwritable(data),
+        move_error=state.get("move_error"),
         now=now,
     )
 
@@ -568,7 +569,9 @@ class Backups(BaseModel):
     folder_write_error: str | None = None  # Lumiverb can't write there now: why (src/server/write_check.py)
     default_folder: str
     changeable_here: bool  # the folder is chosen on the machine itself
-    running: BackupRunning | None
+    running: BackupRunning | None  # its kind is "moving" while those made before go to a folder chosen since
+    moving_from: list[str] = []  # the folders some are still in (none: all moved)
+    move_error: str | None = None  # why the move stopped; it's tried again an hour later
     last_error: str | None
     last_failed_at: datetime | None
     next_at: datetime  # when upkeep makes the nightly one next (now: within minutes)
@@ -578,6 +581,7 @@ class Backups(BaseModel):
 class BackupFolderChange(RequestModel):
     folder: str | None  # None: back to the default
     make_folder: bool = False  # it isn't there: the user said to make it (the 409 make_folder)
+    move: bool = True  # those made already go there too; false: they stay where they are
 
 
 BACKUPS_ELSEWHERE = "Choose the backups folder on the computer Lumiverb is installed on."
@@ -610,13 +614,14 @@ def _backups(request: Request) -> Backups:
     at = nightly.parse(get_settings().lumiverb_nightly_at)
     state = backups.read_state(data)
     running = state.get("running") if backups.running(data) else None
-    made = backups.list_backups(backups.folder(data))
+    made = backups.every_backup(data)
     failed = backups.parse_time(state.get("last_failed_at"))
     return Backups(
         folder=str(backups.folder(data)), folder_write_error=_backups_unwritable(data),
         default_folder=str(backups.default_folder(data)),
         changeable_here=on_this_machine(request),
         running=BackupRunning(**running) if isinstance(running, dict) else None,
+        moving_from=[str(p) for p in backups.moving_from(data)], move_error=state.get("move_error"),
         last_error=state.get("last_error"), last_failed_at=failed,
         next_at=backups.next_at(at, made[0].made_at if made else None, utcnow(), failed),
         backups=[BackupItem(name=b.name, made_at=b.made_at, kind=b.kind, bytes=b.bytes, accounts=b.accounts,
@@ -644,7 +649,7 @@ def back_up_now(request: Request) -> Backups:
     settings = get_settings()
     data = Path(settings.data_dir)
     if backups.running(data):
-        raise ApiError(409, "backup_running", "A backup is being made already.")
+        raise ApiError(409, "backup_running", backups.busy(data))
     backups.start(data, settings.control_plane_database_url, "now", pg_bin=os.environ.get("PG_BIN") or None)
     logger.info("Backup started (an admin's Back up now)")
     for _ in range(20):  # it says so once it has the lock: the answer shows it running
@@ -658,7 +663,10 @@ def back_up_now(request: Request) -> Backups:
             dependencies=[Depends(require_signed_in), Depends(require_server_admin)])
 def change_backups_folder(body: BackupFolderChange, request: Request) -> Backups:
     """An admin's choice, on the machine itself (as for a library's folder):
-    backups go there from now on; those made already stay where they are."""
+    backups go there from now on, and those made already move there in the
+    background (`move` false: they stay where they are; with the folder
+    chosen already, those not moved yet do). 409 backup_running while one is
+    being made or moved."""
     from src.server import backups
     from src.server.api import new_folder
     from src.server.api.client_address import on_this_machine
@@ -669,12 +677,22 @@ def change_backups_folder(body: BackupFolderChange, request: Request) -> Backups
         raise ApiError(403, "backups_elsewhere", BACKUPS_ELSEWHERE)
     data = Path(get_settings().data_dir)
     try:
+        if not body.move and Path(body.folder or backups.default_folder(data)) == backups.folder(data):
+            backups.leave_them(data)
+            logger.info("Backups not moved yet stay where they are (an admin's choice)")
+            return _backups(request)
         backups.check_name(data, body.folder)  # refused before it's offered to be made
         with new_folder.made_if_asked(body.folder, body.make_folder, data):
-            chosen = backups.set_folder(data, body.folder)
+            chosen = backups.set_folder(data, body.folder, move=body.move)
     except backups.BackupError as exc:
         raise ApiError(exc.status, exc.code, str(exc)) from None
     logger.info("Backups go to %s (an admin's choice)", chosen)
+    if backups.moving_from(data):
+        backups.start_move(data)
+        for _ in range(20):  # on the same disk it's done in a moment: the answer shows it done
+            if not backups.moving_from(data):
+                break
+            time.sleep(0.05)
     return _backups(request)
 
 

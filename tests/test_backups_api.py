@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import time
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,7 @@ from src.server.api.main import app
 from src.server.api.routers import upkeep
 from src.server.config import get_settings
 from src.server.nightly import Nightly
+from tests.test_backups import _backup
 from tests.test_backups_slow import PG_BIN
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
@@ -171,6 +173,32 @@ def test_the_folder_is_chosen_on_the_machine_itself(install, tmp_path):
     with TestClient(app, client=HERE, base_url=LOCALHOST) as here:
         back = here.put("/v1/system/backups/folder", json={"folder": None}, headers=auth)
     assert back.json()["folder"] == str(data / "backups")
+
+
+def test_the_ones_made_already_move_to_the_new_folder(install, tmp_path):
+    data, _ = install
+    for hours in (1, 25):
+        _backup(data / "backups", datetime.now(UTC) - timedelta(hours=hours))
+    drive, other = tmp_path / "Backup", tmp_path / "Other"
+    drive.mkdir()
+    other.mkdir()
+    with TestClient(app, client=HERE, base_url=LOCALHOST) as here:
+        auth = _signed_in(here)
+        with backups._one_at_a_time(data):
+            busy = here.put("/v1/system/backups/folder", json={"folder": str(drive)}, headers=auth)
+        assert busy.status_code == 409 and busy.json()["error"]["code"] == "backup_running"
+        moved = here.put("/v1/system/backups/folder", json={"folder": str(drive)}, headers=auth)
+        assert moved.status_code == 200, moved.text
+        body = _settled(here, auth)
+        assert (len(body["backups"]), body["moving_from"], body["move_error"]) == (2, [], None)
+        assert all(str(drive) in b["restore"][1] for b in body["backups"])
+        assert len(backups.list_backups(drive)) == 2 and backups.list_backups(data / "backups") == []
+        left = here.put("/v1/system/backups/folder", json={"folder": str(other), "move": False}, headers=auth)
+        assert left.json()["backups"] == [] and len(backups.list_backups(drive)) == 2
+        backups._choose(data, other, [drive])  # some not moved yet, and the folder chosen unplugged since
+        other.rmdir()
+        kept = here.put("/v1/system/backups/folder", json={"folder": str(other), "move": False}, headers=auth)
+        assert kept.status_code == 200 and (kept.json()["folder"], kept.json()["moving_from"]) == (str(other), [])
 
 
 def test_a_name_lumiverb_keeps_in_its_data_folder_is_refused_before_it_is_offered_to_be_made(install):

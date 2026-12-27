@@ -94,6 +94,7 @@ sudo /opt/lumiverb/.venv/bin/lumiverb-server server-admins --env /etc/lumiverb/e
 | `server-admins` | Who looks after the install: its accounts, network, backups and log. `add EMAIL` or `remove EMAIL` changes that |
 | `pause NAME`, `resume NAME` | Pause or resume processing in every account, as Settings › Processing does: `all`, `scans` (`--library NAME`), `upkeep` or a kind of work. `--account NAME` for one account |
 | `backup` | Back up every database now ([Backups and restore](backups.md)) |
+| `backups-folder` | Where backups go. `backups-folder FOLDER` changes it and moves the ones made already ([Backups and restore](backups.md#where-backups-go)) |
 | `restore BACKUP` | Put every database back from a backup, with Lumiverb stopped. What's there is backed up first |
 | `migrate` | Bring the databases up to this version. Updates do it for you ([Updating](updating.md)) |
 | `plugins` | Plug-ins: `install`, `default`, `uninstall` ([Plug-ins](plugins.md)) |

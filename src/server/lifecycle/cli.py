@@ -42,10 +42,14 @@ other proof.
 
 backup: every database backed up now, into the install's backups folder
 (src/server/backups.py), as Settings › Backups' Back up now does. Run as
-root (a Linux install's sudo), backup and restore go on as the data
+root (a Linux install's sudo), backup, backups-folder and restore go on as the data
 folder's owner, so what they write stays the API's. --before-upgrade marks
 it as an upgrade's (a Linux update runs it before migrating; the 3 newest
 of those are kept however old).
+
+backups-folder: where backups go; with a folder, it's changed, and those
+made already move there before the command answers (--leave: they stay), as
+Settings › Backups' Change does.
 
 restore: every database put back from a backup (its folder, or its name in
 the backups folder), with Lumiverb stopped: after backing up what's there
@@ -90,7 +94,7 @@ from datetime import UTC, datetime
 from getpass import getpass
 from pathlib import Path
 
-from src.server import backups, nightly
+from src.server import backups, drives, nightly
 from src.server.ai_worker import DEFAULT_PORT as DEFAULT_AI_WORKER_PORT
 from src.server.lifecycle import api_port, log, network, plugins_cli, private, site_update, site_visits, upkeep
 from src.server.lifecycle.envfile import EnvFileError, read_env_file
@@ -813,8 +817,54 @@ def _which_backup(name: str, data: Path) -> backups.Backup:
     """A backup by its folder, or its name in the backups folder."""
     path = Path(name).expanduser()
     if not path.is_absolute() and not path.exists():
-        path = backups.folder(data) / name
+        there = (b.path for b in backups.every_backup(data) if b.name == name)  # one still to be moved too
+        path = next(there, backups.folder(data) / name)
     return backups.read(path.absolute())
+
+
+def _backups_folder(args: argparse.Namespace) -> int:
+    """Where backups go: said, or changed, and those made already moved there
+    before it answers (Settings › Backups' Change, for a terminal)."""
+    env, _ = _env_and_url(args)
+    data = data_dir(env)
+    as_data_owner(data)
+    if args.folder is None and not args.default:
+        print(backups.folder(data))
+        for old in backups.moving_from(data):
+            print(f"! Some are still in {old}: {backups.read_state(data).get('move_error') or 'waiting to be moved'}")
+        return 0
+    from src.server.api.errors import ApiError
+    from src.server.api.new_folder import made_if_asked
+
+    named = None if args.default else args.folder.strip()
+    wanted = os.path.abspath(Path(named).expanduser()) if named else named  # as the shell's folder has it
+    try:
+        if wanted:
+            backups.check_name(data, wanted)
+            if not os.path.lexists(wanted) and drives.missing(Path(wanted)) is None and not args.yes and (
+                    input(f"There's no folder at {wanted}. Make it? [y/N] ").strip().lower() not in ("y", "yes")):
+                print("Nothing was changed.")
+                return 1
+        with made_if_asked(wanted, True, data):  # taken away again when it's refused
+            chosen = backups.set_folder(data, wanted, move=not args.leave)
+    except (backups.BackupError, ApiError, OSError) as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        return 1
+    print(f"✓ Backups go to {chosen}")
+    if sys.platform == "linux" and not chosen.is_relative_to(data):
+        print("! Lumiverb's service must be allowed to write there too: "
+              "https://docs.lumiverb.io/storage.html#on-linux-folders-outside-the-data-folder")
+    if backups.moving_from(data):
+        print("  Moving the ones made already…", flush=True)
+        try:
+            print(f"✓ Moved {backups.move_there(data)} backup(s) there")
+        except backups.BackupError as exc:
+            if exc.code == "backup_running":  # Lumiverb itself, which looks every 5 minutes
+                print("  Lumiverb is at work on the backups now. It moves them itself when that's done.")
+                return 0
+            print(f"✗ Not all of them moved. {exc} Lumiverb tries again in an hour.", file=sys.stderr)
+            return 1
+    return 0
 
 
 def _restore(args: argparse.Namespace) -> int:
@@ -1143,6 +1193,14 @@ def main(argv: list[str] | None = None) -> int:
     backup_command.add_argument("--if-migrating", action="store_true",
                                 help="an upgrade's backup, only when this version has migrations to run here, into "
                                      "the backups folder or else DATA_DIR/backups (a Linux update's)")
+    folder_command = commands.add_parser(
+        "backups-folder", help="where backups go; with a folder, change it and move the ones made already there")
+    _env_option(folder_command, argparse.SUPPRESS)
+    where = folder_command.add_mutually_exclusive_group()
+    where.add_argument("folder", nargs="?", help="a full path, such as /Volumes/Backup/Lumiverb")
+    where.add_argument("--default", action="store_true", help="back to backups in the data folder")
+    folder_command.add_argument("--leave", action="store_true", help="leave the ones made already where they are")
+    folder_command.add_argument("--yes", action="store_true", help="make the folder without asking, if it isn't there")
     restore_command = commands.add_parser(
         "restore", help="put every database back from a backup, with Lumiverb stopped (what's there is backed up first)")
     _env_option(restore_command, argparse.SUPPRESS)
@@ -1185,6 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return {"init": _init, "migrate": _migrate, "run": _run, "setup": _setup,
                 "reset-password": _reset_password, "server-admins": _server_admins, "backup": _backup,
+                "backups-folder": _backups_folder,
                 "restore": _restore, "ai-worker": _ai_worker, "plugins": _plugins,
                 "pause": _pausing, "resume": _pausing, "site-visits": _site_visits}[args.command](args)
     except (InstallError, EnvFileError) as exc:
