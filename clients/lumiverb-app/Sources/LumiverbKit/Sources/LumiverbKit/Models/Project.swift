@@ -124,19 +124,23 @@ public struct UpdateProjectRequest: Encodable, Sendable {
     public let visibility: String?
     public let sortOrder: String?
     public let coverAssetId: String?
+    /// The person's own, which the server asks for when this makes it public.
+    public let currentPassword: String?
 
     public init(
         name: String? = nil,
         description: String? = nil,
         visibility: ProjectVisibility? = nil,
         sortOrder: ProjectSortOrder? = nil,
-        coverAssetId: String? = nil
+        coverAssetId: String? = nil,
+        currentPassword: String? = nil
     ) {
         self.name = name
         self.description = description
         self.visibility = visibility?.rawValue
         self.sortOrder = sortOrder?.rawValue
         self.coverAssetId = coverAssetId
+        self.currentPassword = currentPassword
     }
 }
 

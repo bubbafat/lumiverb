@@ -15,6 +15,9 @@ public struct Roles: Sendable {
     /// An editor or admin of the account: may make projects and add to their own.
     public var editsAccount: Bool { Self.edits(account) }
 
+    /// An admin of the account: may make their own projects public.
+    public var administersAccount: Bool { account == "admin" }
+
     /// An editor or admin of that library: may move its clips to the trash.
     public func edits(library id: String) -> Bool {
         Self.edits(role(on: id))

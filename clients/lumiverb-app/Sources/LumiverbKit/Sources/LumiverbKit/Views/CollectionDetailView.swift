@@ -87,7 +87,9 @@ public struct CollectionDetailView: View {
         }
         .sheet(isPresented: $isSharing) {
             if let col = collectionsState.openCollection {
-                ShareSheet(.project(col), name: col.name, client: client, collectionsState: collectionsState)
+                ShareSheet(
+                    .project(col), name: col.name, client: client, collectionsState: collectionsState,
+                    canMakePublic: browseState.canMakePublic)
             }
         }
         .confirmationDialog(
@@ -161,17 +163,14 @@ public struct CollectionDetailView: View {
         .background(.bar)
     }
 
-    /// Its link; for one that's private, first the question whether to share
-    /// it, asked of whoever can.
+    /// Its link; for whoever owns it, with who can open it.
     @ViewBuilder
     private func shareButton(_ col: Project) -> some View {
         let label = Label("Share", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
-        if col.parsedVisibility == .private {
-            if col.isOwn, browseState.canAddToProjects {
-                Button { isSharing = true } label: { label }
-                    .buttonStyle(.borderless)
-            }
-        } else if let client {
+        if col.isOwn, browseState.canAddToProjects {
+            Button { isSharing = true } label: { label }
+                .buttonStyle(.borderless)
+        } else if col.parsedVisibility != .private, let client {
             ShareLink(item: ClipLink.project(server: client.baseURL, col)) { label }
                 .buttonStyle(.borderless)
         }

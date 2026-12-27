@@ -123,6 +123,23 @@ public actor AuthManager {
         cachedToken = token
     }
 
+    /// "Don't ask again until I sign out": the session goes on with a new token, which the server doesn't ask for the
+    /// password (`POST /v1/me/password/remember`). Throws `APIError.wrongPassword` for another's.
+    public func rememberPassword(_ password: String) async throws {
+        struct Asked: Encodable, Sendable { let currentPassword: String }
+        let response: RefreshResponse = try await client.post(
+            "/v1/me/password/remember", body: Asked(currentPassword: password))
+        guard cachedToken != nil else {
+            // Signed out meanwhile: this one goes too.
+            try? await client.signOut(token: response.accessToken, timeout: Self.signOutTimeout)
+            return
+        }
+        // The old one is over, so this is the session even if the phone won't keep it for the next launch.
+        cachedToken = response.accessToken
+        try? tokenStore.save(key: tokenKey, value: response.accessToken)
+        await client.setAccessToken(response.accessToken)
+    }
+
     /// Replaces the `onSessionEnded` given to `init`.
     public func setSessionEndedHandler(_ handler: @escaping @Sendable (AuthManager) async -> Void) {
         sessionEndedHandler = handler

@@ -64,7 +64,7 @@ Signed in as you, someone at your screen could do lasting harm in a few seconds:
 
 What takes access away never asks: a lower role, removing someone, making something private, ending a key.
 
-Tick **Don't ask again until I sign out** and this browser goes on without asking. It lasts until you sign out, for 7 days at most, or until your password or role changes. It's for your own computer: until then, whoever uses that browser can do all of the above as you. Changing your password always asks.
+Tick **Don't ask again until I sign out** and this browser, or the app, goes on without asking. It lasts until you sign out, for 7 days at most, or until your password or role changes. It's for your own computer or phone: until then, whoever uses it can do all of the above as you. Changing your password always asks.
 
 After several wrong passwords, Lumiverb takes no more for up to 15 minutes. An API key has no password, so the command line does none of these (see [The command line](command-line.md)).
 

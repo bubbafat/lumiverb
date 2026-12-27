@@ -23,6 +23,10 @@ public enum APIError: Error, Equatable, LocalizedError {
     case notUnderstood(String)
     /// Something else answers at this address.
     case notLumiverb
+    /// 400 `password_needed`: the server asks for the person's password first, as this gives more access.
+    case passwordNeeded
+    /// 400 `wrong_password`: not theirs. The session is still good.
+    case wrongPassword
 
     public var errorDescription: String? {
         switch self {
@@ -46,6 +50,10 @@ public enum APIError: Error, Equatable, LocalizedError {
             return "This server needs an update to do that."
         case .notLumiverb:
             return "Can't reach a Lumiverb server at this address."
+        case .passwordNeeded:
+            return "Type your password to do this."
+        case .wrongPassword:
+            return "That isn't your current password."
         }
     }
 
@@ -154,6 +162,8 @@ public actor APIClient {
         switch said.code {
         case "app_too_old": return .appTooOld
         case "not_understood": return .notUnderstood(said.message)
+        case "password_needed": return .passwordNeeded
+        case "wrong_password": return .wrongPassword
         case "in_projects":
             if let asked = try? decoder.decode(InProjectsEnvelope.self, from: data) {
                 return .inProjects(asked.error.details)

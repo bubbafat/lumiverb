@@ -584,17 +584,7 @@ struct LibrarySettingsSheet: View {
     }
 
     private func errorMessage(from error: Error) -> String {
-        if let api = error as? APIError {
-            switch api {
-            case .serverError(_, let message): return message
-            case .networkError(let message): return "Network error: \(message)"
-            case .inProjects(let usage): return usage.question
-            case .unauthorized(let message): return "Unauthorized: \(message)"
-            case .noToken: return "Not signed in."
-            case .appTooOld, .serverTooOld, .notUnderstood, .notLumiverb: return api.localizedDescription
-            case .decodingError(let message): return "Decoding error: \(message)"
-            }
-        }
-        return error.localizedDescription
+        if case .inProjects(let usage)? = error as? APIError { return usage.question }
+        return APIError.said(error)
     }
 }

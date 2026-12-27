@@ -15,6 +15,9 @@ extension BrowseState {
     /// Only an editor or admin of the account has projects to add to.
     public var canAddToProjects: Bool { !appContext.readsOnly && roles.editsAccount }
 
+    /// Only an admin of the account makes a project public, one of their own.
+    public var canMakePublic: Bool { canAddToProjects && roles.administersAccount }
+
     public var trashButton: TrashButton {
         guard !appContext.readsOnly, roles.editsSomeLibrary else { return .hidden }
         guard let detail = assetDetail else { return isLoadingDetail ? .waiting : .hidden }

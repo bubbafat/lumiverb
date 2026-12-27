@@ -9,6 +9,7 @@ enum CollectionsError: Error {
 @MainActor
 public final class CollectionsState: ObservableObject {
     private let client: APIClient?
+    private let auth: AuthManager?
 
     // MARK: - List
 
@@ -28,8 +29,10 @@ public final class CollectionsState: ObservableObject {
 
     @Published public var error: String?
 
-    public init(client: APIClient?) {
+    /// `auth` keeps "don't ask again" when a password is asked for; without it, that isn't offered.
+    public init(client: APIClient?, auth: AuthManager? = nil) {
         self.client = client
+        self.auth = auth
     }
 
     // MARK: - List operations
@@ -149,16 +152,26 @@ public final class CollectionsState: ObservableObject {
         return created
     }
 
-    /// Let everyone in the account open one of the person's own projects.
-    public func share(_ project: Project) async throws -> Project {
+    /// Whether "don't ask again until I sign out" can be offered beside a password.
+    var remembersPassword: Bool { auth != nil }
+
+    /// "Don't ask again until I sign out": nothing asks for the password after this.
+    func rememberPassword(_ password: String) async throws {
+        guard let auth else { throw CollectionsError.noClient }
+        try await auth.rememberPassword(password)
+    }
+
+    /// Change who can open one of the person's own projects. Making it public is an account admin's, and the server
+    /// asks for their password first: `APIError.passwordNeeded` without one.
+    func change(_ project: Project, to visibility: ProjectVisibility, password: String? = nil) async throws -> Project {
         guard let client else { throw CollectionsError.noClient }
-        let shared = try await client.updateProject(
-            id: project.projectId, body: UpdateProjectRequest(visibility: .shared))
-        if let index = collections.firstIndex(where: { $0.projectId == shared.projectId }) {
-            collections[index] = shared
+        let changed = try await client.updateProject(
+            id: project.projectId, body: UpdateProjectRequest(visibility: visibility, currentPassword: password))
+        if let index = collections.firstIndex(where: { $0.projectId == changed.projectId }) {
+            collections[index] = changed
         }
-        if openCollection?.projectId == shared.projectId { openCollection = shared }
-        return shared
+        if openCollection?.projectId == changed.projectId { openCollection = changed }
+        return changed
     }
 
     /// Save a search as a project: it holds the clips the search matches

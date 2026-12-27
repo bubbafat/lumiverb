@@ -92,11 +92,13 @@ Select photos and videos, in the web app or the iPhone or Mac app, then choose *
 
 ### Share from the iPhone or Mac app
 
-On a project's page, **Share** gives you its link. For one that's private, it asks first, and makes it shared.
+On a project's page, **Share** gives you its link. For one of your own, it also shows who can open it, which you can change there:
+
+- **Only you**: it's private, and its link opens for nobody else.
+- **Everyone in your account**: they see only the photos they can see already.
+- **Anyone with the link**: it's [public](#public-links). Only an admin can choose this, and Lumiverb asks for your password first.
 
 On the iPhone, a library's **⋯** menu has **Share link** too: it sends the library as you see it, with the search and filters you have on.
-
-To stop sharing a project, open it in the web app and choose **Private** in its **Settings**.
 
 ## Named links
 
