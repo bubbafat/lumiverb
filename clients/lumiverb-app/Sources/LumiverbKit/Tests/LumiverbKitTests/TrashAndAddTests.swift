@@ -19,12 +19,16 @@ final class TrashAndAddTests: XCTestCase {
     /// Answers by "METHOD /path"; keeps what was asked, with its body.
     private final class Server: @unchecked Sendable {
         private let lock = NSLock()
-        private var asked: [(call: String, body: [String: Any])] = []
+        private var asked: [(call: String, body: [String: Any], bearer: String?)] = []
         var answers: [String: (Int, String)] = [:]
 
         var calls: [String] { lock.withLock { asked.map(\.call) } }
         func bodies(_ call: String) -> [[String: Any]] {
             lock.withLock { asked.filter { $0.call == call }.map(\.body) }
+        }
+
+        func bearers(_ call: String) -> [String?] {
+            lock.withLock { asked.filter { $0.call == call }.map(\.bearer) }
         }
 
         func answer(_ request: URLRequest) -> (HTTPURLResponse, Data) {
@@ -38,7 +42,7 @@ final class TrashAndAddTests: XCTestCase {
             }
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             let (status, json): (Int, String) = lock.withLock {
-                asked.append((call, body))
+                asked.append((call, body, request.value(forHTTPHeaderField: "Authorization")))
                 if let given = answers[call] { return given }
                 if call == "POST /v1/assets/ratings/lookup" { return (200, #"{"ratings": {}}"#) }
                 if call == "DELETE /v1/assets" {
@@ -394,19 +398,18 @@ final class TrashAndAddTests: XCTestCase {
         // Another's password: nothing's made public, and the session goes on as it was.
         server.answers["POST /v1/me/password/remember"] = refusal("wrong_password", "That isn't your current password.")
         do {
-            _ = try await state.change(state.collections[0], to: .public, password: "guess", remember: true)
+            try await state.rememberPassword("guess")
             XCTFail("not theirs")
         } catch APIError.wrongPassword {}
-        XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").count, 0)
         XCTAssertEqual(try store.read(key: auth.tokenKey), "first")
 
         server.answers["POST /v1/me/password/remember"] = (200, #"{"access_token": "second", "token_type": "bearer", "expires_in": 3600}"#)
         server.answers["PATCH /v1/projects/p2"] =
             (200, project("p2", "Prints", count: 4).replacingOccurrences(of: "private", with: "public"))
-        _ = try await state.change(state.collections[0], to: .public, password: "theirs", remember: true)
+        try await state.rememberPassword("theirs")
+        _ = try await state.change(state.collections[0], to: .public)
         XCTAssertEqual(server.bodies("POST /v1/me/password/remember").last as? [String: String], ["current_password": "theirs"])
-        XCTAssertEqual(server.bodies("PATCH /v1/projects/p2").map { $0 as? [String: String] }, [["visibility": "public"]],
-                       "sent once: the session isn't asked any more")
+        XCTAssertEqual(server.bearers("PATCH /v1/projects/p2"), ["Bearer second"], "the session that isn't asked")
         XCTAssertEqual(try store.read(key: auth.tokenKey), "second", "kept for the next time the app opens")
     }
 

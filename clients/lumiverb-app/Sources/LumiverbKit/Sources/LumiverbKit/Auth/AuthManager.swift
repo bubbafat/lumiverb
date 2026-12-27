@@ -134,7 +134,10 @@ public actor AuthManager {
             try? await client.signOut(token: response.accessToken, timeout: Self.signOutTimeout)
             return
         }
-        try await accept(response.accessToken)
+        // The old one is over, so this is the session even if the phone won't keep it for the next launch.
+        cachedToken = response.accessToken
+        try? tokenStore.save(key: tokenKey, value: response.accessToken)
+        await client.setAccessToken(response.accessToken)
     }
 
     /// Replaces the `onSessionEnded` given to `init`.

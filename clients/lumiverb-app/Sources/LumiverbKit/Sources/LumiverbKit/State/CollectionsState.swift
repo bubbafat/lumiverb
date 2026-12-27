@@ -128,18 +128,16 @@ public final class CollectionsState: ObservableObject {
     /// Whether "don't ask again until I sign out" can be offered beside a password.
     var remembersPassword: Bool { auth != nil }
 
+    /// "Don't ask again until I sign out": nothing asks for the password after this.
+    func rememberPassword(_ password: String) async throws {
+        guard let auth else { throw CollectionsError.noClient }
+        try await auth.rememberPassword(password)
+    }
+
     /// Change who can open one of the person's own projects. Making it public is an account admin's, and the server
-    /// asks for their password first: `APIError.passwordNeeded` without one. `remember`: it's not asked again until
-    /// they sign out.
-    func change(
-        _ project: Project, to visibility: ProjectVisibility, password: String? = nil, remember: Bool = false
-    ) async throws -> Project {
+    /// asks for their password first: `APIError.passwordNeeded` without one.
+    func change(_ project: Project, to visibility: ProjectVisibility, password: String? = nil) async throws -> Project {
         guard let client else { throw CollectionsError.noClient }
-        var password = password
-        if remember, let given = password, let auth {
-            try await auth.rememberPassword(given)
-            password = nil // the session isn't asked any more
-        }
         let changed = try await client.updateProject(
             id: project.projectId, body: UpdateProjectRequest(visibility: visibility, currentPassword: password))
         if let index = collections.firstIndex(where: { $0.projectId == changed.projectId }) {

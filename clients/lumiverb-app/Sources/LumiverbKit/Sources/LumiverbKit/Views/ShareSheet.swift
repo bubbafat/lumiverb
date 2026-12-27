@@ -112,7 +112,9 @@ struct ShareSheet: View {
             case .shared where isOpenTo == .private:
                 "It's private now. Everyone in your account will be able to open it. They see only the photos they can see already."
             case .shared: "Only people in your account will be able to open it. They see only the photos they can see already."
-            case .public: "They'll see it without signing in."
+            case .public where isOpenTo == .private:
+                "It's private now. Anyone with the link will see it, without signing in."
+            case .public: "Anyone with the link will see it, without signing in."
             }
         }
     }
@@ -245,7 +247,7 @@ struct ShareSheet: View {
             ProgressView().controlSize(.small)
         } else if case .project = what {
             if picked != isOpenTo {
-                Button(isOpenTo == .private ? "Share" : "Save") { Task { await make() } }
+                Button(picked == .public ? "Make public" : isOpenTo == .private ? "Share" : "Save") { Task { await make() } }
                     .disabled(!canChange)
             }
         } else if link == nil, one == nil {
@@ -283,8 +285,12 @@ struct ShareSheet: View {
                 link = ClipLink.project(server: client.baseURL, made)
                 onMade()
             case .project(let project):
+                if asksPassword, remembers {
+                    try await collectionsState.rememberPassword(password)
+                    forgetPassword() // it's not asked any more, whatever comes of the change
+                }
                 let changed = try await collectionsState.change(
-                    project, to: picked, password: password.isEmpty ? nil : password, remember: remembers)
+                    project, to: picked, password: password.isEmpty ? nil : password)
                 isOpenTo = changed.parsedVisibility
                 picked = isOpenTo
                 hasOnlyYou = true
