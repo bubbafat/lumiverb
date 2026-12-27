@@ -296,7 +296,7 @@ def complete_chunk(
             meta_obj = AssetMetadataRepository(session).get_latest(asset_id=asset_id)
             if meta_obj:
                 from src.server.search.sync import try_sync_asset
-                try_sync_asset(session, asset_obj, meta_obj)
+                try_sync_asset(session, asset_obj)
 
     return ChunkCompleteResponse(
         chunk_id=chunk_id,

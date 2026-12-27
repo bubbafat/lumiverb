@@ -289,13 +289,15 @@ Local filesystem
 ```
 On a save (a description, OCR, a correction, a note, a move, a transcript):
     → API writes the clip's asset_search row (try_sync_asset; sync_clips after a batch)
-      and marks search_synced_at in the same transaction
+      and marks search_synced_at in the same transaction, holding the clip's row from before it reads its words
     → A transcript's segments are rewritten with it (index_transcript_segments)
 
 Periodic sweep (CLI or upkeep endpoint):
     → POST /v1/upkeep/search-sync
     → Server finds clips whose search_synced_at is stale, and transcripts whose transcript_synced_at is
-    → Writes their rows a batch at a time by id, each marked synced only if nothing wrote the clip meanwhile
+    → A batch at a time by id: marks synced the clips nothing wrote since it read them and nothing holds now,
+      holds those (their rows, until it commits) and writes only their rows. A save meanwhile waits, then
+      writes its own; a clip a save holds is passed by, never waited for
 ```
 
 ### 4.3 Search Flow
