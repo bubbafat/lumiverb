@@ -89,6 +89,8 @@ def test_a_real_picture_s_faces_are_found_and_the_api_s_process_never_loads_the_
     code = (
         "import json, sys\n"
         "from src.server.faces.server_face_provider import close, detect_faces_in_image\n"
+        "from src.server.repository import model_licenses\n"
+        "model_licenses.require_accepted = lambda model: None\n"  # no database here to have it accepted in
         f"found = detect_faces_in_image(open({str(FIXTURES / 'face_single.jpg')!r}, 'rb').read())\n"
         "loaded = sorted(m for m in ('insightface', 'onnxruntime') if m in sys.modules)\n"
         "close()\n"
