@@ -7,13 +7,25 @@ Copyright) and the users who did it. Then calls every GET route a visitor
 can reach, found from the app's routes and the middleware's public
 allow-list (so a new public route is covered by itself), and asserts no
 response body or header holds an email address.
+
+Nor does someone trying it as a viewer (a demo session, src/server/demo.py:
+anyone at all, signed in as the viewer the server names): every GET a demo
+server answers (src/server/api/exposure.py DEMO) is called as one, and none
+holds an address but the session's own, in GET /v1/me and in its token.
+They see a clip's note and where it was, as a viewer does, not whose those
+are.
+
+Either walk shows only what the seeded data fills: a new place for an
+address needs a row here that holds one.
 """
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
+import random
 import re
 
 import pytest
@@ -21,17 +33,23 @@ from fastapi.routing import iter_route_contexts
 from PIL import Image
 
 from src.server.api import understood
+from src.server.api.exposure import DEMO
 from src.server.api.main import app
 from src.server.api.middleware import _PUBLIC_ELIGIBLE_PATH
+from src.server.config import get_settings
 from tests.app_routes import api_routes
-from tests.machine_lineage import ingest_made
+from tests.faces import plant_faces
+from tests.machine_lineage import ingest_made, made_json
 from tests.made_keys import unasked
 from tests.test_public_library_middleware import public_lib_client  # noqa: F401 — the shared server fixture
+from tests.videos import playable
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 EDITOR = "seed.editor@example.com"
 OWNER = "seed.owner@example.com"  # the public project's
 ARTIST = "photographer@example.org"
+VIEWER = "seed.viewer@example.com"  # who a demo session is signed in as
+TIDE = "the tide was out"  # a note that holds no address: its author's is the only one about it
 
 
 def public_get_routes() -> list[str]:
@@ -96,13 +114,48 @@ def seeded(public_lib_client):
     # Signed in, the email is there to find (the test would prove nothing otherwise).
     detail = client.get(f"/v1/assets/{photo}", headers=editor).json()
     assert detail["note_author"] == EDITOR and detail["location"]["set_by"] == EDITOR
+
+    # For a demo session, which reads what a viewer reads: clips whose note holds no address itself (a note's
+    # words are shown as written), a link to one, someone the editor named in one, a video that plays, and a
+    # view the viewer saved.
+    viewer = signed_in(VIEWER, "viewer")
+    noted = (_ingest(client, admin, library_id, "emails/tide.jpg", "image"),
+             _ingest(client, admin, library_id, "emails/tide.mov", "video"))
+    for asset_id in noted:
+        assert client.put(f"/v1/assets/{asset_id}/note", json={"text": TIDE}, headers=editor).status_code == 200
+        assert client.patch(f"/v1/assets/{asset_id}/corrections", json={"description": "A street."},
+                            headers=editor).status_code == 200
+    placed = client.put("/v1/assets/locations", json={"asset_ids": list(noted), "lat": 1.5, "lon": 2.5,
+                                                      "replace": "all"}, headers=editor)
+    assert placed.status_code == 200, placed.text
+    assert client.post(f"/v1/assets/{noted[1]}/transcript", json={"source": "manual", "srt": srt, "language": "en"},
+                       headers=editor).status_code == 200
+    link = client.post("/v1/links", json={"name": "tide", "asset_id": noted[0]}, headers=editor)
+    assert link.status_code == 201, link.text
+    detail = client.get(f"/v1/assets/{noted[0]}", headers=editor).json()
+    assert detail["note_author"] == EDITOR and detail["location"]["set_by"] == EDITOR
+    looks = random.Random(7)
+    [face] = plant_faces(client, noted[0], [{"bounding_box": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.4},
+                                             "detection_confidence": 0.9,
+                                             "embedding": [looks.uniform(-1.0, 1.0) for _ in range(512)]}],
+                         headers=admin)
+    person = client.post("/v1/people", json={"display_name": "Sam", "face_ids": [face]}, headers=editor)
+    assert person.status_code == 201, person.text
+    for kind in ("lumiverb.video.preview", "lumiverb.video.analysis_proxy"):
+        sent = client.post(f"/v1/assets/{noted[1]}/artifacts/{kind}", data={"lineage": made_json(kind)},
+                           files={"file": ("a.mp4", io.BytesIO(playable()), "video/mp4")}, headers=admin)
+        assert sent.status_code == 200, sent.text
+    view = client.post("/v1/views", json={"name": "Tide", "query_params": "f=query:tide"}, headers=viewer)
+    assert view.status_code in (200, 201), view.text
     return {"library_id": library_id, "project_id": r.json()["project_id"], "assets": (photo, clip, shared),
+            "noted": noted, "link": link.json()["name"], "person_id": person.json()["person_id"], "face_id": face,
             "client": client}
 
 
 def _urls(path: str, s: dict, asset_id: str) -> list[str]:
     url = (path.replace("{library_id}", s["library_id"]).replace("{asset_id}", asset_id)
-           .replace("{project_id}", s["project_id"]).replace("{artifact_type}", "lumiverb.preview"))
+           .replace("{project_id}", s["project_id"]).replace("{artifact_type}", "lumiverb.preview")
+           .replace("{name}", s["link"]).replace("{person_id}", s["person_id"]).replace("{face_id}", s["face_id"]))
     return [re.sub(r"\{[^}]+\}", "x", url)]
 
 
@@ -162,3 +215,102 @@ def test_no_public_response_holds_an_email(seeded):
                  "/v1/public/projects/{project_id}", "/v1/public/projects/{project_id}/assets", "/v1/assets/facets",
                  "/v1/libraries/{library_id}/directories", "/v1/libraries/{library_id}"):
         assert must in answered, (must, sorted(answered))
+
+
+def demo_get_routes() -> list[str]:
+    """Every GET route a demo server answers: what its visitors' pages call (exposure.DEMO)."""
+    return sorted(path for method, path in DEMO if method == "GET")
+
+
+def _demo_param_sets(s: dict, asset_id: str) -> list[list[tuple[str, str]]]:
+    lib = s["library_id"]
+    return [
+        [("library_id", lib), ("f", f"library:{lib}"), ("asset_id", asset_id), ("rel_path", "emails/tide.jpg"),
+         ("day", "2026-06-01")],
+        [("f", f"library:{lib}"), ("f", "query:street")],
+        [],
+    ]
+
+
+def _addresses(*texts: str) -> set[str]:
+    return {found.group(0) for text in texts for found in EMAIL.finditer(text)}
+
+
+def _said(r) -> list[str]:
+    """Everything an answer says: its headers, those of any redirect before it, and its words."""
+    seen = [f"{k}: {v}" for answer in (*r.history, r) for k, v in answer.headers.items()]
+    ctype = r.headers.get("content-type", "")
+    if "json" in ctype or ctype.startswith("text/"):
+        seen.append(r.text)
+    return seen
+
+
+def _claims(token: str) -> str:
+    """What a session's token says, to whoever holds it."""
+    payload = token.split(".")[1]
+    return base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode()
+
+
+@pytest.mark.slow
+def test_no_demo_response_holds_an_email(seeded, monkeypatch):
+    client, noted = seeded["client"], seeded["noted"]
+    monkeypatch.setattr(get_settings(), "lumiverb_demo_viewer", VIEWER)
+
+    def authorless(demo: dict) -> None:
+        """What a viewer reads is there, a clip's note and where it was: not whose they are."""
+        detail = client.get(f"/v1/assets/{noted[0]}", headers=demo).json()
+        assert (detail["note"], detail["location"]["lat"], detail["location"]["lon"]) == (TIDE, 1.5, 2.5)
+        assert (detail["note_author"], detail["location"]["set_by"]) == (None, None)
+
+    # Starting one, and carrying it on, names nobody but the viewer it is, and that only inside its token.
+    r = client.post("/v1/auth/demo", headers={"Authorization": ""})
+    assert r.status_code == 200, r.text
+    assert not _addresses(*_said(r)) and _addresses(_claims(r.json()["access_token"])) <= {VIEWER}
+    demo = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    authorless(demo)
+    r = client.post("/v1/auth/refresh", headers=demo)
+    assert r.status_code == 200, r.text
+    assert not _addresses(*_said(r)) and _addresses(_claims(r.json()["access_token"])) <= {VIEWER}
+    demo = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert client.get("/v1/me", headers=demo).json()["demo"] is True
+    authorless(demo)
+
+    # The seeded rows are there for it to read (an empty list would show nothing).
+    assert [p["display_name"] for p in client.get("/v1/people", headers=demo).json()["items"]] == ["Sam"]
+    assert [v["name"] for v in client.get("/v1/views", headers=demo).json()["items"]] == ["Tide"]
+    assert seeded["face_id"] in client.get(f"/v1/assets/{noted[0]}/faces", headers=demo).text
+
+    routes = demo_get_routes()
+    answered: set[str] = set()
+    leaks = []
+    for path in routes:
+        for asset_id in noted:
+            for url in _urls(path, seeded, asset_id):
+                for params in _taken(path, _demo_param_sets(seeded, asset_id)):
+                    r = client.get(url, params=params, headers=demo)
+                    if r.status_code == 200:
+                        answered.add(path)
+                    seen = _said(r)
+                    if path == "/v1/me":
+                        # Their own address, in the one field that says who they are: nothing else of that answer.
+                        me = r.json()
+                        assert me.pop("email") == VIEWER
+                        seen[-1] = json.dumps(me)
+                    if r.status_code == 200 and path == "/v1/assets/{asset_id}/playback":
+                        played = client.get(r.json()["url"])
+                        if played.status_code in (200, 206):
+                            answered.add("/v1/stream/{token}")
+                        seen += [f"{k}: {v}" for k, v in played.headers.items()]
+                    for text in seen:
+                        if EMAIL.search(text) or any(who in text for who in (EDITOR, OWNER, ARTIST, VIEWER)):
+                            leaks.append(f"{url} {params} -> {r.status_code}: {EMAIL.search(text)}")
+    assert not leaks, "Emails on a demo session's responses:\n" + "\n".join(leaks)
+    # The routes that matter answered the demo session (a walk of refusals would prove nothing).
+    for must in ("/v1/me", "/v1/libraries", "/v1/libraries/{library_id}", "/v1/query", "/v1/assets/facets",
+                 "/v1/assets/{asset_id}", "/v1/links/{name}", "/v1/tenant/settings", "/v1/views", "/v1/people",
+                 "/v1/people/{person_id}", "/v1/people/{person_id}/faces", "/v1/assets/{asset_id}/faces",
+                 "/v1/assets/{asset_id}/playback", "/v1/stream/{token}"):
+        assert must in answered, (must, sorted(answered))
+
+    r = client.post("/v1/auth/logout", headers=demo)
+    assert r.status_code < 300 and not _addresses(*_said(r)), r.text
