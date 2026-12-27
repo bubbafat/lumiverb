@@ -111,6 +111,21 @@ def test_a_monday_starts_another_week(tmp_path):
     assert monday.exists() and sunday.exists()
 
 
+def test_a_restore_s_own_backup_prunes_nothing_and_the_next_backup_does(tmp_path, monkeypatch):
+    """A restore backs up what's here first. Pruning then could take the very
+    backup it's about to put back: one the last prune kept, past its days now."""
+    where = backups.folder(tmp_path)
+    newer, earlier = _in_one_week(datetime.now(UTC), 9)
+    _backup(where, newer)
+    old = _backup(where, earlier)  # not its week's newest: the next prune takes it
+    monkeypatch.setattr(backups, "make", lambda dest, url, kind, **k: backups.read(_backup(dest, datetime.now(UTC), kind)))
+    backups.back_up(tmp_path, "postgresql://x/y", "before-restore")
+    assert old.is_dir()
+    backups.back_up(tmp_path, "postgresql://x/y", "now")
+    assert not old.exists()
+    assert sorted(b.kind for b in backups.list_backups(where)) == ["before-restore", "nightly", "now"]
+
+
 def test_only_whole_backups_are_listed_newest_first(tmp_path):
     now = datetime.now(UTC)
     a = _backup(tmp_path, now - timedelta(days=1))
