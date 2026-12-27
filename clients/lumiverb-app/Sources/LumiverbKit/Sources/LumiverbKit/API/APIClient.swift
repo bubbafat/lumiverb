@@ -56,6 +56,7 @@ public enum APIError: Error, Equatable, LocalizedError {
         case .serverError(_, let message): return message
         case .networkError: return "Can't reach the server."
         case .unauthorized, .noToken: return "Sign in again."
+        case .decodingError: return "The server didn't answer as expected."
         default: return error.localizedDescription
         }
     }
@@ -155,8 +156,9 @@ public actor APIClient {
 
     /// What the server at this address can do (`GET /v1/server`). A Lumiverb from before servers had a number
     /// refuses the question in Lumiverb's own words; anything else there isn't one.
-    public func serverAPI() async throws -> ServerAPI {
+    public func serverAPI(timeout: TimeInterval? = nil) async throws -> ServerAPI {
         var asking = outgoing("GET", baseURL.appendingPathComponent("/v1/server"), token: nil)
+        if let timeout { asking.timeoutInterval = timeout }
         asking.cachePolicy = .reloadIgnoringLocalCacheData // an answer from before an update would keep them apart
         let data: Data
         let response: URLResponse

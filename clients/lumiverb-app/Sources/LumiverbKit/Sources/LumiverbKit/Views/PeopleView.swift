@@ -57,7 +57,12 @@ public struct PeopleView: View {
                     .padding(.top, 12)
 
                 if peopleState.people.isEmpty && !peopleState.isLoadingPeople {
-                    emptyState
+                    if let error = peopleState.peopleError {
+                        DidNotLoad(error) { await peopleState.tryAgain() }
+                            .padding(.top, 80)
+                    } else {
+                        emptyState
+                    }
                 } else {
                     LazyVGrid(columns: columns, spacing: 20) {
                         ForEach(peopleState.people) { person in
@@ -83,7 +88,7 @@ public struct PeopleView: View {
                         .padding()
                 }
 
-                if let error = peopleState.peopleError {
+                if let error = peopleState.peopleError, !peopleState.people.isEmpty {
                     Text(error)
                         .foregroundColor(.red)
                         .font(.caption)
@@ -204,7 +209,7 @@ public struct PeopleView: View {
                 .foregroundColor(.secondary)
             Text(peopleState.mode == .active
                  ? "Use the lightbox face overlay to assign people to faces."
-                 : "Dismissed clusters will appear here so you can restore them.")
+                 : "Dismissed groups will appear here so you can restore them.")
                 .font(.caption)
                 .foregroundColor(.secondary)
         }

@@ -281,15 +281,8 @@ final class LightboxFacesViewModel: ObservableObject {
                 }
             }
         } catch {
-            mutationError = describe(error)
+            mutationError = APIError.said(error)
         }
-    }
-
-    private func describe(_ error: Error) -> String {
-        if case APIError.serverError(_, let message) = error {
-            return message
-        }
-        return "\(error)"
     }
 }
 

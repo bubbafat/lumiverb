@@ -358,7 +358,7 @@ struct SearchTab: View {
             )
             imageSimilarHits = response.hits
         } catch {
-            imageSimilarError = "Search failed: \(error.localizedDescription)"
+            imageSimilarError = APIError.said(error)
         }
     }
 

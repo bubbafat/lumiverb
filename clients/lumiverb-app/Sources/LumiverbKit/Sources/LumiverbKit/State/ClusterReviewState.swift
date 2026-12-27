@@ -94,7 +94,7 @@ public final class ClusterReviewState: ObservableObject {
             pending = response.pending
         } catch {
             if Self.isCancellation(error) { return }
-            self.error = "Failed to load clusters: \(error)"
+            self.error = "Couldn't load the groups. \(APIError.said(error))"
         }
     }
 
@@ -202,7 +202,7 @@ public final class ClusterReviewState: ObservableObject {
             startUndoWindow(personId: result.personId, clusterId: clusterId)
         } catch {
             if Self.isCancellation(error) { return }
-            self.error = "Failed to dismiss cluster: \(error)"
+            self.error = "Couldn't dismiss the group. \(APIError.said(error))"
         }
     }
 
@@ -219,7 +219,7 @@ public final class ClusterReviewState: ObservableObject {
             await loadClusters()
         } catch {
             if Self.isCancellation(error) { return }
-            self.error = "Failed to undo dismiss: \(error)"
+            self.error = "Couldn't undo that. \(APIError.said(error))"
         }
     }
 
@@ -260,7 +260,7 @@ public final class ClusterReviewState: ObservableObject {
             removeCluster(clusterId)
         } catch {
             if Self.isCancellation(error) { return }
-            self.error = "Failed to update cluster: \(error)"
+            self.error = "Couldn't save the name. \(APIError.said(error))"
         }
     }
 

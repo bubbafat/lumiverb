@@ -6,7 +6,7 @@ import SwiftUI
 /// Each card surfaces the cluster's representative face crops, the top
 /// few similar people (so frequent subjects are one click to merge),
 /// and a free-form text field for naming a brand-new person. Dismissing
-/// a cluster pops a 5-second undo toast at the bottom.
+/// a cluster shows Undo for 5 seconds in a bar under the cards.
 public struct ClusterReviewView: View {
     @ObservedObject public var state: ClusterReviewState
     @ObservedObject public var browseState: BrowseState
@@ -19,7 +19,7 @@ public struct ClusterReviewView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
@@ -34,12 +34,17 @@ public struct ClusterReviewView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    if let error = state.error {
+                    if let error = state.error, !state.clusters.isEmpty {
                         errorBanner(error)
                     }
 
                     if state.clusters.isEmpty && !state.isLoading {
-                        emptyState
+                        if let error = state.error {
+                            DidNotLoad(error) { await state.loadClusters() }
+                                .padding(.top, 80)
+                        } else {
+                            emptyState
+                        }
                     } else {
                         ForEach(state.clusters) { cluster in
                             ClusterCardView(
@@ -68,8 +73,8 @@ public struct ClusterReviewView: View {
             }
 
             if state.lastDismissedPersonId != nil {
-                undoToast
-                    .padding(.bottom, 24)
+                // Under the cards, never over one: a card there couldn't be used until it went.
+                undoBar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -90,7 +95,7 @@ public struct ClusterReviewView: View {
                 .fontWeight(.bold)
             Spacer()
             if !state.clusters.isEmpty {
-                Text("\(state.clusters.count) cluster\(state.clusters.count == 1 ? "" : "s")")
+                Text("\(state.clusters.count) group\(state.clusters.count == 1 ? "" : "s")")
                     .font(.callout)
                     .foregroundColor(.secondary)
             }
@@ -108,7 +113,7 @@ public struct ClusterReviewView: View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundColor(.yellow)
-            Text("Showing the top clusters. Name some to free up budget for the rest.")
+            Text("Showing the biggest groups. Name some to see more.")
                 .font(.callout)
             Spacer()
         }
@@ -139,7 +144,7 @@ public struct ClusterReviewView: View {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 40))
                 .foregroundColor(.green)
-            Text("All clusters reviewed")
+            Text("All groups reviewed")
                 .font(.title3)
             Text("Run face detection on new photos to find more people to name.")
                 .font(.caption)
@@ -149,24 +154,19 @@ public struct ClusterReviewView: View {
         .padding(.top, 80)
     }
 
-    private var undoToast: some View {
+    private var undoBar: some View {
         HStack(spacing: 12) {
-            Image(systemName: "trash.fill")
-                .foregroundColor(.white.opacity(0.85))
-            Text("Cluster dismissed")
-                .foregroundColor(.white)
-            Spacer().frame(width: 8)
+            Text("Group dismissed")
+            Spacer()
             Button("Undo") {
                 Task { await state.undoLastDismiss() }
             }
-            .controlSize(.regular)
-            .tint(.accentColor)
+            .fontWeight(.semibold)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.black.opacity(0.85))
-        .cornerRadius(10)
-        .shadow(radius: 6)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 

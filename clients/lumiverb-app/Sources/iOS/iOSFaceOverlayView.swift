@@ -312,7 +312,7 @@ struct iOSFaceAssignmentSheet: View {
             onMutated()
             dismiss()
         } catch {
-            self.error = "Assignment failed: \(error.localizedDescription)"
+            self.error = "Couldn't name the face. \(APIError.said(error))"
         }
     }
 
@@ -334,7 +334,7 @@ struct iOSFaceAssignmentSheet: View {
             onMutated()
             dismiss()
         } catch {
-            self.error = "Create failed: \(error.localizedDescription)"
+            self.error = "Couldn't add the person. \(APIError.said(error))"
         }
     }
 
@@ -348,7 +348,7 @@ struct iOSFaceAssignmentSheet: View {
             onMutated()
             dismiss()
         } catch {
-            self.error = "Remove failed: \(error.localizedDescription)"
+            self.error = "Couldn't take the name off. \(APIError.said(error))"
         }
     }
 }

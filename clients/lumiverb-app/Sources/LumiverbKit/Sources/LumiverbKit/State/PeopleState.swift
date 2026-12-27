@@ -79,6 +79,12 @@ public final class PeopleState: ObservableObject {
         }
     }
 
+    /// After a page didn't come: ask for it once more.
+    func tryAgain() async {
+        hasMorePeople = true
+        await loadNextPage()
+    }
+
     func loadNextPage() async {
         guard let client else { return }
         guard !isLoadingPeople, hasMorePeople else { return }
@@ -104,7 +110,7 @@ public final class PeopleState: ObservableObject {
             // initial fetch). Leave hasMorePeople true so the next visit
             // can retry. Anything else is a real error worth surfacing.
             if Self.isCancellation(error) { return }
-            self.peopleError = "Failed to load people: \(error)"
+            self.peopleError = "Couldn't load the people. \(APIError.said(error))"
             hasMorePeople = false
         }
     }
@@ -164,7 +170,7 @@ public final class PeopleState: ObservableObject {
             hasMoreFaces = response.nextCursor != nil
         } catch {
             if Self.isCancellation(error) { return }
-            self.personFacesError = "Failed to load faces: \(error)"
+            self.personFacesError = "Couldn't load the faces. \(APIError.said(error))"
             hasMoreFaces = false
         }
     }
@@ -262,15 +268,8 @@ public final class PeopleState: ObservableObject {
             try await op(client)
         } catch {
             if Self.isCancellation(error) { return }
-            mutationError = describe(error)
+            mutationError = APIError.said(error)
         }
-    }
-
-    private func describe(_ error: Error) -> String {
-        if case APIError.serverError(_, let message) = error {
-            return message
-        }
-        return "\(error)"
     }
 
     /// Patch a refreshed `PersonItem` into both `people` and

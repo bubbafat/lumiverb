@@ -105,6 +105,49 @@ public struct SavedServers: Equatable, Sendable {
         return parts.string
     }
 
+    /// Where a server that didn't answer over `https://` may answer without encryption: the same address with
+    /// `http://`, and Lumiverb's own port when none was typed. Only for a server at home or on Tailscale, never one
+    /// on the internet: a password would cross it for anyone to read.
+    static func withoutEncryption(_ server: String) -> [String] {
+        guard var parts = URLComponents(string: server), parts.scheme == "https",
+              let host = parts.host, isAtHome(host) else { return [] }
+        parts.scheme = "http"
+        let same = parts.string
+        guard parts.port == nil else { return [same].compactMap { $0 } }
+        parts.port = 6464
+        return [same, parts.string].compactMap { $0 }
+    }
+
+    /// The first of those where Lumiverb answers. `answers` asks it for its version, which sends nothing private.
+    public static func plainAddress(
+        insteadOf server: String, after error: Error, answers: (String) async -> Bool
+    ) async -> String? {
+        switch error as? APIError {
+        case .networkError, .notLumiverb: break
+        default: return nil // it answered: the address is right
+        }
+        for address in withoutEncryption(server) where await answers(address) { return address }
+        return nil
+    }
+
+    /// A name with no dots, one ending in `.local` or `.ts.net` (Tailscale), or a private number.
+    private static func isAtHome(_ host: String) -> Bool {
+        let host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        if host.contains(":") { // IPv6: private (fc00::/7) or link-local (fe80::/10)
+            return ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains { host.hasPrefix($0) } || host == "::1"
+        }
+        if !host.contains(".") { return true }
+        if host.hasSuffix(".local") || host.hasSuffix(".ts.net") { return true }
+        let numbers = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard numbers.count == 4, let a = numbers[0], let b = numbers[1], numbers[2] != nil, numbers[3] != nil else {
+            return false
+        }
+        switch (a, b) {
+        case (10, _), (127, _), (192, 168), (169, 254), (172, 16...31), (100, 64...127): return true
+        default: return false
+        }
+    }
+
     /// How the picker names a server: host, port and path, with `http://`
     /// in front of one that isn't encrypted.
     public static func label(for server: String) -> String {

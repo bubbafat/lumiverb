@@ -111,4 +111,46 @@ final class SavedServersTests: XCTestCase {
         XCTAssertEqual(SavedServers.label(for: "http://media.local:8080"), "http://media.local:8080")
         XCTAssertEqual(SavedServers.label(for: "https://example.com/lumiverb"), "example.com/lumiverb")
     }
+
+    // MARK: - A server that only answers without encryption
+
+    func testOnlyAServerAtHomeIsTriedWithoutEncryption() {
+        let cases: [(String, [String])] = [
+            ("https://studio:6464", ["http://studio:6464"]),
+            ("https://studio.local", ["http://studio.local", "http://studio.local:6464"]),
+            ("https://studio.tail1234.ts.net:6464", ["http://studio.tail1234.ts.net:6464"]),
+            ("https://192.168.1.20:6464", ["http://192.168.1.20:6464"]),
+            ("https://172.31.0.2:1", ["http://172.31.0.2:1"]),
+            ("https://100.100.1.1:1", ["http://100.100.1.1:1"]),
+            ("https://[fd00::2]:6464", ["http://[fd00::2]:6464"]),
+            ("https://photos.example.com", []), ("https://notlocal.example", []), ("https://xlocal", ["http://xlocal", "http://xlocal:6464"]),
+            ("https://8.8.8.8:6464", []), ("https://172.32.0.2:1", []), ("https://100.63.0.1:1", []),
+            ("https://192.168.1.example:1", []), ("https://[2001:db8::1]:6464", []),
+            ("https://studio.local.example.com", []),
+            ("http://studio:6464", []), // already without
+        ]
+        for (server, expected) in cases {
+            XCTAssertEqual(SavedServers.withoutEncryption(server), expected, server)
+        }
+    }
+
+    func testThePlainAddressIsOnlyOfferedWhereLumiverbAnswers() async {
+        let failed = APIError.networkError("An SSL error has occurred.")
+        var asked: [String] = []
+        let found = await SavedServers.plainAddress(insteadOf: "https://studio", after: failed) {
+            asked.append($0)
+            return $0.hasSuffix(":6464")
+        }
+        XCTAssertEqual(found, "http://studio:6464")
+        XCTAssertEqual(asked, ["http://studio", "http://studio:6464"])
+        let nobody = await SavedServers.plainAddress(insteadOf: "https://studio", after: failed) { _ in false }
+        XCTAssertNil(nobody)
+        // One that answered was the right address: a wrong password is no reason to send it in the clear.
+        for error in [APIError.unauthorized("no"), .serverError(statusCode: 500, message: "x"), .appTooOld] {
+            let offered = await SavedServers.plainAddress(insteadOf: "https://studio", after: error) { _ in
+                XCTFail("asked"); return true
+            }
+            XCTAssertNil(offered)
+        }
+    }
 }

@@ -75,6 +75,9 @@ struct FavoritesView: View {
         if isLoading && items.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if items.isEmpty, let error {
+            DidNotLoad(error) { await loadFavorites() }
+                .frame(maxHeight: .infinity)
         } else if items.isEmpty {
             ContentUnavailableView(
                 "No Favorites Yet",
@@ -118,7 +121,7 @@ struct FavoritesView: View {
             browseState.listed(items.map(\.assetId))
             error = nil
         } catch {
-            self.error = "Couldn't load favorites: \(error.localizedDescription)"
+            self.error = "Couldn't load your favorites. \(APIError.said(error))"
         }
     }
 }
