@@ -21,6 +21,7 @@ from src.server.api.dependencies import get_current_user_id, get_tenant_session,
 from src.server.api.errors import DecisionRequiredError
 from src.server.api.limits import MAX_PAGE
 from src.server.api.library_access import names, seen
+from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetRepository
 
 router = APIRouter(prefix="/v1/archive", tags=["archive"], dependencies=[Depends(require_signed_in)])
@@ -94,7 +95,7 @@ def list_archive(
     )
 
 
-class DeleteMissingRequest(BaseModel):
+class DeleteMissingRequest(RequestModel):
     # This library's (under path when given), or all: true for every
     # library's. Neither is a 400.
     library_id: str | None = None

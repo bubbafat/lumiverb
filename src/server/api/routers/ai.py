@@ -57,6 +57,7 @@ from src.server.api.errors import (
 )
 from src.server.api.routers.auth import person_confirms
 from src.server.models.control_plane import AiMachine, Tenant
+from src.server.models.request_model import RequestModel
 from src.server.repository.ai_machines import (
     address_for,
     first_vision_machine,
@@ -165,7 +166,7 @@ def _clean_name(name: str) -> str:
     return name
 
 
-class MachineIn(BaseModel):
+class MachineIn(RequestModel):
     name: str = Field(max_length=100)
     api_url: str = Field(min_length=1, max_length=500)
     api_key: str = Field(default="", max_length=500)
@@ -181,7 +182,7 @@ class MachineIn(BaseModel):
     _name = field_validator("name")(_clean_name)
 
 
-class MachinePatch(BaseModel):
+class MachinePatch(RequestModel):
     name: str | None = Field(default=None, max_length=100)
     api_url: str | None = Field(default=None, min_length=1, max_length=500)
     # None: keep the saved key; "": none.
@@ -205,7 +206,7 @@ class MachinePatch(BaseModel):
         return None if name is None else _clean_name(name)
 
 
-class ConnectIn(BaseModel):
+class ConnectIn(RequestModel):
     api_url: str = Field(min_length=1, max_length=500)
     # None: a saved machine's key (machine_id), when it's that machine's URL (or it over HTTPS); "": none.
     api_key: str | None = Field(default=None, max_length=500)
@@ -218,7 +219,7 @@ class Models(BaseModel):
     models: list[str]
 
 
-class JobModelIn(BaseModel):
+class JobModelIn(RequestModel):
     # "": the job is off.
     model: str = Field(default="", max_length=200)
     # Answers 409 redo_on_change (ADR-018 decision 6): true, what the old model made is remade too, after
@@ -226,7 +227,7 @@ class JobModelIn(BaseModel):
     redo: bool | None = None
 
 
-class TryIn(BaseModel):
+class TryIn(RequestModel):
     # The model to try; "": the job's.
     model: str = Field(default="", max_length=200)
 
@@ -259,7 +260,7 @@ class TryOut(BaseModel):
     tries: list[Tried]
 
 
-class StatusIn(BaseModel):
+class StatusIn(RequestModel):
     online: StrictBool
     error: str = Field(default="", max_length=2000)
     models: list[str] = Field(default_factory=list, max_length=1000)
@@ -289,7 +290,7 @@ class WorkerJob(BaseModel):
     waits: str = ""
 
 
-class LicenseIn(BaseModel):
+class LicenseIn(RequestModel):
     # The version of the license accepted, as it was shown.
     accepted: str | None = Field(default=None, max_length=64)
 

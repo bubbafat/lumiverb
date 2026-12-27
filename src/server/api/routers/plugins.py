@@ -45,6 +45,7 @@ from src.server.api.dependencies import (
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
 from src.server.config import get_settings
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.plugin_catalog import Entry, entries, find, kept
 from src.server.plugin_client import PluginAnswerError, ask, socket_path
 from src.server.plugin_runner import READY, STATES, read_state
@@ -164,7 +165,7 @@ class PluginOut(BaseModel):
     unchecked: str | None = None
 
 
-class SettingsChange(BaseModel):
+class SettingsChange(RequestModel):
     # Each setting it changes: its value, or null for its default (a secret: cleared). Others stay as they are.
     settings: dict[str, int | float | bool | str | None] = Field(max_length=100)
     # A change of a setting that remakes (an account's): what becomes of what the old settings made, asked
@@ -195,7 +196,7 @@ class FactsDeleted(BaseModel):
     deleted: int
 
 
-class PluginChoice(BaseModel):
+class PluginChoice(RequestModel):
     enabled: bool
     # The version of its acknowledgment accepted, turning on a plug-in that asks one.
     acknowledged: str | None = Field(default=None, max_length=64)

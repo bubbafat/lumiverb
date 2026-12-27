@@ -33,6 +33,8 @@ from src.shared.utils import utcnow
 router = APIRouter(tags=["readers"])
 
 
+# These two take a field they don't know, unlike every other body (understood.py): a reader newer than this server
+# checks in, and hears which protocol the server speaks.
 class LibrarySaid(BaseModel):
     library_id: str = Field(max_length=200)
     # scanning; idle; paused (its scans); away (its storage can't be reached from the reader).

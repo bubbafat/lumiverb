@@ -19,6 +19,7 @@ from src.server.api.dependencies import get_tenant_session, require_tenant_admin
 from src.server.api.rate_limit import report_limiter
 from src.server.api.routers.playback import _check_public
 from src.server.config import get_settings
+from src.server.models.request_model import RequestModel
 from src.server.models.tenant import Asset
 from src.server.repository import clip_reports
 from src.server.repository.assets import AssetRepository
@@ -39,7 +40,7 @@ def reports_on() -> bool:
     return settings.lumiverb_reports and not settings.lumiverb_exposure
 
 
-class NewReport(BaseModel):
+class NewReport(RequestModel):
     asset_id: str
     reason: Reason
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""

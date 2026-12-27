@@ -158,8 +158,9 @@ def test_a_link_is_made_only_to_what_its_maker_can_open(env, place, name):
                           (place.ed, {"asset_id": "ast_none"}), (env.admin, {"library_id": "lib_none"}),
                           (env.admin, {"project_id": "prj_none"}), (env.other, {"asset_id": place.one})):
         assert _save(env, headers, name, **what).status_code == 404, what
-    for bad in ({}, {"asset_id": place.one, "library_id": place.seen}, {"url": "https://example.com"}):
+    for bad in ({}, {"asset_id": place.one, "library_id": place.seen}):
         assert _save(env, env.admin, name, **bad).status_code == 422, bad
+    _error(_save(env, env.admin, name, url="https://example.com"), 400, "not_understood")
     for bad in ("", "!!!", "x" * (MAX_NAME + 1)):
         _error(_save(env, env.admin, bad, asset_id=place.one), 422, "link_name")
     assert _open(env, name, env.admin).status_code == 404, "none was made"

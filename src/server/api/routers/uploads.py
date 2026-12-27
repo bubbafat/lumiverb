@@ -26,6 +26,7 @@ from src.server import uploaded_video, uploads
 from src.server.api.dependencies import get_tenant_session, require_editor
 from src.server.api.devices import may_call
 from src.server.api.errors import ApiError, ConflictError
+from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetRepository
 from src.shared.utils import utcnow
 
@@ -40,7 +41,7 @@ def _file(value: Any) -> Any:
     return value
 
 
-class StartUpload(BaseModel):
+class StartUpload(RequestModel):
     # By the file's name (lumiverb.video.preview, lumiverb.video.analysis_proxy: ADR-024).
     artifact: Annotated[Literal[VIDEO_PREVIEW, ANALYSIS_PROXY], BeforeValidator(_file)]
     size: int = Field(gt=0, le=64 * 1024**3)

@@ -124,7 +124,7 @@ def test_pausing_a_group_again_takes_the_latest_choice(env, resumed):
 def test_a_group_never_shortens_or_ends_a_pause_set_on_its_own(env, resumed):
     client, headers, library_id, *_ = env
     assert client.post(f"/v1/producers/{DESCRIBE}/pause", json=UNTIL_RESUMED, headers=headers).status_code == 204
-    assert client.post(SCANS_PAUSE, json={"library_ids": [library_id], **UNTIL_RESUMED},
+    assert client.post(SCANS_PAUSE, json={"library_ids": [library_id], "minutes": FOREVER},
                        headers=headers).status_code == 204
     assert client.post(f"/v1/producers/{PROXY}/pause", json=_for(10), headers=headers).status_code == 204
     assert client.post("/v1/producers/ai_video/pause", json=_for(60), headers=headers).status_code == 204

@@ -37,6 +37,7 @@ from src.server.api.dependencies import (
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
 from src.server.api.library_access import names
 from src.server.api.limits import MAX_IDS
+from src.server.models.request_model import RequestModel
 from src.server.repository import locations
 from src.shared.location import is_fix
 
@@ -44,7 +45,7 @@ router = APIRouter(prefix="/v1/assets/locations", tags=["locations"])
 
 
 
-class SetLocationRequest(BaseModel):
+class SetLocationRequest(RequestModel):
     asset_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
     lat: float | None = Field(default=None, allow_inf_nan=False)
     lon: float | None = Field(default=None, allow_inf_nan=False)
@@ -55,7 +56,7 @@ class SetLocationRequest(BaseModel):
     replace: Literal["none", "person", "all"] = "none"
 
 
-class LocationIdsRequest(BaseModel):
+class LocationIdsRequest(RequestModel):
     asset_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
 
 
@@ -225,7 +226,7 @@ def accept_locations(
 # ---------------------------------------------------------------------------
 
 
-class ClocksRequest(BaseModel):
+class ClocksRequest(RequestModel):
     asset_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
     min_similarity: float = Field(default=0.9, ge=0, le=1)
     window_min: int = Field(default=14 * 60, ge=1, le=48 * 60)
@@ -261,21 +262,21 @@ def location_context(
     return found
 
 
-class GuessIn(BaseModel):
+class GuessIn(RequestModel):
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     radius_m: int = Field(ge=0, le=20_100_000)
     basis: dict = Field(default_factory=dict)
 
 
-class FixSeen(BaseModel):
+class FixSeen(RequestModel):
     asset_id: str
     lat: float = Field(allow_inf_nan=False)
     lon: float = Field(allow_inf_nan=False)
     taken_at: datetime
 
 
-class GuessRequest(BaseModel):
+class GuessRequest(RequestModel):
     guess: GuessIn | None = None  # None: nothing within the window
     minutes: int = Field(ge=1, le=1440)  # the Inference window it was made in
     # What the producer saw of each fix the guess names: one that went,

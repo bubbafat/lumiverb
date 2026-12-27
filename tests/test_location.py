@@ -150,6 +150,8 @@ def test_every_location_write_names_its_clips(env, body):
     client, headers, *_ = env
     for method, url in (("PUT", "/v1/assets/locations"), ("DELETE", "/v1/assets/locations"),
                         ("POST", "/v1/assets/locations/accept")):
+        if body and "lat" in body and method + url != "PUT/v1/assets/locations":
+            continue  # only setting one takes a place
         kwargs = {} if body is None else {"json": body}
         r = client.request(method, url, headers=headers, **kwargs)
         assert r.status_code == 400, (method, body, r.status_code, r.text)

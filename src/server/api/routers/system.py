@@ -41,6 +41,7 @@ from src.server.api.dependencies import (
     require_tenant_admin,
 )
 from src.server.api.limits import MAX_PAGE
+from src.server.models.request_model import RequestModel
 from src.server.version import running
 from src.shared.utils import utcnow
 
@@ -384,7 +385,7 @@ class Network(BaseModel):
     https_port: int | None = None
 
 
-class NetworkChange(BaseModel):
+class NetworkChange(RequestModel):
     # Each left out stays as it is.
     other_devices: bool | None = None
     https: bool | None = None
@@ -393,7 +394,7 @@ class NetworkChange(BaseModel):
     https_port: int | None = None
 
 
-class YourCertificate(BaseModel):
+class YourCertificate(RequestModel):
     certificate: str  # PEM, the server's first, then its chain
     key: str  # PEM, without a passphrase
 
@@ -574,7 +575,7 @@ class Backups(BaseModel):
     backups: list[BackupItem]
 
 
-class BackupFolderChange(BaseModel):
+class BackupFolderChange(RequestModel):
     folder: str | None  # None: back to the default
     make_folder: bool = False  # it isn't there: the user said to make it (the 409 make_folder)
 
@@ -715,7 +716,7 @@ class Storage(BaseModel):
     libraries: list[LibraryFolder] = []
 
 
-class PreviewsChange(BaseModel):
+class PreviewsChange(RequestModel):
     folder: str | None  # None: back to the data folder
     move: bool = False  # the user saw what moves (the 409 move_previews) and said yes
     make_folder: bool = False  # it isn't there: the user said to make it (the 409 make_folder)

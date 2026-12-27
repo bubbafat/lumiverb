@@ -23,6 +23,7 @@ from src.server.api.middleware import _error_response
 from src.server.database import get_control_session
 from src.server.api.routers.auth import MAX_PASSWORD_BYTES, person_confirms
 from src.server.api.routers.keys import _ROLE_RANK as ROLE_RANK
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 from src.server.repository.library_roles import LibraryRoleRepository
 from src.server.repository.projects import ProjectRepository
@@ -53,7 +54,7 @@ class UserItem(BaseModel):
     invite_expires_at: str | None = None
 
 
-class CreateUserRequest(BaseModel):
+class CreateUserRequest(RequestModel):
     email: str
     password: str | None = None  # none: an invite, so they choose their own
     role: str = "viewer"
@@ -61,7 +62,7 @@ class CreateUserRequest(BaseModel):
     current_password: str | None = None  # the asker's own (auth.py person_confirms), as in every body below
 
 
-class InviteRequest(BaseModel):
+class InviteRequest(RequestModel):
     current_password: str | None = None
 
 
@@ -70,7 +71,7 @@ class InviteResponse(BaseModel):
     invite_expires_at: str
 
 
-class UpdateRoleRequest(BaseModel):
+class UpdateRoleRequest(RequestModel):
     # Either or both; one left out stays as it is.
     role: str | None = None
     every_library: bool | None = None

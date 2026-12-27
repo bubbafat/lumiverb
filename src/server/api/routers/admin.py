@@ -22,6 +22,7 @@ from src.server.api import account_folders
 from src.server.api.dependencies import get_db_session, require_server_admin
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
 from src.server.api.routers.auth import person_confirms
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import (
     DELETED,
     SCHEDULER_LABEL_TAKEN,
@@ -45,7 +46,7 @@ def _plain_name(name: str) -> str:
     return name
 
 
-class CreateTenantRequest(BaseModel):
+class CreateTenantRequest(RequestModel):
     name: str = Field(min_length=1, max_length=100)
     plan: str = "free"  # free | pro | enterprise
     # Its first admin, invited: they choose their password at the link that comes back. Empty: none (a script's,
@@ -82,7 +83,7 @@ class TenantListItem(BaseModel):
     folders: list[str] | None = None
 
 
-class FoldersChoice(BaseModel):
+class FoldersChoice(RequestModel):
     # Folders on this server, as library roots are kept, or null for every folder the server reads.
     folders: list[str] | None = Field(max_length=account_folders.MAX_FOLDERS)
     current_password: str | None = None  # asked for when the account could read more than before
@@ -93,7 +94,7 @@ class AccountFolders(BaseModel):
     folders: list[str] | None
 
 
-class UpdateTenantRequest(BaseModel):
+class UpdateTenantRequest(RequestModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)  # renamed
     vision_api_url: str | None = None
     vision_api_key: str | None = None
@@ -113,7 +114,7 @@ class UpdateTenantResponse(BaseModel):
     vision_model_id: str = ""
 
 
-class CreateTenantKeyRequest(BaseModel):
+class CreateTenantKeyRequest(RequestModel):
     name: str
     current_password: str | None = None
 
@@ -394,7 +395,7 @@ class ServerAdmins(BaseModel):
     server_admins: list[ServerAdmin]
 
 
-class NameServerAdmin(BaseModel):
+class NameServerAdmin(RequestModel):
     email: str  # anyone's with a sign-in here, in any account
     current_password: str | None = None
 

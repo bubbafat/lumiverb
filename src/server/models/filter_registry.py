@@ -9,8 +9,6 @@ The registry provides:
 
 from __future__ import annotations
 
-import logging
-
 from src.server.models.query_filter import (
     ApertureRange,
     AssistedSearch,
@@ -45,8 +43,6 @@ from src.server.models.query_filter import (
     StarRange,
     TagFilter,
 )
-
-logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Registry — maps prefix → class and type_name → class
@@ -91,6 +87,15 @@ TYPE_MAP: dict[str, type[LeafFilter]] = {cls.type_name(): cls for cls in _ALL_FI
 # Parsing: URL ?f= params → QuerySpec
 # ---------------------------------------------------------------------------
 
+class FilterNotUnderstoodError(ValueError):
+    """A filter there isn't (its prefix), or with value, one whose value can't be read."""
+
+    def __init__(self, prefix: str, *, value: bool = False) -> None:
+        super().__init__(f"Can't read the {prefix} filter's value" if value else f"No filter {prefix!r}")
+        self.prefix = prefix
+        self.value = value
+
+
 def parse_f_params(
     f_params: list[str],
     sort: str = "taken_at",
@@ -98,9 +103,11 @@ def parse_f_params(
 ) -> QuerySpec:
     """Parse repeated ?f=prefix:value URL params into a QuerySpec.
 
-    Unknown prefixes are silently ignored (forward compatibility). A NUL in
-    one never reaches here: a URL holding one is a 400 before any route
-    (src/server/api/no_nul.py).
+    Strict: a filter there isn't, or a value one can't read, raises
+    FilterNotUnderstoodError. Left out instead, it would widen what's asked for to
+    clips nobody meant (ADR-026 decision 6). Text with no colon is a search
+    for it. A NUL in one never reaches here: a URL holding one is a 400
+    before any route (src/server/api/no_nul.py).
     """
     leaves: list[LeafFilter] = []
     for raw in f_params:
@@ -114,13 +121,11 @@ def parse_f_params(
         value = raw[colon + 1:]
         cls = PREFIX_MAP.get(prefix)
         if cls is None:
-            logger.debug("Unknown filter prefix %r, ignoring", prefix)
-            continue
+            raise FilterNotUnderstoodError(prefix)
         try:
             leaves.append(cls.from_url_value(value))
-        except (ValueError, IndexError) as exc:
-            logger.warning("Failed to parse filter %r: %s", raw, exc)
-            continue
+        except (ValueError, IndexError):
+            raise FilterNotUnderstoodError(prefix, value=True) from None
 
     return QuerySpec(
         root=GroupFilter(combinator=Combinator.AND, children=tuple(leaves)),

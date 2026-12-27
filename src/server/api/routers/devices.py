@@ -22,6 +22,7 @@ from src.server.api.errors import ConflictError
 from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
 from src.server.models.control_plane import ApiKey
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import ApiKeyRepository
 from src.server.repository.devices import DeviceRepository
 from src.shared.path_filter import has_control_character
@@ -33,7 +34,7 @@ _SIGNED_IN = Depends(signed_in_only(
     "A device's key is made signed in, not with an API key: in the web app, Settings › Devices."))
 
 
-class DeviceName(BaseModel):
+class DeviceName(RequestModel):
     # For people: "Robert's Mac Studio".
     name: str = Field(min_length=1, max_length=100)
 
@@ -50,7 +51,7 @@ class NewDevice(DeviceName):
     current_password: str | None = None  # the caller's own: 400 password_needed without it
 
 
-class NewDeviceKey(BaseModel):
+class NewDeviceKey(RequestModel):
     current_password: str | None = None  # as above
 
 

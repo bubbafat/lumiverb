@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlmodel import Session
 
 from src.server.api.dependencies import get_current_user_id, get_tenant_session
 from src.server.api.library_access import names, seen
 from src.server.api.limits import MAX_IDS, MAX_PAGE
+from src.server.models.request_model import RequestModel
 from src.server.models.tenant import VALID_COLORS
 from src.server.repository.assets import AssetRepository
 from src.server.repository.libraries import LibraryRepository
@@ -25,7 +27,7 @@ router = APIRouter(prefix="/v1/assets", tags=["ratings"])
 # ---------------------------------------------------------------------------
 
 
-class RatingUpdate(BaseModel):
+class RatingUpdate(RequestModel):
     favorite: bool | None = None
     stars: int | None = None
     color: str | None = None
@@ -53,7 +55,7 @@ class RatingUpdate(BaseModel):
         return v
 
 
-class BatchRatingUpdate(BaseModel):
+class BatchRatingUpdate(RequestModel):
     asset_ids: list[str] = Field(min_length=1, max_length=MAX_IDS)
     favorite: bool | None = None
     stars: int | None = None
@@ -76,7 +78,7 @@ class BatchRatingUpdate(BaseModel):
         return v
 
 
-class RatingLookupRequest(BaseModel):
+class RatingLookupRequest(RequestModel):
     asset_ids: list[str] = Field(max_length=MAX_IDS)
 
 
@@ -126,7 +128,7 @@ async def rate_asset(
     try:
         body = RatingUpdate(**body_dict)
     except ValidationError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise RequestValidationError(e.errors()) from None  # as FastAPI says of a body it read itself
 
     # Verify asset exists and is active
     asset_repo = AssetRepository(session)
@@ -172,7 +174,7 @@ async def batch_rate_assets(
     try:
         body = BatchRatingUpdate(**body_dict)
     except ValidationError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise RequestValidationError(e.errors()) from None  # as FastAPI says of a body it read itself
 
     # Verify all assets exist and are active
     asset_repo = AssetRepository(session)

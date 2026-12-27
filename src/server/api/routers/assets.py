@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlmodel import Session
 
 from src.producers.names import (
@@ -31,10 +31,11 @@ from src.server.api.dependencies import (
     require_signed_in,
 )
 from src.server.api.devices import may_call
-from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError
+from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError, retired
 from src.server.api.library_access import names
 from src.server.api.limits import MAX_IDS
 from src.server.api.routers.producers import LineageIn, lineage_dict, require_lineage, with_source
+from src.server.models.request_model import RequestModel
 from src.server.models.tenant import Asset
 from src.server.repository import lineage
 from src.server.repository.assets import (
@@ -147,7 +148,7 @@ class AssetResponse(BaseModel):
     can_report: bool = False
 
 
-class BatchTrashRequest(BaseModel):
+class BatchTrashRequest(RequestModel):
     asset_ids: list[str] = Field(max_length=MAX_IDS)
     # "user": a person trashed them; deleted for good after the trash days,
     # and scans leave them trashed. "missing": the scanner no longer finds the
@@ -196,7 +197,7 @@ def _ask_about_mass_missing(session: Session, asset_ids: list[str], confirmed: i
     )
 
 
-class PickClipsRequest(BaseModel):
+class PickClipsRequest(RequestModel):
     """Clips by id, or every clip under a folder of a library (path "" is the
     whole library). The folder only picks the clips; it has no state of its own."""
 
@@ -226,7 +227,7 @@ class UnarchiveResponse(BaseModel):
     skipped: list[str] = []
 
 
-class RestoreRequest(BaseModel):
+class RestoreRequest(RequestModel):
     asset_ids: list[str] = Field(max_length=MAX_IDS)
 
 
@@ -248,6 +249,7 @@ class BatchTrashResponse(BaseModel):
 
 
 @router.get("/page")
+@retired
 def page_assets() -> None:
     """Retired (410 gone): GET /v1/query lists a library's clips, and the
     scheduler finds what each producer still needs (scheduler/queue.py).
@@ -453,7 +455,7 @@ def get_asset_by_path(
     return _asset_detail(session, request, asset)
 
 
-class ProjectUsageRequest(BaseModel):
+class ProjectUsageRequest(RequestModel):
     asset_ids: list[str] = Field(default_factory=list, max_length=MAX_IDS)
     # Every clip in these libraries, e.g. before emptying the library trash.
     library_ids: list[str] = Field(default_factory=list, max_length=MAX_IDS)
@@ -619,6 +621,8 @@ def get_asset(
 class VideoFacetSubmit(VideoFacetModel):
     """A probe result, with how it was made."""
 
+    model_config = ConfigDict(extra="forbid")  # as RequestModel: VideoFacetModel is an answer's too
+
     lineage: Any = None  # how it was made (LineageIn): require_lineage judges it
 
 
@@ -644,7 +648,7 @@ def put_video_facet(
     return VideoFacetModel(**facet)
 
 
-class CaptureSubmit(BaseModel):
+class CaptureSubmit(RequestModel):
     """A clip's capture facts read from its file (the capture producer, ADR-017)."""
 
     taken_at: datetime | None = None  # the camera's wall clock, as UTC; None keeps the stored one
@@ -689,7 +693,7 @@ def put_capture(
                            != (after["taken_at"], after["taken_at_offset_min"]))
 
 
-class LivePhotoSubmit(BaseModel):
+class LivePhotoSubmit(RequestModel):
     """A clip's Live Photo identifier read from its file (the Live Photos producer): None, it has none."""
 
     live_photo_id: str | None = Field(default=None, max_length=64)
@@ -731,7 +735,7 @@ def put_live_photo(
     return LivePhotoResponse(hidden=len(hidden))
 
 
-class CutOffSubmit(BaseModel):
+class CutOffSubmit(RequestModel):
     """Whether a clip's file is missing its end (the Incomplete files producer); null: its kind of file doesn't say."""
 
     cut_off: bool | None
@@ -884,24 +888,26 @@ def _batch_instead(kind: str) -> GoneError:
 
 
 @router.post("/{asset_id}/vision", dependencies=[Depends(require_editor)])
+@retired
 def submit_vision(asset_id: str) -> None:
     """Retired (410 gone): POST /v1/assets/batch-vision."""
     raise _batch_instead("vision")
 
 
 @router.post("/{asset_id}/ocr", dependencies=[Depends(require_editor)])
+@retired
 def submit_ocr(asset_id: str) -> None:
     """Retired (410 gone): POST /v1/assets/batch-ocr."""
     raise _batch_instead("ocr")
 
 
-class BatchOcrItem(BaseModel):
+class BatchOcrItem(RequestModel):
     asset_id: str
     ocr_text: str
     source_hash: ContentHash | None = None  # the file it was made from; the batch's lineage otherwise
 
 
-class BatchOcrRequest(BaseModel):
+class BatchOcrRequest(RequestModel):
     items: list[BatchOcrItem]
     # The vision model that read them.
     model_id: str = Field(default="", max_length=200)
@@ -948,7 +954,7 @@ def submit_batch_ocr(
     return {"updated": updated, "skipped": skipped}
 
 
-class BatchVisionItem(BaseModel):
+class BatchVisionItem(RequestModel):
     asset_id: str
     model_id: str
     model_version: str = "1"
@@ -957,7 +963,7 @@ class BatchVisionItem(BaseModel):
     source_hash: ContentHash | None = None  # the file it was made from; the batch's lineage otherwise
 
 
-class BatchVisionRequest(BaseModel):
+class BatchVisionRequest(RequestModel):
     items: list[BatchVisionItem]
     lineage: Any = None  # how it was made (LineageIn): require_lineage judges it
 
@@ -1016,7 +1022,7 @@ def submit_batch_vision(
     return {"updated": updated, "skipped": skipped}
 
 
-class CorrectionsRequest(BaseModel):
+class CorrectionsRequest(RequestModel):
     """Only the fields sent change. A string (or `tags`, the whole list) is
     what the person wrote: the one copy, which the machine never replaces
     (its value is dropped; a tag list stays as written). null removes what
@@ -1058,7 +1064,7 @@ def correct_asset(
     return _asset_detail(session, request, asset)
 
 
-class TranscriptSubmitRequest(BaseModel):
+class TranscriptSubmitRequest(RequestModel):
     srt: str
     language: str | None = None
     # Whose it is, which every upload says: "manual" for a person's; a provider
@@ -1212,7 +1218,7 @@ def delete_transcript(
     _transcript_searched(session, request, asset)
 
 
-class NoteUpdateRequest(BaseModel):
+class NoteUpdateRequest(RequestModel):
     text: str
 
 
@@ -1280,12 +1286,13 @@ def delete_note(
 
 
 @router.post("/{asset_id}/embeddings", dependencies=[Depends(require_editor)])
+@retired
 def submit_embedding(asset_id: str) -> None:
     """Retired (410 gone): POST /v1/assets/batch-embeddings."""
     raise _batch_instead("embeddings")
 
 
-class BatchEmbeddingItem(BaseModel):
+class BatchEmbeddingItem(RequestModel):
     asset_id: str
     model_id: str
     model_version: str
@@ -1293,7 +1300,7 @@ class BatchEmbeddingItem(BaseModel):
     source_hash: ContentHash | None = None  # the file it was made from; the batch's lineage otherwise
 
 
-class BatchEmbeddingRequest(BaseModel):
+class BatchEmbeddingRequest(RequestModel):
     items: list[BatchEmbeddingItem]
     lineage: Any = None  # how it was made (LineageIn): require_lineage judges it
 
@@ -1348,6 +1355,7 @@ SCAN_SESSIONS = "POST /v1/libraries/{library_id}/scans"
 
 
 @router.post("/batch-moves", dependencies=[Depends(require_editor)])
+@retired
 def submit_batch_moves() -> None:
     """Retired (410 gone): a scan session moves clips (routers/scans.py)."""
     raise GoneError(
@@ -1358,6 +1366,7 @@ def submit_batch_moves() -> None:
 
 
 @router.post("/upsert", dependencies=[Depends(require_editor)])
+@retired
 def upsert_asset() -> None:
     """Retired (410 gone): a scan session decides, and ingest makes the clip."""
     raise GoneError(
@@ -1372,7 +1381,7 @@ def upsert_asset() -> None:
 # ---------------------------------------------------------------------------
 
 
-class FaceDetectionItem(BaseModel):
+class FaceDetectionItem(RequestModel):
     """A single detected face submitted by any client.
 
     bounding_box: Normalized fractional coordinates (0.0–1.0).
@@ -1478,7 +1487,7 @@ def _generate_face_crops(
         img.close()
 
 
-class BatchFaceItem(BaseModel):
+class BatchFaceItem(RequestModel):
     asset_id: str
     detection_model: str = "insightface"
     detection_model_version: str = "buffalo_l"
@@ -1488,7 +1497,7 @@ class BatchFaceItem(BaseModel):
     source_hash: ContentHash | None = None  # the file it was made from; the batch's lineage otherwise
 
 
-class BatchFaceRequest(BaseModel):
+class BatchFaceRequest(RequestModel):
     items: list[BatchFaceItem]
     lineage: Any = None  # how it was made (LineageIn): require_lineage judges it
 
@@ -1553,6 +1562,7 @@ def submit_batch_faces(
 
 
 @router.post("/{asset_id}/faces", dependencies=[Depends(require_editor)])
+@retired
 def submit_faces(asset_id: str) -> None:
     """Retired (410 gone): the scheduler's faces producers save faces
     (batch-faces for photos, routers/video.py for videos). An editor's, as it was."""

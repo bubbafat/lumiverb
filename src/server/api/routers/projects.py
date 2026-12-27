@@ -22,6 +22,7 @@ from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetRepository
 from src.server.repository.control_plane import ApiKeyRepository, PublicProjectRepository
 from src.server.repository.libraries import LibraryRepository
@@ -44,7 +45,7 @@ SortOrder = Literal["manual", "added_at", "taken_at"]
 Visibility = Literal["private", "shared", "public"]
 
 
-class CreateProjectRequest(BaseModel):
+class CreateProjectRequest(RequestModel):
     name: str = Field(..., min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     sort_order: SortOrder = "manual"
@@ -57,7 +58,7 @@ class CreateProjectRequest(BaseModel):
     current_password: str | None = None  # the asker's own, asked for when it's public (_require_admin_to_publish)
 
 
-class UpdateProjectRequest(BaseModel):
+class UpdateProjectRequest(RequestModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     visibility: Visibility | None = None
@@ -101,7 +102,7 @@ class ProjectListResponse(BaseModel):
     items: list[ProjectItem]
 
 
-class EmptyTrashRequest(BaseModel):
+class EmptyTrashRequest(RequestModel):
     # Which trashed projects to delete for good, or all: true for the
     # caller's whole trash. Neither is a 400.
     project_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
@@ -112,7 +113,7 @@ class EmptyTrashResponse(BaseModel):
     deleted: int
 
 
-class RestoreProjectRequest(BaseModel):
+class RestoreProjectRequest(RequestModel):
     # Required when the project has clips someone trashed: restore them too
     # (they come back everywhere), or leave them in the trash.
     with_clips: bool | None = None
@@ -131,7 +132,7 @@ class RestoreClipsResponse(BaseModel):
     archived: int = 0  # out of the trash, back in the archive where they were (still hidden here)
 
 
-class AssetIdsRequest(BaseModel):
+class AssetIdsRequest(RequestModel):
     asset_ids: list[str] = Field(max_length=MAX_IDS)
 
 
@@ -163,7 +164,7 @@ class ProjectAssetsResponse(BaseModel):
     sort_order: str  # the sort these clips come in, which the page groups them by
 
 
-class ReorderRequest(BaseModel):
+class ReorderRequest(RequestModel):
     asset_ids: list[str] = Field(max_length=MAX_IDS)
 
 

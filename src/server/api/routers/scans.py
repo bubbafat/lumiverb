@@ -49,6 +49,7 @@ from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError
 from src.server.api.limits import MAX_IDS, MAX_PAGE
 from src.server.api.routers.assets import _ask_about_mass_missing
 from src.server.api.routers.trash import hand_over_to_copies
+from src.server.models.request_model import RequestModel
 from src.server.models.tenant import ScanSession
 from src.server.repository import lineage
 from src.server.repository.assets import AssetRepository
@@ -66,7 +67,7 @@ MOVES_SHOWN = 10
 MAX_PATH = 4096
 
 
-class StartScanRequest(BaseModel):
+class StartScanRequest(RequestModel):
     # A folder of the library ("" is the whole library): only clips under it can be gone.
     scope: str = Field(default="", max_length=MAX_PATH)
     media_type: Literal["all", "image", "video"] = "all"
@@ -94,7 +95,7 @@ class StartScanResponse(BaseModel):
     expires_at: datetime
 
 
-class FoundFile(BaseModel):
+class FoundFile(RequestModel):
     rel_path: str = Field(max_length=MAX_PATH)
     file_size: int = Field(ge=0, le=2**63 - 1)  # 0: on disk, never uploaded (being written, or truncated)
     file_mtime: datetime | None = None
@@ -102,7 +103,7 @@ class FoundFile(BaseModel):
     settling: bool = False
 
 
-class FoundRequest(BaseModel):
+class FoundRequest(RequestModel):
     files: list[FoundFile] = Field(max_length=scans.MAX_FILES)
 
 
@@ -110,7 +111,7 @@ class FoundResponse(BaseModel):
     received: int
 
 
-class PlanRequest(BaseModel):
+class PlanRequest(RequestModel):
     # Folders the walk couldn't list ("" is the library's own): nothing under
     # them is gone, and while there are any nothing is archived.
     unlisted: list[Annotated[str, Field(max_length=MAX_PATH)]] = Field(default_factory=list, max_length=MAX_IDS)
@@ -178,7 +179,7 @@ class GonePage(BaseModel):
     next_cursor: str | None = None
 
 
-class HashedFile(BaseModel):
+class HashedFile(RequestModel):
     rel_path: str = Field(max_length=MAX_PATH)
     # Its content hash (src/shared/content_hash.py): "sha256:" and 64 hex digits, a file
     # over 64 MiB "fp1:" and 64.
@@ -187,7 +188,7 @@ class HashedFile(BaseModel):
     previous_hash: ContentHash | None = Field(default=None, pattern=r"^sha256:")
 
 
-class HashesRequest(BaseModel):
+class HashesRequest(RequestModel):
     files: list[HashedFile] = Field(max_length=scans.MAX_FILES)
 
 
@@ -204,7 +205,7 @@ class HashesResponse(BaseModel):
     files: list[Decision]
 
 
-class MovesRequest(BaseModel):
+class MovesRequest(RequestModel):
     apply: bool
 
 
@@ -215,7 +216,7 @@ class MovesResponse(BaseModel):
     upload: list[str]
 
 
-class FinishRequest(BaseModel):
+class FinishRequest(RequestModel):
     # Archive even when it's most of a library (409 mass_missing otherwise).
     allow_mass_missing: bool = False
 

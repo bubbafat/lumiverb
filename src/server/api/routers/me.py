@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.server.api.dependencies import signed_in_only
 from src.server.database import get_control_session
+from src.server.models.request_model import RequestModel
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 
 router = APIRouter(prefix="/v1/me", tags=["me"])
@@ -46,7 +47,7 @@ def get_current_user(request: Request) -> CurrentUserResponse:
                                demo=getattr(request.state, "demo", False) is True)
 
 
-class PasswordChange(BaseModel):
+class PasswordChange(RequestModel):
     current_password: str | None = None  # 400 password_needed without it
     new_password: str
     # The API keys they made end with the old password (devices' too): said first, 409 keys_end_with_password.
@@ -103,7 +104,7 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
     return PasswordChanged(access_token=token, expires_in=JWT_EXPIRY_SECONDS, api_keys_revoked=revoked)
 
 
-class PasswordRemember(BaseModel):
+class PasswordRemember(RequestModel):
     current_password: str | None = None  # 400 password_needed without it
 
 
@@ -147,7 +148,7 @@ def _plain(value: str) -> str:
     return value
 
 
-class FailedRequest(BaseModel):
+class FailedRequest(RequestModel):
     """A request the browser couldn't make at all: no answer came, so the server never saw it."""
 
     method: str
@@ -176,7 +177,7 @@ class FailedRequest(BaseModel):
         return _plain(value)
 
 
-class FailedRequests(BaseModel):
+class FailedRequests(RequestModel):
     failed: list[FailedRequest] = Field(min_length=1, max_length=20)
 
 

@@ -17,6 +17,7 @@ details.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import Request
@@ -83,6 +84,32 @@ class GoneError(ApiError):
         super().__init__(None, "gone", message, {"replaced_by": replaced_by})
 
 
+def retired(handler: Callable) -> Callable:
+    """Marks a route that only raises GoneError: whatever an old app still sends it, the answer is what replaced it,
+    never that a parameter isn't known (understood.py)."""
+    handler.retired = True  # type: ignore[attr-defined]
+    return handler
+
+
+# Something a request says that this server doesn't know (src/server/api/understood.py).
+NOT_UNDERSTOOD = "not_understood"
+_NOT_UNDERSTOOD_SAYS = {
+    "filter": "This server doesn't know the filter {}.",
+    "filter_value": "This server can't read what the filter {} was given.",
+    "parameter": "This server doesn't know the parameter {} here.",
+    "field": "This server doesn't know the field {} here.",
+    "sort": "This server can't sort by {}.",
+}
+
+
+def not_understood(kind: str, name: str, more: dict[str, Any] | None = None) -> ApiError:
+    """400 not_understood: details.kind says what it was (a filter, filter_value, parameter, field or sort),
+    details.name which. Often an app newer than its server."""
+    name = name if len(name) <= 100 else name[:100] + "…"
+    return ApiError(400, NOT_UNDERSTOOD, _NOT_UNDERSTOOD_SAYS[kind].format(f'"{name}"'),
+                    {"kind": kind, "name": name, **(more or {})})
+
+
 def envelope(status_code: int, code: str, message: str, details: dict[str, Any] | None = None,
              headers: dict[str, str] | None = None) -> JSONResponse:
     return JSONResponse(
@@ -127,6 +154,10 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     # What was wrong and where, never what was sent ("input", the whole body for a field left out): it may hold a
     # password.
     errors = jsonable_encoder([{k: v for k, v in e.items() if k != "input"} for e in exc.errors()])
+    # A field the server doesn't know, before anything else wrong with it (understood.py RequestModel).
+    if unknown := next((e for e in errors if e.get("type") == "extra_forbidden"), None):
+        loc = [str(p) for p in unknown.get("loc", ()) if p != "body"]
+        return await api_error_handler(request, not_understood("field", ".".join(loc)))
     first = errors[0] if errors else {}
     where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
     # A validator's ValueError reads as its own words (Pydantic puts "Value error, " before them).

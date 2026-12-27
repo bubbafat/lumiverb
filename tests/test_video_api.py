@@ -157,7 +157,6 @@ def test_complete_chunk(video_api_client: tuple[TestClient, str, str, str, str])
             "worker_id": worker_id,
             "scenes": [
                 {
-                    "scene_index": 0,
                     "start_ms": 0,
                     "end_ms": 5000,
                     "rep_frame_ms": 2500,
@@ -254,7 +253,6 @@ def test_get_scenes_after_completion(video_api_client: tuple[TestClient, str, st
             "worker_id": chunk["worker_id"],
             "scenes": [
                 {
-                    "scene_index": 0,
                     "start_ms": 0,
                     "end_ms": 10000,
                     "rep_frame_ms": 5000,
@@ -290,7 +288,7 @@ def test_update_scene_vision(video_api_client: tuple[TestClient, str, str, str, 
         f"/v1/video/chunks/{chunk['chunk_id']}/complete",
         json={
             "worker_id": chunk["worker_id"],
-            "scenes": [{"scene_index": 0, "start_ms": 0, "end_ms": 5000, "rep_frame_ms": 2500,
+            "scenes": [{"start_ms": 0, "end_ms": 5000, "rep_frame_ms": 2500,
                         "description": "Initial", "tags": []}],
             "lineage": made("lumiverb.video.scenes"),
         },
@@ -341,7 +339,7 @@ def _complete(client: TestClient, auth: dict, work: dict, starts: list[int]) -> 
     r = client.post(f"/v1/video/chunks/{work['chunk_id']}/complete", headers=auth, json={
         "worker_id": work["worker_id"],
         # A client that numbered them itself sent 0, 1, ... again on resume: ignored.
-        "scenes": [{"scene_index": 0, "start_ms": s, "end_ms": s + 1000, "rep_frame_ms": s} for s in starts],
+        "scenes": [{"start_ms": s, "end_ms": s + 1000, "rep_frame_ms": s} for s in starts],
         "lineage": made("lumiverb.video.scenes")})
     assert r.status_code == 200, r.text
 

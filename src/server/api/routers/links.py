@@ -20,6 +20,7 @@ from src.server.api.library_access import names, seen
 from src.server.api.routers.projects import _can_view, my_ids
 from src.server.database import get_control_session, get_engine_for_url
 from src.server.models.control_plane import NamedLink
+from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetRepository
 from src.server.repository.control_plane import (
     PublicLibraryRepository,
@@ -58,7 +59,7 @@ class LinkList(BaseModel):
     items: list[LinkItem]
 
 
-class SaveLink(BaseModel):
+class SaveLink(RequestModel):
     name: str
     # What it opens: one of these.
     asset_id: str | None = None

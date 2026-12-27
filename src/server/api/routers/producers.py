@@ -45,6 +45,7 @@ from src.server.api.errors import ApiError, ConflictError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS
 from src.server.api.routers.libraries import CheckedIn
+from src.server.models.request_model import RequestModel
 from src.server.reader_work import FROM_ORIGINALS
 from src.server.repository import lineage
 from src.server.repository.ai_machines import NOT_CHECKED_YET, said_before_the_yes, unaddressed
@@ -461,7 +462,7 @@ def what_becomes_of_the_made(session: Session, artifact: str, before: dict[str, 
         lineage.resume(session, [artifact], lineage.REDO)
 
 
-class SettingsIn(BaseModel):
+class SettingsIn(RequestModel):
     # key → value; null puts a setting back to its default. Others stay as they are.
     settings: dict[str, Any]
     # What becomes of what the old settings made (asked with 409 redo_on_change, ADR-018 decision 6): true,
@@ -544,7 +545,7 @@ SWITCH_TITLES = {PAUSE_UPKEEP: "Upkeep"}
 GROUP_TITLES = {PAUSE_SCANS: "Scanning", PAUSE_AI_VIDEO: "AI and video"}
 
 
-class PauseIn(BaseModel):
+class PauseIn(RequestModel):
     # "work": all of the switch's work (nothing of it starts, missing or
     # stale); "redo": a producer's redo alone (its stale clips wait; what's
     # missing is still made). Named, never inferred.
@@ -671,7 +672,7 @@ def held_by_error(paused: lineage.Pauses, holder: str, what: str) -> ConflictErr
                          {"held_by": holder, "ends_in": lineage.ends_in(pause)})
 
 
-class AskedWith(BaseModel):
+class AskedWith(RequestModel):
     """What a model was asked with (the lineage a save would have recorded). Asked the same again it most likely
     answers the same: surely, when varies is false (a temperature of 0)."""
 
@@ -680,7 +681,7 @@ class AskedWith(BaseModel):
     varies: bool = True
 
 
-class Failure(BaseModel):
+class Failure(RequestModel):
     asset_id: str = Field(min_length=1, max_length=64)
     artifact: str = Field(max_length=100)
     error: str = Field(max_length=10_000)
@@ -696,7 +697,7 @@ class Failure(BaseModel):
         return value
 
 
-class FailuresIn(BaseModel):
+class FailuresIn(RequestModel):
     items: list[Failure] = Field(max_length=500)
 
 
@@ -1124,7 +1125,7 @@ def list_failures(
     return FailingClips(items=items, next_cursor=rows[-1]["cursor"] if more and rows else None)
 
 
-class RetryIn(BaseModel):
+class RetryIn(RequestModel):
     """Failing clips to try again: these (asset_ids), or every failing clip
     (all: true); a producer's (artifact) or one library's (library_id) alone
     when given."""
@@ -1159,7 +1160,7 @@ def retry_failures(body: RetryIn, request: Request, session: Annotated[Session, 
     return {"retried": n}
 
 
-class RunIn(BaseModel):
+class RunIn(RequestModel):
     """Work for the scheduler to do now: a producer's (or "all", named), in
     these libraries (library_ids) or every one (all: true), new work or a redo."""
 
@@ -1246,7 +1247,7 @@ def run_now(body: RunIn, request: Request, session: Annotated[Session, Depends(g
     return RunOut(producers=out)
 
 
-class BelowIn(BaseModel):
+class BelowIn(RequestModel):
     """Clips made below the producer's level now to make again: these
     (asset_ids; any not below are left as they are), or every one (all:
     true), in one library alone when given."""

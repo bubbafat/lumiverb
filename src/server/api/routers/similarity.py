@@ -20,6 +20,7 @@ from src.server.api.rate_limit import (
     image_search_limited,
     image_search_limiter,
 )
+from src.server.models.request_model import RequestModel
 from src.server.models.similarity import CameraSpec, DateRange, SimilarityScope
 from src.server.repository.assets import AssetEmbeddingRepository, AssetRepository
 from src.server.repository.libraries import LibraryRepository
@@ -72,7 +73,7 @@ class SimilarityResponse(BaseModel):
     embedding_available: bool
 
 
-class ImageSimilarityRequest(BaseModel):
+class ImageSimilarityRequest(RequestModel):
     library_id: str
     # base64-encoded JPEG, PNG or WebP, already resized by client; not base64,
     # or not an image the server reads (src/server/images.py), is a 422
@@ -89,7 +90,7 @@ class ImageSimilarityRequest(BaseModel):
     cameras: list[CameraSpec] | None = None
 
 
-class VectorSimilarityRequest(BaseModel):
+class VectorSimilarityRequest(RequestModel):
     """Search by pre-computed embedding vector (for clients that embed locally).
 
     When `image_b64` is also supplied, the server runs face detection on

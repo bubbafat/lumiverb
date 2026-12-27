@@ -15,6 +15,7 @@ from src.server.api.routers.archive import HiddenClip, decode_cursor, encode_cur
 from src.server.api.errors import DecisionRequiredError
 from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.library_access import names, seen
+from src.server.models.request_model import RequestModel
 from src.shared.utils import utcnow
 from src.server.repository.assets import AssetRepository
 from src.server.repository.libraries import LibraryRepository
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/trash", tags=["trash"])
 
 
-class EmptyTrashRequest(BaseModel):
+class EmptyTrashRequest(RequestModel):
     # What goes: these clips, or all: true for every clip in the trash
     # (narrowed by library_id, path and trashed_before). Neither is a 400.
     asset_ids: list[str] | None = Field(default=None, max_length=MAX_IDS)
