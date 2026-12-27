@@ -445,6 +445,8 @@ export interface AssetLocation {
 
 export interface SimilarHit {
   asset_id: string;
+  /** The library it's in; empty on a public page. */
+  library_name?: string;
   rel_path: string;
   thumbnail_key: string | null;
   proxy_key: string | null;

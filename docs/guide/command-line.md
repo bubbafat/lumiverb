@@ -49,7 +49,7 @@ What a command can do is what the key's role can do in the web app, less one thi
 | `lumiverb library role --name NAME --email EMAIL --role editor` | Someone's role on one library, the same or lower than they have (`default` puts their account role back) |
 | `lumiverb scan --library NAME --explain` | For a library the server reads, on a computer that sees its folder: every difference between the disk and Lumiverb, and why. Changes nothing |
 | `lumiverb search --library NAME --query "beach at sunset"` | Search a library |
-| `lumiverb similar --library NAME --image photo.jpg` | Clips that look like a picture |
+| `lumiverb similar --image photo.jpg` | Clips that look like a picture, in every library you can see. `--library NAME`: in one |
 | `lumiverb download --library NAME --path PATH --output FILE` | A clip's preview (`--size preview.thumbnail` for its thumbnail) |
 | `lumiverb user list` | The account's people and roles |
 | `lumiverb user set-role --email EMAIL --role viewer` | Give someone a lower role (admins) |

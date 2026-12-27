@@ -62,6 +62,39 @@ function open(answer: SimilarityResponse, onSimilarClick = vi.fn(), failure?: Er
   return onSimilarClick;
 }
 
+describe("Where Find similar looks", () => {
+  const found = { source_asset_id: "ast_walk", total: 1, embedding_available: true,
+                  hits: [{ ...hit("ast_shore", "shore.jpg", "image", null), library_name: "Old scans" }] };
+  const page = (props: Partial<React.ComponentProps<typeof Lightbox>>) => {
+    vi.mocked(findSimilar).mockResolvedValue(found);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <Lightbox asset={walk} assets={[walk]} onClose={() => {}} onNavigate={() => {}} onSimilarClick={() => {}} {...props} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("is every library, off a library's page, each clip saying which it's in", async () => {
+    page({});
+    fireEvent.click(screen.getByRole("button", { name: "Find similar" }));
+    expect((await screen.findByRole("button", { name: "shore.jpg" })).title).toBe("Old scans");
+    expect(vi.mocked(findSimilar).mock.calls).toEqual([[expect.objectContaining({ libraryId: undefined })]]);
+  });
+
+  it("is a visitor's one library, with nothing said of others, and not offered to one without", async () => {
+    page({ isPublic: true, publicLibraryId: "lib_pub" });
+    fireEvent.click(screen.getByRole("button", { name: "Find similar" }));
+    await screen.findByRole("button", { name: "shore.jpg" });
+    expect(vi.mocked(findSimilar).mock.calls).toEqual([[expect.objectContaining({ libraryId: "lib_pub" })]]);
+    expect(screen.queryByText(/librar(y|ies)$/)).toBeNull();
+    cleanup();
+    page({ isPublic: true });
+    expect(screen.queryByRole("button", { name: "Find similar" })).toBeNull();
+  });
+});
+
 describe("Find similar from a video", () => {
   it("opens a video found by a scene at that scene, and a photo as it is", async () => {
     const opened = open({

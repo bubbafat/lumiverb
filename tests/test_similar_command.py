@@ -410,3 +410,47 @@ def test_similar_image_json_output(tmp_path) -> None:
     assert '"hits"' in result.output
     assert '"total"' in result.output
     assert '"img.jpg"' in result.output
+
+
+def _hits(*pairs: tuple[str, str]) -> dict:
+    return {"source_asset_id": "ast_src", "total": len(pairs), "embedding_available": True, "hits": [
+        {"asset_id": f"ast_{i}", "rel_path": path, "library_id": f"lib_{library}", "library_name": library,
+         "distance": 0.1} for i, (library, path) in enumerate(pairs)]}
+
+
+@pytest.mark.fast
+def test_similar_without_a_library_asks_for_every_one_and_says_which_each_is_in() -> None:
+    mock_client = MagicMock()
+    mock_client.get.return_value.json.return_value = _hits(("Family", "a/one.jpg"), ("Scans", "two.jpg"))
+    with patch("src.client.cli.main.LumiverbClient", return_value=mock_client):
+        result = runner.invoke(app, ["similar", "--asset-id", "ast_src", "--output", "text"])
+    assert result.exit_code == 0, result.output
+    mock_client.get.assert_called_once()  # no library to look up
+    assert mock_client.get.call_args[0][0] == "/v1/similar"
+    assert "library_id" not in mock_client.get.call_args[1]["params"]
+    assert result.output.splitlines() == ["Family: a/one.jpg", "Scans: two.jpg"]
+
+
+@pytest.mark.fast
+def test_similar_by_picture_without_a_library(tmp_path) -> None:
+    from PIL import Image
+
+    picture = tmp_path / "beach.png"
+    Image.new("RGB", (8, 8)).save(picture)
+    mock_client = MagicMock()
+    mock_client.post.return_value.json.return_value = _hits(("Family", "a/one.jpg"))
+    with patch("src.client.cli.main.LumiverbClient", return_value=mock_client):
+        result = runner.invoke(app, ["similar", "--image", str(picture)])
+    assert result.exit_code == 0, result.output
+    mock_client.get.assert_not_called()
+    assert "library_id" not in mock_client.post.call_args[1]["json"]
+    assert "Family: a/one.jpg" in result.output
+
+
+@pytest.mark.fast
+def test_similar_to_a_path_needs_the_library_its_in() -> None:
+    mock_client = MagicMock()
+    with patch("src.client.cli.main.LumiverbClient", return_value=mock_client):
+        result = runner.invoke(app, ["similar", "--path", "a/one.jpg"])
+    assert result.exit_code == 1 and "--library" in result.output
+    mock_client.get.assert_not_called()

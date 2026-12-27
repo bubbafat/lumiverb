@@ -42,7 +42,7 @@ There is no worker command. Processing runs in the server-side scheduler (`lumiv
 - `lumiverb search --library <name> --query <query> [--output table|json|text] [--media-type all|image|video] [--limit N]` — Search assets in a library by natural language query via `GET /v1/query` (`f=library:`, `f=query:`, `f=media:`), ranked by relevance. `--limit 0` fetches all results (cursor-paginated). The table shows the match snippet, and the time range for scene hits.
 
 #### Similar
-- `lumiverb similar --library <name> [--asset-id <id> | --path <rel_path> | --image <file>] [--limit N] [--offset N] [--output table|json|text] [--from-ts N] [--to-ts N] [--asset-types image,video] [--camera-make X] [--camera-model X]` — Find visually similar assets by vector similarity. Supply one of: `--asset-id` (existing asset), `--path` (relative path in library), or `--image` (local image file).
+- `lumiverb similar [--library <name>] [--asset-id <id> | --path <rel_path> | --image <file>] [--limit N] [--offset N] [--output table|json|text] [--from-ts N] [--to-ts N] [--asset-types image,video] [--camera-make X] [--camera-model X]` — Find visually similar assets by vector similarity. Supply one of: `--asset-id` (existing asset), `--path` (relative path in `--library`, which it needs), or `--image` (local image file). Without `--library`, in every library you can see, each clip's library named.
 
 #### Download
 - `lumiverb download --library <name> --asset-id <id> [--path <rel_path>] [--size preview|preview.thumbnail] [--output <file>]` — Download a clip's preview or its thumbnail, asked for by its name (`lumiverb.preview`, ADR-024; an old word is refused, saying the name to type). A file saved into a folder keeps the name it always had (`<stem>_proxy.jpg`).

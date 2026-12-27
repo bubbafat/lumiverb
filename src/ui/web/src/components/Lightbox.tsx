@@ -91,6 +91,7 @@ function SimilarThumbnail({
     <button
       type="button"
       onClick={onClick}
+      title={hit.library_name || undefined}
       className="group relative aspect-square w-full overflow-hidden rounded-lg bg-gray-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
     >
       {isLoading && (
@@ -537,18 +538,19 @@ export function Lightbox({
   });
   const corrected = detail?.corrected ?? [];
 
-  // Similar clips are looked for in the clip's own library: the page's, else the one its details name. Not offered
-  // where the page can't open what's found.
-  const similarIn = (onSimilarClick && (libraryId ?? detail?.library_id)) || null;
+  // Where similar clips are looked for: on a library's page in that library, anywhere else in every library the person
+  // can see. A visitor's page always names its library. Not offered where the page can't open what's found.
+  const similarIn = libraryId ?? publicLibraryId;
+  const offersSimilar = !!onSimilarClick && (!isPublic || !!similarIn);
   const { data: similarData, isLoading: similarLoading, isError: similarFailed } = useQuery({
-    queryKey: ["similar", asset.asset_id, similarIn],
+    queryKey: ["similar", asset.asset_id, similarIn ?? null],
     queryFn: () =>
       findSimilar({
         assetId: asset.asset_id,
-        libraryId: similarIn!,
+        libraryId: similarIn,
         limit: 20,
       }),
-    enabled: showSimilar && similarIn !== null,
+    enabled: showSimilar && offersSimilar,
   });
 
   const isImage = !isVideo;
@@ -1965,7 +1967,7 @@ export function Lightbox({
                 </>
               )}
 
-              {similarIn !== null && (
+              {offersSimilar && (
                 <>
                   <hr className="border-gray-700" />
                   <button
@@ -1977,6 +1979,11 @@ export function Lightbox({
                   </button>
                   {showSimilar && (
                     <div className="space-y-2">
+                      {!isPublic && (
+                        <p className="text-xs text-gray-500">
+                          {similarIn ? "In this library" : "In all your libraries"}
+                        </p>
+                      )}
                       {similarLoading && (
                         <div className="grid grid-cols-2 gap-2">
                           {[1, 2, 3, 4].map((i) => (

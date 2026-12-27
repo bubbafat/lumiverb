@@ -1347,7 +1347,8 @@ def search(
 
 @app.command()
 def similar(
-    library: Annotated[str, typer.Option("--library", "-l", help="Library name.")],
+    library: Annotated[str | None, typer.Option(
+        "--library", "-l", help="Library name. Without it, every library you can see.")] = None,
     asset_id: Annotated[str | None, typer.Option("--asset-id", help="Asset ID to find similar assets for.")] = None,
     path: Annotated[str | None, typer.Option("--path", "-p", help="Relative path to asset within the library.")] = None,
     image: Annotated[Path | None, typer.Option("--image", "-i", help="Path to a local image file to search by.")] = None,
@@ -1362,7 +1363,7 @@ def similar(
 ) -> None:
     """Find visually similar assets by vector similarity.
 
-    Supply one of: --asset-id, --path (existing asset), or --image (local file).
+    Supply one of: --asset-id, --path (existing asset, in --library), or --image (local file).
     """
     if output not in ("table", "json", "text"):
         console.print("[red]--output must be one of: table, json, text[/red]")
@@ -1375,9 +1376,12 @@ def similar(
     if sources > 1:
         console.print("[red]Provide only one of: --asset-id, --path, or --image[/red]")
         raise typer.Exit(1)
+    if path is not None and library is None:
+        console.print("[red]--path is a path in a library: name it with --library[/red]")
+        raise typer.Exit(1)
 
     client = LumiverbClient()
-    library_id = _resolve_library_id(client, library)
+    library_id = _resolve_library_id(client, library) if library is not None else None
 
     if image is not None:
         # Search by local image file
@@ -1392,17 +1396,18 @@ def similar(
 
 def _similar_by_asset(
     client: LumiverbClient,
-    library_id: str,
+    library_id: str | None,
     asset_id: str | None,
     path: str | None,
     limit: int,
     offset: int,
     output: str,
 ) -> None:
-    resolved_asset_id = _resolve_asset_id(client, library_id=library_id, asset_id=asset_id, path=path)
+    if library_id is not None:
+        asset_id = _resolve_asset_id(client, library_id=library_id, asset_id=asset_id, path=path)
     resp = client.get(
         "/v1/similar",
-        params={"asset_id": resolved_asset_id, "library_id": library_id, "limit": limit, "offset": offset},
+        params={"asset_id": asset_id, **_in_library(library_id), "limit": limit, "offset": offset},
     )
     data = resp.json()
     hits = data.get("hits", [])
@@ -1414,12 +1419,17 @@ def _similar_by_asset(
         console.print("No similar assets.")
         return
 
-    _print_similar_results(hits, data, output, len(hits))
+    _print_similar_results(hits, data, output, len(hits), says_library=library_id is None)
+
+
+def _in_library(library_id: str | None) -> dict[str, str]:
+    """The library a search names; nothing for every library."""
+    return {} if library_id is None else {"library_id": library_id}
 
 
 def _similar_by_image(
     client: LumiverbClient,
-    library_id: str,
+    library_id: str | None,
     image_path: Path,
     limit: int,
     offset: int,
@@ -1461,7 +1471,7 @@ def _similar_by_image(
         allowed = {"image", "video"}
         asset_types_list = [t.strip() for t in asset_types.split(",") if t.strip() in allowed] or None
 
-    payload: dict = {"library_id": library_id, "image_b64": image_b64, "limit": limit, "offset": offset}
+    payload: dict = {**_in_library(library_id), "image_b64": image_b64, "limit": limit, "offset": offset}
     if from_ts is not None:
         payload["from_ts"] = from_ts
     if to_ts is not None:
@@ -1477,28 +1487,32 @@ def _similar_by_image(
     hits = data.get("hits", [])
     total = data.get("total", 0)
 
-    _print_similar_results(hits, data, output, total)
+    _print_similar_results(hits, data, output, total, says_library=library_id is None)
 
 
-def _print_similar_results(hits: list, data: dict, output: str, total: int) -> None:
+def _print_similar_results(hits: list, data: dict, output: str, total: int, *, says_library: bool) -> None:
+    """What was found; with says_library (every library was looked in), each clip's library first."""
     if not hits:
         console.print("No similar assets.")
         return
+
+    def where(hit: dict) -> str:
+        path = hit.get("rel_path", "")
+        return f"{hit.get('library_name', '')}: {path}" if says_library else path
 
     if output == "json":
         sys.stdout.write(_json.dumps(data, indent=2))
         sys.stdout.write("\n")
     elif output == "text":
         for hit in hits:
-            console.print(escape(hit["rel_path"]))
+            console.print(escape(where(hit)))
     else:
         table = Table(show_header=True, show_lines=False)
         table.add_column("Path", style="cyan", no_wrap=False)
         table.add_column("Distance", justify="right", style="dim", width=10)
         table.add_column("Asset ID", style="dim", width=28)
         for hit in hits:
-            table.add_row(escape(hit.get("rel_path", "")), f"{hit.get('distance', 0.0):.4f}",
-                          escape(hit.get("asset_id", "")))
+            table.add_row(escape(where(hit)), f"{hit.get('distance', 0.0):.4f}", escape(hit.get("asset_id", "")))
         console.print(table)
         console.print(f"[dim]{total:,} result(s)[/dim]")
 

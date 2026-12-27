@@ -131,13 +131,15 @@ Hover over a thumbnail and tick the box in its corner. While anything is selecte
 
 ## Similar photos and search by picture
 
-Open a photo or a video in **All photos**, a library or a project and click **Find similar** for up to 20 photos and videos in its library that look like it; those with the same named people rank higher. A video is compared by its scenes' pictures, so a video found opens at the scene most like what you started from, and a video finds what looks like any of its scenes. A video's scenes are compared once **Visual search in videos** has run on it (Settings › Processing).
+Open a photo or a video in **All photos**, a library or a project and click **Find similar** for up to 20 photos and videos that look like it; those with the same named people rank higher. On a library's page it looks in that library; anywhere else, in every library you can see. A video is compared by its scenes' pictures, so a video found opens at the scene most like what you started from, and a video finds what looks like any of its scenes. A video's scenes are compared once **Visual search in videos** has run on it (Settings › Processing).
 
-The web app has no search by a picture of your own; the [command line](command-line.md) does:
+To search by a picture of your own, use the iPhone app (the picture button in **Search**) or the [command line](command-line.md). Both look in every library you can see:
 
 ```bash
-lumiverb similar --library Family --image ~/Desktop/beach.jpg
+lumiverb similar --image ~/Desktop/beach.jpg
 ```
+
+Add `--library Family` to look in one library alone.
 
 ## Archive and trash
 
