@@ -12,6 +12,7 @@ import { getApiKey, onSignIn } from "./api/client";
 import RequireAuth, { FollowOtherTabs } from "./components/RequireAuth";
 import VisitorFrame from "./components/VisitorFrame";
 import { page } from "./lib/loadPage";
+import { QUERY_DEFAULTS } from "./lib/queryDefaults";
 import "./index.css";
 
 // What a shared link opens, the grid and signing in are in the app's first file. Everything else has a file of its own,
@@ -50,14 +51,7 @@ const DevicesSection = page(() => import("./pages/settings/DevicesSection"));
 const LinksSection = page(() => import("./pages/settings/LinksSection"));
 const PluginsSection = page(() => import("./pages/settings/PluginsSection"));
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 30_000,
-    },
-  },
-});
+const queryClient = new QueryClient({ defaultOptions: { queries: QUERY_DEFAULTS } });
 
 // A sign-in starts afresh: nothing kept from a public page or another person's session. (A page that needs signing
 // in also follows other tabs: RequireAuth.)

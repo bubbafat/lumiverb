@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     lumiverb_ai_tries: int = Field(default=3, ge=0, le=10)
     # When the backup and the cleanup run each night, "04:00 America/New_York" (src/server/nightly.py)
     lumiverb_nightly_at: str = ""
+    # A visitor's search (a public page's, a demo session's) is stopped once its statements have run this many
+    # seconds in the database (src/server/search/time_limit.py; 400 search_took_too_long). 0: no limit. A day
+    # at most: PostgreSQL takes the limit in milliseconds, as a 32-bit number.
+    lumiverb_visitor_search_sec: float = Field(default=10.0, ge=0, le=86400)
+    # Visitors' searches running at once in one API process (src/server/search/at_once.py; one more is 503
+    # search_busy). 5: a third of the 15 connections a process keeps to an account's database (SQLAlchemy's
+    # pool as src/server/database.py makes it: 5, and 10 more on demand), so that searches that take long
+    # can't hold most of them. Searches, not visitors: a page asks for two, its photos and its filters'
+    # counts. 0: no cap.
+    lumiverb_visitor_searches_at_once: int = Field(default=5, ge=0)
 
     # App
     app_env: str = "development"

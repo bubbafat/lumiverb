@@ -247,6 +247,11 @@ def test_the_database_away_is_a_503_the_scheduler_charges_no_clip_for():
 
     assert main.app.exception_handlers[OperationalError] is main._database_unavailable
     assert main.app.exception_handlers[InterfaceError] is main._database_unavailable
+    # None of the API's own connections free within its wait: the same.
+    from sqlalchemy.exc import TimeoutError as NoConnectionFreeError
+
+    assert main.app.exception_handlers[NoConnectionFreeError] is main._database_unavailable
+    assert main._unavailable(NoConnectionFreeError("QueuePool limit of size 5 overflow 10 reached"))
     app = FastAPI()
     app.add_exception_handler(OperationalError, main._database_unavailable)
 
