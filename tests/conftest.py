@@ -66,8 +66,9 @@ os.environ["LUMIVERB_GEONAMES_URL"] = "http://tests-serve-their-own-geonames.inv
 # the install's data/ (lifecycle/cli.py data_dir: the checkout again): every account's previews, uploads and
 # Lumiverb's own plug-ins went there. Each test process has a DATA_DIR of its own in the system's temp folder
 # instead, gone when it ends (pytest_unconfigure); never a developer's exported one either (their install's).
-# A test that wants its own still sets it. Its models stay this machine's (below).
-os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="lumiverb-tests-data-")
+# A test that wants its own still sets it. Its models stay this machine's (below). It's named after the process:
+# one that was killed left its own, cleared by the next run.
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix=f"lumiverb-tests-data-{os.getpid()}-")
 # Nor does a `uv run` a test starts (scripts/migrate.sh's, tests/test_own_plugins.py) sync the virtualenv it
 # runs in: that built the project into the checkout (lumiverb.egg-info) and installed it into the virtualenv
 # the tests run with, pointed at whichever checkout ran it last (a worktree's, where checkouts share one). It
@@ -104,6 +105,31 @@ from tests import left_behind
 
 # This process's DATA_DIR (above), removed as it ends.
 TEST_DATA_DIR = Path(os.environ["DATA_DIR"])
+_DATA_DIRS = "lumiverb-tests-data-"
+
+
+def _remove(folder: Path) -> None:
+    """A folder and all in it, an installed plug-in's read-only program folder too."""
+    for inside, _subfolders, _files in os.walk(folder):
+        with contextlib.suppress(OSError):
+            os.chmod(inside, 0o700)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _clear_killed_runs(temp: Path) -> None:
+    for folder in temp.glob(f"{_DATA_DIRS}*-*"):
+        pid = folder.name.removeprefix(_DATA_DIRS).split("-")[0]
+        if pid.isdigit():
+            try:
+                os.kill(int(pid), 0)
+            except ProcessLookupError:
+                _remove(folder)
+            except (OSError, OverflowError):  # another user's: running
+                pass
+
+
+_clear_killed_runs(TEST_DATA_DIR.parent)
+
 # Its models stay this machine's (src/processing/models_dir.py: DATA_DIR/models, else this machine's cache
 # folder's), where they were before DATA_DIR was set here: the opt-in ai tests load the weights already
 # downloaded, never again into each process's DATA_DIR. Named as an operator's folder is (HF_HOME,
@@ -508,11 +534,7 @@ def pytest_configure_node(node) -> None:
 def pytest_unconfigure(config: pytest.Config) -> None:
     if _server is not None and _server.container is not None:
         _server.container.stop()
-    # This process's DATA_DIR, an installed plug-in's read-only program folder and all.
-    for folder, _subfolders, _files in os.walk(TEST_DATA_DIR):
-        with contextlib.suppress(OSError):
-            os.chmod(folder, 0o700)
-    shutil.rmtree(TEST_DATA_DIR, ignore_errors=True)
+    _remove(TEST_DATA_DIR)
 
 
 class _AuthClient:
