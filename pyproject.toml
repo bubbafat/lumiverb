@@ -161,6 +161,9 @@ markers = [
     "ai: requires real AI inference (Moondream Station running)",
     "migration: Alembic migration tests (run separately)",
 ]
+# A test's tmp_path goes as it passes; a failed one's stays to look at. Kept to the run's end, a run that was stopped
+# left over 1 GB for three days.
+tmp_path_retention_policy = "failed"
 # Default: run fast and slow tests; exclude AI and migration suites
 addopts = ["-m", "not migration and not ai"]
 filterwarnings = [

@@ -335,7 +335,7 @@ Robert's "migration first" is part 3. Before it come the two parts that make the
   4. `brew services start lumiverb`, then the gate: counts identical, nothing remade.
 
   Step 3 needs the previous version's keg still in the Cellar. By default Homebrew doesn't keep it: `brew upgrade` uninstalls the upgraded formula's old versions, and a fuller cleanup runs every 30 days. The coordinator upgrades Robert's Mac with `HOMEBREW_NO_INSTALL_CLEANUP=1`, which is why 14 kegs are kept. So:
-  - parts 3 and 4 are upgraded with `HOMEBREW_NO_INSTALL_CLEANUP=1`;
+  - parts 3 and 4 are upgraded with `HOMEBREW_NO_INSTALL_CLEANUP=1` (for these two only: left on, it kept 39 versions by December. `scripts/update_mac.py` keeps the one before);
   - the gate checks that `brew list --versions lumiverb` shows the previous version, before the upgrade and after it;
   - a rollback checks again first, because Homebrew's periodic cleanup can remove an old keg when Robert runs `brew` himself. If the keg is gone, the rollback is the before-upgrade backup.
 

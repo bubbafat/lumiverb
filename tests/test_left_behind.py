@@ -164,3 +164,17 @@ def test_a_uv_run_a_test_starts_runs_what_is_installed():
     """scripts/migrate.sh's `uv run`, run by tests/test_own_plugins.py: syncing would build the project into the
     checkout (lumiverb.egg-info) and install it into the virtualenv these tests run with."""
     assert os.environ["UV_NO_SYNC"] == "1"
+
+
+def test_a_killed_runs_data_folder_is_cleared_by_the_next(tmp_path):
+    from tests.conftest import _clear_killed_runs
+
+    ended = subprocess.Popen([sys.executable, "-c", ""])
+    ended.wait()
+    killed = tmp_path / f"lumiverb-tests-data-{ended.pid}-abc_123"
+    _make(killed, "plugins/geonames/program/run")
+    (killed / "plugins/geonames/program").chmod(0o500)
+    kept = [f"lumiverb-tests-data-{os.getpid()}-abc", "lumiverb-tests-data-abc", f"other-{ended.pid}-abc"]
+    _make(tmp_path, *(f"{name}/x" for name in kept))
+    _clear_killed_runs(tmp_path)
+    assert sorted(f.name for f in tmp_path.iterdir()) == sorted(kept)
