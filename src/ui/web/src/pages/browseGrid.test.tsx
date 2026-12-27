@@ -313,12 +313,15 @@ describe("another library", () => {
 });
 
 describe("Find similar", () => {
-  it.each([[ALL, "lib_9"], [PROJECT, "lib_9"], [LIBRARY, "lib_1"]])(
-    "on %s looks in the clip's own library and opens what's found", async (at, library) => {
+  it.each([[ALL, undefined, "In all your libraries"], [PROJECT, undefined, "In all your libraries"],
+    [LIBRARY, "lib_1", "In this library"]])(
+    "on %s looks where the page does, says so, and opens what's found", async (at, library, said) => {
       visit(at);
       await openFirst();
       fireEvent.click(await screen.findByRole("button", { name: "Find similar" }));
-      fireEvent.click(await screen.findByRole("button", { name: "7.jpg" }));
+      const found = await screen.findByRole("button", { name: "7.jpg" });
+      expect(screen.getByText(said)).toBeTruthy();
+      fireEvent.click(found);
       expect(api.findSimilar).toHaveBeenCalledWith(expect.objectContaining({ assetId: "ast_1", libraryId: library }));
       await waitFor(() => expect(api.getAsset.mock.lastCall?.[0]).toBe("ast_7"));
     });

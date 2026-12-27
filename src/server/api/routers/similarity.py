@@ -13,7 +13,7 @@ from src.producers.clip import CLIP_MODEL_ID
 from src.server import images
 from src.server.api.dependencies import get_tenant_session
 from src.server.api.errors import ApiError
-from src.server.api.library_access import names
+from src.server.api.library_access import names, seen
 from src.server.api.limits import MAX_IMAGE_B64, MAX_SIMILAR, MAX_SIMILAR_OFFSET
 from src.server.api.rate_limit import (
     anonymous_search_limited,
@@ -24,6 +24,7 @@ from src.server.models.request_model import RequestModel
 from src.server.models.similarity import CameraSpec, DateRange, SimilarityScope
 from src.server.repository.assets import AssetEmbeddingRepository, AssetRepository
 from src.server.repository.libraries import LibraryRepository
+from src.server.tenant_settings import playback_cap
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +53,22 @@ def _invalid_image(exc: images.NotAnImageError) -> ApiError:
                     {"formats": list(images.FORMATS), "max_pixels": images.MAX_PIXELS})
 
 
+def _looked_in(request: Request, session: Session, library_id: str | None) -> list[str] | None:
+    """The libraries a search looks in: the one it names (in sight: library_access.gate), or without one those the
+    asker can see. None: every library. A visitor names a public page's, always: `seen` has no limit for one."""
+    if getattr(request.state, "is_public_request", False):
+        lib = LibraryRepository(session).get_by_id(library_id) if library_id else None
+        if lib is None or not lib.is_public:
+            raise HTTPException(status_code=404, detail="Not found")
+        return [lib.library_id]
+    return seen(request, session) if library_id is None else [library_id]
+
+
 class SimilarHit(BaseModel):
     asset_id: str
+    # The library it's in; empty for a visitor.
+    library_id: str = ""
+    library_name: str = ""
     rel_path: str
     thumbnail_key: str | None
     proxy_key: str | None
@@ -74,7 +89,7 @@ class SimilarityResponse(BaseModel):
 
 
 class ImageSimilarityRequest(RequestModel):
-    library_id: str
+    library_id: str | None = None  # without one, every library the asker can see
     # base64-encoded JPEG, PNG or WebP, already resized by client; not base64,
     # or not an image the server reads (src/server/images.py), is a 422
     # invalid_image.
@@ -100,7 +115,7 @@ class VectorSimilarityRequest(RequestModel):
     before — pure scene similarity. The optional bytes are *additive*,
     not a replacement, so legacy callers keep working unchanged.
     """
-    library_id: str
+    library_id: str | None = None  # without one, every library the asker can see
     vector: list[float] = Field(min_length=1, max_length=MAX_VECTOR)
     model_id: str
     model_version: str
@@ -124,9 +139,12 @@ class ImageSimilarityResponse(BaseModel):
 @names(sees=("query.asset_id", "query.library_id"))
 def find_similar(
     asset_id: str,
-    library_id: str,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
+    library_id: str | None = Query(
+        default=None,
+        description="Look in this library alone. Without it, in every library you can see. A visitor must name it.",
+    ),
     limit: int = Query(default=20, ge=1, le=MAX_SIMILAR),
     offset: int = Query(default=0, ge=0, le=MAX_SIMILAR_OFFSET),
     model_id: str | None = Query(default=None, description="Embedding model ID. Defaults to 'clip'."),
@@ -146,6 +164,7 @@ def find_similar(
         description="Camera model(s); pair with camera_make by index. OR across pairs.",
     ),
     ) -> SimilarityResponse:
+    library_ids = _looked_in(request, session, library_id)  # first: a visitor's request is refused before anything
     if from_ts is not None and to_ts is not None and from_ts > to_ts:
         raise HTTPException(
             status_code=422,
@@ -187,29 +206,28 @@ def find_similar(
         )
 
     asset_repo = AssetRepository(session)
-    lib_repo = LibraryRepository(session)
     emb_repo = AssetEmbeddingRepository(session)
 
-    if getattr(request.state, "is_public_request", False):
-        lib = lib_repo.get_by_id(library_id)
-        if lib is None or not lib.is_public:
-            raise HTTPException(status_code=404, detail="Not found")
-        # The visitor view hides the camera, so a filter mustn't reveal it.
+    # A visitor sees no camera, so a filter mustn't reveal it; nor what of a video the page doesn't play.
+    is_visitor = getattr(request.state, "is_public_request", False)
+    before_ms = None
+    if is_visitor:
         if camera_make or camera_model:
             raise HTTPException(status_code=403, detail="Camera filters aren't available on public pages")
+        cap = playback_cap(session, public=True)
+        before_ms = None if cap is None else cap * 1000
 
     source = asset_repo.get_by_id(asset_id)
-    if source is None:
+    # The same words for one in another library: a visitor can't ask whether a private clip exists.
+    if source is None or (library_id is not None and source.library_id != library_id):
         raise HTTPException(status_code=404, detail="Asset not found")
-    if source.library_id != library_id:
-        raise HTTPException(status_code=404, detail="Asset not in library")
 
     # Fetch top-(limit*3) candidates for re-ranking pool
     K = min(limit * 3, 100)
 
     if (source.media_type or "").startswith("video"):
         # A video by its scenes' pictures (src/producers/scene_likeness): clips like any of them.
-        shown = emb_repo.scene_vectors(asset_id, MOST_SOURCE_SCENES)
+        shown = emb_repo.scene_vectors(asset_id, MOST_SOURCE_SCENES, before_ms)
         if shown is None:
             return SimilarityResponse(source_asset_id=asset_id, hits=[], total=0, embedding_available=False)
         resolved_model_id, (resolved_model_version, vectors) = CLIP_MODEL_ID, shown
@@ -239,19 +257,21 @@ def find_similar(
 
     # Photos by their vectors, videos by their scenes' (find_alike).
     alike = emb_repo.find_alike(
-        library_id=library_id,
+        library_ids=library_ids,
         model_id=resolved_model_id,
         model_version=resolved_model_version,
         vectors=vectors,
         limit=K,
         exclude_asset_id=asset_id,
         scope=scope,
+        before_ms=before_ms,
     )
     scores: dict[str, float] = {a.asset_id: a.distance for a in alike}
     moments = {a.asset_id: a.at_ms for a in alike}
 
-    # Person-based rerank: boost candidates that share a named person with source
-    if scores:
+    # Person-based rerank: boost candidates that share a named person with source. Not for a visitor: who's in a
+    # photo isn't on a public page.
+    if scores and not is_visitor:
         from src.server.repository.faces import FaceRepository
 
         faces = FaceRepository(session)
@@ -268,31 +288,11 @@ def find_similar(
             source_asset_id=asset_id, hits=[], total=0, embedding_available=True
         )
 
-    asset_ids = [aid for aid, _ in ranked]
-    assets_by_id = {a.asset_id: a for a in asset_repo.get_by_ids(asset_ids)}
-
-    hits: list[SimilarHit] = []
-    for cand_id, score in ranked:
-        asset = assets_by_id.get(cand_id)
-        if asset is None:
-            continue
-        hits.append(
-            SimilarHit(
-                asset_id=asset.asset_id,
-                rel_path=asset.rel_path,
-                thumbnail_key=asset.thumbnail_key,
-                proxy_key=asset.proxy_key,
-                distance=score,
-                media_type=asset.media_type,
-                file_size=asset.file_size,
-                width=asset.width,
-                height=asset.height,
-                at_ms=moments.get(cand_id),
-            )
-        )
-    if getattr(request.state, "is_public_request", False):
-        # A visitor sees no paths or storage keys (as on a public project's page).
-        hits = [h.model_copy(update={"rel_path": "", "thumbnail_key": None, "proxy_key": None, "file_size": None})
+    hits = _hits(session, ranked, moments)
+    if is_visitor:
+        # A visitor sees no paths or storage keys (as on a public project's page), nor which library.
+        hits = [h.model_copy(update={"rel_path": "", "thumbnail_key": None, "proxy_key": None, "file_size": None,
+                                     "library_id": "", "library_name": ""})
                 for h in hits]
 
     return SimilarityResponse(
@@ -303,16 +303,44 @@ def find_similar(
     )
 
 
+def _hits(session: Session, ranked: list[tuple[str, float]], moments: dict[str, int | None]) -> list[SimilarHit]:
+    """The clips found, in their order, each with its distance and its library."""
+    assets = {a.asset_id: a for a in AssetRepository(session).get_by_ids([aid for aid, _ in ranked])}
+    libraries = LibraryRepository(session)
+    library_names = {lid: lib.name for lid in {a.library_id for a in assets.values()}
+                     if (lib := libraries.get_by_id(lid)) is not None}
+    return [
+        SimilarHit(
+            asset_id=asset.asset_id,
+            library_id=asset.library_id,
+            library_name=library_names.get(asset.library_id, ""),
+            rel_path=asset.rel_path,
+            thumbnail_key=asset.thumbnail_key,
+            proxy_key=asset.proxy_key,
+            distance=distance,
+            media_type=asset.media_type,
+            file_size=asset.file_size,
+            width=asset.width,
+            height=asset.height,
+            at_ms=moments.get(asset_id),
+        )
+        for asset_id, distance in ranked
+        if (asset := assets.get(asset_id)) is not None
+    ]
+
+
 @router.post("/search-by-image", response_model=ImageSimilarityResponse, dependencies=[Depends(image_search_limited)])
 @names(sees=("body.library_id",))
 def search_by_image(
     body: ImageSimilarityRequest,
+    request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
 ) -> ImageSimilarityResponse:
     """Clips like a picture: the server embeds it with CLIP, and looks for
     faces in it too, fusing the clips with those people in (as by vector
     with the picture). A picture with no faces, or a face path that fails,
-    is searched by its look alone."""
+    is searched by its look alone. Without a library, in every library the
+    asker can see."""
     from src.server.embeddings.clip_provider import MODEL_VERSION as CLIP_VERSION
     from src.server.embeddings.clip_provider import CLIPEmbeddingProvider
 
@@ -331,6 +359,9 @@ def search_by_image(
         )
 
     image_bytes = _decode_image(body.image_b64)
+    library_ids = _looked_in(request, session, body.library_id)
+    if library_ids == []:
+        return ImageSimilarityResponse(hits=[], total=0)
     try:
         pil_image = images.rgb(image_bytes)
     except images.NotAnImageError as exc:
@@ -342,7 +373,7 @@ def search_by_image(
         pil_image.close()
 
     return _search_by_vector(
-        session, body.library_id, vector, resolved_model_id, resolved_model_version,
+        session, library_ids, vector, resolved_model_id, resolved_model_version,
         body.limit, body.offset, body.from_ts, body.to_ts, body.asset_types, body.cameras,
         image_bytes=image_bytes,
     )
@@ -362,7 +393,8 @@ def search_by_vector(
     on the image, embeds each face, and fuses the identity matches with
     the scene cosine results via RRF — turning a scene-only search into
     a hybrid that surfaces "looks like this place" *and* "contains this
-    person" candidates in one ranked list.
+    person" candidates in one ranked list. Without a library, it looks in
+    every library the asker can see.
     """
     if body.from_ts is not None and body.to_ts is not None and body.from_ts > body.to_ts:
         raise HTTPException(status_code=422, detail="from_ts must be <= to_ts")
@@ -378,7 +410,7 @@ def search_by_vector(
             raise _invalid_image(exc) from None
 
     return _search_by_vector(
-        session, body.library_id, body.vector, body.model_id, body.model_version,
+        session, _looked_in(request, session, body.library_id), body.vector, body.model_id, body.model_version,
         body.limit, body.offset, body.from_ts, body.to_ts, body.asset_types, body.cameras,
         image_bytes=image_bytes,
     )
@@ -418,7 +450,7 @@ def _rrf_fuse(
 
 def _search_by_vector(
     session: Session,
-    library_id: str,
+    library_ids: list[str] | None,
     vector: list[float],
     model_id: str,
     model_version: str,
@@ -430,6 +462,8 @@ def _search_by_vector(
     cameras: list[CameraSpec] | None,
     image_bytes: bytes | None = None,
 ) -> ImageSimilarityResponse:
+    if library_ids == []:  # the asker sees none: nothing to look in
+        return ImageSimilarityResponse(hits=[], total=0)
     scope: SimilarityScope | None = None
     date_range = (
         DateRange(from_ts=from_ts, to_ts=to_ts)
@@ -445,7 +479,6 @@ def _search_by_vector(
         )
 
     emb_repo = AssetEmbeddingRepository(session)
-    asset_repo = AssetRepository(session)
 
     # Pull a wider candidate set for the scene path when we're going
     # to fuse — RRF needs enough headroom on both lists for the
@@ -456,7 +489,7 @@ def _search_by_vector(
 
     # Photos by their vectors, videos by their scenes' (find_alike).
     alike = emb_repo.find_alike(
-        library_id=library_id,
+        library_ids=library_ids,
         model_id=model_id,
         model_version=model_version,
         vectors=[vector],
@@ -488,7 +521,7 @@ def _search_by_vector(
             per_asset_best: dict[str, float] = {}
             for det in detections:
                 hits = face_repo.find_similar_by_vector(
-                    library_id=library_id,
+                    library_ids=library_ids,
                     vector=det.embedding,
                     limit=scene_pool_size,
                 )
@@ -529,25 +562,6 @@ def _search_by_vector(
     else:
         ranked = scene_candidates[: limit]  # already offset-applied above when no fusion
 
-    asset_ids = [aid for aid, _ in ranked]
-    assets_by_id = {a.asset_id: a for a in asset_repo.get_by_ids(asset_ids)}
-
-    hits = [
-        SimilarHit(
-            asset_id=asset.asset_id,
-            rel_path=asset.rel_path,
-            thumbnail_key=asset.thumbnail_key,
-            proxy_key=asset.proxy_key,
-            distance=dist,
-            media_type=asset.media_type,
-            file_size=asset.file_size,
-            width=asset.width,
-            height=asset.height,
-            at_ms=moments.get(cand_id),
-        )
-        for cand_id, dist in ranked
-        if (asset := assets_by_id.get(cand_id)) is not None
-    ]
-
+    hits = _hits(session, ranked, moments)
     return ImageSimilarityResponse(hits=hits, total=len(hits))
 

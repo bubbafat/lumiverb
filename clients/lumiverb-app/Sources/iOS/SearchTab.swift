@@ -10,7 +10,7 @@ struct SearchTab: View {
     /// leaves the Photos tab's library as it was.
     @ObservedObject var browseState: BrowseState
     @ObservedObject var peopleState: PeopleState
-    /// The library open in the Photos tab: a search by picture needs one.
+    /// The library open in the Photos tab: where a search by picture looks when the server can't look in them all.
     let openLibraryId: String?
 
     // M7: similar-by-image state
@@ -18,6 +18,8 @@ struct SearchTab: View {
     @Environment(\.readsOnly) private var readsOnly
     @State private var imageSimilarSource: UIImage?
     @State private var imageSimilarHits: [SimilarHit] = []
+    /// The one library the hits are from, when the server is too old to look in every one.
+    @State private var imageSimilarOnlyIn: Library?
     @State private var imageSimilarLoading = false
     @State private var imageSimilarError: String?
 
@@ -241,6 +243,7 @@ struct SearchTab: View {
                              ? "Searching..."
                              : "\(imageSimilarHits.count) result\(imageSimilarHits.count == 1 ? "" : "s")")
                             .font(.subheadline.weight(.medium))
+                        if !imageSimilarLoading && imageSimilarError == nil { whereLooked }
                     }
                     Spacer()
                     Button {
@@ -303,10 +306,28 @@ struct SearchTab: View {
         }
     }
 
+    /// Every library, as this tab's words; one alone when the server is older than that.
+    @ViewBuilder
+    private var whereLooked: some View {
+        if let library = imageSimilarOnlyIn {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Only in “\(library.name)”. Your server needs an update to look in all of them.")
+                    .foregroundColor(.secondary)
+                Link("Help", destination: ErrorLink.versionsHelp)
+            }
+            .font(.caption)
+        } else if appState.libraries.count > 1 {
+            Text("In all your libraries")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
     private func clearImageSimilar() {
         imageSimilarPickedItem = nil
         imageSimilarSource = nil
         imageSimilarHits = []
+        imageSimilarOnlyIn = nil
         imageSimilarError = nil
         imageSimilarLoading = false
     }
@@ -319,20 +340,9 @@ struct SearchTab: View {
     /// long edge as JPEG: enough for both, and a bounded upload.
     private func runImageSimilarSearch(item: PhotosPickerItem) async {
         guard let client = appState.client else { return }
-        // Pick a library: prefer the currently selected one, fall back
-        // to the first available. The endpoint requires a library_id.
-        let libraryId: String
-        if let openLibraryId {
-            libraryId = openLibraryId
-        } else if let first = appState.libraries.first {
-            libraryId = first.libraryId
-        } else {
-            imageSimilarError = "No library available"
-            return
-        }
-
         imageSimilarLoading = true
         imageSimilarHits = []
+        imageSimilarOnlyIn = nil
         imageSimilarError = nil
         defer { imageSimilarLoading = false }
 
@@ -351,12 +361,10 @@ struct SearchTab: View {
                 imageSimilarError = "Couldn't read image"
                 return
             }
-            let request = ImageSimilarityRequest(libraryId: libraryId, imageB64: imageB64, limit: 30)
-            let response: ImageSimilarityResponse = try await client.post(
-                "/v1/similar/search-by-image",
-                body: request
-            )
-            imageSimilarHits = response.hits
+            let open = appState.libraries.first { $0.libraryId == openLibraryId } ?? appState.libraries.first
+            let found = try await client.clipsLike(imageB64: imageB64, limit: 30, orOnlyIn: open)
+            imageSimilarHits = found.hits
+            imageSimilarOnlyIn = found.onlyIn
         } catch {
             imageSimilarError = "Search failed: \(error.localizedDescription)"
         }

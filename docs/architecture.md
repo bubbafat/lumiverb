@@ -310,7 +310,9 @@ Client calls GET /search?q=...&library_id=...
 ### 4.4 Similarity Flow
 
 ```
-Client calls GET /v1/similar?asset_id=...&library_id=...
+Client calls GET /v1/similar?asset_id=...[&library_id=...]
+    → API settles which libraries: the one named, else every one the asker can see
+      (library_access.seen); a public page's visitor must name its library
     → API fetches a photo's CLIP embedding from asset_embeddings,
       or a video's scenes' (video_scenes.likeness, up to 12, first to last)
     → Compares them with photos' embeddings and videos' scenes' in one pass each

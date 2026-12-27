@@ -326,7 +326,7 @@ class FaceRepository:
 
     def find_similar_by_vector(
         self,
-        library_id: str,
+        library_ids: list[str] | None,
         vector: list[float],
         limit: int,
         exclude_asset_id: str | None = None,
@@ -339,22 +339,24 @@ class FaceRepository:
         Multiple faces on the same asset are aggregated by best (lowest)
         cosine distance — we want one row per asset, not per face, so
         the downstream rank fusion sees a clean list. Filters to
-        `availability = 'online'` and the requested library.
+        `availability = 'online'` and to library_ids (None: every
+        library; none of them finds nothing).
 
         Returns ``[(asset_id, distance)]`` sorted by distance ascending.
         """
         conditions = [
-            "a.library_id = :library_id",
             "a.availability = 'online'",
             "f.embedding_vector IS NOT NULL",
             "f.embedding_model = :embedding_model",
         ]
         params: dict = {
             "vec": str(vector),
-            "library_id": library_id,
             "limit": limit,
             "embedding_model": embedding_model,
         }
+        if library_ids is not None:
+            conditions.append("a.library_id = ANY(:library_ids)")
+            params["library_ids"] = library_ids
         if exclude_asset_id is not None:
             conditions.append("f.asset_id != :exclude_id")
             params["exclude_id"] = exclude_asset_id

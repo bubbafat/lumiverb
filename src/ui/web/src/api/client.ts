@@ -2084,16 +2084,14 @@ export async function scanNow(libraryId: string): Promise<void> {
   await apiFetch<void>(apiPath`/libraries/${libraryId}/scan-now`, { method: "POST" });
 }
 
+/** Clips that look like one: in a library, or without one in every library the person can see. */
 export async function findSimilar(params: {
   assetId: string;
-  libraryId: string;
+  libraryId?: string;
   limit?: number;
-  pathPrefix?: string;
 }): Promise<SimilarityResponse> {
-  const qs = new URLSearchParams({
-    asset_id: params.assetId,
-    library_id: params.libraryId,
-  });
+  const qs = new URLSearchParams({ asset_id: params.assetId });
+  if (params.libraryId) qs.set("library_id", params.libraryId);
   if (params.limit) qs.set("limit", String(params.limit));
   return apiFetch<SimilarityResponse>(`/similar?${qs.toString()}`);
 }

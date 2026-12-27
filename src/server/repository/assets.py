@@ -1456,6 +1456,15 @@ def _scope_conditions(scope: SimilarityScope | None, params: dict) -> list[str]:
     return conditions
 
 
+def _in_libraries(library_ids: Sequence[str] | None, params: dict) -> list[str]:
+    """The condition that keeps a search to these libraries' clips (active_assets, as a): before its order and its
+    limit, so nothing tells there was more. None: every library; none of them ([]) finds nothing."""
+    if library_ids is None:
+        return []
+    params["library_ids"] = list(library_ids)
+    return ["a.library_id = ANY(:library_ids)"]
+
+
 # The vectors a similarity search asks about, as a table (asked: vec), each cast once.
 _ASKED = "WITH asked AS MATERIALIZED (SELECT CAST(t AS vector) AS vec FROM unnest(CAST(:vecs AS text[])) t)"
 
@@ -1532,7 +1541,7 @@ class AssetEmbeddingRepository:
 
     def find_similar(
         self,
-        library_id: str,
+        library_ids: Sequence[str] | None,
         model_id: str,
         model_version: str,
         vector: list[float],
@@ -1543,18 +1552,16 @@ class AssetEmbeddingRepository:
     ) -> list[tuple[str, float]]:
         """
         Return (asset_id, distance) pairs ordered by cosine distance ASC.
-        Filters to assets in library_id that are online.
+        Filters to assets in library_ids (None: every library) that are online.
         Optional scope applies extra filters (e.g. date range via taken_at).
         """
         conditions = [
-            "a.library_id = :library_id",
             "a.availability = 'online'",
             "ae.model_id = :model_id",
             "ae.model_version = :model_version",
         ]
         params: dict = {
             "vec": str(vector),
-            "library_id": library_id,
             "model_id": model_id,
             "model_version": model_version,
             "limit": limit,
@@ -1563,7 +1570,7 @@ class AssetEmbeddingRepository:
         if exclude_asset_id is not None:
             conditions.append("ae.asset_id != :exclude_id")
             params["exclude_id"] = exclude_asset_id
-        conditions += _scope_conditions(scope, params)
+        conditions += _in_libraries(library_ids, params) + _scope_conditions(scope, params)
         where = " AND ".join(conditions)
         sql = f"""
                 SELECT ae.asset_id,
@@ -1579,29 +1586,32 @@ class AssetEmbeddingRepository:
 
     def nearest_scenes(
         self,
-        library_id: str,
+        library_ids: Sequence[str] | None,
         model_version: str,
         vectors: Sequence[Sequence[float]],
         limit: int,
         exclude_asset_id: str | None = None,
         scope: SimilarityScope | None = None,
+        before_ms: int | None = None,
     ) -> list[Alike]:
         """Videos by their scenes' pictures (video_scenes.likeness, CLIP's: src/producers/scene_likeness) nearest
         any of the vectors, each video once, by its scene shown nearest one (at_ms its start), nearest first; the
         scenes' vectors made with model_version, as a photo's model_version says (only those are as long)."""
         conditions = [
-            "a.library_id = :library_id",
             "a.availability = 'online'",
             "s.staged IS NULL",
             "s.likeness IS NOT NULL",
             "s.likeness_model = :model_version",
         ]
-        params: dict = {"vecs": _vector_texts(vectors), "library_id": library_id, "model_version": model_version,
+        params: dict = {"vecs": _vector_texts(vectors), "model_version": model_version,
                         "limit": limit}
         if exclude_asset_id is not None:
             conditions.append("s.asset_id != :exclude_id")
             params["exclude_id"] = exclude_asset_id
-        conditions += _scope_conditions(scope, params)
+        if before_ms is not None:
+            conditions.append("s.start_ms < :before_ms")
+            params["before_ms"] = before_ms
+        conditions += _in_libraries(library_ids, params) + _scope_conditions(scope, params)
         rows = self._session.execute(text(f"""
                 {_ASKED}
                 SELECT asset_id, start_ms, distance FROM (
@@ -1619,7 +1629,7 @@ class AssetEmbeddingRepository:
 
     def photos_near_any(
         self,
-        library_id: str,
+        library_ids: Sequence[str] | None,
         model_id: str,
         model_version: str,
         vectors: Sequence[Sequence[float]],
@@ -1630,17 +1640,16 @@ class AssetEmbeddingRepository:
         """find_similar for several vectors at once (a video's scenes'): each clip by the one it's nearest, nearest
         first. One pass over the vectors kept, not one a vector."""
         conditions = [
-            "a.library_id = :library_id",
             "a.availability = 'online'",
             "ae.model_id = :model_id",
             "ae.model_version = :model_version",
         ]
-        params: dict = {"vecs": _vector_texts(vectors), "library_id": library_id, "model_id": model_id,
+        params: dict = {"vecs": _vector_texts(vectors), "model_id": model_id,
                         "model_version": model_version, "limit": limit}
         if exclude_asset_id is not None:
             conditions.append("ae.asset_id != :exclude_id")
             params["exclude_id"] = exclude_asset_id
-        conditions += _scope_conditions(scope, params)
+        conditions += _in_libraries(library_ids, params) + _scope_conditions(scope, params)
         rows = self._session.execute(text(f"""
                 {_ASKED}
                 SELECT ae.asset_id, min(ae.embedding_vector <=> q.vec) AS distance
@@ -1654,13 +1663,17 @@ class AssetEmbeddingRepository:
             """), params).fetchall()
         return [Alike(r.asset_id, float(r.distance)) for r in rows]
 
-    def scene_vectors(self, asset_id: str, most: int) -> tuple[str, list[list[float]]] | None:
+    def scene_vectors(
+        self, asset_id: str, most: int, before_ms: int | None = None,
+    ) -> tuple[str, list[list[float]]] | None:
         """A video's scenes' pictures' vectors as it shows them (their model, and the vectors in order, `most` at
-        most, spread over the video), of the model most of them are from; None when none has one."""
+        most, spread over the video), of the model most of them are from; None when none has one. Only of the scenes
+        that start before before_ms, when it's given."""
         rows = self._session.exec(
             select(VideoScene.likeness_model, VideoScene.likeness)
             .where(VideoScene.asset_id == asset_id, VideoScene.staged.is_(None),  # type: ignore[union-attr]
-                   VideoScene.likeness.is_not(None))  # type: ignore[union-attr]
+                   VideoScene.likeness.is_not(None),  # type: ignore[union-attr]
+                   *([] if before_ms is None else [VideoScene.start_ms < before_ms]))
             .order_by(VideoScene.start_ms)
         ).all()
         if not rows:
@@ -1674,31 +1687,33 @@ class AssetEmbeddingRepository:
 
     def find_alike(
         self,
-        library_id: str,
+        library_ids: Sequence[str] | None,
         model_id: str,
         model_version: str,
         vectors: Sequence[Sequence[float]],
         limit: int,
         exclude_asset_id: str | None = None,
         scope: SimilarityScope | None = None,
+        before_ms: int | None = None,
     ) -> list[Alike]:
         """Clips like any of these pictures (a photo's vector, or a video's scenes'), nearest first, `limit` at
         most: photos by their vectors (find_similar, photos_near_any), and, for CLIP's, videos by their scenes
-        (nearest_scenes), each clip by the pair nearest."""
+        (nearest_scenes), each clip by the pair nearest. In library_ids alone (None: every library; none of them
+        finds nothing), and by the scenes that start before before_ms, when it's given."""
         from src.producers.clip import CLIP_MODEL_ID
 
-        if not vectors:
+        if not vectors or (library_ids is not None and not library_ids):
             return []
-        if len(vectors) == 1:  # by the vectors' index, where it helps
+        if len(vectors) == 1:
             found = [Alike(aid, d) for aid, d in self.find_similar(
-                library_id=library_id, model_id=model_id, model_version=model_version,
+                library_ids=library_ids, model_id=model_id, model_version=model_version,
                 vector=[float(x) for x in vectors[0]], limit=limit, exclude_asset_id=exclude_asset_id, scope=scope)]
         else:
-            found = self.photos_near_any(library_id, model_id, model_version, vectors, limit,
+            found = self.photos_near_any(library_ids, model_id, model_version, vectors, limit,
                                          exclude_asset_id=exclude_asset_id, scope=scope)
         if model_id == CLIP_MODEL_ID:
-            found += self.nearest_scenes(library_id, model_version, vectors, limit,
-                                         exclude_asset_id=exclude_asset_id, scope=scope)
+            found += self.nearest_scenes(library_ids, model_version, vectors, limit,
+                                         exclude_asset_id=exclude_asset_id, scope=scope, before_ms=before_ms)
         best: dict[str, Alike] = {}
         for alike in found:
             if alike.asset_id not in best or alike.distance < best[alike.asset_id].distance:

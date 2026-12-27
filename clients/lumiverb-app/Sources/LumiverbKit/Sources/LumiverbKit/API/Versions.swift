@@ -7,7 +7,7 @@ public enum AppAPI {
     /// The server's API this app was written for (`API` in src/server/api/versions.py): said with every request, so a
     /// server that no longer works with it says so (`APIError.appTooOld`). Raised when the app starts to use something
     /// a newer number added; the app then looks at the server's number before it offers that.
-    public static let number = 1
+    public static let number = 2
     /// The oldest server it works with. 0 is one from before servers had a number. Raised only when it must be, never
     /// past a server less than 12 months old.
     public static let oldestServer = 0
@@ -44,8 +44,14 @@ public struct ErrorLink: Equatable, Identifiable, Sendable {
 
     /// The app's own page in the App Store, once it's there.
     static let appStore: URL? = nil
-    static let versionsHelp = URL(string: "https://docs.lumiverb.io/updating.html#the-app-or-the-server-needs-an-update")!
+    public static let versionsHelp = URL(string: "https://docs.lumiverb.io/updating.html#the-app-or-the-server-needs-an-update")!
     static let reachHelp = URL(string: "https://docs.lumiverb.io/troubleshooting.html#a-phone-or-another-computer-cant-reach-lumiverb")!
+}
+
+/// Servers' numbers the app looks at before it offers something: what each added (docs/cursor-api.md, Versions).
+public enum AddedIn {
+    /// Search by picture without a library: every one the person can see.
+    static let picturesEverywhere = 2
 }
 
 extension APIError {

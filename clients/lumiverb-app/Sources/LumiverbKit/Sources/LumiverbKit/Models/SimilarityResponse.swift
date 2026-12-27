@@ -33,15 +33,16 @@ public struct SimilarityResponse: Decodable, Sendable {
 /// Request body for `POST /v1/similar/search-by-image`. The client
 /// pre-resizes the image and sends it as base64-encoded JPEG bytes; the
 /// server embeds it with CLIP and looks for the faces in it too, so the
-/// clips found look like it or have the same people in them.
+/// clips found look like it or have the same people in them. Without a
+/// library, in every one the person can see (servers from API 2).
 public struct ImageSimilarityRequest: Encodable, Sendable {
-    public let libraryId: String
+    public let libraryId: String?
     public let imageB64: String
     public let limit: Int
     public let offset: Int
 
     public init(
-        libraryId: String,
+        libraryId: String?,
         imageB64: String,
         limit: Int = 20,
         offset: Int = 0

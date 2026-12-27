@@ -5167,7 +5167,14 @@
       "type": "string"
      },
      "library_id": {
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "limit": {
       "default": 20,
@@ -5213,7 +5220,6 @@
      }
     },
     "required": [
-     "library_id",
      "image_b64"
     ],
     "type": "object"
@@ -12567,6 +12573,14 @@
        }
       ]
      },
+     "library_id": {
+      "default": "",
+      "type": "string"
+     },
+     "library_name": {
+      "default": "",
+      "type": "string"
+     },
      "media_type": {
       "anyOf": [
        {
@@ -14478,7 +14492,14 @@
       ]
      },
      "library_id": {
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "limit": {
       "default": 20,
@@ -14518,7 +14539,6 @@
      }
     },
     "required": [
-     "library_id",
      "vector",
      "model_id",
      "model_version"
@@ -15205,7 +15225,7 @@
  },
  "info": {
   "title": "Lumiverb",
-  "version": "1"
+  "version": "2"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -21580,9 +21600,16 @@
      {
       "in": "query",
       "name": "library_id",
-      "required": true,
+      "required": false,
       "schema": {
-       "type": "string"
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      {
