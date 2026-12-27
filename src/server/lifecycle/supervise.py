@@ -50,6 +50,7 @@ class Child:
     term_main_only: bool = False
     stop_signal: int = signal.SIGTERM  # PostgreSQL's fast shutdown is SIGINT
     empty_first: Path | None = None  # emptied before each start, as its ExecStartPre
+    more_env: Callable[[], dict[str, str]] | None = None  # added to env at each start, worked out just before it
     start_after: threading.Event | None = field(default=None, repr=False)  # first start once it's set
     process: subprocess.Popen | None = field(default=None, repr=False)
     started: bool = False
@@ -116,10 +117,16 @@ class Supervisor:
     def _start(self, child: Child) -> None:
         if child.empty_first is not None:
             _empty(child.empty_first)
+        env = child.env
+        if child.more_env is not None:
+            try:
+                env = {**env, **child.more_env()}
+            except Exception:  # one child's start must never end the others
+                logger.exception("%s: the rest of its environment couldn't be worked out; starting without it", child.name)
         if self._relay is None:
-            child.process = self._spawn(child.argv, env=child.env, cwd=child.cwd, start_new_session=True)
+            child.process = self._spawn(child.argv, env=env, cwd=child.cwd, start_new_session=True)
         else:
-            child.process = self._spawn(child.argv, env=child.env, cwd=child.cwd, start_new_session=True,
+            child.process = self._spawn(child.argv, env=env, cwd=child.cwd, start_new_session=True,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if child.process.stdout is not None:
                 threading.Thread(target=self._relay, args=(child.name, child.process.stdout),

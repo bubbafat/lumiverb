@@ -253,6 +253,43 @@ def test_its_temp_folder_is_emptied_before_it_starts(tmp_path):
     thread.join(60)
 
 
+_SAYS_WHAT_IT_WAS_GIVEN = """
+import os, sys
+with open(sys.argv[1], "a") as f:
+    f.write(os.environ.get("ADDED", "nothing") + "\\n")
+"""
+
+
+def test_more_env_is_worked_out_before_each_start_and_added_for_that_start_only(tmp_path):
+    # PostgreSQL's: what a lock file left by a power cut calls for is only known when it's about to start.
+    said, starts = tmp_path / "said", iter(range(1000))
+    child = _child(tmp_path, "postgres", _SAYS_WHAT_IT_WAS_GIVEN, str(said),
+                   more_env=lambda: {"ADDED": f"start {next(starts)}"})
+    stop, thread = _running(Supervisor([child]))
+    _until(lambda: said.exists() and len(said.read_text().splitlines()) >= 2)
+    stop.set()
+    thread.join(60)
+    assert said.read_text().splitlines()[:2] == ["start 0", "start 1"]
+    assert "ADDED" not in child.env, "its own environment is as it was given"
+
+
+def test_a_more_env_that_fails_doesn_t_stop_the_child_or_the_others(tmp_path, caplog):
+    said, other = tmp_path / "said", tmp_path / "other.log"
+
+    def fails() -> dict[str, str]:
+        raise RuntimeError("couldn't look")
+
+    first = _child(tmp_path, "postgres", _SAYS_WHAT_IT_WAS_GIVEN, str(said), more_env=fails)
+    second = _child(tmp_path, "api", _POLITE, str(other))
+    with caplog.at_level("ERROR", logger="src.server.lifecycle.supervise"):
+        stop, thread = _running(Supervisor([first, second]))
+        _until(lambda: said.exists() and other.exists())
+        stop.set()
+        thread.join(60)
+    assert said.read_text().splitlines()[0] == "nothing", "started, with its own environment alone"
+    assert "postgres: the rest of its environment couldn't be worked out" in caplog.text
+
+
 def test_a_child_waits_for_its_start_after_and_a_stop_before_it_starts_nothing(tmp_path):
     # The API and the scheduler wait for migrations, which wait for PostgreSQL.
     first_log, later_log = tmp_path / "postgres.log", tmp_path / "api.log"

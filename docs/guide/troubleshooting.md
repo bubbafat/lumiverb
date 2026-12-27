@@ -61,6 +61,20 @@ On Linux:
 sudo systemctl restart lumiverb-api lumiverb-scheduler lumiverb-plugins
 ```
 
+## After a power cut
+
+Lumiverb comes back by itself when the computer does. Its database checks itself first, and nothing loads until that's done.
+
+On a Mac, each save waits until the drive has written it, so what Lumiverb had saved before the cut is still there. That costs a few thousandths of a second a save on the Mac's own drive, and more on a slow one. PostgreSQL's own way on a Mac is faster, and a power cut can then lose the last saves or damage the database. To go back to it, add a line to the env file and restart Lumiverb:
+
+```
+LUMIVERB_PG_WAL_SYNC_METHOD=open_datasync
+```
+
+The same line is the way out if Lumiverb's data is on a drive that can't do it (some network shares): the database then doesn't stay up, and the log says `could not fsync`.
+
+On a Mac, if every page still fails after a few minutes and the log says `lock file "postmaster.pid" already exists`, a PostgreSQL that Lumiverb started earlier is still running on its data, which can happen when Lumiverb itself was killed. Restart the Mac.
+
 ## Nothing is being processed
 
 Settings › Processing says "The scheduler isn't running", or the Processing row is red.

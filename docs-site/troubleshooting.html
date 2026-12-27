@@ -180,6 +180,12 @@
 <div class="cmd"><pre><code>brew services restart lumiverb</code></pre></div>
 <p>On Linux:</p>
 <div class="cmd"><pre><code>sudo systemctl restart lumiverb-api lumiverb-scheduler lumiverb-plugins</code></pre></div>
+<h2 id="after-a-power-cut">After a power cut<a class="anchor" href="#after-a-power-cut" aria-label="Link to this section">#</a></h2>
+<p>Lumiverb comes back by itself when the computer does. Its database checks itself first, and nothing loads until that's done.</p>
+<p>On a Mac, each save waits until the drive has written it, so what Lumiverb had saved before the cut is still there. That costs a few thousandths of a second a save on the Mac's own drive, and more on a slow one. PostgreSQL's own way on a Mac is faster, and a power cut can then lose the last saves or damage the database. To go back to it, add a line to the env file and restart Lumiverb:</p>
+<pre><code>LUMIVERB_PG_WAL_SYNC_METHOD=open_datasync</code></pre>
+<p>The same line is the way out if Lumiverb's data is on a drive that can't do it (some network shares): the database then doesn't stay up, and the log says <code>could not fsync</code>.</p>
+<p>On a Mac, if every page still fails after a few minutes and the log says <code>lock file &quot;postmaster.pid&quot; already exists</code>, a PostgreSQL that Lumiverb started earlier is still running on its data, which can happen when Lumiverb itself was killed. Restart the Mac.</p>
 <h2 id="nothing-is-being-processed">Nothing is being processed<a class="anchor" href="#nothing-is-being-processed" aria-label="Link to this section">#</a></h2>
 <p>Settings › Processing says &quot;The scheduler isn't running&quot;, or the Processing row is red.</p>
 <ul>
@@ -325,7 +331,7 @@ a router's page, a hotel's Wi-Fi sign-in. Check the address and its port.</li>
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/troubleshooting.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-admin-page">The Admin page</a></li><li><a href="#the-log">The log</a></li><li><a href="#restart-lumiverb">Restart Lumiverb</a></li><li><a href="#nothing-is-being-processed">Nothing is being processed</a></li><li><a href="#work-waits">Work waits</a></li><li><a href="#a-forgotten-password">A forgotten password</a></li><li><a href="#a-phone-or-another-computer-cant-reach-lumiverb">A phone or another computer can&#x27;t reach Lumiverb</a></li><li><a href="#a-librarys-drive-is-unplugged">A library&#x27;s drive is unplugged</a></li><li><a href="#files-that-cant-be-read">Files that can&#x27;t be read</a></li><li><a href="#skipped-files">Skipped files</a></li><li><a href="#names-lumiverb-cant-use">Names Lumiverb can&#x27;t use</a></li><li><a href="#incomplete-files">Incomplete files</a></li><li><a href="#an-ai-machine-isnt-working">An AI machine isn&#x27;t working</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#the-admin-page">The Admin page</a></li><li><a href="#the-log">The log</a></li><li><a href="#restart-lumiverb">Restart Lumiverb</a></li><li><a href="#after-a-power-cut">After a power cut</a></li><li><a href="#nothing-is-being-processed">Nothing is being processed</a></li><li><a href="#work-waits">Work waits</a></li><li><a href="#a-forgotten-password">A forgotten password</a></li><li><a href="#a-phone-or-another-computer-cant-reach-lumiverb">A phone or another computer can&#x27;t reach Lumiverb</a></li><li><a href="#a-librarys-drive-is-unplugged">A library&#x27;s drive is unplugged</a></li><li><a href="#files-that-cant-be-read">Files that can&#x27;t be read</a></li><li><a href="#skipped-files">Skipped files</a></li><li><a href="#names-lumiverb-cant-use">Names Lumiverb can&#x27;t use</a></li><li><a href="#incomplete-files">Incomplete files</a></li><li><a href="#an-ai-machine-isnt-working">An AI machine isn&#x27;t working</a></li></ul></nav>
   </div>
 </body>
 </html>
