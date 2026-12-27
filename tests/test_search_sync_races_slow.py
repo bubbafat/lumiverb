@@ -1,21 +1,30 @@
 # ruff: noqa: F811 — pytest fixtures are named as parameters
-"""What the search sync sweep marks synced: never a write it didn't write to search.
+"""What the search sync sweep marks synced and writes: never a clip something wrote since the sweep read it.
 
-A description, OCR or note saved while the sweep runs (after it read the
-clip, before it marked it) isn't in the row the sweep wrote, so the clip
-stays stale and the next sweep writes it: the sweep marks a clip only if its
-row is as it read it (src/server/search/sync.py, xmin). A scene described
-again is found by its new words at once: its words are computed with its row.
+A description, OCR or note saved while the sweep has the clip in hand (after
+it read the clip, before it marked or wrote it) isn't in the row the sweep
+built, so the sweep leaves the clip alone: it marks and writes a clip only
+if its row is as it read it (src/server/search/sync.py, xmin) and nothing
+holds it, marking first, and holding the clip from then until it commits.
+A save that wrote its own row keeps it; one that didn't stays stale, and
+the next sweep writes it. The sweep never waits for a clip: one a save
+holds is passed by. A scene described again is found by its new words at
+once: its words are computed with its row.
 """
 
 from __future__ import annotations
 
+import threading
+import time
+from contextlib import contextmanager
 from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from sqlalchemy import text
 
+from tests.derived import describer
+from tests.machine_lineage import made
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
 from tests.test_lineage_api import _db, _ingest_with, _sha
 from tests.test_reconciler import _library
@@ -29,26 +38,41 @@ def _sweep(session) -> dict:
     return run_search_sync_sweep(session)
 
 
-def _sweep_while(env, session, write_meanwhile) -> list[dict]:
-    """Run the sweep; a write commits in its own transaction just as the
-    sweep writes the clips' search rows (they were read and built, not yet
-    written or marked). Returns the rows the sweep wrote."""
+def _sweep_while(session, clip: str, meanwhile) -> list[dict]:
+    """Run the sweep; `meanwhile` happens once the sweep has read the clip
+    and built its row, before it marks or writes any. Returns the rows the
+    sweep itself wrote."""
     from src.server.search import sync
 
-    real = sync.put_search_rows
+    real_row, real_put = sync.search_row, sync.put_search_rows
+    fired: list[int] = []
     written: list[dict] = []
 
-    def put(session, rows):
-        if rows and not written:
-            with _db(env) as other:
-                write_meanwhile(other)
-                other.commit()
-        written.extend(rows)
-        real(session, rows)
+    def row(asset, *args, **kwargs):
+        built = real_row(asset, *args, **kwargs)
+        if asset.asset_id == clip and not fired:
+            fired.append(1)
+            meanwhile()
+        return built
 
-    with patch.object(sync, "put_search_rows", put):
+    def put(its_session, rows):
+        if its_session is session:
+            written.extend(rows)
+        real_put(its_session, rows)
+
+    with patch.object(sync, "search_row", row), patch.object(sync, "put_search_rows", put):
         _sweep(session)
+    assert fired, "the sweep never read the clip"
     return written
+
+
+def _committed(env, write):
+    """`write(session)`, committed in a transaction of its own."""
+    def do() -> None:
+        with _db(env) as other:
+            write(other)
+            other.commit()
+    return do
 
 
 def _stale(session, asset_id: str) -> bool:
@@ -90,6 +114,55 @@ def _save(other, write: str, clip: str) -> None:
                       {"n": f"ask about the {WORD}", "a": clip})
 
 
+def _saved(lib, save: str, clip: str) -> None:
+    """A save through the API, all of it: saved, written to search and marked."""
+    client, headers, *_ = lib
+    if save == "note":
+        r = client.put(f"/v1/assets/{clip}/note", json={"text": f"ask about the {WORD}"}, headers=headers)
+    elif save == "description":
+        r = client.post("/v1/assets/batch-vision", headers=headers, json={
+            "items": [{"asset_id": clip, "model_id": "m", "description": f"a {WORD}", "tags": []}],
+            "lineage": made(describer(client, clip, headers))})
+    elif save == "read text":
+        r = client.post("/v1/assets/batch-ocr", headers=headers, json={
+            "items": [{"asset_id": clip, "ocr_text": WORD.upper()}], "model_id": "m",
+            "lineage": made("lumiverb.image.text")})
+    else:
+        r = client.patch(f"/v1/assets/{clip}/corrections", json={"description": f"a {WORD}"}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
+def _until_one_waits(env, seconds: float = 30.0) -> bool:
+    """Whether a connection to the account's database (this module's own:
+    nothing else uses it) came to wait for a lock within `seconds`."""
+    deadline = time.monotonic() + seconds
+    with _db(env) as watch:
+        while time.monotonic() < deadline:
+            waiting = watch.execute(text("SELECT count(*) FROM pg_stat_activity"
+                                         " WHERE datname = current_database() AND wait_event_type = 'Lock'")).scalar()
+            watch.rollback()  # the next look is a new one
+            if waiting:
+                return True
+            time.sleep(0.02)
+    return False
+
+
+@contextmanager
+def _a_wait_fails_the_sweep(session):
+    """The sweep on `session` gives up any wait for a lock after 3 seconds
+    (its batch fails, and says so), so a test of what it must never wait
+    for fails rather than hangs. The session's one connection keeps the
+    setting from one transaction to the next."""
+    session.execute(text("SET lock_timeout = '3s'"))
+    session.commit()
+    try:
+        yield
+    finally:
+        session.rollback()
+        session.execute(text("RESET lock_timeout"))
+        session.commit()
+
+
 def _only_this_clip_stale(session, clip: str) -> None:
     session.execute(text("UPDATE assets SET search_synced_at = now()"))
     session.execute(text("UPDATE assets SET search_synced_at = NULL WHERE asset_id = :a"), {"a": clip})
@@ -113,13 +186,185 @@ def test_a_write_during_the_sweep_stays_stale(env, write):
     with _db(env) as s:
         _only_this_clip_stale(s, clip)
 
-        written = _sweep_while(env, s, lambda other: _save(other, write, clip))
-        assert [r["asset_id"] for r in written if r["asset_id"] == clip] == [clip], "the sweep wrote the clip once"
-        assert WORD not in _row(s, clip).lower(), "the sweep read the clip before the write"
+        written = _sweep_while(s, clip, _committed(env, lambda other: _save(other, write, clip)))
+        assert clip not in [r["asset_id"] for r in written], "the sweep wrote a row it built before the write"
+        assert WORD not in (_row(s, clip) or "").lower(), "the sweep read the clip before the write"
         assert clip not in _found(lib, WORD)
         assert _stale(s, clip), "the sweep marked synced a write it never wrote to search"
 
         _next_sweep_writes_it(lib, s, clip)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("save", ["note", "description", "read text", "correction"])
+def test_words_saved_while_the_sweep_has_the_clip_are_what_search_keeps(env, save):
+    """A whole save lands while the sweep has the clip's older row in hand:
+    the save wrote its own row and marked the clip, so nothing would ever
+    write it again. The sweep leaves the clip to it, now and on later sweeps."""
+    lib = _library(env, f"SweepSave-{save}")
+    clip = _ingest_with(lib, f"{save.replace(' ', '-')}.jpg", _sha(), None)
+    with _db(env) as s:
+        _only_this_clip_stale(s, clip)
+
+        written = _sweep_while(s, clip, lambda: _saved(lib, save, clip))
+        for sweeps_since in ("none", "one more"):
+            s.rollback()  # a new snapshot: what's committed now
+            assert WORD in _row(s, clip).lower(), f"search lost the {save} ({sweeps_since} since)"
+            assert clip in _found(lib, WORD)
+            assert not _stale(s, clip)
+            assert _sweep(s)["failed"] == 0
+        assert clip not in [r["asset_id"] for r in written], "the sweep wrote a row it built before the save"
+
+
+@pytest.mark.slow
+def test_the_sweep_passes_by_a_clip_a_save_holds_and_writes_the_rest(env):
+    """A save of two clips has written the second and not yet the first
+    when the sweep comes to both. The sweep never waits for a clip: it
+    writes the one that's free and passes the other by, so the save, which
+    needs that one next, isn't waiting for the sweep while the sweep waits
+    for it. What the save wrote, the next sweep writes."""
+    lib = _library(env, "SweepPasses")
+    first, second = (_ingest_with(lib, f"passes-{n}.jpg", _sha(), None) for n in (1, 2))
+    with _db(env) as s, _db(env) as other:
+        _only_this_clip_stale(s, first)
+        s.execute(text("UPDATE assets SET search_synced_at = NULL WHERE asset_id = :a"), {"a": second})
+        s.commit()
+
+        _save(other, "note", second)  # it has the second clip from here
+        with _a_wait_fails_the_sweep(s):
+            result = _sweep(s)
+        assert result["failed"] == 0, result
+        assert not _stale(s, first) and _row(s, first) is not None, "the free clip wasn't written"
+        _save(other, "note", first)  # the sweep is done with it: no wait
+        other.commit()
+
+        s.rollback()  # a new snapshot: what's committed now
+        assert _stale(s, first) and _stale(s, second)
+        assert WORD not in (_row(s, second) or "").lower(), "the sweep wrote a clip it should have passed by"
+        for clip in (first, second):
+            _next_sweep_writes_it(lib, s, clip)
+
+
+@pytest.mark.slow
+def test_a_save_that_comes_while_the_sweep_holds_the_clip_waits_then_writes_over_it(env):
+    """The sweep has marked the clip and is writing its row when a note is
+    saved: the save waits for the sweep to commit, then writes the row as
+    it is now. The sweep's older row never lands on it."""
+    from src.server.search import sync
+
+    lib = _library(env, "SweepHolds")
+    clip = _ingest_with(lib, "holds.jpg", _sha(), None)
+    real_put = sync.put_search_rows
+    outcome: dict = {}
+
+    def save() -> None:
+        try:
+            _saved(lib, "note", clip)
+            outcome["saved"] = True
+        except Exception as exc:  # noqa: BLE001 — said below
+            outcome["error"] = repr(exc)
+
+    saver = threading.Thread(target=save)
+    with _db(env) as s:
+        def put(session, rows):
+            if session is s and not saver.ident and clip in [r["asset_id"] for r in rows]:
+                saver.start()  # the sweep holds the clip: marked, its row not yet written
+                outcome["the save waited"] = _until_one_waits(env)
+            real_put(session, rows)
+
+        _only_this_clip_stale(s, clip)
+        with patch.object(sync, "put_search_rows", put):
+            result = _sweep(s)
+        saver.join(timeout=30)
+        assert not saver.is_alive()
+        assert outcome == {"the save waited": True, "saved": True}, outcome
+        assert result["failed"] == 0, result
+        for sweeps_since in ("none", "one more"):
+            s.rollback()
+            assert WORD in _row(s, clip).lower(), f"search lost the note ({sweeps_since} since)"
+            assert clip in _found(lib, WORD)
+            assert not _stale(s, clip)
+            assert _sweep(s)["failed"] == 0
+
+
+@pytest.mark.slow
+def test_a_save_writing_its_row_holds_the_clip_so_the_sweep_passes_it_by(env):
+    """A note is saved and its search row written, the clip not yet marked,
+    when the sweep (which read the clip with the note) comes to mark it.
+    The save holds the clip from before it wrote the row, so the sweep
+    passes the clip by. Were the row all the save held, the sweep would
+    take the clip and wait for the row, and the save, to mark the clip,
+    for the sweep: each for the other."""
+    from src.server.search import sync
+
+    lib = _library(env, "SweepOrder")
+    clip = _ingest_with(lib, "order.jpg", _sha(), None)
+    real_put = sync.put_search_rows
+    row_written = threading.Event()  # the save's, the clip not yet marked
+    swept = threading.Event()
+    outcome: dict = {}
+
+    def save() -> None:
+        try:
+            _saved(lib, "note", clip)
+            outcome["saved"] = True
+        except Exception as exc:  # noqa: BLE001 — said below
+            outcome["error"] = repr(exc)
+        finally:
+            row_written.set()
+
+    saver = threading.Thread(target=save)
+    with _db(env) as s:
+        def put(session, rows):
+            real_put(session, rows)
+            if session is not s and not row_written.is_set():  # the save's
+                row_written.set()
+                outcome["the sweep was done first"] = swept.wait(timeout=30)
+
+        _only_this_clip_stale(s, clip)
+        with patch.object(sync, "put_search_rows", put), _a_wait_fails_the_sweep(s):
+            saver.start()
+            assert row_written.wait(timeout=30)
+            result = _sweep(s)
+            swept.set()
+            saver.join(timeout=30)
+        assert not saver.is_alive()
+        assert outcome == {"the sweep was done first": True, "saved": True}, outcome
+        assert result["failed"] == 0, result
+        for sweeps_since in ("none", "one more"):
+            s.rollback()
+            assert WORD in _row(s, clip).lower(), f"search lost the note ({sweeps_since} since)"
+            assert clip in _found(lib, WORD)
+            assert not _stale(s, clip)
+            assert _sweep(s)["failed"] == 0
+
+
+@pytest.mark.slow
+def test_a_save_s_search_row_has_the_description_saved_by_the_time_it_holds_the_clip(env):
+    """A description is saved between a note's save and the note's write of
+    the clip's search row. The write reads the clip's words once it holds
+    the clip, so the row has the description; with the description as it
+    was when the save began, the row would lack it and the clip be marked
+    synced all the same, for good."""
+    from src.server.search import sync
+
+    client, headers, *_ = env
+    lib = _library(env, "SaveReads")
+    clip = _ingest_with(lib, "reads.jpg", _sha(), None)
+    real = sync.try_sync_asset
+
+    def described_then_synced(session, asset, *args):
+        _committed(env, lambda other: _save(other, "description", clip))()
+        return real(session, asset, *args)
+
+    with patch.object(sync, "try_sync_asset", described_then_synced):
+        r = client.put(f"/v1/assets/{clip}/note", json={"text": "remember this one"}, headers=headers)
+    assert r.status_code == 200, r.text
+    with _db(env) as s:
+        row = _row(s, clip).lower()
+        assert WORD in row and "remember" in row, row
+        assert clip in _found(lib, WORD)
+        assert not _stale(s, clip)
 
 
 @pytest.mark.slow
@@ -142,9 +387,9 @@ def test_a_save_timed_before_the_sweep_began_and_committed_after_it_read_stays_s
             with patch.object(assets, "utcnow", lambda: real_utcnow() - timedelta(minutes=1)):
                 _save(other, write, clip)
 
-        written = _sweep_while(env, s, save_timed_earlier)
-        assert [r["asset_id"] for r in written if r["asset_id"] == clip] == [clip]
-        assert WORD not in _row(s, clip).lower(), "the sweep read before the save"
+        written = _sweep_while(s, clip, _committed(env, save_timed_earlier))
+        assert clip not in [r["asset_id"] for r in written], "the sweep wrote a row it built before the save"
+        assert WORD not in (_row(s, clip) or "").lower(), "the sweep read before the save"
         assert _stale(s, clip), "the sweep marked synced a save it never wrote to search"
 
         _next_sweep_writes_it(lib, s, clip)

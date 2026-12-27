@@ -1096,7 +1096,6 @@ def correct_asset(
     if asset is None or asset.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Asset not found")
     CorrectionsRepository(session).update(asset_id, body.model_dump(include=body.model_fields_set), user_id)
-    meta = AssetMetadataRepository(session).get_latest(asset_id=asset_id)
 
     from src.server.search.sync import try_sync_asset
 
@@ -1104,7 +1103,7 @@ def correct_asset(
     # whose time says so, and search may be down.
     AssetRepository(session).mark_unsynced(asset)
     session.commit()
-    try_sync_asset(session, asset, meta)
+    try_sync_asset(session, asset)
     LibraryRepository(session).bump_revision(asset.library_id)
 
     return _asset_detail(session, request, asset)
@@ -1212,8 +1211,7 @@ def _transcript_searched(session: Session, request: Request, asset: Asset) -> No
     # Stale until search has it (search may be down: the sweep catches up).
     AssetRepository(session).mark_unsynced(asset)
     session.commit()
-    meta = AssetMetadataRepository(session).get_latest(asset_id=asset.asset_id)
-    try_sync_asset(session, asset, meta)
+    try_sync_asset(session, asset)
     tid = getattr(request.state, "tenant_id", None)
     if tid:
         try:
@@ -1296,8 +1294,7 @@ def update_note(
 
     # Sync to search (works with or without vision metadata)
     from src.server.search.sync import try_sync_asset
-    meta = AssetMetadataRepository(session).get_latest(asset_id=asset_id)
-    try_sync_asset(session, asset, meta)
+    try_sync_asset(session, asset)
 
     LibraryRepository(session).bump_revision(asset.library_id)
 
@@ -1325,8 +1322,7 @@ def delete_note(
     session.commit()
 
     from src.server.search.sync import try_sync_asset
-    meta = AssetMetadataRepository(session).get_latest(asset_id=asset_id)
-    try_sync_asset(session, asset, meta)
+    try_sync_asset(session, asset)
 
     LibraryRepository(session).bump_revision(asset.library_id)
 
