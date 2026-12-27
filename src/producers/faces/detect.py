@@ -12,18 +12,28 @@ A process that dies mid-photo (out of memory, a segfault) never answers:
 after DETECT_TIMEOUT_SEC the photo is given up (Died, a crash: counted,
 uncharged) and the process replaced. Let go of meanwhile (a stop, the
 model let go of while idle), the call ends at once (Stopped).
+
+Let go of, the process ends itself, for CoreML's files to go with the model
+(src/processing/workers/faces/coreml_leftovers.py); one that hasn't in
+END_SEC is killed.
 """
 
 from __future__ import annotations
 
+import atexit
+import contextlib
+import gc
 import io
 import logging
 import multiprocessing as mp
+import sys
 import threading
 import time
 from collections.abc import Callable
+from multiprocessing.pool import worker as pool_worker  # type: ignore[attr-defined]
 from typing import Any
 
+from src.processing.workers.faces import coreml_leftovers
 from src.producers.runner import Died, Stopped
 
 logger = logging.getLogger(__name__)
@@ -32,20 +42,34 @@ logger = logging.getLogger(__name__)
 DETECT_TIMEOUT_SEC = 300.0
 # How often a call looks up from its wait (its process let go of).
 POLL_SEC = 1.0
+# How long the process has to end itself once let go of; then it's killed, and
+# the next one clears what it left. A stopping scheduler has some 15 s by then
+# (src/server/lifecycle/cli.py: 40, its jobs waited for first).
+END_SEC = 5.0
 
 
 def start_child() -> None:
     """The child as it starts: closed to the other processes of its user as its parent is (src/shared/secrets_env.py:
-    the API's search by picture starts it with the API's environment), and its stdout to /dev/null: InsightFace and
-    ONNX print a lot."""
+    the API's search by picture starts it with the API's environment), its stdout to /dev/null (InsightFace and
+    ONNX print a lot), and SIGTERM ending it as any program ends, not on the spot."""
     import os
 
-    from src.shared import secrets_env
+    from src.shared import secrets_env, stop_signals
 
     secrets_env.not_dumpable()
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, 1)
     os.close(devnull)
+    stop_signals.end_out_of(pool_worker)
+    if sys.platform == "darwin":
+        atexit.register(_drop_model)
+
+
+def _drop_model() -> None:
+    """As the child ends: ONNX Runtime deletes the files CoreML made as its model goes."""
+    global _PROVIDER
+    _PROVIDER = None
+    gc.collect()
 
 
 # The child's face model, kept between photos (loading it costs seconds);
@@ -99,6 +123,28 @@ def detect_in_child(image: bytes, settings: dict) -> dict:
     }
 
 
+def _let_go(pool: Any, within: float = END_SEC) -> None:
+    """End the pool's process: asked to, and killed when it hasn't `within` seconds (stuck in a model, it never hears).
+    terminate() waits as long as it takes, and for good once a process was killed while it waited for work, holding
+    the pool's lock: so it's waited for here only so long."""
+
+    def end() -> None:
+        with contextlib.suppress(Exception):
+            pool.terminate()
+            pool.join()
+
+    ending = threading.Thread(target=end, name="face-process-ending", daemon=True)
+    ending.start()
+    ending.join(within)
+    if ending.is_alive():
+        for process in list(pool._pool):
+            with contextlib.suppress(Exception):  # ended just now
+                process.kill()
+        ending.join(1.0)
+        if ending.is_alive():
+            logger.warning("A face process that was killed left its pool waiting; a new one takes over")
+
+
 class FaceDetector:
     """The child process, kept between calls; replaced after per_process
     photos (ONNX Runtime leaks), when it dies, and let go of by close()."""
@@ -116,6 +162,7 @@ class FaceDetector:
         self._lock = threading.Lock()
 
     def _new_pool(self) -> Any:
+        coreml_leftovers.clear()
         return mp.get_context("spawn").Pool(1, initializer=start_child, maxtasksperchild=self._per_process)
 
     @property
@@ -129,11 +176,7 @@ class FaceDetector:
             if self._running or self._pool is None:
                 return False
             pool, self._pool = self._pool, None
-        try:
-            pool.terminate()
-            pool.join()
-        except Exception:  # noqa: BLE001
-            pass
+        _let_go(pool)
         return True
 
     def detect(self, image: bytes, settings: dict) -> dict:
@@ -178,9 +221,5 @@ class FaceDetector:
             if pool is None or (only is not None and pool is not only):
                 return False
             self._pool = None
-        try:
-            pool.terminate()
-            pool.join()
-        except Exception:  # noqa: BLE001
-            pass
+        _let_go(pool)
         return True
