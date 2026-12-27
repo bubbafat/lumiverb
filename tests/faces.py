@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from src.server.api.routers.assets import _normalize_bounding_box
+from src.server.api.answers import normal_box
 from tests.machine_lineage import made
 
 
@@ -45,7 +45,7 @@ def plant_faces(client: Any, asset_id: str, faces: list[dict], *, headers: dict 
         by_box.setdefault(_box(face["bounding_box"]), []).append(face["face_id"])
     ids = []
     for face in faces:
-        [face_id] = by_box[_box(_normalize_bounding_box(face["bounding_box"]))]  # one face at each box sent
+        [face_id] = by_box[_box(normal_box(face["bounding_box"]))]  # one face at each box sent
         ids.append(face_id)
     return ids
 

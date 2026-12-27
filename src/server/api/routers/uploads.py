@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.producers.names import ANALYSIS_PROXY, VIDEO_PREVIEW, made_by_file, now_called
 from src.server import uploaded_video, uploads
+from src.server.api.answers import takes
 from src.server.api.dependencies import get_tenant_session, require_editor
 from src.server.api.devices import may_call
 from src.server.api.errors import ApiError, ConflictError
@@ -121,7 +122,8 @@ def upload_status(upload_id: str, session: Annotated[Session, Depends(get_tenant
     return _shown(_held(session, upload_id, lock=False))
 
 
-@router.put("/v1/uploads/{upload_id}", response_model=Received)
+@router.put("/v1/uploads/{upload_id}", response_model=Received,
+            **takes("application/octet-stream", {"type": "string", "format": "binary"}))
 @may_call("upload")
 async def put_chunk(upload_id: str, request: Request, session: Annotated[Session, Depends(get_tenant_session)],
                     offset: int = Query(ge=0)) -> Received:

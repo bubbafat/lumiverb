@@ -10,7 +10,7 @@ Accepted (2026-12-26), being built. Robert asked whether the design allows for a
 |------|-------------|--------|
 | 1 | The server says its number, turns away an app too old, and refuses what it doesn't know | Built |
 | 2 | The iPhone and Mac apps ask on connecting, say their number, show the messages, and put up with what they don't know | Built |
-| 3 | A check that fails the build when a change breaks an app still promised | Not started: before the first app other people get |
+| 3 | A check that fails the build when a change breaks an app still promised | Built |
 
 ## Overview
 
@@ -30,7 +30,7 @@ The web app isn't in this: it always comes with its server.
 | 6 | Something in a request the server doesn't know? | Refused, and named: 400 `not_understood`. Ignored, it would be an answer that looks right and isn't | Azure's and Zalando's guidelines; JSON:API for a sort |
 | 7 | Something in an answer the app doesn't know? | Put up with: a field ignored, a value shown as it is or left out, one odd item never the whole page. Said, not hidden, where something is about to be deleted | Zalando's guidelines |
 | 8 | What keeps it so? | A check that fails the build, comparing the API's description with the one kept for each app still promised (oasdiff) | oasdiff |
-| 9 | Taking something away? | Said to be going (OpenAPI's `deprecated`, RFC 9745's header), kept its 12 months, `oldest_api` raised, then 410 `gone` with what replaced it, as retired routes answer already | GitHub, Mastodon |
+| 9 | Taking something away? | Said to be going (OpenAPI's `deprecated`, RFC 9745's header: not built), kept its 12 months, `oldest_api` raised, then 410 `gone` with what replaced it, as retired routes answer already | GitHub, Mastodon |
 
 Refusing (6) had to come before anyone else had an app: a server can be made less strict later, and stricter only by breaking decision 1.
 
@@ -49,6 +49,23 @@ Refusing (6) had to come before anyone else had an app: a server can be made les
 The app asks before it sends a password, and again when it comes back to the front. A short message, then links. "Update Lumiverb to use this server." (App Store, once the app is there; Use the web page; Help). "This server needs an update." (Help, which says how to update, and to ask whoever runs it). No Lumiverb at the address is said as that, never as a version. Neither signs anyone out, and other servers stay reachable.
 
 A server from before `/v1/server` refuses the question in Lumiverb's own words (401, or 404 on a demo): the app calls that number 0, and works with it. A list with something in it the app can't read shows the rest and logs the count; one it can't read at all fails, never "nothing here". What's about to be deleted or changed is always read whole.
+
+### The check (part 3)
+
+`scripts/api_check.py` compares `/v1` as the code has it with `docs/api/N.json`, the API as an app written for number N relies on it, and fails on a break. GitHub runs it on every pull request and on main (`.github/workflows/api-check.yml`), against main's copies as well as the pull request's, so a change can't pass by changing what it's compared with. The same script runs before a push, on a Mac or Linux, for who turns that on:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- **The API gained something:** `python scripts/api_check.py keep`, and `API` goes up by one if an app could want it. The check asks for it, so the next app's is never behind.
+- **It has to break:** the owner decides first. Then `keep --because "why"` writes each break in `docs/api/breaks.md`, and GitHub still shows it on the pull request, as a warning.
+- **An app goes to the App Store:** `keep --out DATE`, at the commit it's built from. From then on its file never changes, until `OLDEST_API` passes it, itself a break to write down.
+- Until an app of that number is out, a break written down is over once it's on main: the next change is compared with what's kept there.
+
+The comparing is [oasdiff](https://github.com/oasdiff/oasdiff)'s, one named version, its sha256 in the script. Its own judgment, but for four things: a new value in an answer fits (decision 7); an optional field gone from an answer, or another default in a request, doesn't; what's marked `deprecated` can't go any sooner; and our classes' names, which no app sees, don't count. Filters, their values and sorts aren't in an API's description, so the script compares them itself.
+
+**What it can't see:** a field that means something else than it did, a route that needs more rights, how a cursor or signing in works, an error's code, and what's inside the few parts said only as "an object" (a plug-in's settings, how a thing was made). Those are still for whoever makes the change, and its review.
 
 ## Not planned
 

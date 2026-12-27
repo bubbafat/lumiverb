@@ -10,7 +10,7 @@
         build-macos build-ios build-swift-lib \
         run-api run-web run-macos run-ios refresh-ios boot-sim kill-ios \
         generate-xcode clean clean-swift clean-python \
-        lint check
+        lint check api-check
 
 SHELL := /bin/bash
 
@@ -131,7 +131,10 @@ kill-ios: ## Terminate iOS app in simulator (keep simulator open)
 lint: ## Run Python linter (ruff)
 	$(UV) run ruff check src/ tests/
 
-check: lint test-fast ## Quick pre-commit check (lint + fast tests)
+api-check: ## Would today's API break an app that's out? (ADR-026)
+	$(UV) run python scripts/api_check.py
+
+check: lint test-fast api-check ## Quick pre-commit check (lint + fast tests + the API)
 	cd $(WEB_DIR) && npx tsc --noEmit
 
 # ──────────────────────────────────────────────

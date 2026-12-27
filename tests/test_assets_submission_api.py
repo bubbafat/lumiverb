@@ -257,7 +257,7 @@ def test_batch_faces_processes_and_normalizes_corners(submission_client) -> None
     client, auth, _, image_asset_ids, _ = submission_client
 
     # One asset uses {x,y,w,h}, the other uses {x1,y1,x2,y2} corner format —
-    # exercises _normalize_bounding_box on the batch path.
+    # exercises normal_box on the batch path.
     payload = {
         "items": [
             {

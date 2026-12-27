@@ -801,7 +801,7 @@ def run_recluster(scope: Scope) -> ReclusterResult:
     return ReclusterResult(**_each_account(scope, "Recluster", recluster, pausable=False))
 
 
-@router.post("/recreate-search-indexes")
+@router.post("/recreate-search-indexes", status_code=410)
 @retired
 def recreate_search_indexes(scope: Scope) -> None:  # noqa: ARG001 — whose key it takes, as it was
     """Retired (410 gone): search is in each account's database (ADR-019),

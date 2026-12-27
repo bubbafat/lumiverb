@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
+from src.server.api.answers import Done
 from src.server.api.dependencies import get_current_user_id, get_tenant_session
 from src.server.api.limits import MAX_IDS
 from src.server.models.request_model import RequestModel
@@ -84,7 +85,7 @@ def list_views(
     return ViewListResponse(items=[_to_item(v) for v in views])
 
 
-@router.patch("/reorder", response_model=dict)
+@router.patch("/reorder", response_model=Done)
 def reorder_views(
     body: ReorderViewsRequest,
     session: Annotated[Session, Depends(get_tenant_session)],
@@ -94,7 +95,7 @@ def reorder_views(
         raise HTTPException(status_code=422, detail="view_ids required")
     repo = SavedViewRepository(session)
     repo.reorder(user_id, body.view_ids)
-    return {"ok": True}
+    return Done()
 
 
 @router.patch("/{view_id}", response_model=ViewItem)

@@ -13,6 +13,7 @@ from sqlmodel import Session
 from src.producers.clip import CLIP_MODEL_ID
 from src.producers.names import SCENE_DESCRIPTIONS, SCENE_LIKENESS, SCENES, VIDEO_FACES
 from src.server.after_commit import AfterCommit
+from src.server.api.answers import normal_box
 from src.server.api.content_hashes import why_not
 from src.server.api.dependencies import get_tenant_session, require_editor
 from src.server.api.errors import ApiError, ConflictError, GoneError, retired
@@ -151,7 +152,8 @@ class ChunkWorkOrder(BaseModel):
     is_last: bool
 
 
-@router.post("/{asset_id}/chunks/next", response_model=None, dependencies=[Depends(require_editor)])
+@router.post("/{asset_id}/chunks/next", response_model=ChunkWorkOrder, dependencies=[Depends(require_editor)],
+             responses={204: {"description": "No chunk is left"}})
 def claim_next_chunk(
     asset_id: str,
     session: Annotated[Session, Depends(get_tenant_session)],
@@ -313,17 +315,22 @@ class ChunkFailRequest(RequestModel):
     error_message: str
 
 
+class ChunkFailed(BaseModel):
+    chunk_id: str
+    status: str
+
+
 @router.post("/chunks/{chunk_id}/fail", dependencies=[Depends(require_editor)])
 def fail_chunk(
     chunk_id: str,
     body: ChunkFailRequest,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> dict:
+) -> ChunkFailed:
     chunk_repo = VideoIndexChunkRepository(session)
     ok = chunk_repo.fail_chunk(chunk_id, body.worker_id, body.error_message)
     if not ok:
         raise HTTPException(status_code=409, detail="Chunk not owned by this worker")
-    return {"chunk_id": chunk_id, "status": "failed"}
+    return ChunkFailed(chunk_id=chunk_id, status="failed")
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +537,7 @@ def submit_scene_likeness(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/scenes/{scene_id}/sync", dependencies=[Depends(require_editor)])
+@router.post("/scenes/{scene_id}/sync", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def sync_scene(scene_id: str) -> None:
     """Retired (410 gone): a scene's description and tags are searchable as
@@ -600,7 +607,6 @@ def submit_video_faces(
     its frame (the server has no frames); lineage, how they were found (JSON).
     Saved as a photo's are (FaceRepository.submit_faces): faces people named,
     or said aren't someone, are kept; the rest are found again."""
-    from src.server.api.routers.assets import _normalize_bounding_box
     from src.server.repository import lineage as lineage_repo
 
     made = require_lineage(lineage, VIDEO_FACES)  # before anything is saved
@@ -638,7 +644,7 @@ def submit_video_faces(
         asset_id=asset_id,
         detection_model=detection_model,
         detection_model_version=detection_model_version,
-        faces=[{"bounding_box": _normalize_bounding_box(f.bounding_box),
+        faces=[{"bounding_box": normal_box(f.bounding_box),
                 "detection_confidence": f.detection_confidence,
                 "embedding": [float(x) for x in f.embedding] if f.embedding else None,
                 "frame_ms": f.frame_ms,

@@ -22,6 +22,7 @@ from src.producers.names import (
     VIDEO_FORMAT,
 )
 from src.server.after_commit import AfterCommit
+from src.server.api.answers import Credit, FaceBox, normal_box
 from src.server.api.content_hashes import ContentHash
 from src.server.api.dependencies import (
     get_current_user_id,
@@ -79,6 +80,40 @@ class VideoFacetModel(BaseModel):
     audio_sample_rate: int | None = Field(default=None, gt=0)
 
 
+class AssetLocation(BaseModel):
+    """repository/locations.py for_asset."""
+
+    lat: float
+    lon: float
+    radius_m: float
+    source: str  # person, time, suggestion
+    status: str  # applied, suggested
+    basis_summary: str | None
+    credit: Credit | None
+    basis_gone: bool
+    outside_window: bool
+    set_by: str | None
+    set_at: str | None
+
+
+class PluginFact(BaseModel):
+    key: str
+    label: str
+    text: str
+    url: str | None
+    empty: bool  # it had nothing to say: text is what its manifest says for that
+
+
+class PluginFacts(BaseModel):
+    """repository/plugin_outputs.py facts_of."""
+
+    plugin_id: str
+    title: str
+    credit: Credit | None
+    removed: bool  # uninstalled, what it made kept
+    facts: list[PluginFact]
+
+
 class AssetResponse(BaseModel):
     asset_id: str
     library_id: str
@@ -131,11 +166,10 @@ class AssetResponse(BaseModel):
     video_facet: VideoFacetModel | None = None
     # ADR-017: what the file doesn't say (a person's location, a guess or a
     # suggestion), beside the file's GPS above. Signed-in only.
-    location: dict | None = None
-    # What installed plug-ins' work says of it (ADR-023), each plug-in on here that made it a fact:
-    # [{plugin_id, title, credit: {text, url, license} | None, facts: [{key, label, text, url, empty}]}].
+    location: AssetLocation | None = None
+    # What installed plug-ins' work says of it (ADR-023), each plug-in on here that made it a fact.
     # Signed-in only.
-    facts: list[dict] | None = None
+    facts: list[PluginFacts] | None = None
     gps_accuracy_m: float | None = None
     # Faces found in it (null: not looked for yet); a video's, the people seen.
     face_count: int | None = None
@@ -248,7 +282,7 @@ class BatchTrashResponse(BaseModel):
     handed_over: list[str] = []
 
 
-@router.get("/page")
+@router.get("/page", status_code=410)
 @retired
 def page_assets() -> None:
     """Retired (410 gone): GET /v1/query lists a library's clips, and the
@@ -334,8 +368,9 @@ def _asset_detail(session: Session, request: Request, asset: Asset) -> AssetResp
         from src.server.repository.locations import for_asset
         from src.server.repository.plugin_outputs import facts_of
 
-        response.location = for_asset(session, asset.asset_id)
-        response.facts = facts_of(session, asset.asset_id)
+        location = for_asset(session, asset.asset_id)
+        response.location = AssetLocation(**location) if location else None
+        response.facts = [PluginFacts(**made) for made in facts_of(session, asset.asset_id)]
         response.cut_off = AssetRepository(session).is_cut_off(asset.asset_id)
     return response
 
@@ -887,14 +922,14 @@ def _batch_instead(kind: str) -> GoneError:
                      [f"POST /v1/assets/batch-{kind}"])
 
 
-@router.post("/{asset_id}/vision", dependencies=[Depends(require_editor)])
+@router.post("/{asset_id}/vision", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def submit_vision(asset_id: str) -> None:
     """Retired (410 gone): POST /v1/assets/batch-vision."""
     raise _batch_instead("vision")
 
 
-@router.post("/{asset_id}/ocr", dependencies=[Depends(require_editor)])
+@router.post("/{asset_id}/ocr", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def submit_ocr(asset_id: str) -> None:
     """Retired (410 gone): POST /v1/assets/batch-ocr."""
@@ -905,6 +940,11 @@ class BatchOcrItem(RequestModel):
     asset_id: str
     ocr_text: str
     source_hash: ContentHash | None = None  # the file it was made from; the batch's lineage otherwise
+
+
+class BatchSaved(BaseModel):
+    updated: int
+    skipped: int  # not there, or in the trash
 
 
 class BatchOcrRequest(RequestModel):
@@ -920,7 +960,7 @@ def submit_batch_ocr(
     body: BatchOcrRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> dict:
+) -> BatchSaved:
     """Submit OCR text for multiple assets in one request. Assets that don't
     exist (or are in the trash) are skipped."""
     made = require_lineage(body.lineage, TEXT)  # before anything is saved
@@ -951,7 +991,7 @@ def submit_batch_ocr(
         for lid in lib_ids:
             lib_repo.bump_revision(lid)
 
-    return {"updated": updated, "skipped": skipped}
+    return BatchSaved(updated=updated, skipped=skipped)
 
 
 class BatchVisionItem(RequestModel):
@@ -974,7 +1014,7 @@ def submit_batch_vision(
     body: BatchVisionRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> dict:
+) -> BatchSaved:
     """Descriptions and tags, a photo's (its description producer's) or a video's (written from its scenes:
     the video description producer's), as the lineage says; each clip the kind its producer describes."""
     from src.server.api.errors import InvalidChoiceError
@@ -1019,7 +1059,7 @@ def submit_batch_vision(
         for lid in lib_ids:
             lib_repo.bump_revision(lid)
 
-    return {"updated": updated, "skipped": skipped}
+    return BatchSaved(updated=updated, skipped=skipped)
 
 
 class CorrectionsRequest(RequestModel):
@@ -1285,7 +1325,7 @@ def delete_note(
     LibraryRepository(session).bump_revision(asset.library_id)
 
 
-@router.post("/{asset_id}/embeddings", dependencies=[Depends(require_editor)])
+@router.post("/{asset_id}/embeddings", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def submit_embedding(asset_id: str) -> None:
     """Retired (410 gone): POST /v1/assets/batch-embeddings."""
@@ -1311,7 +1351,7 @@ def submit_batch_embeddings(
     body: BatchEmbeddingRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> dict:
+) -> BatchSaved:
     """Submit embedding vectors for multiple assets in one request. CLIP's
     (the producer's artifact) must say how they were made (lineage)."""
     from src.server.repository.assets import AssetEmbeddingRepository
@@ -1344,7 +1384,7 @@ def submit_batch_embeddings(
         for lid in lib_ids:
             lib_repo.bump_revision(lid)
 
-    return {"updated": updated, "skipped": skipped}
+    return BatchSaved(updated=updated, skipped=skipped)
 
 
 # The old scan protocol's writes (a client comparing and saying what changed)
@@ -1354,7 +1394,7 @@ def submit_batch_embeddings(
 SCAN_SESSIONS = "POST /v1/libraries/{library_id}/scans"
 
 
-@router.post("/batch-moves", dependencies=[Depends(require_editor)])
+@router.post("/batch-moves", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def submit_batch_moves() -> None:
     """Retired (410 gone): a scan session moves clips (routers/scans.py)."""
@@ -1365,7 +1405,7 @@ def submit_batch_moves() -> None:
     )
 
 
-@router.post("/upsert", dependencies=[Depends(require_editor)])
+@router.post("/upsert", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def upsert_asset() -> None:
     """Retired (410 gone): a scan session decides, and ingest makes the clip."""
@@ -1394,35 +1434,17 @@ class FaceDetectionItem(RequestModel):
     embedding: list[float] | None = None
 
 
-def _normalize_bounding_box(bb: dict[str, float]) -> dict[str, float]:
-    """Normalize bounding box to canonical {x, y, w, h} format.
-
-    All clients MUST submit bounding boxes as normalized fractions (0.0–1.0)
-    with top-left origin. The server stores and returns {x, y, w, h}.
-
-    Accepted input formats:
-      - {x, y, w, h}: position + size — what the faces producer sends (InsightFace)
-      - {x1, y1, x2, y2}: two corners — what the macOS app sent (Apple Vision)
-
-    Output format (stored in DB, returned by API, used by web UI):
-      - {x, y, w, h}: top-left corner + width/height, all 0.0–1.0
-    """
-    if "x" in bb:
-        return bb
-    # Convert x1,y1,x2,y2 → x,y,w,h
-    return {
-        "x": bb["x1"],
-        "y": bb["y1"],
-        "w": bb["x2"] - bb["x1"],
-        "h": bb["y2"] - bb["y1"],
-    }
+class FacePerson(BaseModel):
+    person_id: str
+    display_name: str
+    dismissed: bool
 
 
 class FaceListItem(BaseModel):
     face_id: str
-    bounding_box: dict | None
+    bounding_box: FaceBox | None
     detection_confidence: float | None
-    person: dict | None = None
+    person: FacePerson | None = None
     # A video's face (one a person seen): the time of the frame its box is
     # in, and every time they were seen at. None for a photo's.
     frame_ms: int | None = None
@@ -1497,6 +1519,11 @@ class BatchFaceItem(RequestModel):
     source_hash: ContentHash | None = None  # the file it was made from; the batch's lineage otherwise
 
 
+class BatchFacesSaved(BaseModel):
+    processed: int
+    skipped: int  # not there, or in the trash
+
+
 class BatchFaceRequest(RequestModel):
     items: list[BatchFaceItem]
     lineage: Any = None  # how it was made (LineageIn): require_lineage judges it
@@ -1508,7 +1535,7 @@ def submit_batch_faces(
     body: BatchFaceRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> dict:
+) -> BatchFacesSaved:
     """Submit face detections for multiple assets in one request."""
     made = require_lineage(body.lineage, FACES)  # before anything is saved
     from src.server.repository.faces import FaceRepository
@@ -1528,7 +1555,7 @@ def submit_batch_faces(
 
         faces_data = [
             {
-                "bounding_box": _normalize_bounding_box(f.bounding_box),
+                "bounding_box": normal_box(f.bounding_box),
                 "detection_confidence": f.detection_confidence,
                 "embedding": [float(x) for x in f.embedding] if f.embedding else None,
             }
@@ -1558,10 +1585,10 @@ def submit_batch_faces(
     for lid in lib_ids:
         lib_repo.bump_revision(lid)
 
-    return {"processed": processed, "skipped": skipped}
+    return BatchFacesSaved(processed=processed, skipped=skipped)
 
 
-@router.post("/{asset_id}/faces", dependencies=[Depends(require_editor)])
+@router.post("/{asset_id}/faces", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def submit_faces(asset_id: str) -> None:
     """Retired (410 gone): the scheduler's faces producers save faces
