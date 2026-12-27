@@ -33,12 +33,12 @@ public struct PeopleView: View {
     /// fit 72pt circles; macOS uses wider spacing for 120pt circles.
     #if os(iOS)
     private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 8),
+        repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
         count: 4
     )
     #else
     private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 16),
+        repeating: GridItem(.flexible(), spacing: 16, alignment: .top),
         count: 4
     )
     #endif
@@ -247,9 +247,12 @@ struct PersonCardView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
 
+            // On one line, however many: "1,089 clips" is wider than the picture.
             Text("\(person.faceCount) clip\(person.faceCount == 1 ? "" : "s")")
                 .font(.caption)
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
