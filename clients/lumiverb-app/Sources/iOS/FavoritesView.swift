@@ -121,6 +121,7 @@ struct FavoritesView: View {
             browseState.listed(items.map(\.assetId))
             error = nil
         } catch {
+            if APIError.isCancellation(error) { return }
             self.error = "Couldn't load your favorites. \(APIError.said(error))"
         }
     }

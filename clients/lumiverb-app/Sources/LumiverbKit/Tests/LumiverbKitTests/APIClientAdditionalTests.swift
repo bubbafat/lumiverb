@@ -126,7 +126,7 @@ final class APIClientAdditionalTests: XCTestCase {
         } catch let error as APIError {
             if case .serverError(let status, let msg) = error {
                 XCTAssertEqual(status, 502)
-                XCTAssertEqual(msg, "Bad Gateway")
+                XCTAssertEqual(msg, "Lumiverb isn't running there right now.")
             } else {
                 XCTFail("Expected .serverError, got \(error)")
             }

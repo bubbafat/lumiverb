@@ -108,8 +108,9 @@ class iOSAppState: ObservableObject {
 
     /// Sign in with a password. `server` joins the list only once the
     /// session works: signed in, and its libraries read.
-    func login(server: String, email: String, password: String) async {
-        await connect(to: server) { auth in
+    /// `hasNoScheme`: they typed no `https://`, so when that doesn't answer, `http://` may be what they meant.
+    func login(server: String, email: String, password: String, hasNoScheme: Bool = false) async {
+        await connect(to: server, mayBePlain: hasNoScheme) { auth in
             try await auth.login(email: email, password: password)
         }
     }
@@ -121,7 +122,7 @@ class iOSAppState: ObservableObject {
         }
     }
 
-    private func connect(to server: String, asDemo: Bool = false,
+    private func connect(to server: String, asDemo: Bool = false, mayBePlain: Bool = false,
                          signIn: (AuthManager) async throws -> Void) async {
         guard case let (client, auth)? = connection(to: server) else {
             connectionError = "That doesn't look like a server address."
@@ -135,12 +136,13 @@ class iOSAppState: ObservableObject {
             try await signIn(auth)
         } catch {
             say(error, Self.message(for: error, asDemo: asDemo), about: server)
+            guard mayBePlain else { return }
             let plain = await SavedServers.plainAddress(insteadOf: server, after: error) { address in
                 guard let url = URL(string: address) else { return false }
-                return (try? await APIClient(baseURL: url).serverAPI(timeout: 5)) != nil
+                return await APIClient(baseURL: url).answers(within: 5)
             }
-            if let plain {
-                connectionError = "Lumiverb answers here without encryption."
+            if let plain, connectionError != nil { // else another server was picked meanwhile
+                connectionError = "Can't connect with https there, but Lumiverb answers without encryption."
                 connectionLinks = [ErrorLink.encryptionHelp]
                 plainServer = plain
             }

@@ -127,6 +127,9 @@ final class SavedServersTests: XCTestCase {
             ("https://8.8.8.8:6464", []), ("https://172.32.0.2:1", []), ("https://100.63.0.1:1", []),
             ("https://192.168.1.example:1", []), ("https://[2001:db8::1]:6464", []),
             ("https://studio.local.example.com", []),
+            // Numbers written another way, as the system reads them: on the internet, and at home.
+            ("https://1572395042", []), ("https://0x5db8d822:1", []), ("https://010.1.2.3:1", []),
+            ("https://3232235796:1", ["http://3232235796:1"]),
             ("http://studio:6464", []), // already without
         ]
         for (server, expected) in cases {

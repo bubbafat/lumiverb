@@ -136,13 +136,13 @@ public struct SavedServers: Equatable, Sendable {
         if host.contains(":") { // IPv6: private (fc00::/7) or link-local (fe80::/10)
             return ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains { host.hasPrefix($0) } || host == "::1"
         }
-        if !host.contains(".") { return true }
-        if host.hasSuffix(".local") || host.hasSuffix(".ts.net") { return true }
-        let numbers = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
-        guard numbers.count == 4, let a = numbers[0], let b = numbers[1], numbers[2] != nil, numbers[3] != nil else {
-            return false
+        // Read as the system reads it: "1572395042" and "010.1.2.3" are numbers on the internet.
+        var number = in_addr()
+        guard inet_aton(host, &number) != 0 else {
+            return !host.contains(".") || host.hasSuffix(".local") || host.hasSuffix(".ts.net")
         }
-        switch (a, b) {
+        let whole = UInt32(bigEndian: number.s_addr)
+        switch (whole >> 24, whole >> 16 & 255) {
         case (10, _), (127, _), (192, 168), (169, 254), (172, 16...31), (100, 64...127): return true
         default: return false
         }

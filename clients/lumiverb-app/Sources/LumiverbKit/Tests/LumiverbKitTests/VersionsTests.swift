@@ -35,6 +35,31 @@ final class VersionsTests: XCTestCase {
         super.tearDown()
     }
 
+    func testOneThatSendsOnToAnotherAddressDoesntAnswerThere() async {
+        for (from, answers) in [("https://photos.example.com/v1/server", true), ("http://photos.example.com/v1/server", false),
+                                ("https://other.test/v1/server", false), ("https://photos.example.com:8443/v1/server", false)] {
+            let client = client(200, #"{"product": "lumiverb", "api": 1, "oldest_api": 1}"#)
+            MockURLProtocol.requestHandler = { _ in // as after a redirect: the answer has the last address
+                (HTTPURLResponse(url: URL(string: from)!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                 Data(#"{"product": "lumiverb", "api": 1, "oldest_api": 1}"#.utf8))
+            }
+            let found = await client.answers(within: 5)
+            XCTAssertEqual(found, answers, from)
+        }
+    }
+
+    func testAWebPageInLumiverbsPlaceIsntReadOut() async {
+        for (status, said) in [(502, "Lumiverb isn't running there right now."), (413, "The server didn't answer as expected.")] {
+            let client = client(200, "{}", then: (status, "<html><h1>Bad</h1></html>"), token: "jwt")
+            do {
+                let _: [String: String] = try await client.get("/v1/anything")
+                XCTFail("it was refused")
+            } catch {
+                XCTAssertEqual(APIError.said(error), said)
+            }
+        }
+    }
+
     /// A server that answers `/v1/server` with this, and signs anyone in.
     private func client(_ status: Int, _ body: String, then: (Int, String)? = nil, token: String? = nil) -> APIClient {
         let asked = asked!

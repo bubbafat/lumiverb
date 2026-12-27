@@ -36,6 +36,7 @@ struct LoginView: View {
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .focused($typing)
+                            .onChange(of: newServer) { appState.connectionError = nil } // it's about another address
                     }
                 } header: {
                     Text("Server")
@@ -171,12 +172,12 @@ struct LoginView: View {
             appState.connectionError = "That doesn't look like a server address."
             return
         }
-        connect(to: server)
+        connect(to: server, hasNoScheme: choice == .add && !newServer.contains("://"))
     }
 
-    private func connect(to server: String) {
+    private func connect(to server: String, hasNoScheme: Bool = false) {
         Task {
-            await appState.login(server: server, email: email, password: password)
+            await appState.login(server: server, email: email, password: password, hasNoScheme: hasNoScheme)
         }
     }
 

@@ -34,12 +34,12 @@ public struct ClusterReviewView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    if let error = state.error, !state.clusters.isEmpty {
+                    if let error = state.error, !(state.didNotLoad && state.clusters.isEmpty) {
                         errorBanner(error)
                     }
 
                     if state.clusters.isEmpty && !state.isLoading {
-                        if let error = state.error {
+                        if state.didNotLoad, let error = state.error {
                             DidNotLoad(error) { await state.loadClusters() }
                                 .padding(.top, 80)
                         } else {

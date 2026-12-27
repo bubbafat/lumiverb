@@ -126,6 +126,23 @@ final class ClusterFacesTests: XCTestCase {
         }
     }
 
+    func testAnUndoThatFailsCanBeAskedForAgain() async throws {
+        let state = review(Asked(), total: 0)
+        MockURLProtocol.requestHandler = { @Sendable request in
+            let isUndo = request.httpMethod == "DELETE"
+            let body = isUndo ? #"{"error": {"code": "internal", "message": "The reason.", "details": {}}}"#
+                : #"{"cluster_id": "fc_a", "person_id": "per_x", "face_count": 1, "faces": 1}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: isUndo ? 500 : 200, httpVersion: nil, headerFields: nil)!,
+                    Data(body.utf8))
+        }
+        await state.dismissCluster("fc_a")
+        XCTAssertEqual(state.lastDismissedPersonId, "per_x")
+        await state.undoLastDismiss()
+        XCTAssertEqual(state.error, "Couldn't undo that. The reason.")
+        XCTAssertEqual(state.lastDismissedPersonId, "per_x", "Undo is still there")
+        XCTAssertFalse(state.didNotLoad, "the list is fine")
+    }
+
     func testPeopleThatDidntLoadCanBeAskedForAgain() async {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]

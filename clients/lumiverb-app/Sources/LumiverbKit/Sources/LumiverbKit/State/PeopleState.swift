@@ -109,23 +109,10 @@ public final class PeopleState: ObservableObject {
             // is briefly torn down (e.g., section toggle racing with the
             // initial fetch). Leave hasMorePeople true so the next visit
             // can retry. Anything else is a real error worth surfacing.
-            if Self.isCancellation(error) { return }
+            if APIError.isCancellation(error) { return }
             self.peopleError = "Couldn't load the people. \(APIError.said(error))"
             hasMorePeople = false
         }
-    }
-
-    /// True if `error` is a Swift task cancellation or a URLSession
-    /// cancelled error (which the APIClient flattens into
-    /// `APIError.networkError("cancelled")`).
-    private static func isCancellation(_ error: Error) -> Bool {
-        if error is CancellationError { return true }
-        if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
-        if case APIError.networkError(let msg) = error,
-           msg.lowercased().contains("cancel") {
-            return true
-        }
-        return false
     }
 
     // MARK: - Person detail loading
@@ -169,7 +156,7 @@ public final class PeopleState: ObservableObject {
             nextFacesCursor = response.nextCursor
             hasMoreFaces = response.nextCursor != nil
         } catch {
-            if Self.isCancellation(error) { return }
+            if APIError.isCancellation(error) { return }
             self.personFacesError = "Couldn't load the faces. \(APIError.said(error))"
             hasMoreFaces = false
         }
@@ -267,7 +254,7 @@ public final class PeopleState: ObservableObject {
         do {
             try await op(client)
         } catch {
-            if Self.isCancellation(error) { return }
+            if APIError.isCancellation(error) { return }
             mutationError = APIError.said(error)
         }
     }
