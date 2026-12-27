@@ -80,6 +80,23 @@ public final class CollectionsState: ObservableObject {
         isLoadingAssets = false
     }
 
+    /// List the rest of the open project.
+    func loadRest() async {
+        guard let client, let id = openCollection?.projectId, let cursor = nextCursor, !isLoadingAssets else { return }
+        isLoadingAssets = true
+        defer { isLoadingAssets = false }
+        let rest = await restOfList(after: cursor) { after in
+            let page = try await client.listProjectAssets(id: id, after: after, limit: 500)
+            return (page.items, page.nextCursor)
+        }
+        guard openCollection?.projectId == id else { return }
+        collectionAssets += rest.items
+        nextCursor = rest.next
+        if let problem = rest.problem, !APIError.isCancellation(problem) {
+            error = "Couldn't load all of the project. \(APIError.said(problem))"
+        }
+    }
+
     public func closeDetail() {
         openCollection = nil
         collectionAssets = []

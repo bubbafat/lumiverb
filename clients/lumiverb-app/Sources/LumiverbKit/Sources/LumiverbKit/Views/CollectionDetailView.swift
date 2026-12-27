@@ -187,9 +187,10 @@ public struct CollectionDetailView: View {
             },
             onTap: open,
             onLastItemAppear: { _ in
-                Task { await collectionsState.loadNextPage() }
+                Task { await collectionsState.loadRest() } // when some of it didn't come
             }
         )
+        .task(id: collectionsState.nextCursor) { await collectionsState.loadRest() }
         #else
         GeometryReader { geo in
             let layout = MediaLayout.compute(
