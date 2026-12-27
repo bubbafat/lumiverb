@@ -6,9 +6,10 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 from sqlmodel import Session
 
+from src.server.api.answers import Done
 from src.server.api.dependencies import (
     get_current_user_id,
     get_tenant_session,
@@ -16,12 +17,13 @@ from src.server.api.dependencies import (
     require_signed_in,
     require_tenant_admin,
 )
-from src.server.api.downloads import content_disposition, file_name
+from src.server.api.downloads import content_disposition, file_name, sends
 from src.server.api.errors import ApiError, DecisionRequiredError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS, MAX_PAGE, require_scope
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
+from src.server.models.filter_registry import SEARCH_SCHEMA
 from src.server.models.request_model import RequestModel
 from src.server.repository.assets import AssetRepository
 from src.server.repository.control_plane import ApiKeyRepository, PublicProjectRepository
@@ -54,7 +56,7 @@ class CreateProjectRequest(RequestModel):
     # A search saved as a project (Robert, Oct 9): the clips that match it now,
     # an explicit list from then on. The query as GET /v1/query takes it, saved
     # as JSON (filter_registry.from_json).
-    from_search: dict | None = None
+    from_search: Annotated[dict, WithJsonSchema(SEARCH_SCHEMA)] | None = None
     current_password: str | None = None  # the asker's own, asked for when it's public (_require_admin_to_publish)
 
 
@@ -782,7 +784,7 @@ def reorder_project(
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
     mine: Mine,
-) -> dict:
+) -> Done:
     """Reorder assets in project. Only the owner can reorder: the clips they
     see; those they can't keep their places."""
     repo = ProjectRepository(session, within=seen(request, session))
@@ -794,7 +796,7 @@ def reorder_project(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    return {"ok": True}
+    return Done()
 
 
 # ---------------------------------------------------------------------------
@@ -820,7 +822,7 @@ def _export_filename(name: str, extension: str) -> str:
     return (file_name(name) or "project") + extension
 
 
-@router.get("/{project_id}/export")
+@router.get("/{project_id}/export", **sends("application/xml"))
 def export_project(
     project_id: str,
     request: Request,

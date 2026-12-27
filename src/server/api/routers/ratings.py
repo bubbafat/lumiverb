@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlmodel import Session
 
+from src.server.api.answers import takes
 from src.server.api.dependencies import get_current_user_id, get_tenant_session
 from src.server.api.library_access import names, seen
 from src.server.api.limits import MAX_IDS, MAX_PAGE
@@ -89,6 +90,42 @@ class RatingResponse(BaseModel):
     color: str | None
 
 
+class BatchRated(BaseModel):
+    updated: int
+
+
+class Rating(BaseModel):
+    favorite: bool
+    stars: int
+    color: str | None
+
+
+class RatingsFound(BaseModel):
+    ratings: dict[str, Rating]  # by asset_id; a clip nobody rated isn't in it
+
+
+class FavoriteItem(BaseModel):
+    asset_id: str
+    library_id: str
+    library_name: str
+    rel_path: str
+    file_size: int | None
+    file_mtime: str | None
+    media_type: str
+    width: int | None
+    height: int | None
+    taken_at: str | None
+    status: str
+    duration_sec: float | None
+    camera_make: str | None
+    camera_model: str | None
+
+
+class FavoritesResponse(BaseModel):
+    items: list[FavoriteItem]
+    next_cursor: str | None
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -115,7 +152,7 @@ def _parse_color(body: dict, raw_json: bytes) -> str | object:
 # ---------------------------------------------------------------------------
 
 
-@router.put("/{asset_id}/rating")
+@router.put("/{asset_id}/rating", **takes("application/json", RatingUpdate.model_json_schema(), required=False))
 async def rate_asset(
     asset_id: str,
     request: Request,
@@ -161,13 +198,13 @@ async def rate_asset(
     )
 
 
-@router.put("/ratings")
+@router.put("/ratings", **takes("application/json", BatchRatingUpdate.model_json_schema()))
 @names(sees=("body.asset_ids",))
 async def batch_rate_assets(
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
     user_id: Annotated[str, Depends(get_current_user_id)],
-) -> dict:
+) -> BatchRated:
     """Apply the same rating update to multiple assets."""
     raw_body = await request.body()
     import json
@@ -197,7 +234,7 @@ async def batch_rate_assets(
         stars=body.stars,
         color=color_value,
     )
-    return {"updated": updated}
+    return BatchRated(updated=updated)
 
 
 @router.post("/ratings/lookup")
@@ -206,20 +243,13 @@ def lookup_ratings(
     body: RatingLookupRequest,
     session: Annotated[Session, Depends(get_tenant_session)],
     user_id: Annotated[str, Depends(get_current_user_id)],
-) -> dict:
+) -> RatingsFound:
     """Bulk read ratings for a list of assets. Returns map of asset_id → rating."""
     rating_repo = RatingRepository(session)
     ratings = rating_repo.get_for_assets(user_id, body.asset_ids)
-    return {
-        "ratings": {
-            aid: {
-                "favorite": r.favorite,
-                "stars": r.stars,
-                "color": r.color,
-            }
-            for aid, r in ratings.items()
-        }
-    }
+    return RatingsFound(ratings={
+        aid: Rating(favorite=r.favorite, stars=r.stars, color=r.color) for aid, r in ratings.items()
+    })
 
 
 @router.get("/favorites")
@@ -229,7 +259,7 @@ def list_favorites(
     user_id: Annotated[str, Depends(get_current_user_id)],
     after: str | None = None,
     limit: int = Query(default=200, ge=1, le=MAX_PAGE),
-) -> dict:
+) -> FavoritesResponse:
     """List favorited assets across the libraries the caller can see, newest first."""
 
     rating_repo = RatingRepository(session)
@@ -246,23 +276,23 @@ def list_favorites(
             libs_by_id[lid] = lib.name
 
     items = [
-        {
-            "asset_id": a.asset_id,
-            "library_id": a.library_id,
-            "library_name": libs_by_id.get(a.library_id, ""),
-            "rel_path": a.rel_path,
-            "file_size": a.file_size,
-            "file_mtime": a.file_mtime.isoformat() if a.file_mtime else None,
-            "media_type": a.media_type,
-            "width": a.width,
-            "height": a.height,
-            "taken_at": a.taken_at.isoformat() if a.taken_at else None,
-            "status": a.status,
-            "duration_sec": a.duration_sec,
-            "camera_make": a.camera_make,
-            "camera_model": a.camera_model,
-        }
+        FavoriteItem(
+            asset_id=a.asset_id,
+            library_id=a.library_id,
+            library_name=libs_by_id.get(a.library_id, ""),
+            rel_path=a.rel_path,
+            file_size=a.file_size,
+            file_mtime=a.file_mtime.isoformat() if a.file_mtime else None,
+            media_type=a.media_type,
+            width=a.width,
+            height=a.height,
+            taken_at=a.taken_at.isoformat() if a.taken_at else None,
+            status=a.status,
+            duration_sec=a.duration_sec,
+            camera_make=a.camera_make,
+            camera_model=a.camera_model,
+        )
         for a in assets
     ]
 
-    return {"items": items, "next_cursor": next_cursor}
+    return FavoritesResponse(items=items, next_cursor=next_cursor)

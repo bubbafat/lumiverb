@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from src.server.api.answers import License
 from src.server.api.dependencies import get_tenant_session, require_signed_in, require_tenant_admin
 from src.server.api.errors import ConflictError, GoneError, retired
 
@@ -46,11 +47,6 @@ class Credit(BaseModel):
     text: str
     url: str
     license_url: str
-
-
-class License(BaseModel):
-    text: str  # "CC BY 4.0"
-    url: str
 
 
 class SourceCredit(BaseModel):
@@ -117,14 +113,14 @@ _GONE = ("The built-in Place names producer is retired: an installed plug-in's w
          "plugin_<its id>, through POST /v1/plugins/{plugin_id}/inputs and /outputs).")
 
 
-@router.post("/nearest", dependencies=[Depends(require_tenant_admin)])
+@router.post("/nearest", dependencies=[Depends(require_tenant_admin)], status_code=410)
 @retired
 def nearest_places() -> None:
     """Retired (410 gone): an installed plug-in's work names each located clip."""
     raise GoneError(f"POST /v1/places/nearest is retired. {_GONE}", ["POST /v1/plugins/{plugin_id}/inputs"])
 
 
-@router.post("/names", dependencies=[Depends(require_tenant_admin)])
+@router.post("/names", dependencies=[Depends(require_tenant_admin)], status_code=410)
 @retired
 def save_place_names() -> None:
     """Retired (410 gone): an installed plug-in's work saves each clip's place names."""

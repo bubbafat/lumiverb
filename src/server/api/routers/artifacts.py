@@ -24,6 +24,7 @@ from src.producers.names import (
 )
 from src.server.api.dependencies import get_tenant_session, require_editor
 from src.server.api.devices import may_call
+from src.server.api.downloads import sends
 from src.server.api.errors import ApiError
 from src.server.api.library_access import role_here
 from src.server.repository.assets import AssetRepository
@@ -354,7 +355,7 @@ async def upload_artifacts_batch(
     return BatchArtifactUploadResponse(items=items)
 
 
-@router.get("/{asset_id}/artifacts/{artifact_type}")
+@router.get("/{asset_id}/artifacts/{artifact_type}", **sends("image/webp", "image/jpeg", "video/mp4"))
 def download_artifact(
     asset_id: str,
     artifact_type: str,

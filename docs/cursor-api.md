@@ -37,6 +37,7 @@ An app and its server are often of different ages. `src/server/api/versions.py`.
 - **`Lumiverb-Api: <number>`** — a header an app sends with every request: the number it was written for. Below `oldest_api`: 426 `app_too_old`, `details.api` and `details.oldest_api`, on every route but `GET /v1/server`, `/health`, `POST /v1/auth/logout` and `/v1/stream/...`. No header, or one that isn't a whole number, is never refused.
 - **What a request says that this server doesn't know is a 400 `not_understood`,** never ignored (`src/server/api/understood.py`). `details.kind`: `field` (in a JSON body; `details.name` says where, `items.0.mood`), `parameter` (in the query), `filter` (an `f`'s prefix), `filter_value` (a value that filter can't read), `sort` or `dir`. Not checked: headers, a multipart form's fields, and the check-in (`POST /v1/readers/check-in`), where a reader and a server settle which protocol they speak.
 - **A client puts up with what it doesn't know in an answer:** a new field, a new value.
+- **A check holds it to this** (`scripts/api_check.py`, on every pull request): it fails when an app that's out would lose something, and when the API gained something `docs/api/` doesn't have yet. ADR-026, "The check".
 
 What each number added:
 

@@ -19,6 +19,7 @@ from src.server.api.dependencies import (
     require_signed_in,
     require_tenant_admin,
 )
+from src.server.api.downloads import sends
 from src.server.api.errors import ApiError, ConflictError, DecisionRequiredError, GoneError, retired
 from src.server.api.limits import MAX_IDS, require_scope
 from src.server.api.library_access import in_sight, names, roles_in_sight
@@ -700,7 +701,7 @@ def restore_library(
     return _response(request, session, library)
 
 
-@router.get("/{library_id}/scan-errors", dependencies=[Depends(require_signed_in)])
+@router.get("/{library_id}/scan-errors", dependencies=[Depends(require_signed_in)], **sends("text/csv"))
 def scan_errors(
     library_id: str,
     session: Annotated[Session, Depends(get_tenant_session)],
@@ -733,7 +734,7 @@ def scan_errors(
                     headers={"Content-Disposition": content_disposition(filename, otherwise="error log")})
 
 
-@router.get("/{library_id}/ignored-paths", dependencies=[Depends(require_signed_in)])
+@router.get("/{library_id}/ignored-paths", dependencies=[Depends(require_signed_in)], status_code=410)
 @retired
 def page_ignored_paths(library_id: str) -> None:
     """Retired (410 gone): a scan session skips these files on the server
@@ -745,7 +746,7 @@ def page_ignored_paths(library_id: str) -> None:
     )
 
 
-@router.delete("/{library_id}/ignored-paths", dependencies=[Depends(require_editor)])
+@router.delete("/{library_id}/ignored-paths", dependencies=[Depends(require_editor)], status_code=410)
 @retired
 def unignore_paths(library_id: str) -> None:
     """Retired (410 gone): a scan brings back the files a person removed when

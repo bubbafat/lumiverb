@@ -103,13 +103,17 @@ all = [
     "lumiverb[cli]",
     "lumiverb[workers]",
 ]
-dev = [
-    "lumiverb[all]",
+# What runs the tests, without the AI packages `all` brings: GitHub's API check uses it alone
+test = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "pytest-order>=1.0",
     "pytest-xdist>=3.8.0",
     "testcontainers[postgres]>=4.0",
+]
+dev = [
+    "lumiverb[all]",
+    "lumiverb[test]",
     "mypy>=1.8",
     "ruff>=0.3",
     "opentimelineio>=0.18.1",

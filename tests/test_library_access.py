@@ -415,7 +415,8 @@ def _group(env, *face_ids: str) -> str:
 
     with Session(env.db) as session:
         SystemMetadataRepository(session).set_value("face_clusters_cache", json.dumps({"clusters": [
-            {"size": len(face_ids), "face_ids": list(face_ids), "faces": [{"face_id": f} for f in face_ids]}]}))
+            {"size": len(face_ids), "face_ids": list(face_ids),
+             "faces": [{"face_id": f, "asset_id": "ast_1"} for f in face_ids]}]}))
         session.commit()
     return cluster_id_of(list(face_ids))
 

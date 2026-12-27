@@ -40,6 +40,7 @@ from src.processing import sandbox
 from src.processing.video import ffmpeg_run
 from src.producers.names import ANALYSIS_PROXY, VIDEO_PREVIEW
 from src.server.api.dependencies import get_tenant_session
+from src.server.api.downloads import sends
 from src.server.api.errors import ApiError
 from src.server.config import get_settings
 from src.server.models.tenant import Asset
@@ -587,7 +588,7 @@ def _still_theirs(session: Session, claims: dict, tenant_id: str, asset: Asset) 
     return LibraryRoleRepository(session).role_on(person, asset.library_id) not in (None, "none")
 
 
-@router.get("/v1/stream/{token}")
+@router.get("/v1/stream/{token}", **sends("video/mp4"))
 def stream(token: str, request: Request) -> StreamingResponse:
     """Stream what a playback link points at. The signature is the credential.
 

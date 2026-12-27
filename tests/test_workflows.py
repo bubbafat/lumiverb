@@ -3,11 +3,13 @@ commit, never a tag or branch that could be moved to other code, the
 dependency audit runs the release's own audit (scripts/audit_release.py)
 on what changes what's installed and every week, the web app's checks run
 on what changes it, with the Node a Linux install builds it with, that
-Node's pin is checked every week and on what changes it, and uv's every
-month and on what changes it."""
+Node's pin is checked every week and on what changes it, uv's every month
+and on what changes it, and the API on every change, against main's copies
+of what an app relies on."""
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -82,3 +84,18 @@ def test_the_uv_pin_is_checked_every_month_and_on_what_changes_it():
     assert "permissions:\n  contents: read" in text and "persist-credentials: false" in text
     # GitHub's API counts a machine without a token against a low limit: the workflow's own, read-only one.
     assert "GITHUB_TOKEN: ${{ github.token }}" in text and "secrets." not in text
+
+
+def test_the_api_is_checked_on_every_change_against_mains_copies():
+    text = (WORKFLOWS / "api-check.yml").read_text()
+    # Whatever it touches (no paths): a check main requires has to run on every pull request.
+    assert "\non:\n  pull_request:\n  push:\n    branches: [main]\n\n" in text and "paths" not in text
+    # A pull request is checked out merged into main, whose commit is the first parent.
+    assert "run: uv run --frozen python scripts/api_check.py --against HEAD^1\n" in text and "fetch-depth: 2\n" in text
+    assert "tests/test_api_check.py\n" in text  # with oasdiff there, so none of them is skipped
+    assert "permissions:\n  contents: read" in text and "persist-credentials: false" in text
+
+
+def test_the_same_check_runs_before_a_push():
+    hook = WORKFLOWS.parents[1] / ".githooks" / "pre-push"
+    assert os.access(hook, os.X_OK) and "python scripts/api_check.py\n" in hook.read_text()

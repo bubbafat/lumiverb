@@ -1,0 +1,35 @@
+# Would this change break an app that's out? (ADR-026 decision 8.)
+#
+# scripts/api_check.py compares the API as the code now has it with what each
+# app still promised relies on (docs/api/): on every pull request and every
+# change on main, whatever it touches, so it can be a check main requires. The
+# same script runs before a push (.githooks/pre-push); this run is the one
+# that counts. It compares with main's copies, the first parent of what's
+# checked out, so a pull request can't pass by changing its own.
+#
+# Actions are pinned to a commit (tests/test_workflows.py), never a tag that
+# could move, and the script names oasdiff's sha256.
+name: API check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: Check
+        run: uv run --frozen python scripts/api_check.py --against HEAD^1
+      - name: The check's own tests
+        run: uv run --frozen --extra test pytest -q tests/test_api_check.py

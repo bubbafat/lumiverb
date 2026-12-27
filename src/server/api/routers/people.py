@@ -12,12 +12,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
+from src.server.api.answers import FaceBox
 from src.server.api.dependencies import (
     get_current_user_id,
     get_tenant_session,
     require_editor,
     require_editor_of_a_library,
 )
+from src.server.api.downloads import sends
 from src.server.api.errors import ApiError, ConflictError
 from src.server.api.library_access import edited, names, seen
 from src.server.api.limits import MAX_IDS
@@ -99,10 +101,15 @@ class MergeRequest(RequestModel):
     source_person_id: str
 
 
+class FaceAssigned(BaseModel):
+    person_id: str
+    display_name: str
+
+
 class PersonFaceItem(BaseModel):
     face_id: str
     asset_id: str
-    bounding_box: dict | None = None
+    bounding_box: FaceBox | None = None
     detection_confidence: float | None = None
     rel_path: str | None = None
     taken_at: str | None = None  # ISO 8601, used by client-side date grouping
@@ -118,6 +125,16 @@ class PersonFacesResponse(BaseModel):
     next_cursor: str | None = None
 
 
+class ClusterFace(BaseModel):
+    face_id: str
+    asset_id: str
+    bounding_box: FaceBox | None = None
+    detection_confidence: float | None = None
+    rel_path: str | None = None
+    media_type: str | None = None
+    frame_ms: int | None = None  # a video's face: where in it (null: a photo's)
+
+
 class ClusterItem(BaseModel):
     # Names the cluster by its faces (cluster_id_of): the same faces, the same
     # id, whenever it was computed. A route given one that no longer matches a
@@ -126,7 +143,7 @@ class ClusterItem(BaseModel):
     size: int
     # How many of them are in libraries the caller edits: those naming or dismissing the cluster takes.
     editable: int
-    faces: list[dict]
+    faces: list[ClusterFace]  # a few of them
     # Its latest photo: taken, else the file's time (None: no photo says).
     newest: datetime | None = None
 
@@ -737,7 +754,7 @@ def list_cluster_faces(
     return ClusterFacesResponse(items=items, total=total, next_cursor=next_cursor)
 
 
-@faces_router.get("/{face_id}/crop")
+@faces_router.get("/{face_id}/crop", **sends("image/webp"))
 def get_face_crop(
     face_id: str,
     request: Request,
@@ -791,7 +808,7 @@ def assign_face(
     body: FaceAssignRequest,
     request: Request,
     session: Annotated[Session, Depends(get_tenant_session)],
-) -> dict:
+) -> FaceAssigned:
     """Assign a face to a person (existing or new).
 
     Provide either person_id (existing) or new_person_name (creates new person).
@@ -817,11 +834,11 @@ def assign_face(
 
     if body.new_person_name:
         person = repo.create(body.new_person_name.strip(), face_ids=[face_id])
-        return {"person_id": person.person_id, "display_name": person.display_name}
+        return FaceAssigned(person_id=person.person_id, display_name=person.display_name)
     else:
         person = _person_or_404(repo, body.person_id)
         repo.assign_face(face_id, body.person_id, confirmed=True)  # type: ignore[arg-type]
-        return {"person_id": person.person_id, "display_name": person.display_name}
+        return FaceAssigned(person_id=person.person_id, display_name=person.display_name)
 
 
 @faces_router.delete("/{face_id}/assign", status_code=204, dependencies=[Depends(require_editor)])

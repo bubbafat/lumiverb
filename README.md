@@ -585,6 +585,17 @@ uv run ruff format .
 uv run mypy src/
 ```
 
+### Changing the API
+
+An app can be months older than its server, so `/v1` only gains things ([ADR-026](docs/adr/026-app-and-server-versions.md)). This says whether a change would break one; GitHub runs it on every pull request:
+
+```bash
+uv run python scripts/api_check.py
+
+# Before every push, once per clone:
+git config core.hooksPath .githooks
+```
+
 ### Adding a migration
 
 ```bash

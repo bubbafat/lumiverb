@@ -1,4 +1,4 @@
-"""Files a route hands out to be saved."""
+"""Files a route answers with, and those handed out to be saved."""
 
 from __future__ import annotations
 
@@ -7,11 +7,21 @@ import io
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
+from typing import Any
 from urllib.parse import quote
+
+from fastapi import Response
 
 # What a spreadsheet takes for a formula's start, the wide forms some take too, and what can hide one.
 _FORMULA = tuple("=+-@\t\r\n\uff1d\uff0b\uff0d\uff20")
 _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
+
+
+def sends(*types: str) -> dict[str, Any]:
+    """For the decorator of a route that answers with a file: the kinds it can be, in the API's description (it would
+    say JSON otherwise)."""
+    file = {"schema": {"type": "string", "format": "binary"}}
+    return {"response_class": Response, "responses": {200: {"content": {t: file for t in types}}}}
 
 
 def file_name(name: str) -> str:

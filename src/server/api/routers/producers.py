@@ -701,10 +701,14 @@ class FailuresIn(RequestModel):
     items: list[Failure] = Field(max_length=500)
 
 
+class FailuresRecorded(BaseModel):
+    recorded: int
+
+
 @router.post("/failures", dependencies=[Depends(require_reader)])
 @may_call("items", artifacts=FROM_ORIGINALS)
 @names("body.items[].asset_id")
-def report_failures(body: FailuresIn, session: Annotated[Session, Depends(get_tenant_session)]) -> dict:
+def report_failures(body: FailuresIn, session: Annotated[Session, Depends(get_tenant_session)]) -> FailuresRecorded:
     """The scheduler couldn't make these, or a device what it makes from its
     originals (for the libraries it reads): each is kept with its error and
     not handed out (nor listed in reader-work) again for 5 minutes, then 10,
@@ -724,7 +728,7 @@ def report_failures(body: FailuresIn, session: Annotated[Session, Depends(get_te
                                    asked=f.asked.model_dump() if f.asked else None, commit=False)
             recorded += 1
     session.commit()
-    return {"recorded": recorded}
+    return FailuresRecorded(recorded=recorded)
 
 
 class PauseSwitch(BaseModel):
@@ -1125,6 +1129,10 @@ def list_failures(
     return FailingClips(items=items, next_cursor=rows[-1]["cursor"] if more and rows else None)
 
 
+class FailuresRetried(BaseModel):
+    retried: int
+
+
 class RetryIn(RequestModel):
     """Failing clips to try again: these (asset_ids), or every failing clip
     (all: true); a producer's (artifact) or one library's (library_id) alone
@@ -1145,7 +1153,8 @@ class RetryIn(RequestModel):
 
 @router.post("/failures/retry", dependencies=[Depends(require_editor)])
 @names("body.asset_ids", "body.library_id")
-def retry_failures(body: RetryIn, request: Request, session: Annotated[Session, Depends(get_tenant_session)]) -> dict:
+def retry_failures(body: RetryIn, request: Request,
+                   session: Annotated[Session, Depends(get_tenant_session)]) -> FailuresRetried:
     """Try failing clips again now, given up or not; the back-off starts
     over. asset_ids, or all: true; neither or both is a 400 scope_required.
     Returns {"retried"}."""
@@ -1157,7 +1166,7 @@ def retry_failures(body: RetryIn, request: Request, session: Annotated[Session, 
     n = lineage.retry(session, artifact=body.artifact, library_id=body.library_id, asset_ids=body.asset_ids,
                       within=edited(request, session))
     session.commit()
-    return {"retried": n}
+    return FailuresRetried(retried=n)
 
 
 class RunIn(RequestModel):
