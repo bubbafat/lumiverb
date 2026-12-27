@@ -69,7 +69,12 @@ class iOSAppState: ObservableObject {
         isConnecting = true
         if await auth.restoreSession() {
             use(client, auth, for: server)
-            await fetchUserAndLibraries()
+            do {
+                try await client.checkVersions()
+                await fetchUserAndLibraries()
+            } catch {
+                say(error, Self.openingMessage(for: error), about: server)
+            }
             canTryAgain = !isAuthenticated && authManager === auth && !appTooOld
         }
         isConnecting = false
@@ -87,7 +92,7 @@ class iOSAppState: ObservableObject {
     func checkVersions() async {
         guard let client, let server = try? await client.serverAPI(), client === self.client,
               let problem = server.problem else { return }
-        endSession(message: nil)
+        endSession(message: nil, keepsDownloads: true)
         say(problem, about: serverURL)
         canTryAgain = !appTooOld
     }
@@ -173,7 +178,7 @@ class iOSAppState: ObservableObject {
                    : "Your session has ended. Please sign in again.")
     }
 
-    private func endSession(message: String?) {
+    private func endSession(message: String?, keepsDownloads: Bool = false) {
         isAuthenticated = false
         currentUser = nil
         libraries = []
@@ -181,7 +186,7 @@ class iOSAppState: ObservableObject {
         authManager = nil
         connectionError = message
         // Another person, or another server, may sign in next.
-        Self.clearDownloads()
+        if !keepsDownloads { Self.clearDownloads() }
     }
 
     /// Every copy of the server's pictures and answers kept on this device.

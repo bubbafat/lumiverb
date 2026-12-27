@@ -79,6 +79,7 @@ final class VersionsTests: XCTestCase {
             (200, elsewhere, .notLumiverb), (404, elsewhere, .notLumiverb), (401, "", .notLumiverb),
             (200, #"{"status": "ok"}"#, .notLumiverb),
             (502, "<html>Bad gateway</html>", .networkError("Lumiverb isn't running there right now.")),
+            (521, "<html>Down</html>", .networkError("Lumiverb isn't running there right now.")),
         ] {
             asked = Asked()
             let auth = AuthManager(client: client(status, body), tokenStore: InMemoryTokenStore())

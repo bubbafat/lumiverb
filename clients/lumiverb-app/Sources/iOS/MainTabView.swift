@@ -147,7 +147,6 @@ struct MainTabView: View {
             Task { await appState.checkVersions() }
             Task { await appState.reloadLibraries() }
         }
-        .task { await appState.checkVersions() }
         // Moved to the trash in one tab, or put back: in the others too.
         .onChange(of: browseState.trashedIds) { trashed(browseState.trashedIds) }
         .onChange(of: togetherState.trashedIds) { trashed(togetherState.trashedIds) }

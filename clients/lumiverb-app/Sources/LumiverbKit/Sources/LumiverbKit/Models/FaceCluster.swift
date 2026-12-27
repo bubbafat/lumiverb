@@ -60,7 +60,8 @@ public struct ClustersResponse: Decodable, Sendable {
 /// the cluster-scoped lightbox so they can scroll through every face the
 /// algorithm grouped together (handy for spotting wrong-cluster faces).
 public struct ClusterFacesResponse: Decodable, Sendable {
-    @Readable public private(set) var items: [PersonFaceItem]
+    /// Read whole: they're looked at before they're given a name.
+    public let items: [PersonFaceItem]
     public let total: Int
     public let nextCursor: String?
 }

@@ -156,14 +156,19 @@ class AppState: ObservableObject {
     }
 
     func tryRestoreSession() async {
-        guard let authManager else { return }
+        guard let client, let authManager else { return }
 
         isConnecting = true
         connectionError = nil
 
         let restored = await authManager.restoreSession()
         if restored {
-            await fetchUserAndLibraries()
+            do {
+                try await client.checkVersions()
+                await fetchUserAndLibraries()
+            } catch {
+                say(error)
+            }
         }
         isConnecting = false
     }

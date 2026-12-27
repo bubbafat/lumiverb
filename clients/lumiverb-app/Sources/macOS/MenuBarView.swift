@@ -224,17 +224,15 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundColor(.red)
                     .textSelection(.enabled)
-                HStack {
-                    Button("Copy Error") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(error, forType: .string)
-                    }
-                    .controlSize(.small)
-                    ForEach(appState.connectionLinks) { link in
-                        Link(link.title, destination: link.url)
-                    }
-                    .font(.caption)
+                ForEach(appState.connectionLinks) { link in
+                    Link(link.title, destination: link.url)
                 }
+                .font(.caption)
+                Button("Copy Error") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(error, forType: .string)
+                }
+                .controlSize(.small)
             }
         }
 

@@ -156,11 +156,12 @@ public actor APIClient {
     /// What the server at this address can do (`GET /v1/server`). A Lumiverb from before servers had a number
     /// refuses the question in Lumiverb's own words; anything else there isn't one.
     public func serverAPI() async throws -> ServerAPI {
+        var asking = outgoing("GET", baseURL.appendingPathComponent("/v1/server"), token: nil)
+        asking.cachePolicy = .reloadIgnoringLocalCacheData // an answer from before an update would keep them apart
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(
-                for: outgoing("GET", baseURL.appendingPathComponent("/v1/server"), token: nil))
+            (data, response) = try await session.data(for: asking)
         } catch {
             throw APIError.networkError(error.localizedDescription)
         }
@@ -168,7 +169,7 @@ public actor APIClient {
         if status == 200, let server = try? decoder.decode(ServerAPI.self, from: data) { return server }
         guard (try? decoder.decode(ErrorEnvelope.self, from: data)) != nil else {
             // The web server's answer in Lumiverb's place, as for the seconds an update takes.
-            if (502...504).contains(status) { throw APIError.networkError("Lumiverb isn't running there right now.") }
+            if status >= 500 { throw APIError.networkError("Lumiverb isn't running there right now.") }
             throw APIError.notLumiverb
         }
         if status == 401 || status == 404 { return .beforeNumbers }
