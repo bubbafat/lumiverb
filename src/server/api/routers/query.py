@@ -25,6 +25,7 @@ from src.server.api.limits import MAX_PAGE
 from src.server.api.rate_limit import anonymous_search_limited
 from src.server.api.errors import ApiError, not_understood
 from src.server.api.routers.projects import guard_project_filters
+from src.server.config import get_settings
 from src.server.models.filter_registry import FilterNotUnderstoodError, parse_f_params
 from src.server.models.query_filter import (
     LOCATION_FILTERS,
@@ -176,6 +177,7 @@ def _run_text_search(
     understood: list[dict] | None = None,
     assist_for: str | None = None,
     best: list[str] | None = None,
+    within_sec: float | None = None,
 ) -> tuple[dict[str, float], dict[str, SearchContext], str]:
     """The clips a text search finds, in the account's database
     (src/server/search/text_search.py): their own words, their scenes' and
@@ -198,13 +200,21 @@ def _run_text_search(
     never reads notes (the team's working notes) or paths. Nor a plug-in's
     facts, which the account's own search reads for the plug-ins on in it.
 
+    `within_sec`: a visitor's search (visitor_search_sec; None for a
+    person's own): how long its statements may run in the database,
+    together (0: as long as they take); 400 search_took_too_long past it.
+    A search a visitor's request repeats is run once: each of them must
+    match, and one that does is all of them. And only so many visitors'
+    searches run at once (src/server/search/at_once.py): one more is 503
+    search_busy at once, before it reads anything.
+
     Returns:
       - scores: {asset_id: best_score}
       - contexts: {asset_id: SearchContext} (what matched: the clip's own
         words, a scene or a transcript segment, with its times)
       - source: "postgres", or "none" for terms without a word
     """
-    from src.server.search import text_search
+    from src.server.search import at_once, text_search, time_limit
 
     terms = [st.q for st in search_terms if st.q]
     try:  # too many words or searches: refused before anything is read
@@ -214,6 +224,36 @@ def _run_text_search(
                        {"max_words": text_search.MAX_WORDS, "max_searches": text_search.MAX_TERMS}) from None
     if not has_words:
         return {}, {}, "none"  # not a word in it: nothing is found, and nothing read
+    places = None
+    if within_sec is not None:
+        terms = list(dict.fromkeys(terms))
+        places = get_settings().lumiverb_visitor_searches_at_once
+    try:
+        with at_once.place(places), time_limit.within(session, within_sec):
+            return _found(session, terms, library_ids, limit, public_cap_ms, public, capped, understood,
+                          assist_for, best)
+    except at_once.BusyError:  # a 503 to try again: the ones in its way are other people's, and soon done
+        raise ApiError(503, "search_busy", "Search is busy. Try again in a moment.",
+                       headers={"Retry-After": str(at_once.RETRY_AFTER_SEC)}) from None
+    except time_limit.TookTooLongError:  # a 400, not a 503: sent again as it is, it would take as long again
+        raise ApiError(400, "search_took_too_long", "That search took too long. Try fewer words.",
+                       {"max_seconds": within_sec}) from None
+
+
+def visitor_search_sec(request: Request) -> float | None:
+    """How long this request's text search may run in the database (_run_text_search's within_sec): a
+    visitor's (a public page's, a demo session's), LUMIVERB_VISITOR_SEARCH_SEC seconds (10; 0: no limit).
+    None for a person signed in as themselves: theirs is no visitor's, and isn't counted among those
+    running at once either."""
+    if getattr(request.state, "is_public_request", False) or getattr(request.state, "demo", False):
+        return get_settings().lumiverb_visitor_search_sec
+    return None
+
+
+def _found(session: Session, terms: list[str], library_ids: list[str] | None, limit: int,
+           public_cap_ms: int | None, public: bool, capped: set[str] | None, understood: list[dict] | None,
+           assist_for: str | None, best: list[str] | None) -> tuple[dict[str, float], dict[str, SearchContext], str]:
+    """What _run_text_search returns, for terms with a word among them."""
     if not public and public_cap_ms is None:
         from src.server.search import understand
 
@@ -567,7 +607,7 @@ def unified_query(
         scores, contexts, search_source = _run_text_search(
             session, search_terms, library_ids, limit=MAX_CANDIDATE_IDS, public_cap_ms=public_cap_ms,
             public=getattr(request.state, "is_public_request", False), understood=said,
-            assist_for=assisting(request, session, spec), best=best_ids,
+            assist_for=assisting(request, session, spec), best=best_ids, within_sec=visitor_search_sec(request),
         )
         understood = [UnderstoodPart(**part) for part in said] or None
 

@@ -870,14 +870,17 @@ export async function queryAssets(
   return apiFetch<QueryResponse>(`/query?${params}`);
 }
 
+/** What the server refuses about a search itself: asked again as it is, the answer is the same. */
+const SEARCH_REFUSALS = ["search_too_long", "search_took_too_long", "not_text"];
+
 /** What GET /v1/query refused about the search itself, in the server's words, to say under the search
- * box (FilterBar's searchError): too long (search_too_long: more words than a search takes) or holding what
+ * box (FilterBar's searchError): too long (search_too_long: more words than a search takes), stopped for the
+ * time it took (search_took_too_long: a visitor's, on a public page or trying the demo) or holding what
  * isn't text (not_text: a NUL character, say, which nothing sent to the server can hold). null for any other
- * error, or none. */
+ * error, or none: a search the server was too busy for (503 search_busy) is one of those, said where the
+ * photos would be, with Try again. One refused here is never sent again by itself (lib/queryDefaults.ts). */
 export function searchRefusal(error: unknown): string | null {
-  return error instanceof ApiError && (error.code === "search_too_long" || error.code === "not_text")
-    ? error.message
-    : null;
+  return error instanceof ApiError && SEARCH_REFUSALS.includes(error.code ?? "") ? error.message : null;
 }
 
 /** Fetch facets scoped by the active filter set. */

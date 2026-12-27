@@ -136,6 +136,8 @@ Visitors see:
 
 They never see file names or folders, locations, camera details, notes, faces or people, or ratings, and they can't change anything.
 
+A visitor's search is stopped once it has run for 10 seconds, and they're told to try fewer words. So is a search by someone trying a demo. Your own searches, signed in, are never stopped. To change the 10, set `LUMIVERB_VISITOR_SEARCH_SEC` (seconds) in the env file and restart Lumiverb. 0 means no limit. Only so many visitors' searches run at the same moment, 5 in each of the server's processes (a page asks for two: its photos and its filters): one more is told that search is busy and to try again in a moment. To change the 5, set `LUMIVERB_VISITOR_SEARCHES_AT_ONCE` the same way. 0 means no cap.
+
 ## Reports from visitors
 
 A visitor to a public page can tell your admins about a photo or a video on it: that they're in it, that it's theirs, that it's harmful or illegal, or something else, with a note if they like. It's off until you turn it on for the whole server: add `LUMIVERB_REPORTS=on` to the env file and restart Lumiverb. Turn it on only if someone will look. A report nobody reads may be worse than no way to send one.

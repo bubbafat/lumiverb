@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { FilterBar } from "./FilterBar";
 import { ApiError, queryAssets, searchRefusal } from "../api/client";
+import { QUERY_DEFAULTS } from "../lib/queryDefaults";
 
 const fetchMock = vi.fn();
 
@@ -205,6 +206,29 @@ describe("A search the server refuses", () => {
     }), { status: 400 }));
     const refused = await queryAssets([{ type: "query", value: "a\u0000b" }]).catch((e: unknown) => e);
     expect(searchRefusal(refused)).toBe(said);
+  });
+
+  it("says a visitor's search stopped for its time there too", async () => {
+    const said = "That search took too long. Try fewer words.";
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({
+      error: { code: "search_took_too_long", message: said, details: { max_seconds: 10 } },
+    }), { status: 400 }));
+    const refused = await queryAssets([{ type: "query", value: "boat" }]).catch((e: unknown) => e);
+    expect(searchRefusal(refused)).toBe(said);
+  });
+
+  it("is never asked again by itself, as a search the server was too busy for is, once", () => {
+    const { retry, retryDelay } = QUERY_DEFAULTS;
+    for (const code of ["search_too_long", "search_took_too_long", "not_text"]) {
+      expect(retry(0, new ApiError(400, "no", code))).toBe(false);
+    }
+    const busy = new ApiError(503, "Search is busy. Try again in a moment.", "search_busy");
+    expect(searchRefusal(busy)).toBeNull();
+    expect([retry(0, busy), retry(1, busy)]).toEqual([true, false]);
+    expect([retry(0, new TypeError("Failed to fetch")), retry(1, new ApiError(500, "boom"))]).toEqual([true, false]);
+    // The busy one waits what the server asks for; any other, what react-query waits.
+    expect([retryDelay(0, busy), retryDelay(0, new ApiError(500, "boom")), retryDelay(1, new TypeError("x"))])
+      .toEqual([2000, 1000, 2000]);
   });
 
   it("says nothing when nothing was refused", () => {

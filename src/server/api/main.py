@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as NoConnectionFreeError
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -186,8 +187,9 @@ app.add_exception_handler(Exception, _unhandled)
 def _unavailable(exc: Exception) -> bool:
     """A database error that passes: a lost or refused connection (SQLSTATE
     class 08, 57P01-57P03), a deadlock or serialization failure, too many
-    connections, or no SQLSTATE at all (the server couldn't be reached)."""
-    if getattr(exc, "connection_invalidated", False) or isinstance(exc, InterfaceError):
+    connections, no SQLSTATE at all (the server couldn't be reached), or
+    every connection the API keeps to it still in use after its wait."""
+    if getattr(exc, "connection_invalidated", False) or isinstance(exc, InterfaceError | NoConnectionFreeError):
         return True
     code = getattr(getattr(exc, "orig", None), "pgcode", None)
     return code is None or code.startswith("08") or code in {"57P01", "57P02", "57P03", "40P01", "40001", "53300"}
@@ -195,12 +197,13 @@ def _unavailable(exc: Exception) -> bool:
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(InterfaceError)
+@app.exception_handler(NoConnectionFreeError)
 async def _database_unavailable(request: Request, exc: Exception) -> JSONResponse:
     """The database away, a lost connection, a deadlock, too many
-    connections: the request's trouble for now, not what it carried (a 503
-    the scheduler charges no clip for). Any other database error (a value
-    too long, a statement timeout, a full disk) recurs: a 500, which the
-    scheduler counts as a crash."""
+    connections, none of the API's own free: the request's trouble for
+    now, not what it carried (a 503 the scheduler charges no clip for).
+    Any other database error (a value too long, a statement timeout, a
+    full disk) recurs: a 500, which the scheduler counts as a crash."""
     import logging
 
     if not _unavailable(exc):
