@@ -14,9 +14,10 @@ struct iOSFaceOverlayView: View {
     let imageWidth: Int
     let imageHeight: Int
     let client: APIClient?
-    /// Optional face id from a cluster review handoff. When set, the
-    /// matching face is rendered with a red border and the assignment
-    /// sheet auto-opens for it once the face list loads.
+    /// Carries the face Review Faces opened this photo for. That face is
+    /// drawn with a red border. The assignment sheet opens only when a
+    /// face is tapped: opened by itself it covered the photo the person
+    /// came to look at.
     @ObservedObject var browseState: BrowseState
 
     @StateObject private var vm = iOSFaceOverlayViewModel()
@@ -28,29 +29,35 @@ struct iOSFaceOverlayView: View {
                 contentSize: CGSize(width: imageWidth, height: imageHeight),
                 in: proxy.size
             )
+            let boxes = drawn(in: imgRect)
             ZStack(alignment: .topLeading) {
                 Color.clear.allowsHitTesting(false)
 
-                ForEach(vm.faces) { face in
-                    if let bb = face.boundingBox {
-                        let boxW = CGFloat(bb.width) * imgRect.width
-                        let boxH = CGFloat(bb.height) * imgRect.height
-                        let boxX = imgRect.minX + CGFloat(bb.x) * imgRect.width
-                        let boxY = imgRect.minY + CGFloat(bb.y) * imgRect.height
+                ForEach(boxes, id: \.id) { shown in
+                    if let face = vm.faces.first(where: { $0.faceId == shown.id }) {
+                        // A small face answers taps around it too (FaceTap).
+                        let area = FaceTap.area(of: shown.box)
                         faceBox(
                             face: face,
                             isHighlighted: face.faceId == vm.highlightedFaceId
                         )
-                        .frame(width: boxW, height: boxH)
+                        .frame(width: shown.box.width, height: shown.box.height)
+                        .frame(width: area.width, height: area.height)
                         .contentShape(Rectangle())
-                        .onTapGesture {
+                        .onTapGesture(coordinateSpace: .named(Self.photo)) { point in
                             // Naming a face changes something: not in the demo.
-                            if !readsOnly { vm.selectedFace = face }
+                            guard !readsOnly else { return }
+                            let meant = FaceTap.face(at: point, of: boxes) ?? face.faceId
+                            vm.selectedFace = vm.faces.first { $0.faceId == meant }
                         }
-                        .position(x: boxX + boxW / 2, y: boxY + boxH / 2)
+                        .accessibilityElement()
+                        .accessibilityLabel(face.person.flatMap { $0.dismissed ? nil : $0.displayName } ?? "Unnamed face")
+                        .accessibilityAddTraits(.isButton)
+                        .position(x: area.midX, y: area.midY)
                     }
                 }
             }
+            .coordinateSpace(.named(Self.photo))
         }
         .task(id: assetId) {
             // Capture the cluster-review handoff first so we can clear it
@@ -60,14 +67,11 @@ struct iOSFaceOverlayView: View {
                 browseState.pendingHighlightFaceId = nil
             }
             await vm.loadFaces(client: client, assetId: assetId)
-            // After faces load, if we had a pending highlight from the
-            // cluster review, install it AND auto-present the assignment
-            // sheet so the user can immediately tag the face that brought
-            // them here.
+            // Mark the face Review Faces came for. The photo stays in
+            // view: the sheet waits for a tap on a face.
             if let highlight = pendingHighlight,
-               let face = vm.faces.first(where: { $0.faceId == highlight }) {
+               vm.faces.contains(where: { $0.faceId == highlight }) {
                 vm.highlightedFaceId = highlight
-                vm.selectedFace = face
             }
         }
         .sheet(item: $vm.selectedFace) { face in
@@ -93,6 +97,22 @@ struct iOSFaceOverlayView: View {
                     }
                 }
             )
+        }
+    }
+
+    /// The name of the overlay's coordinates, for where a tap landed.
+    private static let photo = "photo"
+
+    /// Where each face is drawn, in the overlay's coordinates.
+    private func drawn(in imgRect: CGRect) -> [(id: String, box: CGRect)] {
+        vm.faces.compactMap { face in
+            guard let bb = face.boundingBox else { return nil }
+            return (face.faceId, CGRect(
+                x: imgRect.minX + CGFloat(bb.x) * imgRect.width,
+                y: imgRect.minY + CGFloat(bb.y) * imgRect.height,
+                width: CGFloat(bb.width) * imgRect.width,
+                height: CGFloat(bb.height) * imgRect.height
+            ))
         }
     }
 
