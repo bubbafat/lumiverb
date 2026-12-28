@@ -7,7 +7,7 @@ public enum AppAPI {
     /// The server's API this app was written for (`API` in src/server/api/versions.py): said with every request, so a
     /// server that no longer works with it says so (`APIError.appTooOld`). Raised when the app starts to use something
     /// a newer number added; the app then looks at the server's number before it offers that.
-    public static let number = 2
+    public static let number = 4
     /// The oldest server it works with. 0 is one from before servers had a number. Raised only when it must be, never
     /// past a server less than 12 months old.
     public static let oldestServer = 0
@@ -56,6 +56,8 @@ public struct ErrorLink: Equatable, Identifiable, Sendable {
 public enum AddedIn {
     /// Search by picture without a library: every one the person can see.
     static let picturesEverywhere = 2
+    /// The people whose names are nearest what's typed, nearest first (`order=match`).
+    static let namesNearest = 4
 }
 
 extension APIError {

@@ -17,6 +17,55 @@ public struct PersonItem: Decodable, Identifiable, Hashable, Sendable {
     public var id: String { personId }
 }
 
+extension PersonItem {
+    /// How many people a name box offers under it.
+    public static let offered = 4
+
+    /// The people named like what's typed in a name box, nearest first: the
+    /// name itself, names that start with it, names a word of which starts
+    /// with it, names it's in, then the near misses (`GET /v1/people` with
+    /// `order=match`). A server from before that is asked what it knows: the
+    /// names it's in, most photos first. No one when nothing is typed or the
+    /// server can't be asked.
+    public static func named(like typed: String, client: APIClient?, limit: Int = offered) async -> [PersonItem] {
+        let asked = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let client, !asked.isEmpty, let server = try? await client.serverAPI() else { return [] }
+        var query = ["q": asked, "limit": String(limit)]
+        if server.api >= AddedIn.namesNearest { query["order"] = "match" }
+        let found: PersonListResponse? = try? await client.get("/v1/people", query: query)
+        return found?.items ?? []
+    }
+
+    /// For a name box's `.task(id: typed)`: the people named like what's
+    /// typed, asked for once the typing pauses. nil when a later letter took
+    /// over meanwhile (the task was cancelled): what's shown stays as it is.
+    public static func named(likeTyped typed: String, client: APIClient?) async -> [PersonItem]? {
+        guard !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return nil }
+        let found = await named(like: typed, client: client)
+        return Task.isCancelled ? nil : found
+    }
+
+    /// Whether this is their name, as names are compared: no case, no
+    /// accents, one space between words.
+    public func isNamed(_ typed: String) -> Bool {
+        let name = Self.plain(displayName)
+        return !name.isEmpty && name == Self.plain(typed)
+    }
+
+    static func plain(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// The person who has this name already, if one does (the one in most
+    /// photos: the server puts them first). Typing a name someone has means them.
+    public static func whoIs(_ typed: String, client: APIClient?) async -> PersonItem? {
+        await named(like: typed, client: client).first { $0.isNamed(typed) }
+    }
+}
+
 /// Response from `GET /v1/people` and `GET /v1/people/dismissed`.
 public struct PersonListResponse: Decodable, Sendable {
     @Readable public private(set) var items: [PersonItem]
