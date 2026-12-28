@@ -8,7 +8,9 @@ import SwiftUI
 /// re-hit the server) and its own optimistic removal on a successful
 /// name / dismiss. Clusters are named by `clusterId` (their faces), so a
 /// card keeps naming the same faces however the list is reloaded; one that
-/// changed since answers 409 cluster_changed.
+/// changed since answers 409 cluster_changed, to whatever is done with it:
+/// the list is then loaded again and says so (`groupChanged`), since a card
+/// for faces that aren't grouped that way any more can do nothing.
 @MainActor
 public final class ClusterReviewState: ObservableObject {
 
@@ -23,6 +25,9 @@ public final class ClusterReviewState: ObservableObject {
     @Published public var error: String?
     /// `error` is about the list itself, not about something done in it.
     @Published public private(set) var didNotLoad = false
+    /// How many times the groups have been loaded. Each load lets go of who a group looks like,
+    /// so the cards ask again when this goes up.
+    @Published public private(set) var loads = 0
 
     // MARK: - Per-cluster suggestion cache
 
@@ -57,6 +62,8 @@ public final class ClusterReviewState: ObservableObject {
     public init(client: APIClient?) {
         self.client = client
     }
+
+    static let changed = "That group has changed. Here are the groups as they are now."
 
     public let client: APIClient?
 
@@ -95,6 +102,7 @@ public final class ClusterReviewState: ObservableObject {
             truncated = response.truncated
             maxClusterSize = response.maxClusterSize
             pending = response.pending
+            loads += 1
         } catch {
             if APIError.isCancellation(error) { return }
             self.error = "Couldn't load the groups. \(APIError.said(error))"
@@ -129,10 +137,8 @@ public final class ClusterReviewState: ObservableObject {
             nextFaces[id] = page.nextCursor.map(NextFaces.after) ?? .end
         } catch {
             if APIError.isCancellation(error) { return }
-            if case APIError.serverError(statusCode: 409, _) = error {
-                // The group isn't there any more: show the ones that are.
-                await loadClusters()
-                self.error = self.error ?? "That group has changed. Here are the groups as they are now."
+            if Self.saysChanged(error) {
+                await groupChanged()
             } else {
                 self.error = "Couldn't show the other faces: \(APIError.said(error))"
             }
@@ -221,6 +227,7 @@ public final class ClusterReviewState: ObservableObject {
             startUndoWindow(personId: result.personId, clusterId: clusterId)
         } catch {
             if APIError.isCancellation(error) { return }
+            if Self.saysChanged(error) { return await groupChanged() }
             self.error = "Couldn't dismiss the group. \(APIError.said(error))"
         }
     }
@@ -267,7 +274,7 @@ public final class ClusterReviewState: ObservableObject {
     // MARK: - Helpers
 
     /// Run a name/merge mutation, then optimistically drop the card.
-    /// Errors land on `self.error` so the user can retry from a banner.
+    /// Errors land on `self.error`, which the page keeps in sight.
     private func mutate(
         _ clusterId: String,
         op: (APIClient) async throws -> Void
@@ -280,8 +287,24 @@ public final class ClusterReviewState: ObservableObject {
             removeCluster(clusterId)
         } catch {
             if APIError.isCancellation(error) { return }
+            if Self.saysChanged(error) { return await groupChanged() }
             self.error = "Couldn't save the name. \(APIError.said(error))"
         }
+    }
+
+    /// 409: the server has no group of these very faces any more (one of them was named or
+    /// dismissed, or they were grouped again). The only 409 these requests are answered with.
+    private static func saysChanged(_ error: Error) -> Bool {
+        if case APIError.serverError(statusCode: 409, _) = error { return true }
+        return false
+    }
+
+    /// Show the groups there are, and say why the list changed under the person's hands. Before
+    /// this a name given to a changed group was refused in a banner at the top of the list, out
+    /// of sight from the card, and the card stayed: every further try was refused the same way.
+    private func groupChanged() async {
+        await loadClusters()
+        error = error ?? Self.changed  // the reload's own failure says more
     }
 
     private func removeCluster(_ clusterId: String) {
