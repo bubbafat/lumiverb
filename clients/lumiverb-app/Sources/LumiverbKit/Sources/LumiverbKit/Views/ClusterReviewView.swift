@@ -259,6 +259,15 @@ struct ClusterCardView: View {
 
     // MARK: - Faces strip
 
+    /// What tapping one face does. On iPhone and iPad it opens the photo,
+    /// and the face is tagged there with a tap on it; the Mac opens its
+    /// tagging popover on the face straight away.
+    #if os(iOS)
+    private static let faceHint = "· tap a face to see its photo"
+    #else
+    private static let faceHint = "· tap a face to tag individually"
+    #endif
+
     private var facesStrip: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -266,7 +275,7 @@ struct ClusterCardView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                 if cluster.editable > 0 {
-                    Text("· tap a face to tag individually")
+                    Text(Self.faceHint)
                         .font(.caption2)
                         .foregroundColor(.secondary.opacity(0.7))
                 }
@@ -385,8 +394,9 @@ struct ClusterCardView: View {
     }
 
     /// Open the existing lightbox on the face's owning asset, with the
-    /// face overlay forced on and the assign popover auto-targeted at
-    /// this exact face. Gives the user a per-face escape hatch out of
+    /// face overlay forced on and this exact face marked. The Mac opens
+    /// its assign popover on it too; on iPhone and iPad the sheet waits
+    /// for a tap on a face. Gives the user a per-face escape hatch out of
     /// "name the whole cluster" — useful when HDBSCAN merged multiple
     /// real identities into one cluster.
     private func openLightbox(for face: PersonFaceItem) {
@@ -395,7 +405,7 @@ struct ClusterCardView: View {
         // Install the parallel face_id list too — `BrowseState.navigateLightbox`
         // chains the highlight face from this list as the user steps
         // forward, so each cluster asset opens with its specific face
-        // highlighted and the assign popover auto-armed.
+        // highlighted.
         let faces = expanded ? state.faces(of: cluster) : cluster.faces
         browseState.displayedAssetIdsOverride = faces.map(\.assetId)
         browseState.displayedFaceIdsOverride = faces.map(\.faceId)

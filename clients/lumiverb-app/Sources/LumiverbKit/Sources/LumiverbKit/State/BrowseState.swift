@@ -937,6 +937,9 @@ public class BrowseState: ObservableObject {
 
         do {
             let detail: AssetDetail = try await client.get("/v1/assets/\(assetId)")
+            // Swiped on to another clip while these were on their way:
+            // they aren't the open clip's, and its own load is under way.
+            guard selectedAssetId == assetId else { return }
             assetDetail = detail
             // Fetch rating in parallel with the detail load would be ideal,
             // but the detail call is fast and we need the assetId confirmed.
@@ -944,9 +947,11 @@ public class BrowseState: ObservableObject {
             // ratings lookups 404: ask only where stars can be set.
             if !appContext.readsOnly {
                 let ratings = try await client.lookupRatings(assetIds: [assetId])
+                guard selectedAssetId == assetId else { return }
                 currentRating = ratings[assetId] ?? .empty
             }
         } catch {
+            guard selectedAssetId == assetId else { return }
             self.error = "Couldn't open it. \(APIError.said(error))"
         }
 
@@ -1315,6 +1320,25 @@ public class BrowseState: ObservableObject {
         guard ids.indices.contains(newIndex) else { return }
         focus(at: newIndex)
         Task { await loadAssetDetail(assetId: ids[newIndex]) }
+    }
+
+    /// The lightbox's pages (`PhotoPages`): what a sideways swipe moves
+    /// through on a phone.
+    public var lightboxPages: [String] {
+        PhotoPages.pages(displayedAssetIds, open: selectedAssetId)
+    }
+
+    /// A swipe has brought another page in: it is the open clip from
+    /// this call on, and its details follow. Unlike `showInLightbox`,
+    /// the open clip changes before this returns, so the pages and it
+    /// never disagree about what is showing.
+    public func turnLightbox(to assetId: String) {
+        guard assetId != selectedAssetId else { return }
+        if let index = displayedAssetIds.firstIndex(of: assetId) { focus(at: index) }
+        selectedAssetId = assetId
+        assetDetail = nil
+        currentRating = .empty
+        Task { await loadAssetDetail(assetId: assetId) }
     }
 
     /// Show another clip in the lightbox: next and previous go on from it.

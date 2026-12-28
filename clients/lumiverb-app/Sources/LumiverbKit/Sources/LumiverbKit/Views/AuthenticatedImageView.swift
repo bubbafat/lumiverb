@@ -46,7 +46,7 @@ public struct AuthenticatedImageView: View {
     @Environment(\.cacheBundle) private var cacheBundle
     @Environment(\.isRushing) private var isRushing
 
-    private var cacheKey: String { "artifacts/\(type.file.rawValue)-\(assetId)" }
+    private var cacheKey: String { ClipPicture.cacheKey(assetId, type) }
 
     public init(assetId: String, client: APIClient?, type: ImageType) {
         self.assetId = assetId
@@ -112,23 +112,81 @@ public struct AuthenticatedImageView: View {
         isLoading = true
         failed = false
 
-        // Capture values needed by the detached task. These are the only
-        // things the off-main work needs — Sendable by construction.
-        let assetId = self.assetId
-        let type = self.type
-        let cacheKey = self.cacheKey
-        // Capture the protocol-existential cache from the environment so
-        // the detached task can read/write it without re-touching `self`
-        // (and thus without forcing main-actor isolation on the work).
+        // 2+3. Disk-check, network fetch, and image decode, off main
+        // (`ClipPicture`), shared with whoever else wants this picture.
+        let loaded = await ClipPicture.load(assetId: assetId, type: type, client: client, caches: cacheBundle)
+        // This view shows another clip by now: that load sets its picture.
+        if Task.isCancelled { return }
+        if let loaded {
+            self.image = loaded
+        } else {
+            failed = true
+        }
+        isLoading = false
+    }
+}
+
+/// Loads a clip's picture into the caches `AuthenticatedImageView` reads:
+/// for the view itself, and ahead of it (the photo viewer loads the
+/// pages either side of the open one, so a swipe drags in a picture and
+/// not a blank).
+@MainActor
+public enum ClipPicture {
+    /// The loads under way, by cache key: asked for twice at once, a
+    /// picture is fetched once.
+    private static var loading: [String: Task<LoadedImage?, Never>] = [:]
+
+    static func cacheKey(_ assetId: String, _ type: AuthenticatedImageView.ImageType) -> String {
+        "artifacts/\(type.file.rawValue)-\(assetId)"
+    }
+
+    /// The picture: from memory, else the device's cache, else the
+    /// server, kept in both caches on the way. Nil when it can't be had.
+    public static func load(
+        assetId: String,
+        type: AuthenticatedImageView.ImageType,
+        client: APIClient?,
+        caches: CacheBundle
+    ) async -> PlatformImage? {
+        let key = cacheKey(assetId, type)
+        if let cached = ImageCache.shared.image(forKey: key) { return cached }
+        guard let client else { return nil }
+        if let running = loading[key] { return await running.value?.image }
+
+        let task = Task<LoadedImage?, Never> {
+            let result = await fetch(assetId: assetId, type: type, client: client, caches: caches)
+            loading[key] = nil
+            guard let result else { return nil }
+            ImageCache.shared.setImage(result.image, forKey: key, cost: result.data.count)
+            // Only write to the disk cache if the bytes came from the network.
+            // A disk-hit round-trips the same bytes we'd be writing back.
+            if !result.fromDisk {
+                switch type {
+                case .thumbnail:
+                    caches.thumbnails.put(assetId: assetId, data: result.data)
+                case .proxy:
+                    caches.proxies.put(assetId: assetId, data: result.data)
+                }
+            }
+            return result
+        }
+        loading[key] = task
+        return await task.value?.image
+    }
+
+    /// Disk-check, network fetch, and image decode, all off main:
+    /// `Task.detached` runs on the global concurrent pool.
+    private static func fetch(
+        assetId: String,
+        type: AuthenticatedImageView.ImageType,
+        client: APIClient,
+        caches: CacheBundle
+    ) async -> LoadedImage? {
         // Both `any ProxyCache` and `any ThumbnailCache` are `Sendable`
         // (the protocols require it), so the closure capture is safe.
-        let proxies: any ProxyCache = cacheBundle.proxies
-        let thumbnails: any ThumbnailCache = cacheBundle.thumbnails
-
-        // 2+3. Disk-check, network fetch, and image decode all off main.
-        // `Task.detached` runs on the global concurrent pool, not the
-        // view's main actor.
-        let result: LoadedImage? = await Task.detached(priority: .userInitiated) {
+        let proxies: any ProxyCache = caches.proxies
+        let thumbnails: any ThumbnailCache = caches.thumbnails
+        return await Task.detached(priority: .userInitiated) { () -> LoadedImage? in
             // Disk/memory cache via the injected protocols. Both reads
             // are sync — acceptable off main.
             let diskData: Data?
@@ -159,29 +217,6 @@ public struct AuthenticatedImageView: View {
                 return nil
             }
         }.value
-
-        // Hop back to main to update view state and populate caches.
-        guard let result else {
-            failed = true
-            isLoading = false
-            return
-        }
-
-        ImageCache.shared.setImage(result.image, forKey: cacheKey, cost: result.data.count)
-
-        // Only write to the disk cache if the bytes came from the network.
-        // A disk-hit round-trips the same bytes we'd be writing back.
-        if !result.fromDisk {
-            switch type {
-            case .thumbnail:
-                cacheBundle.thumbnails.put(assetId: assetId, data: result.data)
-            case .proxy:
-                cacheBundle.proxies.put(assetId: assetId, data: result.data)
-            }
-        }
-
-        self.image = result.image
-        isLoading = false
     }
 
     /// Result shuttled from the detached load task back to the main
