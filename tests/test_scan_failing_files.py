@@ -347,7 +347,7 @@ def test_a_file_thats_still_there_fails_when_its_reader_finds_no_such_file(env, 
 
     def no_reader(self, path, **kw):
         if Path(path).name == "b.png":
-            raise FileNotFoundError(2, "No such file or directory: 'exiftool'")
+            raise FileNotFoundError(2, "No such file or directory: 'ffmpeg'")
         return preview(self, path, **kw)
 
     monkeypatch.setattr("src.processing.scan.PhotoProcesses.preview", no_reader)
