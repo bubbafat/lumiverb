@@ -67,8 +67,8 @@ final class PhotoPagesTests: XCTestCase {
         let client: APIClient?
         let readsOnly = false
         var libraries: [Library] = []
-        var embeddingModelId = "clip"
-        var embeddingModelVersion = "ViT-B-32-openai"
+        var embeddingModelId = "a-model"
+        var embeddingModelVersion = "1"
         init(client: APIClient) { self.client = client }
     }
 
