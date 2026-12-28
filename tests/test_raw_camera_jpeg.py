@@ -26,7 +26,7 @@ pytestmark = pytest.mark.fast
 
 SHORT, LONG, IFD = 3, 4, 13
 SUBFILE, WIDTH, HEIGHT, COMPRESSION, STRIP_START, STRIP_BYTES = 254, 256, 257, 259, 273, 279
-SUB_IFDS, JPEG_START, JPEG_BYTES = 330, 513, 514
+SUB_IFDS, JPEG_START, JPEG_BYTES, ORIENTATION = 330, 513, 514, 274
 SENSOR = bytes(range(256)) * 16  # what stands for the sensor's data: 4 KB no reader makes a picture of
 
 FULL, PREVIEW, THUMBNAIL = (3000, 2000), (1616, 1080), (160, 120)
@@ -69,9 +69,11 @@ class Raw:
         return bytes(self.out)
 
 
-def camera_raw(order: str = "<", *, full: bytes | None = None, preview: bytes | None = None) -> bytes:
+def camera_raw(order: str = "<", *, full: bytes | None = None, preview: bytes | None = None,
+               turned: int | None = None) -> bytes:
     """A raw laid out as the camera's are: a preview in the first directory, whose SubIFD is the sensor's data in a
-    compression no reader here knows; a thumbnail in the second; the full-size JPEG in the third."""
+    compression no reader here knows; a thumbnail in the second; the full-size JPEG in the third. `turned`: which
+    way up the camera was held, as the first directory says it for the whole file (an EXIF orientation)."""
     raw = Raw(order)
     sensor_at = raw.add(SENSOR)
     thumbnail = encoded("JPEG", THUMBNAIL)
@@ -86,7 +88,8 @@ def camera_raw(order: str = "<", *, full: bytes | None = None, preview: bytes | 
     second = raw.directory([(SUBFILE, LONG, [1]), (COMPRESSION, SHORT, [6]), (JPEG_START, LONG, [thumbnail_at]),
                             (JPEG_BYTES, LONG, [len(thumbnail)])], then=third)
     first = raw.directory([(SUBFILE, LONG, [1]), (COMPRESSION, SHORT, [6]), (JPEG_START, LONG, [preview_at]),
-                           (JPEG_BYTES, LONG, [len(preview)]), (SUB_IFDS, IFD, [sensor])], then=second)
+                           (JPEG_BYTES, LONG, [len(preview)]), (SUB_IFDS, IFD, [sensor]),
+                           *([(ORIENTATION, SHORT, [turned])] if turned is not None else [])], then=second)
     return raw.starting_at(first)
 
 

@@ -13,6 +13,9 @@ thumbnail of most), or is the one strip of a JPEG-compressed directory
 (Canon's CR2, a DNG's previews). The chain of directories is followed, and
 each one's SubIFDs; nothing a maker keeps in notes of its own.
 
+Such a JPEG is stored as the sensor was held and often says nothing of which
+way is up: the raw's first directory does (orientation), for all its pictures.
+
 The file may be anyone's. Directories alone are read, a bounded number of
 them (IFDS) and of tags in each (ENTRIES); a place a tag names is taken only
 if it lies within the file and a JPEG starts there; and what's returned is
@@ -31,6 +34,7 @@ ENTRIES = 512  # tags read in one directory, at most: the fullest have about a h
 JPEGS = 3  # how many are returned, the largest: a camera writes three (full size, preview, thumbnail)
 
 _COMPRESSION, _STRIP_START, _STRIP_BYTES = 0x0103, 0x0111, 0x0117
+_ORIENTATION = 0x0112
 _SUB_IFDS, _JPEG_START, _JPEG_BYTES = 0x014A, 0x0201, 0x0202
 _JPEG_COMPRESSED = (6, 7)  # JPEG as TIFF 6 had it, and as it has been since
 _SHORT, _LONG, _IFD = 3, 4, 13
@@ -41,12 +45,11 @@ def find(file: BinaryIO) -> list[tuple[int, int]]:
     """Where the JPEGs in the raw open as `file` are: (start, length) in bytes, the largest first, JPEGS of them at
     most. [] for a file that isn't a TIFF or names none. Each lies wholly within the file and starts as a JPEG does:
     whether it decodes is for its reader to say."""
-    size = os.fstat(file.fileno()).st_size
-    head = _read(file, 0, 8, size)
-    if head is None or head[:4] not in (b"II*\0", b"MM\0*"):
+    start = _start(file)
+    if start is None:
         return []
-    order = "<" if head[:2] == b"II" else ">"
-    todo, seen, named = [struct.unpack(order + "I", head[4:])[0]], set(), set()
+    size, order, first = start
+    todo, seen, named = [first], set(), set()
     while todo and len(seen) < IFDS:
         at = todo.pop(0)
         if at in seen:  # a chain that comes back to where it has been
@@ -61,6 +64,27 @@ def find(file: BinaryIO) -> list[tuple[int, int]]:
     jpegs = [(start, length) for start, length in named
              if 0 < length <= size - start and _read(file, start, len(_STARTS_A_JPEG), size) == _STARTS_A_JPEG]
     return sorted(jpegs, key=lambda jpeg: jpeg[1], reverse=True)[:JPEGS]
+
+
+def orientation(file: BinaryIO) -> int:
+    """Which way up the raw open as `file` says its pictures are: its first directory's EXIF orientation, 1 to 8.
+    1, as stored, when it says none or the file isn't a TIFF."""
+    start = _start(file)
+    if start is None:
+        return 1
+    size, order, first = start
+    said = _directory(file, first, size, order)[0].get(_ORIENTATION, 1)
+    return said if 1 <= said <= 8 else 1
+
+
+def _start(file: BinaryIO) -> tuple[int, str, int] | None:
+    """A TIFF's size, byte order and where its first directory is; None for a file that isn't one."""
+    size = os.fstat(file.fileno()).st_size
+    head = _read(file, 0, 8, size)
+    if head is None or head[:4] not in (b"II*\0", b"MM\0*"):
+        return None
+    order = "<" if head[:2] == b"II" else ">"
+    return size, order, struct.unpack(order + "I", head[4:])[0]
 
 
 def _directory(file: BinaryIO, at: int, size: int, order: str) -> tuple[dict[int, int], list[int]]:
