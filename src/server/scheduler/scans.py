@@ -372,6 +372,7 @@ def scan_library(
     _note_failures(state, library, prefix, stats, changes, now,
                    stopped=stopping is not None and stopping.is_set())
     _note_unreadable(state, library, prefix, stats)
+    _say_went_away(library, stats)
     if stats.unlisted:
         logger.warning("scheduler: in %s, %d folder(s) couldn't be listed (%s); changes kept for the retry",
                        library["name"], len(stats.unlisted), ", ".join(stats.unlisted[:5]) or "/")
@@ -484,6 +485,17 @@ def _note_unreadable(state: ScanState, library: dict, prefix: str | None, stats:
         logger.warning("scheduler: in %s, %d file(s) can't be read: %s isn't allowed to read %s. Make them "
                        "readable and the next scan takes them in.", library["name"], len(unreadable),
                        reader_named(), some_of(unreadable))
+
+
+def _say_went_away(library: dict, stats: ScanStats) -> None:
+    """The files deleted or moved while the scan ran, said once in the log: none of them failed, so none is kept
+    for a retry."""
+    from src.processing.scan import some_of
+
+    if went_away := getattr(stats, "went_away", None):
+        logger.info("scheduler: in %s, %d file(s) were deleted or moved during the scan: %s. The next scan finds "
+                    "them gone, or where they went.", library["name"], len(went_away),
+                    some_of(list(map(readable_name, went_away))))
 
 
 # Whether this process has said its root map is empty (once per start).
