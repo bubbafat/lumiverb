@@ -53,6 +53,7 @@ public struct AddToCollectionSheet: View {
                 }
         }
         .presentationDetents([.medium, .large])
+        .solidSheet()
     }
     #else
     private var content: some View {

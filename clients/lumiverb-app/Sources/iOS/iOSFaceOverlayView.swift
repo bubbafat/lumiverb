@@ -244,7 +244,7 @@ struct iOSFaceAssignmentSheet: View {
                                 HStack {
                                     Image(systemName: "person.crop.circle")
                                         .foregroundColor(.accentColor)
-                                    Text(person.displayName)
+                                    name(person.displayName)
                                     Spacer()
                                     Text("\(person.faceCount)")
                                         .font(.caption)
@@ -290,7 +290,7 @@ struct iOSFaceAssignmentSheet: View {
                             HStack {
                                 Image(systemName: "person.crop.circle.badge.checkmark")
                                     .foregroundColor(.accentColor)
-                                Text(person.displayName)
+                                name(person.displayName)
                                 Spacer()
                                 Text("\(person.faceCount)")
                                     .font(.caption)
@@ -335,6 +335,15 @@ struct iOSFaceAssignmentSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .solidSheet()
+    }
+
+    /// A person to pick, in the colour of ordinary text. As a button's label a name took the
+    /// app's blue, the weakest of the text colours on a dark row (about 4 to 1, where ordinary
+    /// text is about 14 to 1). The icon beside it stays blue, and says the row can be tapped.
+    /// `Color.primary`, not the style `.primary`: inside a button that one is the tint again.
+    private func name(_ name: String) -> some View {
+        Text(name).foregroundStyle(Color.primary)
     }
 
     private func loadNearestPeople() async {
