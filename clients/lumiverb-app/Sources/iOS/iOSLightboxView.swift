@@ -423,6 +423,7 @@ struct iOSLightboxView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .solidSheet()
     }
 
     // MARK: - Date formatting

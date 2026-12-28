@@ -78,7 +78,7 @@ struct ShareSheet: View {
                 }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground(Color(.systemGroupedBackground)) // the photos show through otherwise
+        .solidSheet()
     }
     #else
     private var content: some View {

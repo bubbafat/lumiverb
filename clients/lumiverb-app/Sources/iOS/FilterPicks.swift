@@ -229,5 +229,6 @@ private struct ChooseDates: View {
             }
         }
         .presentationDetents([.medium])
+        .solidSheet()
     }
 }
