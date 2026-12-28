@@ -17,16 +17,18 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from rich.console import Console
 
 from src.processing import scan as scan_module
 from src.processing.machine import FILE_RETRY_MIN
 from src.server.scheduler.scans import Failed, ScanState, scan_pass
 from tests.producer_fakes import scheduler_client
 from tests.test_analysis_proxy_api import env  # noqa: F401 — the shared server fixture
-from tests.test_scan_outcomes import HOUR, Lib, _ago, _image, _in_sight, _missing, _set_mtime
+from tests.test_scan_outcomes import HOUR, Lib, _ago, _image, _in_sight, _missing, _move, _set_mtime
 
 pytestmark = pytest.mark.slow
 
@@ -264,3 +266,117 @@ def test_a_file_it_isnt_allowed_to_read_is_said_tried_at_each_scan_and_taken_in_
         assert "locked.png" in _in_sight(env, lib) and lib.id not in state.failed
     finally:
         locked.chmod(0o644)
+
+
+# --- A file deleted or moved while the scan runs (Robert's Mac, Dec 27) ---
+#
+# 324 files moved out of a library during its first scan were each an error with a traceback in the log, a failed
+# file kept for a retry, and a scan that failed. A file that isn't there any more didn't fail: the next scan finds
+# it gone, or where it went.
+
+
+@pytest.fixture
+def meanwhile(monkeypatch: pytest.MonkeyPatch) -> list[Callable[[], None]]:
+    """What happens to the library's files once a scan has listed them, before it reads any to take them in."""
+    todo: list[Callable[[], None]] = []
+    real = scan_module._upload
+
+    def upload(*args, **kw):
+        while todo:
+            todo.pop(0)()
+        return real(*args, **kw)
+
+    monkeypatch.setattr(scan_module, "_upload", upload)
+    return todo
+
+
+def test_files_deleted_or_moved_during_the_scan_are_no_failure_and_said_once(env, api, lib, read, meanwhile, caplog):
+    for n, rel in enumerate(("a.png", "b.png", "c.png"), 1):
+        _image(lib, rel, n)
+    meanwhile.append(lambda: (lib.root / "b.png").unlink())
+    meanwhile.append(lambda: _move(lib, "c.png", "moved/c.png"))
+    state = ScanState()
+
+    with caplog.at_level("INFO"):
+        assert _pass(api, lib, state, read, 0) == {"a.png"}
+
+    assert lib.id not in state.failed  # nothing is kept for a retry
+    said = [r.getMessage() for r in caplog.records if "deleted or moved" in r.getMessage()]
+    assert said == [f"scheduler: in {lib.library['name']}, 2 file(s) were deleted or moved during the scan: b.png, "
+                    "c.png. The next scan finds them gone, or where they went."], said
+    assert not [r.getMessage() for r in caplog.records if r.levelname in ("WARNING", "ERROR", "CRITICAL")]
+    assert "Traceback" not in caplog.text
+    assert set(_in_sight(env, lib)) == {"a.png"} and _missing(env, lib) == {}
+
+    # The next scan takes in the one that moved, where it went.
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        assert _pass(api, lib, state, read, 2) == {"c.png"}
+    assert "deleted or moved" not in caplog.text and lib.id not in state.failed
+    assert set(_in_sight(env, lib)) == {"a.png", "moved/c.png"} and _missing(env, lib) == {}
+
+
+def test_a_clip_whose_file_went_away_during_the_scan_is_archived_by_the_next(env, api, lib, meanwhile):
+    for n in range(1, 7):
+        _image(lib, f"{n}.png", n)
+
+    def scan(**kw):
+        return scan_module.run_scan(api, lib.library, allow_moves=True, allow_mass_delete=False, concurrency=1,
+                                    console=Console(quiet=True), **kw)
+
+    assert scan().new == 6
+    clip = _in_sight(env, lib)["3.png"]["asset_id"]
+
+    # Read again (--force), and gone by the time it's its turn: it was found, so its clip isn't archived yet.
+    meanwhile.append(lambda: (lib.root / "3.png").unlink())
+    stats = scan(force=True)
+    assert (stats.went_away, stats.failed, stats.failed_paths, stats.failures) == (["3.png"], 0, [], {})
+    assert stats.changed == 5 and not stats.root_unreachable
+    assert _in_sight(env, lib)["3.png"]["asset_id"] == clip and _missing(env, lib) == {}
+
+    stats = scan()
+    assert (stats.deleted, stats.went_away, stats.failed) == (1, [], 0)
+    assert _missing(env, lib)["3.png"]["asset_id"] == clip and len(_in_sight(env, lib)) == 5
+
+
+def test_a_file_thats_still_there_fails_when_its_reader_finds_no_such_file(env, api, lib, read, monkeypatch, caplog):
+    # A program that isn't installed is "No such file or directory" too: the photo didn't go anywhere.
+    _image(lib, "a.png", 1)
+    _image(lib, "b.png", 2)
+    preview = scan_module.PhotoProcesses.preview
+
+    def no_reader(self, path, **kw):
+        if Path(path).name == "b.png":
+            raise FileNotFoundError(2, "No such file or directory: 'ffmpeg'")
+        return preview(self, path, **kw)
+
+    monkeypatch.setattr("src.processing.scan.PhotoProcesses.preview", no_reader)
+    state = ScanState()
+
+    with caplog.at_level("INFO"):
+        _pass(api, lib, state, read, 0)
+
+    assert set(_failed(state, lib)) == {"b.png"}
+    assert "Failed to scan b.png" in caplog.text and "deleted or moved" not in caplog.text
+    assert set(_in_sight(env, lib)) == {"a.png"}
+
+
+def test_storage_that_went_away_while_files_were_taken_in_is_scanned_again(env, api, lib, read, meanwhile, caplog):
+    # An unmounted volume leaves an empty folder: its files look deleted, every one of them.
+    _image(lib, "a.png", 1)
+    _image(lib, "b.png", 2)
+    meanwhile.append(lambda: [path.unlink() for path in lib.root.iterdir()])
+    state = ScanState()
+
+    with caplog.at_level("INFO"):
+        assert _pass(api, lib, state, read, 0) == set()
+
+    assert "became unreachable during the scan; changes kept" in caplog.text
+    assert "deleted or moved" not in caplog.text and "Traceback" not in caplog.text
+    assert lib.id not in state.failed and lib.id not in state.last_full_scan
+    assert _in_sight(env, lib) == {} and _missing(env, lib) == {}
+
+    _image(lib, "a.png", 1)  # it's back
+    _image(lib, "b.png", 2)
+    assert _pass(api, lib, state, read, 1) == {"a.png", "b.png"}
+    assert set(_in_sight(env, lib)) == {"a.png", "b.png"} and lib.id not in state.failed

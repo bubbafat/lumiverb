@@ -1240,6 +1240,7 @@ def scan(
             + (f", {stats.restored:,} brought back" if stats.restored else "")
             + (f", {stats.cache_populated:,} cache populated" if stats.cache_populated else "")
             + (f", {stats.failed:,} failed" if stats.failed else "")
+            + (f", {len(stats.went_away):,} deleted or moved meanwhile" if stats.went_away else "")
             + (f", {stats.settling:,} still being written" if stats.settling else "")
             + (f", {len(stats.unlisted):,} folder(s) couldn't be listed" if stats.unlisted else "")
         )

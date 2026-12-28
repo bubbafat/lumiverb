@@ -146,6 +146,10 @@ class ScanStats:
     # Media files and folders left out for their names (a folder's ends in "/"): with a character that can't be
     # shown, not UTF-8, or refused by the server (failures.name_cause). A person's to rename: never a failure.
     refused_names: list[str] = field(default_factory=list)
+    # Files that were there when the scan listed them and weren't when it came to read them (deleted or moved
+    # meanwhile): none of them failed, and they're said once for the scan. The next scan finds them gone, or
+    # where they went.
+    went_away: list[str] = field(default_factory=list)
     # Clips a person removed, brought back into sight (force_add).
     restored: int = 0
 
@@ -336,8 +340,7 @@ def _scan_one(
             progress.advance(task_id)
 
     except Exception as e:
-        _failed(originals, f, stats, e, source_path)
-        if not isinstance(e, (UnsafeRelPathError, PermissionError)):
+        if _failed(originals, f, stats, e, source_path) and not isinstance(e, (UnsafeRelPathError, PermissionError)):
             progress.console.print(f"[red]scan ✗[/red] {_shown(rel_path)}: {escape(str(e))}")
         progress.advance(task_id)
 
@@ -424,8 +427,7 @@ def _scan_one_video(
             progress.advance(task_id)
 
     except Exception as e:
-        _failed(originals, f, stats, e, source_path)
-        if not isinstance(e, (UnsafeRelPathError, PermissionError)):
+        if _failed(originals, f, stats, e, source_path) and not isinstance(e, (UnsafeRelPathError, PermissionError)):
             progress.console.print(f"[red]scan ✗[/red] {_shown(rel_path)}: {escape(str(e))}")
         progress.advance(task_id)
 
@@ -694,16 +696,21 @@ def _unread(f: dict, work: _Work, stats: ScanStats, refused: bool = False) -> No
         work.new.append(f)
 
 
-def _failed(originals: Originals, f: dict, stats: ScanStats, exc: Exception, path: Path | None) -> None:
+def _failed(originals: Originals, f: dict, stats: ScanStats, exc: Exception, path: Path | None) -> bool:
     """A file that couldn't be taken in (path: where it's read here, when it got that far): counted, said in the
     log, and why it failed kept. One that seems its own doing is read again: only once its content can be read is
-    it the file's and not its storage's."""
+    it the file's and not its storage's. False when it isn't there any more (_went_away): it didn't fail."""
     rel_path, content, why = f["rel_path"], None, None
     if isinstance(exc, PermissionError):  # its permissions: said once for the scan, with the others
         _refused(rel_path, stats)
     elif isinstance(exc, UnsafeRelPathError):
         logger.warning("Skipping %s: escapes library root", rel_path)
         why = FileFailure("It leaves the library's folder")
+    elif _went_away(originals, rel_path):  # whatever its reader said: said once for the scan, with the others
+        logger.debug("%s isn't there any more: %s", rel_path, exc)
+        with stats.lock:
+            stats.went_away.append(rel_path)
+        return False
     else:
         logger.error("Failed to scan %s: %s", rel_path, exc, exc_info=exc)
         if own_doing(exc):
@@ -715,6 +722,18 @@ def _failed(originals: Originals, f: dict, stats: ScanStats, exc: Exception, pat
         stats.failed_paths.append(rel_path)
         if why is not None:
             stats.failures[rel_path] = _as_now(why, f)
+    return True
+
+
+def _went_away(originals: Originals, rel_path: str) -> bool:
+    """No file is where the scan listed this one, and the library's folder is still there: it was deleted or moved
+    while the scan ran, which is no failure of its own or of its storage. False when that can't be told (run_scan
+    looks at the storage again before it says so)."""
+    try:
+        there = originals.stat(rel_path)
+    except (OSError, UnsafeRelPathError):
+        return False
+    return (there is None or not there.file) and _still_a_folder(originals)
 
 
 def _as_now(why: FileFailure, f: dict) -> FileFailure:
@@ -1359,6 +1378,18 @@ def _run(
     proxy_cache = ProxyCache(client=client) if cache_previews else None
     _upload(client, library_id, originals, work, proxy_cache, stats, concurrency=concurrency, console=console,
             to_upload=to_upload, previews=previews)
+    if stats.went_away:
+        stats.went_away.sort()
+        # An unmounted volume leaves an empty folder, and every file in it looks deleted: looked at again, as
+        # before anything is archived.
+        if _storage_gone(library):
+            console.print("[red]The library's storage went away during the scan. It's scanned again once it's "
+                          "back.[/red]")
+            stats.root_unreachable = True
+        else:
+            console.print(f"{len(stats.went_away):,} file(s) were deleted or moved during the scan: "
+                          f"{escape(some_of(list(map(readable_name, stats.went_away))))}. "
+                          "The next scan finds them gone, or where they went.")
     if stats.unreadable:
         stats.unreadable.sort()
         console.print(f"[yellow]{len(stats.unreadable):,} file(s) can't be read: {escape(reader_named())} isn't "
