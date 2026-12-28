@@ -2,9 +2,11 @@
 
 The one place an original photo is decoded, for a scan and only in a process
 of its own (photo_process.py: a file that crashes these libraries takes its
-process with it). Supports RAW (via rawpy + embedded thumbnail optimisation),
-TIFF, BMP (via Pillow) and standard image formats via pyvips, which opens a
-file by its exact name with its trusted loaders only (src/processing/libvips.py).
+process with it). Supports RAW (via rawpy + embedded thumbnail optimisation;
+a raw LibRaw can't open yet, by the JPEG its camera wrote into it,
+camera_jpeg.py), TIFF, BMP (via Pillow) and standard image formats via pyvips,
+which opens a file by its exact name with its trusted loaders only
+(src/processing/libvips.py).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import numpy as np
 from PIL import Image as PILImage
 
 from src.processing.libvips import open_file, pyvips, thumbnail_file
+from src.processing.proxy import camera_jpeg
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,11 @@ TIFF_MAX_PIXELS = 25_000_000  # ~25 MP
 # Lightroom opens. A file is measured from its header before anything is
 # decoded, so a size it merely declares can't hold a scan's memory or time.
 MAX_PIXELS = 1_000_000_000
+
+# The largest JPEG read out of a raw that nothing else here opens (camera_jpeg): it's held in memory while its
+# proxy is made, and the raw says how long it is. A 150-megapixel camera's is under 100 MB. A longer one is passed
+# over for the next largest the camera wrote.
+CAMERA_JPEG_MAX_BYTES = 256 * 1024**2
 
 
 class TooLarge(ValueError):
@@ -132,6 +140,40 @@ def _load_tiff_proxy_image(
         pil_img.close()
 
 
+def _camera_jpeg_proxy(source_path: Path, max_long_edge: int, jpeg_quality: int) -> tuple[bytes, int, int] | None:
+    """A raw's proxy made of the largest JPEG its camera wrote into it that can be used (camera_jpeg), with that
+    JPEG's width and height: the picture there is of a raw nothing here opens. None when the file has none, or can't
+    be read after all: this never fails a raw itself. Shrunk as it's decoded and not turned, as a raw's preview is
+    when rawpy hands it over."""
+    try:
+        with open(source_path, "rb") as file:
+            for start, length in camera_jpeg.find(file):
+                try:
+                    if length > CAMERA_JPEG_MAX_BYTES:
+                        raise TooLarge(f"over {CAMERA_JPEG_MAX_BYTES // 1024**2} MB")
+                    file.seek(start)
+                    data = file.read(length)
+                    img = pyvips.Image.jpegload_buffer(data)  # its header: nothing decoded yet
+                    width, height = img.width, img.height
+                    del img
+                    _checked(width, height)
+                    proxy_img = pyvips.Image.thumbnail_buffer(
+                        data, max_long_edge, height=max_long_edge,
+                        size=pyvips.enums.Size.DOWN, no_rotate=True,
+                    )
+                    proxy_bytes = proxy_img.write_to_buffer(jpeg_format(jpeg_quality))
+                except (pyvips.Error, TooLarge) as e:  # damaged, or too large: the next largest
+                    logger.info("proxy: %s — the camera's JPEG of %d bytes isn't used: %s",
+                                source_path.name, length, e)
+                    continue
+                logger.info("proxy: %s — the camera's own JPEG %dx%d → %dpx (%d bytes)",
+                            source_path.name, width, height, max_long_edge, len(proxy_bytes))
+                return proxy_bytes, width, height
+    except OSError as e:  # the file went away, or its storage did
+        logger.info("proxy: %s — not read for its camera's JPEG: %s", source_path.name, e)
+    return None
+
+
 def generate_proxy_bytes(source_path: Path, max_long_edge: int = PROXY_LONG_EDGE,
                          jpeg_quality: int = PROXY_JPEG_QUALITY) -> tuple[bytes, int, int]:
     """Generate a resized JPEG proxy from a source image, at jpeg_quality
@@ -140,7 +182,9 @@ def generate_proxy_bytes(source_path: Path, max_long_edge: int = PROXY_LONG_EDGE
     Returns (jpeg_bytes, width_orig, height_orig).
 
     Handles RAW files (via rawpy — prefers embedded JPEG thumbnail when
-    large enough), TIFF, and standard image formats.  Uses pyvips for
+    large enough; a raw neither rawpy nor pyvips reads, by the JPEG its
+    camera wrote into it, whose width and height are then the ones
+    returned), TIFF, and standard image formats.  Uses pyvips for
     speed; falls back to PIL for TIFF when vips fails, and reads BMP with PIL.
     """
     from src.shared.file_extensions import RAW_EXTENSIONS
@@ -202,18 +246,28 @@ def generate_proxy_bytes(source_path: Path, max_long_edge: int = PROXY_LONG_EDGE
             # try pyvips directly, which reads a DNG as the TIFF it is (its
             # RAW loaders, libraw's and ImageMagick's, are untrusted and blocked)
             logger.info("proxy: %s — rawpy failed, trying pyvips direct", source_path.name)
-            header = open_file(source_path, fail_on=pyvips.enums.FailOn.NONE)
-            width_orig = header.width
-            height_orig = header.height
-            del header
-            _checked(width_orig, height_orig)
-            proxy_img = thumbnail_file(
-                source_path, max_long_edge,
-                height=max_long_edge,
-                size=pyvips.enums.Size.DOWN,
-            ).copy_memory()
-            proxy_bytes = proxy_img.write_to_buffer(jpeg_format(jpeg_quality))
-            return proxy_bytes, width_orig, height_orig
+            try:
+                header = open_file(source_path, fail_on=pyvips.enums.FailOn.NONE)
+                width_orig = header.width
+                height_orig = header.height
+                del header
+                _checked(width_orig, height_orig)
+                proxy_img = thumbnail_file(
+                    source_path, max_long_edge,
+                    height=max_long_edge,
+                    size=pyvips.enums.Size.DOWN,
+                ).copy_memory()
+                proxy_bytes = proxy_img.write_to_buffer(jpeg_format(jpeg_quality))
+                return proxy_bytes, width_orig, height_orig
+            except TooLarge:
+                raise
+            except Exception:
+                # A raw LibRaw doesn't know yet (a new camera's, a new compression's), which is no TIFF libvips
+                # reads either: the JPEG its camera wrote into it. Without one, what pyvips said stands.
+                made = _camera_jpeg_proxy(source_path, max_long_edge, jpeg_quality)
+                if made is None:
+                    raise
+                return made
 
     elif ext in TIFF_EXTENSIONS:
         # As a TIFF only: Pillow otherwise goes by what the file holds, whatever its name.
