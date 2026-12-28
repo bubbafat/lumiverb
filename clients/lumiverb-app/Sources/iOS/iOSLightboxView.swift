@@ -4,13 +4,25 @@ import LumiverbKit
 /// iOS lightbox matching Google Photos: full-screen image, or a video that
 /// plays, with top bar (back, date, favorite, menu) and bottom bar (Share,
 /// Add to, Trash).
-/// Swipe up to reveal metadata details below the image.
+/// Swipe sideways for the next or previous clip: it is dragged in under
+/// the finger, a page each (`pages`). Swipe up to reveal metadata details,
+/// down to close.
 struct iOSLightboxView: View {
     @ObservedObject var browseState: BrowseState
     let client: APIClient?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.collectionsState) private var collectionsState
+    @Environment(\.cacheBundle) private var cacheBundle
     @State private var addingAssetId: AddingAsset?
+    /// The date in the title. It stays while the next clip's details are
+    /// on their way, so a swipe doesn't blink it out and back.
+    @State private var titleDate: String?
+
+    init(browseState: BrowseState, client: APIClient?) {
+        self.browseState = browseState
+        self.client = client
+        _titleDate = State(initialValue: browseState.assetDetail?.takenAt)
+    }
 
     var body: some View {
         ZStack {
@@ -18,9 +30,7 @@ struct iOSLightboxView: View {
 
             VStack(spacing: 0) {
                 topBar
-                Spacer(minLength: 0)
-                imageArea
-                Spacer(minLength: 0)
+                pages
                 bottomBar
                     // Over the picture, so it doesn't move as this comes and goes.
                     .overlay(alignment: .top) {
@@ -35,14 +45,8 @@ struct iOSLightboxView: View {
                 .onEnded { value in
                     let horizontal = value.translation.width
                     let vertical = value.translation.height
-                    // Horizontal swipe for prev/next
-                    if abs(horizontal) > abs(vertical) {
-                        if horizontal < -50 {
-                            browseState.navigateLightbox(direction: 1)
-                        } else if horizontal > 50 {
-                            browseState.navigateLightbox(direction: -1)
-                        }
-                    }
+                    // Sideways is the pages' own: they follow the finger.
+                    guard abs(vertical) > abs(horizontal) else { return }
                     // Vertical swipe up to show details
                     if vertical < -100 {
                         showDetails = true
@@ -69,6 +73,13 @@ struct iOSLightboxView: View {
                 showFaces = true
             }
         }
+        .onChange(of: browseState.assetDetail?.assetId) {
+            if let detail = browseState.assetDetail { titleDate = detail.takenAt }
+        }
+        .onChange(of: browseState.isLoadingDetail) { _, loading in
+            // Its details never came: not the last clip's date over this one.
+            if !loading, browseState.assetDetail == nil { titleDate = nil }
+        }
     }
 
     @State private var showDetails = false
@@ -88,7 +99,7 @@ struct iOSLightboxView: View {
 
             Spacer()
 
-            if let detail = browseState.assetDetail, let takenAt = detail.takenAt {
+            if let takenAt = browseState.assetDetail.map(\.takenAt) ?? titleDate {
                 VStack(spacing: 2) {
                     Text(formattedDate(takenAt))
                         .font(.subheadline.weight(.medium))
@@ -144,19 +155,38 @@ struct iOSLightboxView: View {
     @State private var showFaces = false
     @Environment(\.readsOnly) private var readsOnly
 
+    /// The open clip and the ones either side of it, a page each: a swipe
+    /// drags the next one in under the finger and lets go of it into
+    /// place, as Google Photos does (`PhotoPager`).
+    private var pages: some View {
+        PhotoPager(
+            pages: browseState.lightboxPages,
+            open: browseState.selectedAssetId,
+            // Swiped to another page: it is the open clip now.
+            turned: { browseState.turnLightbox(to: $0) },
+            page: { page($0) }
+        )
+        .task(id: browseState.selectedAssetId) { await loadAhead() }
+    }
+
+    /// One clip's page. Only the open one plays a video or outlines
+    /// faces: the ones either side are pictures until they're swiped to.
     @ViewBuilder
-    private var imageArea: some View {
-        if let detail = browseState.assetDetail, detail.isVideo {
+    private func page(_ id: String) -> some View {
+        let detail = id == browseState.selectedAssetId
+            ? browseState.assetDetail.flatMap { $0.assetId == id ? $0 : nil }
+            : nil
+        if let detail, detail.isVideo {
             LightboxVideoPlayerView(
                 detail: detail,
                 libraryRootPath: nil,
                 client: client,
                 start: browseState.videoStart
             )
-        } else if let assetId = browseState.selectedAssetId {
+        } else {
             ZStack {
                 AuthenticatedImageView(
-                    assetId: assetId,
+                    assetId: id,
                     client: client,
                     type: .proxy
                 )
@@ -165,11 +195,11 @@ struct iOSLightboxView: View {
                 .clipped()
 
                 if showFaces,
-                   let detail = browseState.assetDetail,
+                   let detail,
                    let width = detail.width,
                    let height = detail.height {
                     iOSFaceOverlayView(
-                        assetId: assetId,
+                        assetId: id,
                         imageWidth: width,
                         imageHeight: height,
                         client: client,
@@ -177,8 +207,16 @@ struct iOSLightboxView: View {
                     )
                 }
             }
-        } else {
-            Color.clear
+        }
+    }
+
+    /// Load the pictures either side of the open one, so a swipe drags in
+    /// a picture and not a blank page.
+    private func loadAhead() async {
+        guard let open = browseState.selectedAssetId else { return }
+        for id in PhotoPages.ahead(of: open, in: browseState.lightboxPages) {
+            if Task.isCancelled { return }
+            _ = await ClipPicture.load(assetId: id, type: .proxy, client: client, caches: cacheBundle)
         }
     }
 
