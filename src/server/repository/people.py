@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from src.server import cursors
+from src.server import cursors, name_matches
 from src.shared.utils import escape_like, utcnow
 from src.server.models.tenant import (
     Face,
@@ -196,6 +196,26 @@ class PersonRepository:
             if person:
                 result.append((person, row.cnt))
         return result
+
+    def named_like(self, typed: str, *, limit: int = 10, with_faces: bool = False) -> list[tuple[Person, int]]:
+        """The people whose names are nearest what was typed, nearest first (name_matches.nearest: the name
+        itself, names that start with it, names it's in, then near misses), for a name box. Of the people the
+        caller sees, with the face counts it sees, as list_with_face_counts gives them; one page, no cursor.
+        with_faces: only those with a visible face."""
+        rows = self._session.execute(text(f"""
+            SELECT p.person_id, p.display_name, COUNT(a.asset_id)::int AS cnt
+            FROM people p
+            LEFT JOIN face_person_matches m ON m.person_id = p.person_id
+            LEFT JOIN faces f ON f.face_id = m.face_id
+            LEFT JOIN assets a
+                ON a.asset_id = f.asset_id AND a.deleted_at IS NULL AND {_WITHIN}
+            WHERE p.dismissed = false AND {_SEEN}
+            GROUP BY p.person_id
+            {"HAVING COUNT(a.asset_id) > 0" if with_faces else ""}
+        """), {"within": self.within}).all()
+        counts = {row.person_id: row.cnt for row in rows}
+        found = name_matches.nearest(typed, ((row.display_name or "", row.cnt, row.person_id) for row in rows), limit)
+        return [(person, counts[pid]) for pid in found if (person := self.get_by_id(pid)) is not None]
 
     def list_dismissed(
         self,

@@ -189,11 +189,16 @@ struct iOSFaceAssignmentSheet: View {
     @State private var nearestPeople: [NearestPersonItem] = []
     @State private var isLoadingNearest = false
     @State private var newPersonName: String = ""
+    /// The people already named like what's in the name box.
+    @State private var namedLike: [PersonItem] = []
+    @FocusState private var typingName: Bool
+    private static let nameRow = "name"
     @State private var isMutating = false
     @State private var error: String?
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { reader in
             List {
                 if let person = face.person, !person.dismissed {
                     Section("Currently Assigned") {
@@ -244,10 +249,35 @@ struct iOSFaceAssignmentSheet: View {
                         TextField("Name", text: $newPersonName)
                             .textInputAutocapitalization(.words)
                             .disableAutocorrection(true)
+                            .focused($typingName)
                         Button("Add") {
                             Task { await assign(newName: newPersonName) }
                         }
                         .disabled(newPersonName.trimmingCharacters(in: .whitespaces).isEmpty || isMutating)
+                    }
+                    .id(Self.nameRow)
+                    .task(id: newPersonName) {
+                        if let found = await PersonItem.named(likeTyped: newPersonName, client: client) {
+                            namedLike = found
+                        }
+                    }
+                    // The people already named like what's typed, to pick instead of typing the rest
+                    // (in a list each is a row of its own, so not NamedLikeList).
+                    ForEach(namedLike) { person in
+                        Button {
+                            Task { await assign(toPersonId: person.personId, name: person.displayName) }
+                        } label: {
+                            HStack {
+                                Image(systemName: "person.crop.circle.badge.checkmark")
+                                    .foregroundColor(.accentColor)
+                                Text(person.displayName)
+                                Spacer()
+                                Text("\(person.faceCount)")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .disabled(isMutating)
                     }
                 }
 
@@ -260,6 +290,18 @@ struct iOSFaceAssignmentSheet: View {
                             .copiesWhenHeld(error)
                     }
                 }
+            }
+            // The people named like what's typed are rows under the name box, the last thing in the list, where
+            // the keyboard would cover them: while a name is typed the box goes to the top, with room under it.
+            .contentMargins(.bottom, typingName ? 360 : 0, for: .scrollContent)
+            .onChange(of: typingName) { _, on in
+                guard on else { return }
+                Task {
+                    // After the system's own scroll, which only brings the field into sight.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(Self.nameRow, anchor: .top) }
+                }
+            }
             }
             .navigationTitle("Tag Face")
             .navigationBarTitleDisplayMode(.inline)
@@ -319,6 +361,11 @@ struct iOSFaceAssignmentSheet: View {
     private func assign(newName: String) async {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let client else { return }
+        // Someone has this name already: it means them, not a second person of the name.
+        if let existing = await PersonItem.whoIs(trimmed, client: client) {
+            await assign(toPersonId: existing.personId, name: existing.displayName)
+            return
+        }
         isMutating = true
         error = nil
         defer { isMutating = false }

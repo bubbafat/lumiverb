@@ -326,6 +326,28 @@ def test_people_show_only_the_faces_they_can_see(env, hidden):
 
 
 @pytest.mark.slow
+def test_a_name_box_offers_only_the_people_they_can_see(env, hidden):
+    """order=match is the same people as the list, nearest names first: no one a name typed could find out."""
+    def offered(typed, headers, **more):
+        r = env.client.get("/v1/people", params={"q": typed, "order": "match", **more}, headers=headers)
+        assert r.status_code == 200, r.text
+        return r
+
+    for typed in ("Person", hidden.word, f"Person {hidden.word}", f"Persn {hidden.word}"):
+        r = offered(typed, hidden.key)
+        assert r.json()["items"] == [], typed
+        _says_nothing_of(r, hidden.marks)
+        assert [p["person_id"] for p in offered(typed, env.admin).json()["items"]] == [hidden.only_c_person], typed
+    theirs = offered("seen in", hidden.key).json()["items"]
+    assert [(p["person_id"], p["face_count"]) for p in theirs] == [(hidden.both, 1)], "with the faces they see"
+    assert [(p["person_id"], p["face_count"]) for p in offered("seen in", env.admin).json()["items"]] == [(hidden.both, 2)]
+    assert offered("seen", hidden.key, library_id=hidden.a).json()["items"][0]["person_id"] == hidden.both
+    refused = env.client.get("/v1/people", params={"q": "seen", "order": "match", "library_id": hidden.c},
+                             headers=hidden.key)
+    assert refused.status_code == 404, refused.text
+
+
+@pytest.mark.slow
 def test_the_people_of_one_library_are_those_with_a_face_there(env, hidden):
     def people(library, headers):
         r = _ok(env.client.get("/v1/people", params={"library_id": library}, headers=headers))

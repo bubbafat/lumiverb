@@ -18,8 +18,12 @@ public struct ClusterReviewView: View {
         self.client = client
     }
 
+    /// The cluster whose name box is being typed in.
+    @State private var naming: String?
+
     public var body: some View {
         VStack(spacing: 0) {
+            ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
@@ -51,8 +55,10 @@ public struct ClusterReviewView: View {
                                 cluster: cluster,
                                 state: state,
                                 browseState: browseState,
-                                client: client
+                                client: client,
+                                naming: $naming
                             )
+                            .id(cluster.clusterId)
                             .transition(.opacity.combined(with: .move(edge: .leading)))
                             .onAppear {
                                 Task {
@@ -70,6 +76,24 @@ public struct ClusterReviewView: View {
                 }
                 .padding(20)
                 .animation(.easeInOut(duration: 0.2), value: state.clusters.count)
+            }
+            #if os(iOS)
+            // The people named like what's typed are listed under the name box, where the keyboard would
+            // cover them on any card but the top one: the card being named goes to the top. Room under the
+            // last card meanwhile, so it can go there too.
+            .contentMargins(.bottom, naming == nil ? 0 : 360, for: .scrollContent)
+            .onChange(of: naming) { _, id in
+                guard let id else { return }
+                Task {
+                    // After the system's own scroll, which only brings the field into sight.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(id, anchor: .top) }
+                }
+            }
+            .onChange(of: state.clusters.count) {
+                if let id = naming, !state.clusters.contains(where: { $0.clusterId == id }) { naming = nil }
+            }
+            #endif
             }
 
             if state.lastDismissedPersonId != nil {
@@ -181,8 +205,11 @@ struct ClusterCardView: View {
     @ObservedObject var state: ClusterReviewState
     @ObservedObject var browseState: BrowseState
     let client: APIClient?
+    /// The cluster being named, for the list to bring its card to the top (iOS).
+    @Binding var naming: String?
 
     @State private var nameInput: String = ""
+    @FocusState private var typing: Bool
     /// Showing all its faces, in rows, instead of the first few in one.
     @State private var opened = false
     /// Refresh lets go of what was loaded, so the card folds.
@@ -392,7 +419,12 @@ struct ClusterCardView: View {
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.done)
                     .onSubmit(submitName)
+                    .focused($typing)
+                    .onChange(of: typing) { _, on in
+                        if on { naming = cluster.clusterId } else if naming == cluster.clusterId { naming = nil }
+                    }
             }
+            namedLike
             HStack(spacing: 8) {
                 Button("Tag \(cluster.editableCount)", action: submitName)
                     .buttonStyle(.borderedProminent)
@@ -421,6 +453,7 @@ struct ClusterCardView: View {
                     .disabled(nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help("Tag every face in this cluster as one person — for heterogeneous clusters use the per-face thumbnails on the left")
             }
+            namedLike
             HStack {
                 Spacer()
                 if isPending {
@@ -436,6 +469,13 @@ struct ClusterCardView: View {
             #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The people already named like what's in the name box, to pick from.
+    private var namedLike: some View {
+        NamedLikeList(typed: nameInput, client: client ?? state.client) { person in
+            Task { await state.mergeCluster(cluster.clusterId, intoPersonId: person.personId) }
+        }
     }
 
     // MARK: - Suggestions row
@@ -501,7 +541,7 @@ struct ClusterCardView: View {
         let trimmed = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         Task {
-            await state.nameCluster(cluster.clusterId, newPersonName: trimmed)
+            await state.tagCluster(cluster.clusterId, as: trimmed)
         }
     }
 }

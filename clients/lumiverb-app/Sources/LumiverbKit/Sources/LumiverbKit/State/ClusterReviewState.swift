@@ -180,6 +180,21 @@ public final class ClusterReviewState: ObservableObject {
         }
     }
 
+    /// Name this whole cluster what was typed: the person who has that name
+    /// already when someone does (`PersonItem.whoIs`), a new person otherwise.
+    /// A second person of a name someone has was never what typing it meant.
+    func tagCluster(_ clusterId: String, as typed: String) async {
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, client != nil else { return }
+        pendingMutations.insert(clusterId)  // the card waits while it's looked up, too
+        let existing = await PersonItem.whoIs(trimmed, client: client)
+        if let existing {
+            await mergeCluster(clusterId, intoPersonId: existing.personId)
+        } else {
+            await nameCluster(clusterId, newPersonName: trimmed)
+        }
+    }
+
     /// Merge this whole cluster into an existing person.
     func mergeCluster(_ clusterId: String, intoPersonId personId: String) async {
         await mutate(clusterId) { client in
