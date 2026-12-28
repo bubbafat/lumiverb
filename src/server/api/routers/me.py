@@ -67,8 +67,6 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
     """A person signed in changes their own password, knowing the one they have. As a reset does, it ends what
     the old one could have made (every session, the API keys they made, their links not yet used), and this
     browser gets a new session. Never with an API key: whoever holds a key mustn't take the account."""
-    import bcrypt
-
     from src.server.api.errors import ApiError, DecisionRequiredError
     from src.server.api.rate_limit import change_password_limiter
     from src.server.api.routers.auth import (
@@ -79,6 +77,7 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
         check_password,
     )
     from src.server.config import get_settings
+    from src.server.passwords import hashed
 
     new = body.new_password
     if len(new) < MIN_PASSWORD_LENGTH or len(new.encode()) > MAX_PASSWORD_BYTES:
@@ -99,7 +98,7 @@ def change_password(body: PasswordChange, request: Request) -> PasswordChanged:
                 {"keys": [{"key_id": k.key_id, "label": k.label, "role": k.role, "device": k.device_id is not None,
                            "last_used_at": k.last_used_at} for k in keys]},
             )
-        revoked = users.update_password(user.user_id, bcrypt.hashpw(new.encode(), bcrypt.gensalt(rounds=12)).decode())
+        revoked = users.update_password(user.user_id, hashed(new))
         token = _issue_jwt(users.get_by_id(user.user_id), settings.jwt_secret)
     return PasswordChanged(access_token=token, expires_in=JWT_EXPIRY_SECONDS, api_keys_revoked=revoked)
 

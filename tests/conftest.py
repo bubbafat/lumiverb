@@ -101,7 +101,16 @@ from sqlalchemy.engine import URL, make_url
 
 from src.processing.cache_dir import cache_dir
 from src.processing.models_dir import FACES, HF
+from src.server import passwords
 from tests import left_behind
+
+# Passwords are hashed at bcrypt's lowest cost in this process, never at the real one (12, about
+# 0.16 s a hash and as much again a check: a run makes over a thousand). Set here, before any test
+# imports the sign-in routes, whose stand-in hash for an unknown email is made as they load. Only
+# this process: a program a test starts hashes as an install does. tests/test_passwords.py holds
+# the real cost; a test that wants it here sets passwords.ROUNDS itself.
+CHEAP_ROUNDS = 4
+passwords.ROUNDS = CHEAP_ROUNDS
 
 # This process's DATA_DIR (above), removed as it ends.
 TEST_DATA_DIR = Path(os.environ["DATA_DIR"])

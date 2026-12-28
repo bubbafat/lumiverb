@@ -440,7 +440,7 @@ def test_user_deletion_cleans_ratings(ratings_env):
         user = repo.create(
             tenant_id=tenant_id,
             email=f"test-{ULID()}@example.com",
-            password_hash=bcrypt.hashpw(b"testpassword12", bcrypt.gensalt()).decode(),
+            password_hash=bcrypt.hashpw(b"testpassword12", bcrypt.gensalt(4)).decode(),
             role="editor",
         )
         user_id = user.user_id

@@ -12,7 +12,6 @@ reads the install's env file, so only its owner can run it).
 
 from __future__ import annotations
 
-import bcrypt
 from sqlalchemy import text
 from sqlmodel import Session, select
 
@@ -20,6 +19,7 @@ from src.server.accounts import create_account
 from src.server.api.routers.auth import MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH  # as for any user
 from src.server.database import get_control_engine
 from src.server.models.control_plane import User
+from src.server.passwords import hashed
 from src.server.repository.control_plane import TenantRepository, UserRepository
 
 DEFAULT_ACCOUNT_NAME = "Lumiverb"  # renamed later in Settings
@@ -62,7 +62,7 @@ def create_first_admin(email: str, password: str, *, account_name: str | None = 
     Raises SetupError when it's set up already or the details won't do, and
     AccountError (src/server/accounts.py) when a new account can't be made."""
     email = _checked(email, password)
-    password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
+    password_hash = hashed(password)
     engine = get_control_engine()
     with engine.connect() as lock:
         # A session-level lock, held on its own connection across the commits below.
