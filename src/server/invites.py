@@ -19,11 +19,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import bcrypt
 from sqlmodel import Session
 
 from src.server.config import get_settings
 from src.server.lifecycle import network
+from src.server.passwords import hashed
 from src.server.repository.control_plane import PasswordResetTokenRepository
 from src.shared.utils import utcnow
 
@@ -38,7 +38,7 @@ class Invite:
 
 def unusable_password_hash() -> str:
     """A password nobody knows, hashed as any other (a login's check takes as long)."""
-    return bcrypt.hashpw(secrets.token_urlsafe(32).encode(), bcrypt.gensalt(rounds=12)).decode()
+    return hashed(secrets.token_urlsafe(32))
 
 
 def where_people_open_it() -> list[str]:

@@ -18,6 +18,7 @@ from sqlmodel import Session
 from src.server.config import get_settings
 from src.server.database import get_control_engine
 from src.server.models.request_model import RequestModel
+from src.server.passwords import hashed
 from src.shared.utils import utcnow
 from src.server.models.control_plane import User
 from src.server.repository.control_plane import (
@@ -55,7 +56,7 @@ REFRESH_WINDOW_SECONDS = 7 * 24 * 3600  # 7 days — how long a token can be ref
 # bcrypt reads only the first 72 bytes (bcrypt 5 raises past them).
 MAX_PASSWORD_BYTES = 72
 # An unknown email's login checks against this, so it takes as long as a known one's.
-_DUMMY_HASH = bcrypt.hashpw(b"dummy", bcrypt.gensalt(rounds=12))
+_DUMMY_HASH = hashed("dummy").encode()
 
 
 def _get_session() -> Session:
@@ -439,7 +440,7 @@ def reset_password(
     if len(body.password.encode()) > MAX_PASSWORD_BYTES:
         raise HTTPException(status_code=400, detail=f"Password must be at most {MAX_PASSWORD_BYTES} bytes")
     token_repo = PasswordResetTokenRepository(session)
-    password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt(rounds=12)).decode()
+    password_hash = hashed(body.password)
     consumed = token_repo.consume_valid_and_update_password(body.token, password_hash)
     if not consumed:
         raise HTTPException(status_code=400, detail="Invalid, expired, or already-used token")
@@ -464,7 +465,7 @@ def join(
         raise ApiError(500, "jwt_secret_missing", "JWT_SECRET isn't set in the install's env file.")
     if len(body.password) < MIN_PASSWORD_LENGTH or len(body.password.encode()) > MAX_PASSWORD_BYTES:
         raise ApiError(400, "password_length", f"Use {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_BYTES} characters.")
-    password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt(rounds=12)).decode()
+    password_hash = hashed(body.password)
     consumed = PasswordResetTokenRepository(session).consume_valid_and_update_password(body.token, password_hash)
     if consumed is None:
         raise ApiError(400, "invite_not_valid", INVITE_NOT_VALID)

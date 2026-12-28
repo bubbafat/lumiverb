@@ -668,11 +668,11 @@ def _setup(args: argparse.Namespace) -> int:
 
 
 def _reset_password(args: argparse.Namespace) -> int:
-    import bcrypt
     from sqlalchemy.exc import SQLAlchemyError
 
     from src.server.config import get_settings
     from src.server.database import get_control_session
+    from src.server.passwords import hashed
     from src.server.repository.control_plane import UserRepository
 
     env, _ = _env_and_url(args)
@@ -688,7 +688,7 @@ def _reset_password(args: argparse.Namespace) -> int:
         password = _new_password("New password")
         if password is None:
             return 1
-        password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
+        password_hash = hashed(password)
         with get_control_session() as session:
             revoked = UserRepository(session).update_password(user.user_id, password_hash)
     except SQLAlchemyError as exc:

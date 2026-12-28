@@ -3,7 +3,6 @@ a new invite link, update role, delete. Invites: src/server/invites.py."""
 
 from __future__ import annotations
 
-import bcrypt
 from datetime import datetime
 from typing import Annotated
 
@@ -24,6 +23,7 @@ from src.server.database import get_control_session
 from src.server.api.routers.auth import MAX_PASSWORD_BYTES, person_confirms
 from src.server.api.routers.keys import _ROLE_RANK as ROLE_RANK
 from src.server.models.request_model import RequestModel
+from src.server.passwords import hashed
 from src.server.repository.control_plane import ApiKeyRepository, UserRepository
 from src.server.repository.library_roles import LibraryRoleRepository
 from src.server.repository.projects import ProjectRepository
@@ -154,10 +154,7 @@ def create_user(
         if existing is not None:
             return _error_response(409, "email_conflict", "Email already registered")
         person_confirms(request, body.current_password)
-        if body.password is None:
-            password_hash = unusable_password_hash()
-        else:
-            password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt(rounds=12)).decode()
+        password_hash = unusable_password_hash() if body.password is None else hashed(body.password)
         user = repo.create(
             tenant_id=tenant_id,
             email=body.email,
