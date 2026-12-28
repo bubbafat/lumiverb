@@ -174,6 +174,41 @@ def test_list_people_q_filter_returns_match(clusters_client) -> None:
 
 
 @pytest.mark.slow
+def test_a_name_box_is_offered_the_nearest_names_first(clusters_client) -> None:
+    """order=match (src/server/name_matches.py): the name itself, names that start with it, names a word of
+    which starts with it, names it's in, then the near misses; q alone stays a search by face count."""
+    auth_client, *_ = clusters_client
+    for name in ("Nearwyn", "Nearwyn Quill", "Olga Nearwyn", "Linearwyn", "Nearwin Park", "Somebody Else"):
+        assert auth_client.post("/v1/people", json={"display_name": name}).status_code == 201
+
+    def offered(typed: str, **more) -> list[str]:
+        r = auth_client.get("/v1/people", params={"q": typed, "order": "match", **more})
+        assert r.status_code == 200, r.text
+        assert r.json()["next_cursor"] is None, "one page"
+        return [p["display_name"] for p in r.json()["items"]]
+
+    assert offered("nearwyn") == ["Nearwyn", "Nearwyn Quill", "Olga Nearwyn", "Linearwyn", "Nearwin Park"]
+    assert offered("NEARWYN T")[0] == "Nearwyn Quill", "the one it starts; the other Nearwyns after, as near misses"
+    assert offered("Somebody Else") == ["Somebody Else"]
+    assert offered("Nearwen") == ["Nearwin Park", "Nearwyn", "Nearwyn Quill", "Olga Nearwyn"], "a slip away, all four"
+    assert offered("nearwyn", limit=2) == ["Nearwyn", "Nearwyn Quill"]
+    assert offered("zzzzqq") == []
+
+    plain = auth_client.get("/v1/people", params={"q": "nearwyn"})
+    assert {p["display_name"] for p in plain.json()["items"]} == {"Nearwyn", "Nearwyn Quill", "Olga Nearwyn", "Linearwyn"}
+    # Nothing typed, or no q: the list as it always was, with its pages.
+    for params in ({"order": "match"}, {"order": "match", "q": "  "}, {"order": "match", "limit": 1}):
+        r = auth_client.get("/v1/people", params=params)
+        assert r.status_code == 200, r.text
+    assert r.json()["next_cursor"], "its pages"
+    after = r.json()["next_cursor"]
+    assert auth_client.get("/v1/people", params={"order": "match", "after": after}).status_code == 200
+    r = auth_client.get("/v1/people", params={"q": "nearwyn", "order": "match", "after": after})
+    assert r.status_code == 400, r.text
+    assert auth_client.get("/v1/people", params={"q": "nearwyn", "order": "nearest"}).status_code == 422
+
+
+@pytest.mark.slow
 def test_list_people_pagination_limit_out_of_range(clusters_client) -> None:
     auth_client, *_ = clusters_client
     # Out of range is a 422, not a silent clamp (it clamped to 1..100).

@@ -15257,7 +15257,7 @@
  },
  "info": {
   "title": "Lumiverb",
-  "version": "3"
+  "version": "4"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -19299,6 +19299,19 @@
          "type": "null"
         }
        ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "order",
+      "required": false,
+      "schema": {
+       "default": "count",
+       "enum": [
+        "count",
+        "match"
+       ],
+       "type": "string"
       }
      }
     ],

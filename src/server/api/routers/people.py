@@ -209,12 +209,27 @@ def list_people(
     limit: int = Query(default=50, ge=1, le=100),
     q: str | None = None,
     library_id: str | None = None,
+    order: Literal["count", "match"] = "count",
 ) -> PersonListResponse:
     """List people sorted by face count descending (those the caller sees,
     by the faces they see). Optional q param for name search. library_id:
-    only the people in that library, by their faces there."""
+    only the people in that library, by their faces there.
+
+    order=match, with q: for a name box. The people whose names are nearest
+    q, nearest first: the name itself, names that start with it, names a
+    word of which starts with it, names it's in, then near misses (a slip
+    or two of the keyboard); without case or accents, and among the equally
+    near those in more photos first. One page of `limit`: no next_cursor,
+    and `after` is a 400."""
     repo = _people(request, session, library_id)
-    rows = repo.list_with_face_counts(after=after, limit=limit, q=q, with_faces=library_id is not None)
+    by_match = order == "match" and q is not None and q.strip() != ""
+    if by_match and after:
+        raise HTTPException(status_code=400, detail="order=match is one page: it takes no after")
+    if by_match:
+        assert q is not None
+        rows = repo.named_like(q, limit=limit, with_faces=library_id is not None)
+    else:
+        rows = repo.list_with_face_counts(after=after, limit=limit, q=q, with_faces=library_id is not None)
 
     for person, face_count in rows:
         # Backfill representative face if missing. This heals people
@@ -230,7 +245,7 @@ def list_people(
     items = _person_items(request, session, repo, rows)
 
     next_cursor: str | None = None
-    if items and len(items) == limit:
+    if items and len(items) == limit and not by_match:
         last = rows[-1]
         cursor_data = {"count": last[1], "id": last[0].person_id}
         next_cursor = base64.urlsafe_b64encode(
