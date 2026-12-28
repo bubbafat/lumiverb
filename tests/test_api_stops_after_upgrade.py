@@ -35,5 +35,19 @@ def test_the_api_stops_with_its_files_gone(monkeypatch):
         monkeypatch.undo()
         if package is not None:
             sys.modules["src.server.faces"] = package
+            sys.modules["src.server"].faces = package  # the start's own import had put its new copy there
         if faces is not None:
             sys.modules["src.server.faces.server_face_provider"] = faces
+
+
+def test_the_face_module_it_took_away_is_put_back_whole(monkeypatch):
+    """Loaded anew by the API's start while it was out of sys.modules, the face module is back as it was, under its
+    name and in its package: a stand-in set on one copy while search by image reads the other is never called (nine
+    failures in tests/test_similarity_slow.py, whenever a test before this file had loaded the module)."""
+    import src.server.faces.server_face_provider as before
+
+    test_the_api_stops_with_its_files_gone(monkeypatch)
+
+    assert sys.modules["src.server.faces.server_face_provider"] is before
+    assert sys.modules["src.server"].faces is sys.modules["src.server.faces"]
+    assert sys.modules["src.server"].faces.server_face_provider is before
