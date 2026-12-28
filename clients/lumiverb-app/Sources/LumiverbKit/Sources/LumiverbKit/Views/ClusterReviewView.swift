@@ -5,8 +5,11 @@ import SwiftUI
 ///
 /// Each card surfaces the cluster's representative face crops, the top
 /// few similar people (so frequent subjects are one click to merge),
-/// and a free-form text field for naming a brand-new person. Dismissing
-/// a cluster shows Undo for 5 seconds in a bar under the cards.
+/// and a name box. On iPhone and iPad the box lists who is named like
+/// what's typed, then `New person "…"`: a tap on a row names the faces,
+/// and nothing else does. Dismissing a cluster shows Undo for 5 seconds
+/// in a bar under the cards. What went wrong is said over the foot of the
+/// list, where it stays in sight however far down the cards are scrolled.
 public struct ClusterReviewView: View {
     @ObservedObject public var state: ClusterReviewState
     @ObservedObject public var browseState: BrowseState
@@ -20,6 +23,25 @@ public struct ClusterReviewView: View {
 
     /// The cluster whose name box is being typed in.
     @State private var naming: String?
+    /// How tall the message over the foot of the list is drawn.
+    @State private var messageHeight: CGFloat = 0
+
+    /// What went wrong, to say over the foot of the list. Not when the list itself didn't load
+    /// and is empty: the page says that in the list's place.
+    private var message: String? {
+        state.didNotLoad && state.clusters.isEmpty ? nil : state.error
+    }
+
+    /// Room under the last card. For the message, so the card it lies over can be scrolled out
+    /// from under it. On iPhone and iPad while a name is typed, for more: the people named like
+    /// what's typed are listed under the name box, where the keyboard would cover them on any
+    /// card but the top one, so the card being named goes to the top, the last card too.
+    private var roomUnderCards: CGFloat {
+        #if os(iOS)
+        if naming != nil { return 360 }
+        #endif
+        return message == nil ? 0 : messageHeight
+    }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -36,10 +58,6 @@ public struct ClusterReviewView: View {
                         Text("Updating")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                    }
-
-                    if let error = state.error, !(state.didNotLoad && state.clusters.isEmpty) {
-                        errorBanner(error)
                     }
 
                     if state.clusters.isEmpty && !state.isLoading {
@@ -65,6 +83,13 @@ public struct ClusterReviewView: View {
                                     await state.loadNearestPeople(forCluster: cluster.clusterId)
                                 }
                             }
+                            // And each time the groups are loaded again, which lets go of who
+                            // each looked like: a card still on screen doesn't appear again.
+                            .onChange(of: state.loads) {
+                                Task {
+                                    await state.loadNearestPeople(forCluster: cluster.clusterId)
+                                }
+                            }
                         }
                     }
 
@@ -77,11 +102,24 @@ public struct ClusterReviewView: View {
                 .padding(20)
                 .animation(.easeInOut(duration: 0.2), value: state.clusters.count)
             }
+            .contentMargins(.bottom, roomUnderCards, for: .scrollContent)
+            .overlay(alignment: .bottom) {
+                // What went wrong, over the foot of the list and over the keyboard. As a row of
+                // the list it was at the top, out of sight of anyone who had scrolled down to the
+                // card it was about. Drawn over the list and neither under it nor as an inset of
+                // it: both change what the list takes for its height, and the card being named
+                // then went about that much too high, its name box part under the Back button.
+                if let message {
+                    errorBanner(message)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .background(.bar)
+                        .overlay(alignment: .top) { Divider() }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { messageHeight = $0 }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
             #if os(iOS)
-            // The people named like what's typed are listed under the name box, where the keyboard would
-            // cover them on any card but the top one: the card being named goes to the top. Room under the
-            // last card meanwhile, so it can go there too.
-            .contentMargins(.bottom, naming == nil ? 0 : 360, for: .scrollContent)
             .onChange(of: naming) { _, id in
                 guard let id else { return }
                 Task {
@@ -103,6 +141,11 @@ public struct ClusterReviewView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: state.lastDismissedPersonId)
+        .animation(.easeInOut(duration: 0.2), value: message)
+        .onChange(of: message) { _, said in
+            // Read out as well: it appears away from where VoiceOver is.
+            if let said { AccessibilityNotification.Announcement(said).post() }
+        }
         .onAppear {
             // Use unstructured Task so a transient view teardown doesn't
             // surface as a `cancelled` error (same lesson as PeopleView).
@@ -420,26 +463,21 @@ struct ClusterCardView: View {
     private var actionsColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
             #if os(iOS)
-            // iOS: text field on its own row, then Tag + Dismiss share
-            // the action row to save vertical space.
-            HStack(spacing: 6) {
+            // iOS: the name box and Dismiss on one row, and under them what the box offers
+            // (`namedLike`). A tap on one of those rows is the only thing that names the faces.
+            // There was a "Tag all 25" button too, which took whatever was in the box: with part
+            // of a name typed and its owner listed just above, it made a new person of the part.
+            // The keyboard's Done did the same; it only closes the keyboard now.
+            HStack(spacing: 8) {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .foregroundColor(.secondary)
                 TextField("Name \(cluster.editableCount) faces…", text: $nameInput)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.done)
-                    .onSubmit(submitName)
                     .focused($typing)
                     .onChange(of: typing) { _, on in
                         if on { naming = cluster.clusterId } else if naming == cluster.clusterId { naming = nil }
                     }
-            }
-            namedLike
-            HStack(spacing: 8) {
-                Button("Tag \(cluster.editableCount)", action: submitName)
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
-                    .disabled(nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if isPending {
                     ProgressView().controlSize(.small)
                 }
@@ -451,6 +489,7 @@ struct ClusterCardView: View {
                 }
                 .buttonStyle(.bordered)
             }
+            namedLike
             #else
             HStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.badge.plus")
@@ -481,11 +520,23 @@ struct ClusterCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The people already named like what's in the name box, to pick from.
+    /// The people already named like what's in the name box, to pick from, and on iPhone and
+    /// iPad a last row that makes a new person of it.
     private var namedLike: some View {
-        NamedLikeList(typed: nameInput, client: client ?? state.client) { person in
+        NamedLikeList(typed: nameInput, client: client ?? state.client, new: newPerson) { person in
             Task { await state.mergeCluster(cluster.clusterId, intoPersonId: person.personId) }
         }
+    }
+
+    /// What a tap on `New person "…"` does. It asks who has that name once more
+    /// (`tagCluster`), so a name someone was given a moment ago still means them. nil on the
+    /// Mac, which names with its Tag button and Return.
+    private var newPerson: ((String) -> Void)? {
+        #if os(iOS)
+        return { name in Task { await state.tagCluster(cluster.clusterId, as: name) } }
+        #else
+        return nil
+        #endif
     }
 
     // MARK: - Suggestions row
@@ -547,6 +598,7 @@ struct ClusterCardView: View {
         .buttonStyle(.plain)
     }
 
+    #if !os(iOS)
     private func submitName() {
         let trimmed = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -554,4 +606,5 @@ struct ClusterCardView: View {
             await state.tagCluster(cluster.clusterId, as: trimmed)
         }
     }
+    #endif
 }

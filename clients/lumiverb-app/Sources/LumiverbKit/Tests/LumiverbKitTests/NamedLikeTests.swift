@@ -158,6 +158,25 @@ final class NamedLikeTests: XCTestCase {
         XCTAssertNil(none, "part of a name is no one's name")
     }
 
+    // MARK: - The list's last row: a new person
+
+    func testWhatIsTypedIsOfferedAsANewPersonUnlessSomeoneListedHasThatName() throws {
+        let listed = [try one("Marion Quill")]
+
+        XCTAssertEqual(PersonItem.newName(typed: " Mar ", among: listed), "Mar", "part of her name isn't her name")
+        XCTAssertEqual(PersonItem.newName(typed: "Ottilie", among: []), "Ottilie")
+        for typed in ["Marion Quill", " marion  quill ", "MARION QUILL"] {
+            XCTAssertNil(PersonItem.newName(typed: typed, among: listed), "her own row is the one to pick: \(typed)")
+        }
+        for typed in ["", "   ", "\n"] {
+            XCTAssertNil(PersonItem.newName(typed: typed, among: listed), "nothing typed, no one to make")
+        }
+    }
+
+    func testTheRowSaysWhatItDoes() {
+        XCTAssertEqual(NamedLikeList.newPerson("Mar"), "New person \u{201C}Mar\u{201D}")
+    }
+
     // MARK: - Naming a cluster by what was typed
 
     func testTypingANameSomeoneHasNamesThemAsThatPerson() async {

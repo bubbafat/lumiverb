@@ -64,6 +64,15 @@ extension PersonItem {
     public static func whoIs(_ typed: String, client: APIClient?) async -> PersonItem? {
         await named(like: typed, client: client).first { $0.isNamed(typed) }
     }
+
+    /// The name a name box offers to make a new person of: what's typed, when
+    /// none of `people` (the ones listed under the box) has that name. nil when
+    /// nothing is typed, or someone listed has it: their own row is the one to pick.
+    public static func newName(typed: String, among people: [PersonItem]) -> String? {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !people.contains(where: { $0.isNamed(name) }) else { return nil }
+        return name
+    }
 }
 
 /// Response from `GET /v1/people` and `GET /v1/people/dismissed`.
