@@ -81,7 +81,7 @@ public struct AddToCollectionSheet: View {
             if done != nil || problem != nil {
                 Section {
                     if let done { Text(done) }
-                    if let problem { Text(problem).foregroundStyle(.red).copiesWhenHeld(problem) }
+                    if let problem { ProblemLabel(problem, font: .subheadline) }
                 }
                 .font(.subheadline)
             }
@@ -109,7 +109,7 @@ public struct AddToCollectionSheet: View {
         } label: {
             HStack {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(selected ? .accentColor : .secondary)
+                    .foregroundColor(selected ? Theme.accent : .secondary)
                     .accessibilityHidden(true)
                 Text(project.name)
                 Spacer()

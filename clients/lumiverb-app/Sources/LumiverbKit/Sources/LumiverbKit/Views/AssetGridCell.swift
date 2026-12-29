@@ -4,8 +4,9 @@ import SwiftUI
 /// a person's page on the Mac. One place for its look:
 /// - the thumbnail, cropped only as far as `shape` differs from its own;
 /// - a video's length and a play mark in the top corner;
-/// - a circle to choose it by while choosing (`showsCircle`), and a border
-///   once it's chosen.
+/// - a circle to choose it by while choosing (`showsCircle`); chosen, it
+///   shrinks a little inside its cell and the circle fills (`chosen`,
+///   `SelectionBadge`).
 ///
 /// Framed first, with the image laid over: its own `.aspectRatio(.fill)`
 /// would push the marks out of sight.
@@ -51,29 +52,22 @@ public struct AssetGridCell: View {
                     type: .thumbnail
                 )
             )
-            .background(Color.gray.opacity(0.1))
+            .background(Theme.placeholder)
             .clipped()
-            .cornerRadius(2)
             .overlay(alignment: .topTrailing) {
                 if isVideo { videoMark }
             }
+            .chosen(isSelected)
+            // On the cell's corner, not the shrunken photo's. While choosing,
+            // the whole cell is the target, so the circle needs no bigger one.
             .overlay(alignment: .topLeading) {
                 if showsCircle || isSelected {
                     Button(action: onToggleSelect) {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundColor(isSelected ? .accentColor : .white.opacity(0.85))
-                            .shadow(color: .black.opacity(0.5), radius: 2)
+                        SelectionBadge(isSelected: isSelected)
                             .padding(8)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                }
-            }
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 2)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
                 }
             }
             .contentShape(Rectangle())

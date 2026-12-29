@@ -113,7 +113,7 @@ struct JumpHandle: View {
         }
         .coordinateSpace(.named("rail"))
         .opacity(isVisible ? 1 : 0)
-        .animation(.easeOut(duration: 0.25), value: isVisible)
+        .animation(Theme.Motion.standard, value: isVisible)
         .sensoryFeedback(.selection, trigger: held.map { _ in point.day.prefix(4) }) { $0 != nil && $1 != nil }
         .onChange(of: isHeld) {
             hold(isHeld)

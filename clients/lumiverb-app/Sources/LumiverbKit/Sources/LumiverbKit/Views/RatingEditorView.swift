@@ -36,7 +36,7 @@ public struct RatingEditorView: View {
         } label: {
             Image(systemName: rating.favorite ? "heart.fill" : "heart")
                 .font(.title3)
-                .foregroundColor(rating.favorite ? .red : .secondary)
+                .foregroundColor(rating.favorite ? Theme.favorite : .secondary)
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)
@@ -55,7 +55,7 @@ public struct RatingEditorView: View {
                 } label: {
                     Image(systemName: star <= rating.stars ? "star.fill" : "star")
                         .font(.body)
-                        .foregroundColor(star <= rating.stars ? .yellow : .secondary)
+                        .foregroundColor(star <= rating.stars ? Theme.favorite : .secondary)
                 }
                 .buttonStyle(.plain)
                 .frame(minWidth: 30, minHeight: 44)

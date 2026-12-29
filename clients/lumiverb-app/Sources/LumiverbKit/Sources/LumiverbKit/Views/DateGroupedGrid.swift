@@ -235,7 +235,11 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                     .onChange(of: geo.size.width) { width = geo.size.width }
             }
         }
-        .sensoryFeedback(.selection, trigger: browseState.isSelecting) { _, now in now }
+        // Once for starting to choose, and once for each change of what's
+        // chosen (a whole day at a time counts once). Not for stopping.
+        .sensoryFeedback(.selection, trigger: [browseState.isSelecting ? 1 : 0, browseState.selectedAssetIds.count]) { _, now in
+            now[0] == 1 || now[1] > 0
+        }
         .overlay {
             // Every one it had was just moved to the trash.
             if made.items.isEmpty && !self.items.isEmpty && !isLoading {
@@ -415,7 +419,7 @@ struct DateBucketHeader: View {
             if isSelecting {
                 Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundColor(isChosen ? .accentColor : .secondary)
+                    .foregroundColor(isChosen ? Theme.accent : .secondary)
             }
 
             if let from {

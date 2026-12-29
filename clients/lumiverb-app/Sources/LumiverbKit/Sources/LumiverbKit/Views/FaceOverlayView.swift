@@ -402,8 +402,8 @@ struct FaceBoxView: View {
     }
 
     private var borderColor: Color {
-        if isIdentified { return .green }
-        if isHighlighted { return .red }
+        if isIdentified { return Theme.faceNamed }
+        if isHighlighted { return Theme.faceOpen }
         return .gray
     }
 
@@ -514,7 +514,7 @@ struct FaceAssignmentPopover: View {
         if let person = face.person {
             HStack(spacing: 6) {
                 Image(systemName: person.dismissed ? "person.crop.circle.badge.xmark" : "person.crop.circle.fill")
-                    .foregroundColor(person.dismissed ? .secondary : .green)
+                    .foregroundColor(person.dismissed ? .secondary : Theme.success)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(person.dismissed ? "Dismissed" : person.displayName)
                         .font(.callout)
@@ -565,7 +565,7 @@ struct FaceAssignmentPopover: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "person.crop.circle.fill")
-                                    .foregroundColor(.accentColor.opacity(0.7))
+                                    .foregroundColor(Theme.accent.opacity(0.7))
                                     .font(.caption)
                                 Text(person.displayName)
                                     .font(.callout)
@@ -577,7 +577,7 @@ struct FaceAssignmentPopover: View {
                             }
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.10))
+                            .background(Theme.accent.opacity(0.10))
                             .cornerRadius(4)
                             .contentShape(Rectangle())
                         }
@@ -611,7 +611,7 @@ struct FaceAssignmentPopover: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(Color.gray.opacity(0.12))
+        .background(Theme.placeholder)
         .cornerRadius(6)
         .disabled(vm.pendingMutation)
     }
@@ -665,7 +665,7 @@ struct FaceAssignmentPopover: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "person.crop.circle.badge.plus")
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(Theme.accent)
                     Text("Create \"\(trimmed)\"")
                         .font(.callout)
                     Spacer()
@@ -691,11 +691,7 @@ struct FaceAssignmentPopover: View {
             }
         }
         if let error = vm.mutationError {
-            Text(error)
-                .font(.caption)
-                .foregroundColor(.red)
-                .lineLimit(3)
-                .copiesWhenHeld(error)
+            ProblemLabel(error, font: .caption)
         }
     }
 

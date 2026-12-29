@@ -220,7 +220,7 @@ struct DateHeaderView: View {
 
         HStack {
             Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(allSelected ? .accentColor : .secondary)
+                .foregroundColor(allSelected ? Theme.accent : .secondary)
 
             Text(group.label)
                 .font(.headline)
@@ -240,7 +240,7 @@ struct DateHeaderView: View {
         }
         .frame(height: MediaGridLayoutConstants.headerHeight)
         .frame(maxWidth: .infinity)
-        .background(Color.gray.opacity(0.15))
+        .background(Theme.placeholder)
         .contentShape(Rectangle())
         .zIndex(1)
         .onTapGesture {
@@ -308,7 +308,7 @@ extension MediaGridView {
         AssetCellView(asset: asset, client: client)
             .frame(width: size.width, height: size.height)
             .clipped()
-            .cornerRadius(2)
+            .chosen(isSelected)
             .overlay(alignment: .topLeading) {
                 // Selection circle — always visible so users know they
                 // can select. Tapping the circle always toggles
@@ -317,20 +317,12 @@ extension MediaGridView {
                 Button {
                     browseState.toggleSelection(assetId: asset.assetId)
                 } label: {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundColor(isSelected ? .accentColor : .white.opacity(0.85))
-                        .shadow(color: .black.opacity(0.5), radius: 2)
+                    SelectionBadge(isSelected: isSelected)
                         .padding(10)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            }
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 2)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
-                }
+                .accessibilityLabel(isSelected ? "Deselect" : "Select")
             }
             .contentShape(Rectangle())
     }
@@ -377,7 +369,7 @@ public struct AssetCellView: View {
                 client: client,
                 type: .thumbnail
             )
-            .background(Color.gray.opacity(0.1))
+            .background(Theme.placeholder)
             .clipped()
 
             // Video overlay: play icon + duration

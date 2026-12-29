@@ -20,6 +20,28 @@ public struct SelectionToolbarView: View {
     @State private var showAddToCollection = false
     @State private var isSharing = false
     @State private var batchRating = Rating.empty
+    /// Counts the favorites saved from here: the heart bounces once for each.
+    @State private var favoriteSaves = 0
+
+    #if os(iOS)
+    // Each control is a finger wide (`finger()`), so little goes between them.
+    private static let gap: CGFloat = 2
+    private static let ratingGap: CGFloat = 0
+    private static let edge: CGFloat = 2
+    /// Room either side of a dividing line, and after the count.
+    private static let lineRoom: CGFloat = 6
+
+    /// A menu draws its icons in the tint, whatever color they're given.
+    /// A picture that carries its own color keeps it.
+    private static func dot(_ color: Color) -> UIImage {
+        (UIImage(systemName: "circle.fill") ?? UIImage()).withTintColor(UIColor(color), renderingMode: .alwaysOriginal)
+    }
+    #else
+    private static let gap: CGFloat = 12
+    private static let ratingGap: CGFloat = 8
+    private static let edge: CGFloat = 8
+    private static let lineRoom: CGFloat = 0
+    #endif
 
     public init(
         browseState: BrowseState,
@@ -36,7 +58,7 @@ public struct SelectionToolbarView: View {
     public var body: some View {
         if browseState.isSelecting || !browseState.selectedAssetIds.isEmpty {
             let chosen = browseState.selectedAssetIds.count
-            HStack(spacing: 12) {
+            HStack(spacing: Self.gap) {
                 // Compact X to clear the selection. The previous
                 // "Deselect All" text button rendered awkwardly on
                 // narrow iPhone screens (label wrapped vertically and
@@ -47,6 +69,7 @@ public struct SelectionToolbarView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title3)
                         .foregroundColor(.secondary)
+                        .finger()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop selecting")
@@ -67,19 +90,20 @@ public struct SelectionToolbarView: View {
 
                 if chosen > 0 {
                     Group {
-                        Divider().frame(height: 20)
+                        Divider().frame(height: 20).padding(.horizontal, Self.lineRoom)
 
                         // Batch rating
                         batchRatingControls
 
                         if collectionsState != nil && browseState.canAddToProjects {
-                            Divider().frame(height: 20)
+                            Divider().frame(height: 20).padding(.horizontal, Self.lineRoom)
 
                             Button {
                                 showAddToCollection = true
                             } label: {
                                 Image(systemName: "folder.badge.plus")
                                     .font(.title3)
+                                    .finger()
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Add to a project")
@@ -93,6 +117,7 @@ public struct SelectionToolbarView: View {
                             } label: {
                                 Image(systemName: "square.and.arrow.up")
                                     .font(.title3)
+                                    .finger()
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Share")
@@ -105,7 +130,7 @@ public struct SelectionToolbarView: View {
                 Spacer()
             }
             .padding(.horizontal, MediaGridLayoutConstants.spacing + 4)
-            .padding(.vertical, 8)
+            .padding(.vertical, Self.edge)
             .background(.bar)
             .sheet(isPresented: $showAddToCollection) {
                 if let cs = collectionsState {
@@ -137,42 +162,63 @@ public struct SelectionToolbarView: View {
     // MARK: - Batch rating controls
 
     /// Stateful favorite indicator: nil = unknown, true = all selected
-    /// are favorited (icon shows filled/yellow), false = none/mixed
+    /// are favorited (the heart is filled), false = none/mixed
     /// (icon shows outline). Updated by `refreshFavoriteState` when
     /// the selection changes and after a successful batch toggle.
     @State private var allFavorited: Bool = false
 
     @ViewBuilder
     private var batchRatingControls: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.ratingGap) {
             // Favorite toggle. Tap inspects the current state of the
             // selection and flips it: if every selected asset is
             // already favorited we unfavorite all, otherwise we
-            // favorite all. Mirrors the lightbox star button's
+            // favorite all. Mirrors the photo viewer's heart button's
             // toggle semantics for the multi-selection case.
             Button {
                 Task { await toggleFavorite() }
             } label: {
-                Image(systemName: allFavorited ? "star.fill" : "star")
+                Image(systemName: allFavorited ? "heart.fill" : "heart")
                     .font(.title3)
-                    .foregroundColor(allFavorited ? .yellow : .primary)
+                    .foregroundColor(allFavorited ? Theme.favorite : .primary)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: favoriteSaves)
+                    .finger()
             }
             .buttonStyle(.plain)
             .help(allFavorited ? "Unfavorite selected" : "Favorite selected")
+            .accessibilityLabel(allFavorited ? "Remove from favorites" : "Favorite")
             .task(id: browseState.selectedAssetIds) {
                 await refreshFavoriteState()
             }
 
+            #if os(iOS)
+            // A menu on a phone: six dots a few points apart are easy to
+            // miss with a finger, and a miss labels every chosen photo.
+            Menu {
+                ForEach(ColorLabel.allCases, id: \.self) { label in
+                    Button { setColor(.set(label)) } label: {
+                        Label {
+                            Text(label.rawValue.capitalized)
+                        } icon: {
+                            Image(uiImage: Self.dot(colorForLabel(label)))
+                        }
+                    }
+                }
+                Divider()
+                Button { setColor(.clear) } label: {
+                    Label("No Color", systemImage: "circle.slash")
+                }
+            } label: {
+                Image(systemName: "tag")
+                    .font(.title3)
+                    .foregroundStyle(Color.primary)
+                    .finger()
+            }
+            .accessibilityLabel("Color label")
+            #else
             // Color swatches
             ForEach(ColorLabel.allCases, id: \.self) { label in
-                Button {
-                    let ids = Array(browseState.selectedAssetIds)
-                    let body = BatchRatingUpdateBody(assetIds: ids, color: .set(label))
-                    Task {
-                        _ = try? await client?.batchUpdateRatings(body: body)
-                        onBatchUpdated?()
-                    }
-                } label: {
+                Button { setColor(.set(label)) } label: {
                     Circle()
                         .fill(colorForLabel(label))
                         .frame(width: 14, height: 14)
@@ -180,6 +226,21 @@ public struct SelectionToolbarView: View {
                 .buttonStyle(.plain)
                 .help(label.rawValue.capitalized)
                 .accessibilityLabel(label.rawValue.capitalized)
+            }
+            #endif
+        }
+    }
+
+    /// Gives every chosen photo a color label, or takes theirs away. A save
+    /// that fails says so: it used to fail without a word.
+    private func setColor(_ change: ColorChange) {
+        let ids = Array(browseState.selectedAssetIds)
+        Task {
+            do {
+                _ = try await client?.batchUpdateRatings(body: BatchRatingUpdateBody(assetIds: ids, color: change))
+                onBatchUpdated?()
+            } catch {
+                browseState.notice = Notice("Couldn't save the color: \(APIError.said(error))", isProblem: true)
             }
         }
     }
@@ -225,12 +286,16 @@ public struct SelectionToolbarView: View {
         guard !ids.isEmpty else { return }
         let target = !allFavorited
         let body = BatchRatingUpdateBody(assetIds: ids, favorite: target)
-        _ = try? await client.batchUpdateRatings(body: body)
-        // Optimistic update — flip locally so the icon reflects the
-        // new state immediately. refreshFavoriteState() would also
-        // run if the selection changes, but it doesn't on a no-op
-        // tap so we update by hand.
+        do {
+            _ = try await client.batchUpdateRatings(body: body)
+        } catch {
+            browseState.notice = Notice("Couldn't save the favorite: \(APIError.said(error))", isProblem: true)
+            return
+        }
+        // Saved: flip locally so the icon shows it at once.
+        // refreshFavoriteState() runs only when the selection changes.
         allFavorited = target
+        if target { favoriteSaves += 1 }
         onBatchUpdated?()
     }
 }

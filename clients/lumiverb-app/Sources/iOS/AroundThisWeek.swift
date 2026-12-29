@@ -36,7 +36,7 @@ struct AroundThisWeek: View {
 
     private func card(_ year: YearAround) -> some View {
         let width = min(width, 200)
-        return Color.gray.opacity(0.2)
+        return Theme.placeholder
             .frame(width: width, height: width * 1.3)
             .overlay { AuthenticatedImageView(assetId: year.coverAssetId, client: client, type: .thumbnail) }
             .overlay {
@@ -132,7 +132,7 @@ struct DaysPage: View {
                 Button("Try again") { Task { await browseState.refreshCurrent() } }
             }
         } else if browseState.hasMoreAssets {
-            ProgressView()
+            WaitingView()
         } else {
             ContentUnavailableView("Nothing left here", systemImage: "photo.on.rectangle")
         }

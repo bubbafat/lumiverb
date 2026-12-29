@@ -10,7 +10,9 @@ struct LoginView: View {
     @State private var email: String = ""
     @State private var password: String = ""
     @State private var confirmRemove = false
-    @FocusState private var typing: Bool
+    @FocusState private var typing: Field?
+
+    private enum Field { case server, email, password }
 
     enum ServerChoice: Hashable {
         case demo
@@ -21,6 +23,24 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    VStack(spacing: 6) {
+                        BrandMark()
+                            .padding(.bottom, 8)
+                        Text("Lumiverb")
+                            .font(.largeTitle.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Your photos and videos, from a server you run.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+
                 Section {
                     Picker("Server", selection: pickedByHand) {
                         Text("Lumiverb demo").tag(ServerChoice.demo)
@@ -35,7 +55,9 @@ struct LoginView: View {
                             .autocapitalization(.none)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
-                            .focused($typing)
+                            .focused($typing, equals: .server)
+                            .submitLabel(.next)
+                            .onSubmit { typing = .email }
                             .onChange(of: newServer) { appState.connectionError = nil } // it's about another address
                     }
                 } header: {
@@ -58,7 +80,10 @@ struct LoginView: View {
                         } label: {
                             busyOr("Try the demo")
                         }
+                        .buttonStyle(.main)
                         .disabled(appState.isConnecting)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                     }
                 } else {
                     Section("Credentials") {
@@ -66,10 +91,14 @@ struct LoginView: View {
                             .textContentType(.emailAddress)
                             .autocapitalization(.none)
                             .keyboardType(.emailAddress)
-                            .focused($typing)
+                            .focused($typing, equals: .email)
+                            .submitLabel(.next)
+                            .onSubmit { typing = .password }
                         SecureField("Password", text: $password)
                             .textContentType(.password)
-                            .focused($typing)
+                            .focused($typing, equals: .password)
+                            .submitLabel(.go)
+                            .onSubmit { if canConnect { connect() } }
                     }
 
                     Section {
@@ -78,16 +107,16 @@ struct LoginView: View {
                         } label: {
                             busyOr("Connect")
                         }
-                        .disabled(selectedServer == nil || email.isEmpty || password.isEmpty || appState.isConnecting)
+                        .buttonStyle(.main)
+                        .disabled(!canConnect)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                     }
                 }
 
                 if let error = appState.connectionError {
                     Section {
-                        Text(error)
-                            .foregroundColor(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .copiesWhenHeld(error)
+                        ProblemLabel(error)
                         if appState.canTryAgain {
                             Button("Try again") { Task { await appState.tryAgain() } }
                                 .disabled(appState.isConnecting)
@@ -120,7 +149,9 @@ struct LoginView: View {
                         .font(.footnote)
                 }
             }
-            .navigationTitle("Lumiverb")
+            // The name is under the mark, above the form: no title bar over it.
+            .toolbar(.hidden, for: .navigationBar)
+            .sensoryFeedback(.error, trigger: appState.connectionError) { _, now in now != nil }
             .onAppear {
                 // Not through `pickedByHand`: a message about the session
                 // that just ended has to stay on screen.
@@ -166,8 +197,13 @@ struct LoginView: View {
         }
     }
 
+    /// Everything Connect needs is filled in, and it isn't already trying.
+    private var canConnect: Bool {
+        selectedServer != nil && !email.isEmpty && !password.isEmpty && !appState.isConnecting
+    }
+
     private func connect() {
-        typing = false // the keyboard would cover what comes back
+        typing = nil // the keyboard would cover what comes back
         guard let server = selectedServer else {
             appState.connectionError = "That doesn't look like a server address."
             return

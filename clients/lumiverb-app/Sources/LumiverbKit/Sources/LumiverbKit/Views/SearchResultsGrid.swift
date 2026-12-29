@@ -157,7 +157,7 @@ public struct SearchHitCellView: View {
                 client: client,
                 type: .thumbnail
             )
-            .background(Color.gray.opacity(0.1))
+            .background(Theme.placeholder)
             .clipped()
 
             // Video play icon

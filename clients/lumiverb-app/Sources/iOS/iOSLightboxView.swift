@@ -39,6 +39,9 @@ struct iOSLightboxView: View {
                     }
             }
         }
+        // Black behind a photo whatever the app's appearance, as photo
+        // viewers are: its bars, and the sheets it opens, are dark with it.
+        .preferredColorScheme(.dark)
         .statusBar(hidden: true)
         .gesture(
             DragGesture(minimumDistance: 50)
@@ -95,7 +98,10 @@ struct iOSLightboxView: View {
                 Image(systemName: "chevron.left")
                     .font(.title3)
                     .foregroundColor(.white)
+                    .frame(minWidth: Theme.minTap, minHeight: Theme.minTap, alignment: .leading)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Back")
 
             Spacer()
 
@@ -112,47 +118,64 @@ struct iOSLightboxView: View {
 
             Spacer()
 
-            HStack(spacing: 16) {
+            HStack(spacing: 0) {
                 // A video's faces are from its frames: nothing to outline here.
                 if browseState.assetDetail?.isVideo == true {
                     LoopVideosButton()
                         .foregroundColor(.white)
+                        .frame(minWidth: Theme.minTap, minHeight: Theme.minTap)
+                        .contentShape(Rectangle())
                 } else {
                     Button {
                         showFaces.toggle()
                     } label: {
                         Image(systemName: showFaces ? "face.smiling.inverse" : "face.smiling")
-                            .foregroundColor(showFaces ? .accentColor : .white)
+                            .foregroundColor(showFaces ? Theme.accent : .white)
+                            .frame(minWidth: Theme.minTap, minHeight: Theme.minTap)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Faces")
+                    .accessibilityAddTraits(showFaces ? .isSelected : [])
                 }
 
                 if !readsOnly {
                     Button {
                         var updated = browseState.currentRating
                         updated.favorite.toggle()
+                        if updated.favorite { heartTaps += 1 }
                         browseState.currentRating = updated
                         browseState.updateCurrentRating(
                             RatingUpdateBody(favorite: updated.favorite)
                         )
                     } label: {
-                        Image(systemName: browseState.currentRating.favorite ? "star.fill" : "star")
-                            .foregroundColor(browseState.currentRating.favorite ? .yellow : .white)
+                        Image(systemName: browseState.currentRating.favorite ? "heart.fill" : "heart")
+                            .foregroundColor(browseState.currentRating.favorite ? Theme.favorite : .white)
+                            .symbolEffect(.bounce, options: .nonRepeating, value: heartTaps)
+                            .frame(minWidth: Theme.minTap, minHeight: Theme.minTap)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Favorite")
+                    .accessibilityAddTraits(browseState.currentRating.favorite ? .isSelected : [])
                 }
 
                 Button { showDetails = true } label: {
                     Image(systemName: "ellipsis")
                         .foregroundColor(.white)
+                        .frame(minWidth: Theme.minTap, minHeight: Theme.minTap, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Details")
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 2)
     }
 
     // MARK: - Image area
 
     @State private var showFaces = false
+    /// Counts the taps that made a favorite: the heart bounces once for each.
+    @State private var heartTaps = 0
     @Environment(\.readsOnly) private var readsOnly
 
     /// The open clip and the ones either side of it, a page each: a swipe
@@ -301,7 +324,8 @@ struct iOSLightboxView: View {
                 .font(.caption2)
         }
         .foregroundColor(.white)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: Theme.minTap)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Details sheet (pull-up)
@@ -388,7 +412,7 @@ struct iOSLightboxView: View {
                                         .font(.caption)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(Color.gray.opacity(0.2))
+                                        .background(Theme.placeholder)
                                         .cornerRadius(12)
                                 }
                             }

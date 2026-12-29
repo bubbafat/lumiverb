@@ -159,7 +159,6 @@ struct MainTabView: View {
         .fullScreenCover(isPresented: lightbox(browseState)) {
             iOSLightboxView(browseState: browseState, client: appState.client)
         }
-        .preferredColorScheme(.dark)
         .environment(\.readsOnly, appState.isDemo)
         .environment(\.cacheBundle, cacheBundle)
         .environment(\.collectionsState, collectionsState)

@@ -160,7 +160,7 @@ private struct EveryLibraryLeftOutView: View {
             Text("Every library is left out of Photos on this iPhone.")
         } actions: {
             Button("Show all libraries", action: openLibraries)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.main)
             Button("Turn all on", action: turnAllOn)
         }
         .navigationTitle("Photos")
@@ -202,7 +202,11 @@ private struct NoLibrariesView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(canAdd ? "No libraries yet" : "Nothing shared with you yet", systemImage: "photo.on.rectangle.angled")
+Label {
+                Text(canAdd ? "No libraries yet" : "Nothing shared with you yet")
+            } icon: {
+                BrandMark(size: 72)
+            }
         } description: {
             Text(canAdd ? (addsFromHere
                            ? "Choose a folder of photos on the web page. They'll show up here."
@@ -211,10 +215,10 @@ private struct NoLibrariesView: View {
         } actions: {
             if canAdd, addsFromHere, let web = appState.client?.baseURL {
                 Link("Open the web page", destination: web)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.main)
             } else {
                 Button("Look again") { Task { await look() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.main)
                     .disabled(isLooking)
             }
             if canAdd {

@@ -53,7 +53,7 @@ struct FilterPicks: View {
                                 .frame(width: 56, height: 56)
                                 .clipShape(Circle())
                                 .overlay {
-                                    if picked { Circle().strokeBorder(Color.accentColor, lineWidth: 3) }
+                                    if picked { Circle().strokeBorder(Theme.accent, lineWidth: 3) }
                                 }
                             Text(person.displayName)
                                 .font(.caption2)
@@ -181,9 +181,11 @@ struct FilterPicks: View {
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
-            .foregroundColor(on ? .white : .primary)
-            .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Capsule())
-            .contentShape(Capsule())
+            .foregroundColor(on ? Theme.onFill : .primary)
+            .background(on ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(.quaternary), in: Capsule())
+            // The pill is 36 points high; a finger gets 44.
+            .frame(minHeight: Theme.minTap)
+            .contentShape(Rectangle())
     }
 
     /// One change to the filters, so the photos are asked for once.

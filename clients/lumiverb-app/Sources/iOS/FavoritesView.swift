@@ -71,7 +71,7 @@ struct FavoritesView: View {
     private var content: some View {
         let items = favorites.items
         if favorites.isLoading && items.isEmpty {
-            ProgressView()
+            WaitingView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty, let error = favorites.error {
             DidNotLoad(error) { await loadFavorites() }
@@ -79,8 +79,8 @@ struct FavoritesView: View {
         } else if items.isEmpty {
             ContentUnavailableView(
                 "No Favorites Yet",
-                systemImage: "star",
-                description: Text("Tap the star in the lightbox to favorite a photo.")
+                systemImage: "heart",
+                description: Text("Tap the heart on a photo to make it a favorite.")
             )
         } else {
             let listed = favorites.listed

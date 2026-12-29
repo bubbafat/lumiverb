@@ -36,7 +36,7 @@ public struct FilterChicletBar: View {
 
                     // Path filter (lives on BrowseState, not BrowseFilter)
                     if let path = browseState.selectedPath {
-                        FilterChiclet(label: "\u{1F4C1} \(path)") {
+                        FilterChiclet(label: path, icon: "folder") {
                             browseState.selectedPath = nil
                         }
                     }
@@ -70,8 +70,12 @@ public struct FilterChicletBar: View {
                         Image(systemName: "ellipsis.circle")
                             .font(.body)
                             .foregroundColor(.secondary)
-                            .frame(minWidth: 32, minHeight: 32)
+                            .frame(minWidth: FilterChiclet.tap, minHeight: FilterChiclet.tap)
+                            .contentShape(Rectangle())
+                            // Taller than the bar's row: it reaches into the bar's own padding.
+                            .padding(.vertical, FilterChiclet.overhang)
                     }
+                    .accessibilityLabel("More")
                 }
                 .padding(.horizontal, MediaGridLayoutConstants.spacing + 4)
                 .padding(.vertical, 6)
@@ -84,19 +88,32 @@ public struct FilterChicletBar: View {
 /// A single filter chiclet: rounded pill with label + dismiss button.
 struct FilterChiclet: View {
     let label: String
+    /// An SF Symbol before the label: what kind of filter it is.
+    var icon: String?
     let onClear: () -> Void
 
     #if os(iOS)
     // A finger is wider than a pointer.
     private static let height: CGFloat = 34
     private static let crossSize: CGFloat = 11
+    /// What a finger gets, around the cross and the bar's menu.
+    static let tap: CGFloat = Theme.minTap
     #else
     private static let height: CGFloat = 20
     private static let crossSize: CGFloat = 8
+    static let tap: CGFloat = 20
     #endif
+    /// How far a control of `tap` points stands out of the row, each side.
+    static var overhang: CGFloat { -(tap - height) / 2 }
 
     var body: some View {
         HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .accessibilityHidden(true)
+            }
             Text(label)
                 .font(.caption)
                 .lineLimit(1)
@@ -109,14 +126,14 @@ struct FilterChiclet: View {
                     .foregroundColor(.secondary)
                     .padding(.leading, 4)
                     .padding(.trailing, 8)
-                    .frame(minHeight: Self.height)
+                    .frame(minWidth: Self.tap * 0.75, minHeight: Self.tap)
                     .contentShape(Rectangle())
+                    .padding(.vertical, Self.overhang)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(label)")
         }
         .padding(.leading, 8)
-        .background(.quaternary)
-        .cornerRadius(12)
+        .background(.quaternary, in: Capsule())
     }
 }

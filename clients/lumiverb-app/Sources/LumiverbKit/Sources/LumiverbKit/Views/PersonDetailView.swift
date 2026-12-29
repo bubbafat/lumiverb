@@ -170,8 +170,9 @@ struct PersonDetailView: View {
     private var changeProblem: some View {
         if let error = peopleState.mutationError {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.octagon.fill")
-                    .foregroundColor(.red)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(Theme.error)
+                    .accessibilityHidden(true)
                 Text(error)
                     .font(.callout)
                     .copiesWhenHeld(error)
@@ -181,7 +182,7 @@ struct PersonDetailView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(Color.red.opacity(0.12))
+            .background(Theme.error.opacity(0.12))
         }
     }
 
@@ -209,7 +210,7 @@ struct PersonDetailView: View {
         HStack(spacing: 16) {
             FaceThumbnailView(faceId: current.representativeFaceId, client: client)
                 .frame(width: 80, height: 80)
-                .background(Circle().fill(Color.gray.opacity(0.15)))
+                .background(Circle().fill(Theme.placeholder))
                 .clipShape(Circle())
                 .overlay(
                     Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1)
@@ -466,7 +467,7 @@ struct MergePersonSheet: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(Color.gray.opacity(0.12))
+            .background(Theme.placeholder)
             .cornerRadius(6)
 
             ScrollView {

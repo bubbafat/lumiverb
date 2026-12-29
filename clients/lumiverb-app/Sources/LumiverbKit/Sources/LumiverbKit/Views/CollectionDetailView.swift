@@ -71,9 +71,10 @@ public struct CollectionDetailView: View {
                 browseState.clearSelection()
             }
         }
+        .sensoryFeedback(.selection, trigger: browseState.selectedAssetIds.count) { _, now in now > 0 }
         .overlay {
             if collectionsState.isLoadingAssets && collectionsState.collectionAssets.isEmpty {
-                ProgressView()
+                WaitingView()
             }
         }
         .sheet(isPresented: $showRenameSheet) {
@@ -286,10 +287,9 @@ public struct CollectionDetailView: View {
             client: client,
             type: .thumbnail
         )
-        .background(Color.gray.opacity(0.1))
+        .background(Theme.placeholder)
         .frame(width: size.width, height: size.height)
         .clipped()
-        .cornerRadius(2)
         .overlay {
             if asset.isVideo {
                 Image(systemName: "play.fill")
@@ -298,24 +298,17 @@ public struct CollectionDetailView: View {
                     .shadow(color: .black.opacity(0.5), radius: 4)
             }
         }
+        .chosen(isSelected)
         .overlay(alignment: .topLeading) {
             Button {
                 browseState.toggleSelection(assetId: asset.assetId)
             } label: {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundColor(isSelected ? .accentColor : .white.opacity(0.85))
-                    .shadow(color: .black.opacity(0.5), radius: 2)
+                SelectionBadge(isSelected: isSelected)
                     .padding(10)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        }
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 2)
-                    .strokeBorder(Color.accentColor, lineWidth: 3)
-            }
+            .accessibilityLabel(isSelected ? "Deselect" : "Select")
         }
         .contentShape(Rectangle())
     }
