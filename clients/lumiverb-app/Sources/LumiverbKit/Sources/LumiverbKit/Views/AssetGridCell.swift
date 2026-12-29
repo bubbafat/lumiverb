@@ -68,6 +68,7 @@ public struct AssetGridCell: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isSelected ? "Selected" : "Select")
                 }
             }
             .contentShape(Rectangle())

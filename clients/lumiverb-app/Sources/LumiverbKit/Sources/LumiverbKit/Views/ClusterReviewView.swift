@@ -197,6 +197,7 @@ public struct ClusterReviewView: View {
             Task { await state.loadClusters() }
         } label: {
             Label("Refresh", systemImage: "arrow.clockwise")
+                .finger()
         }
         .controlSize(.small)
         .disabled(state.isLoading)
@@ -345,12 +346,15 @@ struct ClusterCardView: View {
                 HStack(spacing: 6) {
                     faceCount
                     faceHintText
-                    showFewer
+                    if expanded {
+                        Spacer(minLength: 0)
+                        showFewer
+                    }
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     faceCount
                     faceHintText
-                    showFewer
+                    if expanded { showFewer }
                 }
             }
 
@@ -373,14 +377,10 @@ struct ClusterCardView: View {
         }
     }
 
-    @ViewBuilder
     private var showFewer: some View {
-        if expanded {
-            Spacer(minLength: 0)
-            Button("Show fewer") { opened = false }
-                .font(.caption)
-                .buttonStyle(.borderless)
-        }
+        Button("Show fewer") { opened = false }
+            .font(.caption)
+            .buttonStyle(.borderless)
     }
 
     /// Every face loaded so far, wrapped into rows, and a way to the rest.

@@ -54,7 +54,7 @@ public struct AuthenticatedImageView: View {
         self.type = type
         // Already in memory: there from the first frame, with no blank one
         // before it (scrolling back, or coming back from the photo viewer).
-        _image = State(initialValue: ImageCache.shared.image(forKey: "artifacts/\(type.file.rawValue)-\(assetId)"))
+        _image = State(initialValue: ImageCache.shared.image(forKey: ClipPicture.cacheKey(assetId, type)))
     }
 
     public var body: some View {
@@ -90,7 +90,7 @@ public struct AuthenticatedImageView: View {
                 Color.clear
             }
         }
-        .task(id: assetId) {
+        .task(id: cacheKey) {
             await loadImage()
         }
     }
@@ -98,10 +98,13 @@ public struct AuthenticatedImageView: View {
     private func loadImage() async {
         // 1. In-memory cache — fast path, runs on main actor. NSCache
         // lookups are thread-safe and cheap, no reason to dispatch.
-        if let cached = ImageCache.shared.image(forKey: cacheKey) {
-            self.image = cached
-            return
-        }
+        // What this view showed until now may be another clip's (a view kept
+        // for the next one): it goes, even when this one has to be waited
+        // for, or can't be had.
+        let cached = ImageCache.shared.image(forKey: cacheKey)
+        if image !== cached { image = cached }
+        if failed { failed = false }
+        if cached != nil { return }
 
         guard let client else {
             failed = true

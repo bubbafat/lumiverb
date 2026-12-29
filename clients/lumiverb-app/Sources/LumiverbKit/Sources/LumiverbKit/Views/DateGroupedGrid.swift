@@ -128,6 +128,10 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         var days: [(day: String, rows: Range<Int>)] = []
         /// Where those days are, from what's listed.
         var rail: DaysRail?
+        /// The items whose clip is in the list earlier too. A search finds a
+        /// video once for each scene that matches; the photo viewer opens
+        /// from, and closes into, the first of its cells (`opensPhoto`).
+        var again: Set<Item.ID> = []
 
         /// Where a point of the list is: a day that isn't in it, where the one
         /// before it is.
@@ -149,6 +153,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         made.width = width
         // Before counting dates or finding the last one, which loads more.
         made.items = browseState.inSight(self.items, id: assetId)
+        var seen = Set<String>(), again = Set<Item.ID>()
+        for item in made.items where !seen.insert(assetId(item)).inserted { again.insert(item.id) }
+        made.again = again
         made.rows = []
         made.days = []
         made.rail = nil
@@ -345,7 +352,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                 }
             )
             .frame(height: size.height)
-            .opensPhoto(id, in: browseState.scope)
+            .opensPhoto(made.again.contains(item.id) ? nil : id, in: browseState.scope)
             if let captionText = caption?(item),
                !String(captionText.characters).isEmpty {
                 Text(captionText)

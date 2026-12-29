@@ -202,7 +202,7 @@ private struct NoLibrariesView: View {
 
     var body: some View {
         ContentUnavailableView {
-Label {
+            Label {
                 Text(canAdd ? "No libraries yet" : "Nothing shared with you yet")
             } icon: {
                 BrandMark(size: 72)

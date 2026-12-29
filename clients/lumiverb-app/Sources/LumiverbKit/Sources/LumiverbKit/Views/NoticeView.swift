@@ -40,17 +40,19 @@ public struct NoticeView: View {
                     .copiesWhenHeld(notice.isProblem ? notice.text : nil)
                 Spacer(minLength: 0)
                 if let id = notice.undoTrashOf {
-                    Button("Undo") { Task { await browseState.undoTrash(of: id) } }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
+                    Button {
+                        Task { await browseState.undoTrash(of: id) }
+                    } label: {
+                        Text("Undo").finger()
+                    }
+                    .font(.subheadline.weight(.semibold))
                 }
                 Button {
                     browseState.notice = nil
                 } label: {
                     Image(systemName: "xmark")
                         .foregroundStyle(.secondary)
-                        .frame(minWidth: Theme.minTap, minHeight: Theme.minTap)
-                        .contentShape(Rectangle())
+                        .finger()
                 }
                 .accessibilityLabel("Dismiss")
             }
@@ -65,7 +67,8 @@ public struct NoticeView: View {
                 // After the screen has settled, or VoiceOver drops it.
                 try? await Task.sleep(for: .seconds(0.6))
                 guard !Task.isCancelled else { return }
-                AccessibilityNotification.Announcement(notice.text).post()
+                // Heard as it's seen: a problem's mark is said.
+                AccessibilityNotification.Announcement(notice.isProblem ? "Problem: \(notice.text)" : notice.text).post()
                 guard !voiceOver else { return }
                 try? await Task.sleep(for: .seconds(notice.seconds))
                 guard !Task.isCancelled, browseState.notice?.id == notice.id else { return }

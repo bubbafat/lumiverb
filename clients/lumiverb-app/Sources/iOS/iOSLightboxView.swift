@@ -11,6 +11,7 @@ struct iOSLightboxView: View {
     @ObservedObject var browseState: BrowseState
     let client: APIClient?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closesWithZoom) private var closesWithZoom
     @Environment(\.collectionsState) private var collectionsState
     @Environment(\.cacheBundle) private var cacheBundle
     @State private var addingAssetId: AddingAsset?
@@ -54,8 +55,9 @@ struct iOSLightboxView: View {
                     if vertical < -100 {
                         showDetails = true
                     }
-                    // Vertical swipe down to dismiss
-                    if vertical > 100 {
+                    // Down closes it. Where the system's zoom is on, that is
+                    // the system's own drag, which follows the finger.
+                    if vertical > 100, !closesWithZoom {
                         browseState.closeLightbox()
                         dismiss()
                     }
@@ -114,6 +116,9 @@ struct iOSLightboxView: View {
                         .foregroundColor(.secondary)
                 }
                 .foregroundColor(.white)
+                // A narrow phone at a large text size: smaller, not wrapped.
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
 
             Spacer()
@@ -123,8 +128,6 @@ struct iOSLightboxView: View {
                 if browseState.assetDetail?.isVideo == true {
                     LoopVideosButton()
                         .foregroundColor(.white)
-                        .frame(minWidth: Theme.minTap, minHeight: Theme.minTap)
-                        .contentShape(Rectangle())
                 } else {
                     Button {
                         showFaces.toggle()

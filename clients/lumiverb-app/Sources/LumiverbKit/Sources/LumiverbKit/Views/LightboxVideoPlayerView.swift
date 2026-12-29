@@ -176,6 +176,7 @@ public struct LoopVideosButton: View {
         Button { loops.toggle() } label: {
             // Another shape too, not only another color.
             Image(systemName: loops ? "repeat.circle.fill" : "repeat")
+                .finger()
         }
         .accessibilityLabel("Loop videos")
         .accessibilityValue(loops ? "On" : "Off")

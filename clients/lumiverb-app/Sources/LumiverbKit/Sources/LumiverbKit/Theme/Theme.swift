@@ -15,8 +15,14 @@ public enum Theme {
     // MARK: - Colors that follow light and dark
 
     /// Links, icons, toggles, the chosen tab. The asset catalog's AccentColor
-    /// holds the same two values, for the system's own controls.
+    /// holds the same two values, for the system's own controls. On a Mac
+    /// the accent is the person's own, from System Settings, as in any Mac
+    /// app: the system's controls there follow it, and so do the shared views.
+    #if os(macOS)
+    public static let accent = Color.accentColor
+    #else
     public static let accent = Color(light: 0x0067DF, dark: 0x68A5FF)
+    #endif
     /// Something went wrong. Always beside an icon and a sentence.
     public static let error = Color(light: 0xBA3E3C, dark: 0xF97770)
     /// It worked, or it's settled: a face that has a name.
@@ -71,8 +77,9 @@ public enum Theme {
 
     // MARK: - Motion
 
-    /// Named timings. Whatever moves or changes size asks `moves(_:)` first,
-    /// so with Reduce Motion on it fades or just changes.
+    /// Named timings. Whatever slides in asks `slide(from:reduceMotion:)`, and
+    /// a chosen photo `chosenScale(reduceMotion:)`, so with Reduce Motion on
+    /// it fades or just changes.
     public enum Motion {
         /// A small change in place: a fade, a color.
         public static let quick = Animation.easeOut(duration: 0.15)
