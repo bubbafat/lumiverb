@@ -345,6 +345,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                 }
             )
             .frame(height: size.height)
+            .opensPhoto(id, in: browseState.scope)
             if let captionText = caption?(item),
                !String(captionText.characters).isEmpty {
                 Text(captionText)
