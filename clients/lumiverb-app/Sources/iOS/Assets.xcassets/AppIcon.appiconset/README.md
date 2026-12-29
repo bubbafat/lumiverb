@@ -1,12 +1,16 @@
 # App Icon
 
-Drop a single 1024×1024 PNG named `AppIcon.png` into this directory.
+`AppIcon.png` is the iPhone and iPad app's icon: one 1024×1024 PNG with no
+transparency. Xcode makes every size from it at build time, and the system
+makes the Dark, Clear and Tinted looks from it and adds the glass edge itself,
+so the picture is flat: no shadows, glows or rounded corners drawn in.
 
-iOS 17+ uses a single image (Xcode generates all required sizes at
-build time). The companion `Contents.json` already references
-`AppIcon.png` — Xcode will fail the build with a clear error if the
-file is missing.
+The drawing it comes from is `clients/lumiverb-app/Design/AppIcon.svg`. After
+changing the drawing, make the picture again (from `clients/lumiverb-app`):
 
-To replace the icon: drag a new master PNG into Xcode's asset
-catalog editor for `AppIcon`, or just overwrite `AppIcon.png` here
-and rebuild.
+```bash
+rsvg-convert -w 1024 -h 1024 Design/AppIcon.svg | magick - -alpha off -strip PNG24:Sources/iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+```
+
+`tests/test_app_icon.py` checks that the icon set names its picture and that
+the picture is the right size and has no transparency.
