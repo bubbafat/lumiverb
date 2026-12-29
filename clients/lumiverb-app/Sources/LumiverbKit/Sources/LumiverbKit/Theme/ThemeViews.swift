@@ -80,6 +80,8 @@ public struct ProblemLabel: View {
 public struct SelectionBadge: View {
     let isSelected: Bool
     @ScaledMetric(relativeTo: .title3) private var size: CGFloat = 24
+    /// It grows with the text size, but not until it hides a small photo.
+    private var side: CGFloat { min(size, 36) }
 
     public init(isSelected: Bool) {
         self.isSelected = isSelected
@@ -90,12 +92,12 @@ public struct SelectionBadge: View {
             Circle().fill(isSelected ? AnyShapeStyle(Theme.fill) : AnyShapeStyle(Color.black.opacity(0.25)))
             if isSelected {
                 Image(systemName: "checkmark")
-                    .font(.system(size: size * 0.46, weight: .bold))
+                    .font(.system(size: side * 0.46, weight: .bold))
                     .foregroundStyle(Theme.onFill)
             }
             Circle().strokeBorder(Color.white.opacity(isSelected ? 1 : 0.9), lineWidth: 1.5)
         }
-        .frame(width: size, height: size)
+        .frame(width: side, height: side)
         .shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
     }
 }

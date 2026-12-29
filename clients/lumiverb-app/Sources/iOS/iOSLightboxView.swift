@@ -169,6 +169,7 @@ struct iOSLightboxView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 2)
+        .dynamicTypeSize(Theme.barText)
     }
 
     // MARK: - Image area
@@ -265,6 +266,7 @@ struct iOSLightboxView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        .dynamicTypeSize(Theme.barText)
         .sheet(item: $addingAssetId) { adding in
             if let collectionsState {
                 AddToCollectionSheet(collectionsState: collectionsState, assetIds: [adding.id]) {

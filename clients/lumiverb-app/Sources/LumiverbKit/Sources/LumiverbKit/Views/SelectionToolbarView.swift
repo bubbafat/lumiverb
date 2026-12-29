@@ -131,6 +131,7 @@ public struct SelectionToolbarView: View {
             }
             .padding(.horizontal, MediaGridLayoutConstants.spacing + 4)
             .padding(.vertical, Self.edge)
+            .dynamicTypeSize(Theme.barText)
             .background(.bar)
             .sheet(isPresented: $showAddToCollection) {
                 if let cs = collectionsState {

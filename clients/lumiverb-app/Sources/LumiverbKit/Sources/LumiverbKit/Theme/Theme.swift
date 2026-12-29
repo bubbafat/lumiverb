@@ -65,6 +65,10 @@ public enum Theme {
     /// The least a finger needs, each way (Apple's guidelines).
     public static let minTap: CGFloat = 44
 
+    /// How far a bar of icons grows with the text size. The system's own
+    /// bars stop growing too: past this, three icons no longer fit a row.
+    public static let barText: PartialRangeThrough<DynamicTypeSize> = ...DynamicTypeSize.accessibility1
+
     // MARK: - Motion
 
     /// Named timings. Whatever moves or changes size asks `moves(_:)` first,

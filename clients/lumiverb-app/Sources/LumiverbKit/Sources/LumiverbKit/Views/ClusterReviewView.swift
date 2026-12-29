@@ -156,25 +156,50 @@ public struct ClusterReviewView: View {
 
     // MARK: - Sections
 
+    /// One row where it fits. At the largest text sizes it doesn't, and the
+    /// title takes a row of its own instead of breaking in mid-word.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Review Faces")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-            Spacer()
-            if !state.clusters.isEmpty {
-                Text("\(state.clusters.count) group\(state.clusters.count == 1 ? "" : "s")")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                headerTitle
+                Spacer()
+                headerCount
+                refreshButton
             }
-            Button {
-                Task { await state.loadClusters() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+            VStack(alignment: .leading, spacing: 8) {
+                headerTitle
+                HStack(alignment: .firstTextBaseline) {
+                    headerCount
+                    Spacer()
+                    refreshButton
+                }
             }
-            .controlSize(.small)
-            .disabled(state.isLoading)
         }
+    }
+
+    private var headerTitle: some View {
+        Text("Review Faces")
+            .font(.largeTitle)
+            .fontWeight(.bold)
+    }
+
+    @ViewBuilder
+    private var headerCount: some View {
+        if !state.clusters.isEmpty {
+            Text("\(state.clusters.count) group\(state.clusters.count == 1 ? "" : "s")")
+                .font(.callout)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task { await state.loadClusters() }
+        } label: {
+            Label("Refresh", systemImage: "arrow.clockwise")
+        }
+        .controlSize(.small)
+        .disabled(state.isLoading)
     }
 
     private var truncatedBanner: some View {
@@ -316,24 +341,45 @@ struct ClusterCardView: View {
 
     private var facesStrip: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("\(cluster.size) face\(cluster.size == 1 ? "" : "s")")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                if cluster.editable > 0 {
-                    Text(Self.faceHint)
-                        .font(.caption2)
-                        .foregroundColor(.secondary.opacity(0.7))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    faceCount
+                    faceHintText
+                    showFewer
                 }
-                if expanded {
-                    Spacer(minLength: 0)
-                    Button("Show fewer") { opened = false }
-                        .font(.caption)
-                        .buttonStyle(.borderless)
+                VStack(alignment: .leading, spacing: 2) {
+                    faceCount
+                    faceHintText
+                    showFewer
                 }
             }
 
             if expanded { allFaces } else { firstFaces }
+        }
+    }
+
+    private var faceCount: some View {
+        Text("\(cluster.size) face\(cluster.size == 1 ? "" : "s")")
+            .font(.caption)
+            .foregroundColor(.secondary)
+    }
+
+    @ViewBuilder
+    private var faceHintText: some View {
+        if cluster.editable > 0 {
+            Text(Self.faceHint)
+                .font(.caption2)
+                .foregroundColor(.secondary.opacity(0.7))
+        }
+    }
+
+    @ViewBuilder
+    private var showFewer: some View {
+        if expanded {
+            Spacer(minLength: 0)
+            Button("Show fewer") { opened = false }
+                .font(.caption)
+                .buttonStyle(.borderless)
         }
     }
 
