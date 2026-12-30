@@ -17,6 +17,21 @@ How hard Lumiverb looks is a level, one for photos and one for videos. An admin 
 
 A new level applies to clips found from then on. After raising one, the Faces row says how many clips were looked at with a lower one, and an admin can click **Redo** to look at them again. Faces someone named, or said aren't a certain person, are kept through a redo.
 
+## Turning faces off for one library
+
+Each library has its own **Find faces** switch, on unless someone turns it off. With it off, no faces are looked for in that library's photos and videos, whatever the levels above say. Use it for a library whose people you'll never name, such as stock footage.
+
+A library's admin sets it under **Faces** on the library's settings page (**Manage libraries**, then the library's **Settings**). An admin adding a library can untick **Find faces** there, so none are ever found in it.
+
+Turning it off removes every face already found in that library, named ones too. Lumiverb says how many first, and asks:
+
+- **Remove faces** removes them and turns it off.
+- **Keep it on** changes nothing.
+
+People keep their names, and their faces from other libraries. Someone whose faces were all in that library keeps their name, with no photos.
+
+Turning it back on looks at every photo and video in the library again. Faces that look very like someone who still has faces elsewhere are named by themselves; the rest wait to be named again.
+
 ## The face model's license
 
 The model that finds faces is `buffalo_l`, made by InsightFace. It isn't part of Lumiverb and isn't covered by its license: InsightFace license it for non-commercial research only, and you're responsible for using it within [their license](https://github.com/deepinsight/insightface/tree/master/model_zoo).

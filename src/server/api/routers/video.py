@@ -606,7 +606,8 @@ def submit_video_faces(
     VideoFaceIn; crops, one 128 x 128 WebP a face in the same order, cut from
     its frame (the server has no frames); lineage, how they were found (JSON).
     Saved as a photo's are (FaceRepository.submit_faces): faces people named,
-    or said aren't someone, are kept; the rest are found again."""
+    or said aren't someone, are kept; the rest are found again. In a library
+    that doesn't look for faces (find_faces off), nothing is saved: face_count 0."""
     from src.server.repository import lineage as lineage_repo
 
     made = require_lineage(lineage, VIDEO_FACES)  # before anything is saved
@@ -652,6 +653,9 @@ def submit_video_faces(
         embedding_model=embedding_model,
         after=dropped,
     )
+    if face_ids is None:  # Find faces was turned off in its library meanwhile: nothing saved
+        session.rollback()
+        return VideoFacesResponse(face_count=0, face_ids=[])
     lineage_repo.record(session, asset_id, VIDEO_FACES, with_source(made, source_hash or None),
                         outcome="ok" if items else "empty")  # commits
     dropped.run()  # the crops of faces not found again

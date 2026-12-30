@@ -1544,7 +1544,7 @@ class BatchFaceItem(RequestModel):
 
 class BatchFacesSaved(BaseModel):
     processed: int
-    skipped: int  # not there, or in the trash
+    skipped: int  # not there, in the trash, or in a library that doesn't look for faces
 
 
 class BatchFaceRequest(RequestModel):
@@ -1593,6 +1593,10 @@ def submit_batch_faces(
             embedding_model=item.embedding_model,
             after=dropped,
         )
+        if face_ids is None:  # Find faces was turned off in its library meanwhile
+            session.rollback()
+            skipped += 1
+            continue
         lineage.record(session, item.asset_id, FACES, with_source(made, item.source_hash),
                        outcome="ok" if faces_data else "empty")  # commits
         dropped.run()  # the crops of faces not found again

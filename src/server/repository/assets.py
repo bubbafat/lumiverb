@@ -965,31 +965,9 @@ class AssetRepository:
             params,
         )
 
-        # Faces have two FKs pointing back at them — face_person_matches
-        # and people.representative_face_id — so they must be cleared
-        # before the face rows themselves can be deleted.
-        self._session.execute(
-            text(
-                "DELETE FROM face_person_matches"
-                " WHERE face_id IN ("
-                "   SELECT face_id FROM faces WHERE asset_id = ANY(:asset_ids)"
-                " )"
-            ),
-            params,
-        )
-        self._session.execute(
-            text(
-                "UPDATE people SET representative_face_id = NULL"
-                " WHERE representative_face_id IN ("
-                "   SELECT face_id FROM faces WHERE asset_id = ANY(:asset_ids)"
-                " )"
-            ),
-            params,
-        )
-        self._session.execute(
-            text("DELETE FROM faces WHERE asset_id = ANY(:asset_ids)"),
-            params,
-        )
+        from src.server.repository.faces import drop_faces  # here: faces.py reads this module
+
+        drop_faces(self._session, "asset_id = ANY(:asset_ids)", params)
 
         # Project membership and ratings reference asset_id directly.
         self._session.execute(

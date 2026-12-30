@@ -79,6 +79,9 @@ class Library(SQLModel, table=True):
     # Its clips without a location are placed from those taken around the same
     # time (ADR-017, the location producer); off, its guesses go.
     infer_location: bool = Field(default=False, sa_column_kwargs={"server_default": "false"}, nullable=False)
+    # Faces are looked for in its photos and videos (the faces producers); off, the ones found in it go
+    # (repository/faces.py stop_finding). The account's levels (Settings, Processing) are for the libraries it's on in.
+    find_faces: bool = Field(default=True, sa_column_kwargs={"server_default": "true"}, nullable=False)
 
 
 class LibraryRole(SQLModel, table=True):

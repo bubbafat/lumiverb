@@ -48,6 +48,10 @@ BEFORE = REPO / "tests" / "fixtures" / "producers_before_names.json"
 # before names to hold them to. A new one is added here on purpose.
 ADDED_SINCE = {"lumiverb.video.description", "lumiverb.live_photo", "lumiverb.video.scene_likeness",
                "lumiverb.cut_off"}
+# What a producer applies to has narrowed to since the names, each on purpose: faces only where the library's own
+# Find faces is on. Spelled out here, so a change to it is one made on purpose too.
+_FIND_FACES = "EXISTS (SELECT 1 FROM libraries fl WHERE fl.library_id = a.library_id AND fl.find_faces)"
+NARROWED_SINCE = {"lumiverb.image.faces": _FIND_FACES, "lumiverb.video.faces": _FIND_FACES}
 
 
 def _without_added(now: dict) -> dict:
@@ -132,7 +136,10 @@ def _before_named() -> dict:
 def test_the_registry_works_out_what_it_did_before_names():
     # needs worked out from reads, the same as declared before; nothing queued, paused or kept differently: only
     # each word is its name now (ADR-024 part 3).
-    assert _without_added(_now()) == _before_named()
+    before = _before_named()
+    for artifact, only_where in NARROWED_SINCE.items():
+        before["applies"][artifact] += f" AND {only_where}"
+    assert _without_added(_now()) == before
     assert set(registry()) >= ADDED_SINCE and not ADDED_SINCE & set(WAS)
 
 

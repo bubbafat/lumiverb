@@ -83,7 +83,7 @@ class LibraryRepository:
         self._session = session
 
     def create(self, name: str, root_path: str, reader: str = "server", *, private: bool = False,
-               infer_location: bool = False) -> Library:
+               infer_location: bool = False, find_faces: bool = True) -> Library:
         """Generate library_id as lib_ + ULID(), insert, return Library."""
         library_id = "lib_" + str(ULID())
         library = Library(
@@ -93,6 +93,7 @@ class LibraryRepository:
             reader=reader,
             private=private,
             infer_location=infer_location,
+            find_faces=find_faces,
         )
         self._session.add(library)
         self._session.commit()
@@ -123,7 +124,7 @@ class LibraryRepository:
 
     def update(self, library: Library, *, name: str | None = None, root_path: str | None = None,
                is_public: bool | None = None, reader: str | None = None, private: bool | None = None,
-               infer_location: bool | None = None) -> None:
+               infer_location: bool | None = None, find_faces: bool | None = None) -> None:
         """What's given changes (None: as it is); commits."""
         if name is not None:
             library.name = name
@@ -131,6 +132,8 @@ class LibraryRepository:
             library.private = private
         if infer_location is not None:
             library.infer_location = infer_location
+        if find_faces is not None:
+            library.find_faces = find_faces
         if root_path is not None:
             library.root_path = root_path
         if reader is not None:
@@ -318,40 +321,9 @@ class LibraryRepository:
             ),
             params,
         )
-        # Face tables: matches → null out people refs → faces
-        self._session.execute(
-            text(
-                """
-                DELETE FROM face_person_matches
-                WHERE face_id IN (
-                    SELECT face_id FROM faces
-                    WHERE asset_id IN (SELECT asset_id FROM assets WHERE library_id = :library_id)
-                )
-                """
-            ),
-            params,
-        )
-        self._session.execute(
-            text(
-                """
-                UPDATE people SET representative_face_id = NULL
-                WHERE representative_face_id IN (
-                    SELECT face_id FROM faces
-                    WHERE asset_id IN (SELECT asset_id FROM assets WHERE library_id = :library_id)
-                )
-                """
-            ),
-            params,
-        )
-        self._session.execute(
-            text(
-                """
-                DELETE FROM faces
-                WHERE asset_id IN (SELECT asset_id FROM assets WHERE library_id = :library_id)
-                """
-            ),
-            params,
-        )
+        from src.server.repository.faces import drop_faces
+
+        drop_faces(self._session, "asset_id IN (SELECT asset_id FROM assets WHERE library_id = :library_id)", params)
         self._session.execute(text("DELETE FROM assets WHERE library_id = :library_id"), params)
         self._session.execute(
             text("DELETE FROM library_path_filters WHERE library_id = :library_id"), params

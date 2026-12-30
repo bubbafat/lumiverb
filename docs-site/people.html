@@ -155,6 +155,16 @@
 </tbody>
 </table></div>
 <p>A new level applies to clips found from then on. After raising one, the Faces row says how many clips were looked at with a lower one, and an admin can click <strong>Redo</strong> to look at them again. Faces someone named, or said aren't a certain person, are kept through a redo.</p>
+<h2 id="turning-faces-off-for-one-library">Turning faces off for one library<a class="anchor" href="#turning-faces-off-for-one-library" aria-label="Link to this section">#</a></h2>
+<p>Each library has its own <strong>Find faces</strong> switch, on unless someone turns it off. With it off, no faces are looked for in that library's photos and videos, whatever the levels above say. Use it for a library whose people you'll never name, such as stock footage.</p>
+<p>A library's admin sets it under <strong>Faces</strong> on the library's settings page (<strong>Manage libraries</strong>, then the library's <strong>Settings</strong>). An admin adding a library can untick <strong>Find faces</strong> there, so none are ever found in it.</p>
+<p>Turning it off removes every face already found in that library, named ones too. Lumiverb says how many first, and asks:</p>
+<ul>
+<li><strong>Remove faces</strong> removes them and turns it off.</li>
+<li><strong>Keep it on</strong> changes nothing.</li>
+</ul>
+<p>People keep their names, and their faces from other libraries. Someone whose faces were all in that library keeps their name, with no photos.</p>
+<p>Turning it back on looks at every photo and video in the library again. Faces that look very like someone who still has faces elsewhere are named by themselves; the rest wait to be named again.</p>
 <h2 id="the-face-models-license">The face model's license<a class="anchor" href="#the-face-models-license" aria-label="Link to this section">#</a></h2>
 <p>The model that finds faces is <code>buffalo_l</code>, made by InsightFace. It isn't part of Lumiverb and isn't covered by its license: InsightFace license it for non-commercial research only, and you're responsible for using it within <a href="https://github.com/deepinsight/insightface/tree/master/model_zoo">their license</a>.</p>
 <p>So no faces are looked for until a server admin accepts that license, in the setup wizard's <strong>What to find</strong> step or in <strong>Settings › AI</strong>. Click <strong>Accept</strong> there once, for the whole server and any <a href="ai-worker.html">AI worker</a> it uses. The model (about 330 MB) is downloaded then, and faces start within a minute or so. Settings › AI then says when it was accepted and, to admins, by whom.</p>
@@ -222,7 +232,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/people.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#how-faces-are-found">How faces are found</a></li><li><a href="#the-face-models-license">The face model&#x27;s license</a></li><li><a href="#naming-groups-of-faces">Naming groups of faces</a></li><li><a href="#naming-a-face-in-a-photo">Naming a face in a photo</a></li><li><a href="#people-in-a-video">People in a video</a></li><li><a href="#a-persons-page">A person&#x27;s page</a></li><li><a href="#undoing-a-change">Undoing a change</a></li><li><a href="#dismissed-faces">Dismissed faces</a></li><li><a href="#finding-someones-photos">Finding someone&#x27;s photos</a></li><li><a href="#who-can-do-what">Who can do what</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#how-faces-are-found">How faces are found</a></li><li><a href="#turning-faces-off-for-one-library">Turning faces off for one library</a></li><li><a href="#the-face-models-license">The face model&#x27;s license</a></li><li><a href="#naming-groups-of-faces">Naming groups of faces</a></li><li><a href="#naming-a-face-in-a-photo">Naming a face in a photo</a></li><li><a href="#people-in-a-video">People in a video</a></li><li><a href="#a-persons-page">A person&#x27;s page</a></li><li><a href="#undoing-a-change">Undoing a change</a></li><li><a href="#dismissed-faces">Dismissed faces</a></li><li><a href="#finding-someones-photos">Finding someone&#x27;s photos</a></li><li><a href="#who-can-do-what">Who can do what</a></li></ul></nav>
   </div>
 </body>
 </html>

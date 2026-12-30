@@ -997,15 +997,18 @@ def _unassigned_cluster_faces(session: Session, cluster_id: str, request: Reques
 
 
 def _without_assigned(session: Session, clusters: list[dict]) -> list[dict]:
-    """The clusters none of whose faces were named or dismissed since they
-    were computed: a cluster just named doesn't show before upkeep computes
-    them again, and one whose dismissal was undone shows again."""
+    """The clusters none of whose faces were named, dismissed or removed
+    since they were computed: a cluster just named doesn't show before upkeep
+    computes them again, one whose dismissal was undone shows again, and one
+    with a face that's gone (its clip deleted for good, Find faces turned off
+    in its library) doesn't show with faces that aren't there."""
     from src.server.repository.faces import FaceRepository
 
     ids = [fid for c in clusters for fid in (c.get("face_ids") or [])]
     if not ids:
         return clusters
-    taken = set(FaceRepository(session).assigned_among(ids))
+    faces = FaceRepository(session)
+    taken = set(faces.assigned_among(ids)) | faces.gone_among(ids)
     if not taken:
         return clusters
     return [c for c in clusters if not taken.intersection(c.get("face_ids") or [])]

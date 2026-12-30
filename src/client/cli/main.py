@@ -395,6 +395,33 @@ def library_infer_location(
     console.print(f"[green]{escape(name)}: {'guessing locations' if on else 'no location guesses'}.[/green]")
 
 
+@library_app.command("find-faces")
+def library_find_faces(
+    name: Annotated[str, typer.Option("--name", "-n", help="Library name.")],
+    on: Annotated[bool, typer.Option(
+        "--on/--off", help="On: faces are looked for in its photos and videos. Off: they aren't, and the ones found go.")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Remove its faces without asking (turning it off).")] = False,
+) -> None:
+    """Look for faces in a library's photos and videos (Find faces), or stop and remove the ones found in it.
+    Needs the library's admin, or an account admin."""
+    from src.client.cli.decisions import send_until_decided
+
+    def remove(details: dict) -> dict:
+        n, named = int(details.get("found", 0)), int(details.get("named", 0))
+        console.print(f"[yellow]{n:,} face{'' if n == 1 else 's'} found in {escape(name)}"
+                      f"{f', {named:,} of them named' if named else ''}; turning it off removes them. "
+                      "People keep their names, and their faces from other libraries.[/yellow]")
+        if not yes and not typer.confirm("Go ahead?", default=False):
+            raise typer.Exit(0)
+        return {"remove_faces": True}
+
+    client = LumiverbClient()
+    library = _library_named(client, name, trashed=False)
+    send_until_decided(client, "PATCH", f"/v1/libraries/{library['library_id']}", {"find_faces": on},
+                       answers={"faces_exist": remove}, failed="Couldn't change it")
+    console.print(f"[green]{escape(name)}: {'looking for faces' if on else 'not looking for faces'}.[/green]")
+
+
 def _library_named(client: LumiverbClient, name: str, *, trashed: bool) -> dict:
     """The library with this name, in the trash or out of it; exits 1 if there's none."""
     libraries = client.get("/v1/libraries", params={"include_trashed": True}).json()

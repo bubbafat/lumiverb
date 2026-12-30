@@ -10,6 +10,10 @@ the same for theirs, pauses its scans and makes it private, and nothing of
 another library; where its files are and who reads them stay an account
 admin's; what they set takes effect on the next request. The CLI's commands
 run against the same API.
+
+Find faces is each library's too (libraries.find_faces, `lumiverb library
+find-faces`): on unless its admin turns it off, which asks first, then
+removes the faces found in it; nothing is looked for or saved there after.
 """
 
 from __future__ import annotations
@@ -19,12 +23,17 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import text
+from sqlmodel import Session
 from typer.testing import CliRunner
 
 from src.client.cli.client import LumiverbClient
 from src.client.cli.main import app as cli_app
 from src.server.config import get_settings
 from src.shared.producers import FOREVER
+from tests.clips import make_clip
+from tests.faces import face_count, plant_faces
+from tests.machine_lineage import made, made_json
 from tests.made_keys import new_device, unasked
 from tests.test_library_access import PASSWORD, _key, _person
 from tests.test_scans_api import (  # noqa: F401 — the shared fixture
@@ -323,3 +332,168 @@ def test_the_cli_turns_infer_location_on_and_asks_before_removing_guesses(env, t
     assert r.exit_code == 0 and "no location guesses" in r.output, r.output
     assert _ok(env.client.get(f"/v1/assets/{clip}", headers=env.admin))["location"] is None
     assert _ok(env.client.get(f"/v1/libraries/{team.b}", headers=env.admin))["infer_location"] is False
+
+
+# ---------------------------------------------------------------------------
+# Find faces is each library's
+# ---------------------------------------------------------------------------
+
+PHOTO_FACES, VIDEO_FACES = "lumiverb.image.faces", "lumiverb.video.faces"
+
+
+def _face(at: int) -> dict:
+    """A face unlike the others: its vector along an axis of its own."""
+    return {"bounding_box": {"x": 0.1 + at / 100, "y": 0.1, "w": 0.2, "h": 0.2}, "detection_confidence": 0.9,
+            "embedding": [0.0] * at + [1.0] + [0.0] * (511 - at)}
+
+
+def _work(env, library_id: str, artifact: str = PHOTO_FACES) -> dict:
+    """The producer's counts over one library."""
+    producers = _ok(env.client.get("/v1/producers", params={"library_id": library_id}, headers=env.admin))["producers"]
+    return {p["artifact"]: p["counts"] for p in producers}[artifact]
+
+
+def _groups(env) -> list[set[str]]:
+    """The unnamed groups as People shows them: each one's faces, by id."""
+    shown = _ok(env.client.get("/v1/faces/clusters", params={"faces_per_cluster": 20}, headers=env.admin))["clusters"]
+    return [{f["face_id"] for f in c["faces"]} for c in shown]
+
+
+def _find_faces(env, library_id: str, on: bool, headers: dict, **more):
+    return env.client.patch(f"/v1/libraries/{library_id}", json={"find_faces": on, **more}, headers=headers)
+
+
+def _photos(env, library_id: str, *names: str) -> list[str]:
+    """The library's photos, from one scan (a file a later scan doesn't list is archived)."""
+    found = _scan(env, library_id, [File(n, f"{n} {library_id}") for n in names], headers=env.admin).uploaded
+    return [found[n] for n in names]
+
+
+def test_find_faces_is_on_unless_a_librarys_admin_turns_it_off(env, team):
+    for headers in (env.admin, team.member):
+        assert _ok(env.client.get(f"/v1/libraries/{team.a}", headers=headers))["find_faces"] is True
+    assert all(lib["find_faces"] for lib in _ok(env.client.get("/v1/libraries", headers=env.admin)))
+
+    _ok(_role(env, team.a, team.lead_id, "admin", env.admin))
+    for theirs_not, library in ((team.member, team.a), (env.editor, team.a), (team.lead, team.b)):
+        assert _find_faces(env, library, False, theirs_not).status_code == 403, "its admin's, or an account admin's"
+    assert _ok(_find_faces(env, team.a, False, team.lead))["find_faces"] is False, "no face found yet: nothing to ask"
+    assert _ok(env.client.get(f"/v1/libraries/{team.a}", headers=team.member))["find_faces"] is False
+    assert _ok(env.client.get(f"/v1/libraries/{team.b}", headers=team.member))["find_faces"] is True
+    assert _ok(_find_faces(env, team.a, True, env.admin))["find_faces"] is True
+
+    name = f"no-faces-{uuid.uuid4().hex[:8]}"
+    made_off = _ok(env.client.post("/v1/libraries", json={"name": name, "root_path": f"/Volumes/{name}",
+                                                          "find_faces": False}, headers=env.admin))
+    assert made_off["find_faces"] is False
+
+
+def test_turning_find_faces_off_asks_then_removes_the_librarys_faces(env, team):
+    from src.server.storage.store import get_store
+
+    (here, later), [there] = _photos(env, team.a, "a1.jpg", "a2.jpg"), _photos(env, team.b, "b1.jpg")
+    ours = plant_faces(env.client, here, [_face(1), _face(2)], headers=env.admin)
+    [theirs] = plant_faces(env.client, there, [_face(3)], headers=env.admin)
+    person = _ok(env.client.post("/v1/people", json={"display_name": "ada", "face_ids": [ours[0], theirs]},
+                                 headers=env.admin), 201)["person_id"]
+    # Two unnamed faces alike, in one group, as upkeep last worked the groups out.
+    alike = plant_faces(env.client, later, [_face(7), {**_face(7), "bounding_box": {"x": 0.6, "y": 0.6, "w": 0.2,
+                                                                                  "h": 0.2}}], headers=env.admin)
+    _ok(env.client.post("/v1/upkeep/recluster", headers=env.admin))
+    assert any(set(alike) <= group for group in _groups(env))
+    with Session(env.db) as s:  # a crop where its row says it is
+        crop = s.execute(text("SELECT crop_key FROM faces WHERE face_id = :f"), {"f": ours[1]}).scalar()
+        if crop is None:
+            crop = f"face-crops-of-a-test/{ours[1]}.webp"
+            get_store().write(crop, b"a crop")
+            s.execute(text("UPDATE faces SET crop_key = :k WHERE face_id = :f"), {"k": crop, "f": ours[1]})
+            s.commit()
+    assert get_store().exists(crop)
+    work = _work(env, team.a)
+    assert (work["applicable"], work["current"], work["missing"]) == (2, 2, 0)
+
+    asked = _error(_find_faces(env, team.a, False, env.admin), 409, "faces_exist")
+    assert asked["details"] == {"found": 4, "named": 1}
+    assert "4 faces" in asked["message"] and "1 of them named" in asked["message"], asked["message"]
+    assert face_count(env.client, here, headers=env.admin) == 2, "asked first: nothing removed"
+    assert _ok(env.client.get(f"/v1/libraries/{team.a}", headers=env.admin))["find_faces"] is True
+
+    assert _ok(_find_faces(env, team.a, False, env.admin, remove_faces=True))["find_faces"] is False
+    assert face_count(env.client, here, headers=env.admin) is None
+    assert _ok(env.client.get(f"/v1/assets/{here}/faces", headers=env.admin))["faces"] == []
+    assert not get_store().exists(crop)
+    with Session(env.db) as s:
+        left = dict(s.execute(text(
+            "SELECT a.library_id, count(*) FROM faces f JOIN assets a ON a.asset_id = f.asset_id"
+            " WHERE a.library_id = ANY(:libs) GROUP BY a.library_id"), {"libs": [team.a, team.b]}).all())
+        assert left == {team.b: 1}, "the other library's faces stay"
+        assert s.execute(text("SELECT person_id FROM faces WHERE face_id = :f"), {"f": theirs}).scalar() == person
+        assert s.execute(text("SELECT count(*) FROM face_person_matches WHERE face_id = ANY(:f)"),
+                         {"f": ours}).scalar() == 0
+        assert s.execute(text(
+            "SELECT count(*) FROM artifact_lineage l JOIN assets a ON a.asset_id = l.asset_id"
+            " WHERE a.library_id = :lib AND l.artifact = ANY(:k)"),
+            {"lib": team.a, "k": [PHOTO_FACES, VIDEO_FACES]}).scalar() == 0
+    assert _ok(env.client.get(f"/v1/people/{person}", headers=env.admin))["display_name"] == "ada", "the name stays"
+    assert not any(group & {*ours, *alike} for group in _groups(env)), \
+        "a group of faces that are gone isn't shown, before upkeep works the groups out again"
+
+    # Off: nothing to find there, and work handed out before isn't saved.
+    assert (_work(env, team.a)["applicable"], _work(env, team.b)["applicable"]) == (0, 1)
+    r = env.client.post("/v1/assets/batch-faces", headers=env.admin, json={
+        "items": [{"asset_id": later, "faces": [_face(4)]}], "lineage": made(PHOTO_FACES)})
+    assert _ok(r) == {"processed": 0, "skipped": 1}
+    assert face_count(env.client, later, headers=env.admin) is None
+    assert _ok(_find_faces(env, team.a, False, env.admin))["find_faces"] is False, "off already: nothing asked"
+
+    # On again: every photo is looked at afresh.
+    assert _ok(_find_faces(env, team.a, True, env.admin))["find_faces"] is True
+    work = _work(env, team.a)
+    assert (work["applicable"], work["current"], work["missing"]) == (2, 0, 2)
+    plant_faces(env.client, later, [_face(4)], headers=env.admin)
+    assert face_count(env.client, later, headers=env.admin) == 1
+
+
+def test_a_videos_faces_are_looked_for_only_where_find_faces_is_on(env, team):
+    with Session(env.db) as s:
+        video = make_clip(s, team.b, "v.mov", media_type="video", file_size=1)
+        s.execute(text("UPDATE assets SET video_indexed = true, analysis_proxy_key = 'a.mp4' WHERE asset_id = :a"),
+                  {"a": video})
+        s.commit()
+
+    def saved() -> int:
+        with Session(env.db) as s:
+            return s.execute(text("SELECT count(*) FROM artifact_lineage WHERE asset_id = :a AND artifact = :k"),
+                             {"a": video, "k": VIDEO_FACES}).scalar()
+
+    def save():
+        return env.client.post(f"/v1/video/{video}/faces", headers=env.admin,
+                               data={"faces": "[]", "lineage": made_json(VIDEO_FACES)})
+
+    assert _work(env, team.b, VIDEO_FACES)["missing"] == 1
+    _ok(_find_faces(env, team.b, False, env.admin))
+    assert _work(env, team.b, VIDEO_FACES)["applicable"] == 0
+    assert _ok(save())["face_count"] == 0 and saved() == 0, "handed out before it was turned off: not saved"
+    _ok(_find_faces(env, team.b, True, env.admin))
+    assert _work(env, team.b, VIDEO_FACES)["missing"] == 1
+    assert _ok(save())["face_count"] == 0 and saved() == 1, "looked at, and no face in it"
+
+
+def test_the_cli_turns_find_faces_off_and_asks_before_removing_faces(env, team):
+    name = _name_of(env, team.b)
+    [clip] = _photos(env, team.b, "f.jpg")
+    plant_faces(env.client, clip, [_face(5)], headers=env.admin)
+
+    r = _cli(env, team.member, "library", "find-faces", "--name", name, "--off")
+    assert r.exit_code == 1, "not theirs to set"
+    with patch("typer.confirm", return_value=False):
+        r = _cli(env, env.admin, "library", "find-faces", "--name", name, "--off")
+    assert r.exit_code == 0 and "1 face found in" in r.output, r.output
+    assert face_count(env.client, clip, headers=env.admin) == 1
+    r = _cli(env, env.admin, "library", "find-faces", "--name", name, "--off", "--yes")
+    assert r.exit_code == 0 and "not looking for faces" in r.output, r.output
+    assert face_count(env.client, clip, headers=env.admin) is None
+    assert _ok(env.client.get(f"/v1/libraries/{team.b}", headers=env.admin))["find_faces"] is False
+    r = _cli(env, env.admin, "library", "find-faces", "--name", name, "--on")
+    assert r.exit_code == 0 and "looking for faces" in r.output, r.output
+    assert _ok(env.client.get(f"/v1/libraries/{team.b}", headers=env.admin))["find_faces"] is True
