@@ -518,6 +518,12 @@ public class BrowseState: ObservableObject {
     /// `closeLightbox()`.
     @Published public var displayedAssetIdsOverride: [String]?
 
+    /// What would list those clips in a search, where something would: a
+    /// person's page is that person, Favorites is favorites. A project's has
+    /// nothing. A detail tapped in the viewer narrows from here
+    /// (`narrowFromViewer`). Set with the list; gone with the viewer.
+    public var overrideAsFilter: BrowseFilter?
+
     /// The open clip's address in the web app, for Share. Nil until its
     /// details are here, which say what library it's in.
     public var openClipLink: URL? {
@@ -1120,11 +1126,43 @@ public class BrowseState: ObservableObject {
         applyFilterFromLightbox(merged)
     }
 
+    /// A detail tapped in the viewer (`ClipFact`). The viewer closes, and
+    /// the list it was opened from is narrowed to the clips that share the
+    /// detail, on top of the words and filters already on: nil.
+    ///
+    /// Opened from a list of its own that is no search (a person's page, a
+    /// project), there is nothing here to narrow. Then: the filters for a
+    /// search somewhere that can show one, for the caller to start
+    /// (`show(filteredBy:)`). They begin from what would list that page,
+    /// where something would (`overrideAsFilter`).
+    public func narrowFromViewer(_ narrow: (inout BrowseFilter) -> Void) -> BrowseFilter? {
+        guard displayedAssetIdsOverride != nil else {
+            applyMetadataFilter(narrow)
+            return nil
+        }
+        var filters = overrideAsFilter ?? BrowseFilter()
+        narrow(&filters)
+        closeLightbox()
+        return filters
+    }
+
+    /// These filters and no words, in place of whatever was listed: a
+    /// search begun from somewhere else.
+    public func show(filteredBy filters: BrowseFilter) {
+        isResetting = true // the reload below is the only one
+        self.filters = filters
+        isResetting = false
+        clearSelection()
+        personSuggestions = []
+        clearSearch()
+    }
+
     public func closeLightbox() {
         selectedAssetId = nil
         // Clear any People-view installed prev/next override so the next
         // lightbox open from the library grid uses the normal mode list.
         displayedAssetIdsOverride = nil
+        overrideAsFilter = nil
         displayedFaceIdsOverride = nil
         // Clear any cluster-review face highlight so the next lightbox
         // open doesn't pop a stale popover.

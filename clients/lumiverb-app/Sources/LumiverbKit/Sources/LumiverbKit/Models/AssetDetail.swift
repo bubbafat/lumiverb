@@ -28,7 +28,12 @@ public struct AssetDetail: Decodable, Identifiable, Sendable {
     public let exposureTimeUs: Int?
     public let aperture: Double?
     public let focalLength: Double?
-    public let focalLength35mm: Double?
+    /// `focal_length_35mm`: the EXIF's own FocalLengthIn35mmFormat, where
+    /// the camera wrote one. Spelled as the decoder spells it: turning
+    /// snake case into camel case, it capitalizes the letter after a digit
+    /// too. As `focalLength35mm` it was never read
+    /// (`tests/test_app_details.py`).
+    public let focalLength35Mm: Double?
     public let lensModel: String?
     public let flashFired: Bool?
     public let orientation: Int?
@@ -68,16 +73,7 @@ public struct AssetDetail: Decodable, Identifiable, Sendable {
     }
 
     /// Human-readable exposure time (e.g., "1/250s").
-    public var exposureDescription: String? {
-        guard let us = exposureTimeUs, us > 0 else { return nil }
-        let seconds = Double(us) / 1_000_000.0
-        if seconds >= 1 {
-            return String(format: "%.1fs", seconds)
-        } else {
-            let denom = Int(round(1.0 / seconds))
-            return "1/\(denom)s"
-        }
-    }
+    public var exposureDescription: String? { ClipFact.exposureText(us: exposureTimeUs) }
 
     /// Formatted dimensions string (e.g., "6000 x 4000").
     public var dimensionsDescription: String? {

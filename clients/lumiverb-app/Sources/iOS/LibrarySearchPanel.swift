@@ -2,7 +2,10 @@ import SwiftUI
 import LumiverbKit
 
 /// Search and filters for the photos under it (`PhotosPage`): they narrow as
-/// each is picked. What's picked stays above them as chips when this closes
+/// each is picked. Everything that narrows them is here to see and to let go
+/// of: the words in the field, the choices below it, and after those what
+/// else is on (a camera, a lens or a tag tapped in a photo's details, a
+/// folder). What's on stays above the photos as chips when this closes
 /// (`FilterChicletBar`).
 struct LibrarySearchPanel: View {
     @ObservedObject var browseState: BrowseState
@@ -41,6 +44,10 @@ struct LibrarySearchPanel: View {
             .padding(.horizontal)
 
             FilterPicks(browseState: browseState, people: people, client: client)
+
+            // What the choices above don't show. Without these, opening the
+            // search hid half of what it was narrowed by.
+            FilterChicletBar(browseState: browseState, besides: BrowseFilter.picks, wraps: true, saysWords: false)
 
             if let searchAll {
                 Button {

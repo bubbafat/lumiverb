@@ -175,6 +175,10 @@ struct MainTabView: View {
         .environment(\.readsOnly, appState.isDemo)
         .environment(\.cacheBundle, cacheBundle)
         .environment(\.collectionsState, collectionsState)
+        .environment(\.searchFiltered) { filters in
+            tab = .search
+            searchState.show(filteredBy: filters)
+        }
         .environmentObject(networkMonitor)
     }
 
@@ -234,5 +238,19 @@ private struct CollectionDetailDestinationView: View {
                 dismiss()
             }
         }
+    }
+}
+
+private struct SearchFilteredKey: EnvironmentKey {
+    static var defaultValue: ((BrowseFilter) -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    /// Shows the clips these filters find, in the Search tab: for a detail
+    /// tapped in a viewer that was opened from a page that is no search (a
+    /// person's, a project's).
+    var searchFiltered: ((BrowseFilter) -> Void)? {
+        get { self[SearchFilteredKey.self] }
+        set { self[SearchFilteredKey.self] = newValue }
     }
 }

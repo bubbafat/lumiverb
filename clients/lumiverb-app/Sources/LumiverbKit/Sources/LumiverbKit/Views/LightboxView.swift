@@ -141,9 +141,7 @@ public struct LightboxView: View {
                         browseState.applyMetadataFilter(build)
                     },
                     onTagSearch: { tag in
-                        browseState.applyMetadataFilter { f in
-                            f.tag = tag
-                        }
+                        browseState.applyMetadataFilter(ClipFact.tag(tag).narrow)
                     },
                     onPathClick: { path in
                         browseState.closeLightbox()
@@ -352,55 +350,14 @@ struct MetadataSidebar: View {
                     }
                 }
 
-                // Camera info
-                if detail.cameraMake != nil || detail.iso != nil || detail.aperture != nil {
+                // Camera info: the shared list (`ClipFact`), so each row
+                // narrows to what the iPhone's and the web's do.
+                let cameraFacts = detail.cameraFacts
+                if !cameraFacts.isEmpty {
                     metadataSection("Camera") {
                         VStack(alignment: .leading, spacing: 4) {
-                            if let camera = detail.cameraDescription {
-                                filterableRow("Camera", camera) { f in
-                                    f.cameraMake = detail.cameraMake
-                                    f.cameraModel = detail.cameraModel
-                                }
-                            }
-                            if let lens = detail.lensModel {
-                                filterableRow("Lens", lens) { f in
-                                    f.lensModel = lens
-                                }
-                            }
-                            if let iso = detail.iso {
-                                filterableRow("ISO", "\(iso)") { f in
-                                    f.isoMin = iso
-                                    f.isoMax = iso
-                                }
-                            }
-                            if let exposure = detail.exposureDescription {
-                                if let etus = detail.exposureTimeUs {
-                                    filterableRow("Exposure", exposure) { f in
-                                        f.exposureMinUs = etus
-                                        f.exposureMaxUs = etus
-                                    }
-                                } else {
-                                    metadataRow("Exposure", exposure)
-                                }
-                            }
-                            if let aperture = detail.aperture {
-                                filterableRow("Aperture", String(format: "f/%.1f", aperture)) { f in
-                                    f.apertureMin = aperture
-                                    f.apertureMax = aperture
-                                }
-                            }
-                            if let fl = detail.focalLength {
-                                let flText: String = {
-                                    var s = String(format: "%.0fmm", fl)
-                                    if let fl35 = detail.focalLength35mm {
-                                        s += String(format: " (%.0fmm eq)", fl35)
-                                    }
-                                    return s
-                                }()
-                                filterableRow("Focal Length", flText) { f in
-                                    f.focalLengthMin = fl
-                                    f.focalLengthMax = fl
-                                }
+                            ForEach(cameraFacts) { fact in
+                                filterableRow(fact.label, fact.value, filter: fact.narrow)
                             }
                         }
                     }
@@ -409,21 +366,15 @@ struct MetadataSidebar: View {
                 // File info
                 metadataSection("File") {
                     VStack(alignment: .leading, spacing: 4) {
-                        filterableRow("Type", detail.mediaType) { f in
-                            f.mediaType = detail.mediaType
-                        }
+                        filterableRow(detail.kindFact.label, detail.kindFact.value, filter: detail.kindFact.narrow)
                         if let dims = detail.dimensionsDescription {
                             metadataRow("Dimensions", dims)
                         }
                         if let duration = detail.durationSec {
                             metadataRow("Duration", formatDuration(duration))
                         }
-                        if let takenAt = detail.takenAt {
-                            filterableRow("Taken", takenAt, tooltip: "Filter by this date") { f in
-                                let dateKey = String(takenAt.prefix(10))
-                                f.dateFrom = dateKey
-                                f.dateTo = dateKey
-                            }
+                        if let day = detail.dayFact {
+                            filterableRow(day.label, day.value, tooltip: "Filter by this date", filter: day.narrow)
                         }
                     }
                 }
@@ -587,9 +538,10 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let result = layout(proposal: proposal, subviews: subviews)
         for (index, offset) in result.offsets.enumerated() {
+            // No wider than the line: a long one is cut short, not drawn past the edge.
             subviews[index].place(
                 at: CGPoint(x: bounds.minX + offset.x, y: bounds.minY + offset.y),
-                proposal: .unspecified
+                proposal: ProposedViewSize(width: proposal.width, height: nil)
             )
         }
     }
@@ -603,7 +555,10 @@ struct FlowLayout: Layout {
         var maxX: CGFloat = 0
 
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            var size = subview.sizeThatFits(.unspecified)
+            if size.width > maxWidth {
+                size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            }
             if currentX + size.width > maxWidth, currentX > 0 {
                 currentX = 0
                 currentY += lineHeight + spacing

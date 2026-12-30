@@ -98,6 +98,9 @@ struct FavoritesView: View {
                     // Next and previous walk the favorites.
                     browseState.displayedAssetIdsOverride = idsAsShownByDate(
                         items, dateString: \.takenAt, assetId: \.assetId)
+                    var asFilter = BrowseFilter()
+                    asFilter.favorite = true
+                    browseState.overrideAsFilter = asFilter
                     Task { await browseState.showInLightbox(item.assetId) }
                 }
             )

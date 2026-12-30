@@ -13,6 +13,7 @@ struct iOSLightboxView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closesWithZoom) private var closesWithZoom
     @Environment(\.collectionsState) private var collectionsState
+    @Environment(\.searchFiltered) private var searchFiltered
     @Environment(\.cacheBundle) private var cacheBundle
     @State private var addingAssetId: AddingAsset?
 
@@ -371,7 +372,11 @@ struct iOSLightboxView: View {
 
                     Section {
                         if let takenAt = detail.takenAt {
-                            Label(formatFullDateTime(takenAt), systemImage: "calendar")
+                            if let day = detail.dayFact {
+                                factRow(day, saying: formatFullDateTime(takenAt))
+                            } else {
+                                Label(formatFullDateTime(takenAt), systemImage: "calendar")
+                            }
                         }
                         if let desc = detail.aiDescription, !desc.isEmpty {
                             Text(desc)
@@ -384,23 +389,10 @@ struct iOSLightboxView: View {
                         if let dims = detail.dimensionsDescription {
                             Label(dims, systemImage: "aspectratio")
                         }
-                        if let camera = detail.cameraDescription {
-                            Label(camera, systemImage: "camera")
-                        }
-                        if let lens = detail.lensModel {
-                            Label(lens, systemImage: "camera.aperture")
-                        }
-                        if let iso = detail.iso {
-                            Label("ISO \(iso)", systemImage: "dial.low")
-                        }
-                        if let aperture = detail.aperture {
-                            Label("f/\(String(format: "%.1f", aperture))", systemImage: "f.circle")
-                        }
-                        if let exposure = detail.exposureDescription {
-                            Label(exposure, systemImage: "timer")
-                        }
-                        if let focal = detail.focalLength {
-                            Label("\(String(format: "%.0f", focal))mm", systemImage: "scope")
+                        // The shared list (`ClipFact`): what the Mac's
+                        // and the web's viewers narrow by, this one does.
+                        ForEach(detail.cameraFacts) { fact in
+                            factRow(fact)
                         }
                     }
 
@@ -408,12 +400,23 @@ struct iOSLightboxView: View {
                         Section("Tags") {
                             ChicletFlowLayout(spacing: 6) {
                                 ForEach(tags, id: \.self) { tag in
-                                    Text(tag)
-                                        .font(.caption)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Theme.placeholder)
-                                        .cornerRadius(12)
+                                    Button {
+                                        narrow(to: .tag(tag))
+                                    } label: {
+                                        Text(tag)
+                                            .font(.caption)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Theme.placeholder)
+                                            .cornerRadius(12)
+                                            // More to touch than the chip shows.
+                                            .frame(minHeight: 38)
+                                            .contentShape(Rectangle())
+                                    }
+                                    // Each chip its own tap: a row of a list
+                                    // otherwise presses every button in it.
+                                    .buttonStyle(.plain)
+                                    .accessibilityHint(Self.narrowsHint)
                                 }
                             }
                         }
@@ -451,6 +454,39 @@ struct iOSLightboxView: View {
     }
 
     // MARK: - Date formatting
+
+    /// A detail that narrows the list the viewer was opened from to the
+    /// clips that share it.
+    private func factRow(_ fact: ClipFact, saying text: String? = nil) -> some View {
+        Button {
+            narrow(to: fact)
+        } label: {
+            HStack {
+                Label(text ?? fact.alone, systemImage: fact.symbol)
+                Spacer(minLength: 8)
+                // It filters; it doesn't lead to another page.
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Self.narrowsHint)
+    }
+
+    private static let narrowsHint = "Shows the photos that share this"
+
+    /// Closes the details and the viewer, and narrows what it was opened
+    /// from: on top of the search that led here, or, from a page that is
+    /// no search, in the Search tab.
+    private func narrow(to fact: ClipFact) {
+        showDetails = false
+        if let filters = browseState.narrowFromViewer(fact.narrow) {
+            searchFiltered?(filters)
+        }
+    }
 
     private func formattedDate(_ iso: String) -> String {
         takenAtText(iso, date: .medium, time: .none) ?? iso

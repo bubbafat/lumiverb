@@ -97,8 +97,10 @@ public struct BrowseFilter: Equatable, Sendable {
             let label = isoMin == isoMax ? "ISO \(isoMin)" : "ISO \(isoMin)–\(isoMax ?? isoMin)"
             result.append(ActiveFilter(id: "iso", label: label) { f in f.isoMin = nil; f.isoMax = nil })
         }
-        if exposureMinUs != nil {
-            let label = "Exposure"
+        if let exposureMinUs {
+            // One speed says itself; a range has no short name.
+            let one = exposureMinUs == exposureMaxUs ? ClipFact.exposureText(us: exposureMinUs) : nil
+            let label = one ?? "Exposure"
             result.append(ActiveFilter(id: "exposure", label: label) { f in f.exposureMinUs = nil; f.exposureMaxUs = nil })
         }
         if hasExposure != nil {

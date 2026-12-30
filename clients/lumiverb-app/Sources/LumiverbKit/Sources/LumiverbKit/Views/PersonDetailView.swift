@@ -322,6 +322,11 @@ struct PersonDetailView: View {
         #else
         browseState.displayedAssetIdsOverride = clips.map(\.assetId)
         #endif
+        // In a search, these are the clips this person is in.
+        var asFilter = BrowseFilter()
+        asFilter.personId = person.personId
+        asFilter.personDisplayName = person.displayName
+        browseState.overrideAsFilter = asFilter
         Task { await browseState.openClip(assetId: clip.assetId, startSeconds: clip.startSeconds) }
     }
 }
