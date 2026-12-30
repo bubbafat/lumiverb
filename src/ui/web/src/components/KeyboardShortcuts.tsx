@@ -25,6 +25,7 @@ const GROUPS = [
       { keys: ["6–9"], description: "Red, orange, yellow or green label" },
       { keys: ["`"], description: "Clear the color label" },
       { keys: ["D"], description: "Show / hide faces" },
+      { keys: ["C"], description: "Show / hide a video's captions" },
       { keys: ["Space"], description: "Start / stop slideshow" },
       { keys: ["?"], description: "Toggle keyboard hints" },
     ],
