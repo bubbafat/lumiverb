@@ -16,14 +16,12 @@ struct PhotosPage: View {
     var openDetails: (() -> Void)?
     /// From the Libraries button. Nil: one library is shown.
     var openLibraries: (() -> Void)?
-    let openDays: (YearAround) -> Void
     /// Carries the search on to every library, in the Search tab; nil when
     /// they're all shown here.
     let searchAll: ((String) -> Void)?
 
     @Environment(\.readsOnly) private var readsOnly
     @State private var people: [PersonItem] = []
-    @State private var years: [YearAround] = []
     @State private var isSharing = false
 
     /// The one library shown; nil for several together.
@@ -75,7 +73,6 @@ struct PhotosPage: View {
         .task(id: isSearchOpen) {
             if isSearchOpen { await loadPeople() }
         }
-        .task(id: weekShown) { await loadYears() }
         // Back on this page: a library may have come, or gone.
         .task { await appState.reloadLibraries() }
         .task(id: isWaiting) {
@@ -195,10 +192,10 @@ struct PhotosPage: View {
             }
             .refreshable {
                 await browseState.refreshCurrent()
-                await loadYears()
                 await appState.reloadLibraries()
             }
-            .environment(\.gridHeader, isNarrowed ? nil : AnyView(aboveThePhotos))
+            .environment(\.gridHeader, appState.isDemo && !isNarrowed
+                         ? AnyView(DemoNotice().padding(.horizontal, 8)) : nil)
             .environment(\.gridFooter, isNarrowed ? everywhereToo : nil)
         case .library where browseState.libraryChangeError != nil:
             didNotLoad
@@ -210,34 +207,6 @@ struct PhotosPage: View {
             ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle.angled")
                 .task { await appState.reloadLibraries() } // or it was deleted
         }
-    }
-
-    // MARK: - Around this week
-
-    @ViewBuilder
-    private var aboveThePhotos: some View {
-        if appState.isDemo { DemoNotice().padding(.horizontal, 8) }
-        if !years.isEmpty {
-            AroundThisWeek(years: years, client: appState.client, open: openDays)
-                .disabled(browseState.isSelecting)
-        }
-    }
-
-    /// Which years to ask for: another day, or other libraries, has others.
-    private struct WeekShown: Equatable {
-        let day: String
-        let libraries: [String]
-    }
-    private var weekShown: WeekShown {
-        WeekShown(day: DateChoice.day(Date()), libraries: libraries.map(\.libraryId))
-    }
-
-    /// The photos never wait for it, and without an answer it's left out.
-    private func loadYears() async {
-        guard let client = appState.client else { return }
-        let week = weekShown
-        let found = try? await client.yearsAround(week.day, in: week.libraries)
-        if !Task.isCancelled { years = found ?? [] }
     }
 
     private var nothingFound: some View {

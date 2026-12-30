@@ -1,6 +1,6 @@
 # ruff: noqa: F811 — pytest fixtures are named as parameters
 """GET /v1/query/around: what was taken around a day of the year in the years before it (the iPhone app's
-Around this week), against the real API and its database."""
+Memories), against the real API and its database."""
 
 from __future__ import annotations
 

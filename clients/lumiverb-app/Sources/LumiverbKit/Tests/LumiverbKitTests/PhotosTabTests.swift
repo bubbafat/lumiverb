@@ -1,8 +1,8 @@
 import XCTest
 @testable import LumiverbKit
 
-/// Which libraries the iPhone's Photos shows together, and its cards of
-/// earlier years.
+/// Which libraries the iPhone's Photos shows together, and Memories' cards
+/// of earlier years.
 final class PhotosTabTests: XCTestCase {
 
     private func library(_ id: String, _ more: String = "") throws -> Library {
@@ -68,7 +68,14 @@ final class PhotosTabTests: XCTestCase {
         XCTAssertFalse(try library("a").isReadingIn, "its reader hasn't said anything yet")
     }
 
-    // MARK: - Around this week
+    // MARK: - Memories
+
+    func testTheAppsOwnCollectionsSayWhatIsInThem() {
+        XCTAssertEqual(BuiltInCollection.allCases.map(\.name), ["Favorites", "Memories"])
+        XCTAssertEqual(BuiltInCollection.memories.said, "This week in past years",
+                       "the name alone doesn't say these are from earlier years")
+        XCTAssertEqual(Set(BuiltInCollection.allCases.map(\.id)).count, BuiltInCollection.allCases.count)
+    }
 
     private func year(_ from: String, _ to: String, count: Int, videos: Int) -> YearAround {
         YearAround(year: 2019, dateFrom: from, dateTo: to, count: count, videos: videos, coverAssetId: "a")

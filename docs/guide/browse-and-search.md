@@ -17,7 +17,7 @@ The grid puts clips under a heading for each day; the **Grid density** slider at
 The app opens on **Photos**: your library, or all the libraries you can see together, newest first.
 
 - **Libraries** (with more than one) opens a page with all of them. Tap one to see it alone, or turn off its **In Photos** switch to leave it out of **Photos**. You can turn off every one. That's remembered on this iPhone only, and changes nothing for anyone else.
-- **Around this week** has a card for each earlier year with photos or videos from within a week of today's date. Tap one to see those days. It isn't there when there are none.
+- **Collections** has **Favorites**, **Memories** and your projects. **Memories** has a card for each earlier year with photos or videos from within a week of today's date, in the libraries **Photos** shows. Tap one to see those days.
 - To go back years, scroll a little and drag the handle that shows at the right edge. The day shows beside it, and the photos follow your finger. Drag it to the top for the latest. A project, a person and your favorites have it too.
 - Tap a library's name, when you see it alone, for its details.
 - **Search** looks in every library you can see. Type words, or tap a person, **Photos**, **Videos**, **Favorites** or **Dates**. What you've picked turns blue and stays above the results: tap it again to drop it (for dates, choose **Any date**). The magnifying glass at the top of **Photos**, or of a library, searches just those photos the same way.
