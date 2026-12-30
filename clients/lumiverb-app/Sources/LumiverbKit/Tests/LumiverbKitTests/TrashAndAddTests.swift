@@ -272,6 +272,25 @@ final class TrashAndAddTests: XCTestCase {
         XCTAssertEqual(state.trashButton, .hidden)
     }
 
+    func testTrashIsNotHiddenWhileASwipedToClipsDetailsAreOnTheirWay() async {
+        let state = await viewing(["a", "b"], open: "a")
+        XCTAssertEqual(state.trashButton, .ready)
+
+        state.turnLightbox(to: "b")
+        // Before anything else runs: no details, and no load begun yet.
+        XCTAssertNil(state.assetDetail)
+        XCTAssertEqual(state.trashButton, .waiting, "hidden here, the bar loses a button for a moment at every swipe")
+
+        for _ in 0..<500 where state.assetDetail == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(state.trashButton, .ready)
+
+        // Closing: the bar is on screen until the viewer has gone.
+        state.closeLightbox()
+        XCTAssertEqual(state.trashButton, .waiting)
+    }
+
     // MARK: - Add to projects
 
     private func project(_ id: String, _ name: String, count: Int) -> String {

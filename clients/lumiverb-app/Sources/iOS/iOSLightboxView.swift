@@ -18,6 +18,10 @@ struct iOSLightboxView: View {
     /// The date in the title. It stays while the next clip's details are
     /// on their way, so a swipe doesn't blink it out and back.
     @State private var titleDate: String?
+    /// Whether Trash had a place in the bar for the last clip whose details
+    /// came. The bar keeps that shape while the next clip's are on their
+    /// way, so its buttons stay where they are as photos are swiped through.
+    @State private var trashHadPlace = true
 
     init(browseState: BrowseState, client: APIClient?) {
         self.browseState = browseState
@@ -259,7 +263,7 @@ struct iOSLightboxView: View {
                 .accessibilityLabel("Add to a project")
             }
             let trash = browseState.trashButton
-            if trash != .hidden {
+            if trash == .ready || (trash == .waiting && trashHadPlace) {
                 bottomButton("Trash", systemImage: "trash", isLoading: browseState.isTrashing) {
                     Task { await browseState.trashOpenClip() }
                 }
@@ -270,6 +274,9 @@ struct iOSLightboxView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .dynamicTypeSize(Theme.barText)
+        .onChange(of: browseState.trashButton, initial: true) { _, now in
+            if now != .waiting { trashHadPlace = now == .ready }
+        }
         .sheet(item: $addingAssetId) { adding in
             if let collectionsState {
                 AddToCollectionSheet(collectionsState: collectionsState, assetIds: [adding.id]) {
