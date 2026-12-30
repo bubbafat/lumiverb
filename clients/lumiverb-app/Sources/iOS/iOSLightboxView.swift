@@ -48,6 +48,8 @@ struct iOSLightboxView: View {
                     let vertical = value.translation.height
                     // Sideways is the pages' own: they follow the finger.
                     guard abs(vertical) > abs(horizontal) else { return }
+                    // A photo pinched larger is being moved about.
+                    guard !isLarger else { return }
                     // Vertical swipe up to show details
                     if vertical < -100 {
                         showDetails = true
@@ -174,6 +176,8 @@ struct iOSLightboxView: View {
     // MARK: - Image area
 
     @State private var showFaces = false
+    /// The open photo is pinched larger than whole (`PhotoPage`).
+    @State private var isLarger = false
     /// Counts the taps that made a favorite: the heart bounces once for each.
     @State private var heartTaps = 0
     @Environment(\.readsOnly) private var readsOnly
@@ -190,10 +194,13 @@ struct iOSLightboxView: View {
             page: { page($0) }
         )
         .task(id: browseState.selectedAssetId) { await loadAhead() }
+        // Another photo is whole.
+        .onChange(of: browseState.selectedAssetId) { isLarger = false }
     }
 
     /// One clip's page. Only the open one plays a video or outlines
     /// faces: the ones either side are pictures until they're swiped to.
+    /// A photo can be pinched larger; a video can't.
     @ViewBuilder
     private func page(_ id: String) -> some View {
         let detail = id == browseState.selectedAssetId
@@ -207,16 +214,12 @@ struct iOSLightboxView: View {
                 start: browseState.videoStart
             )
         } else {
-            ZStack {
-                AuthenticatedImageView(
-                    assetId: id,
-                    client: client,
-                    type: .proxy
-                )
-                .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-
+            PhotoPage(
+                assetId: id,
+                client: client,
+                isOpen: id == browseState.selectedAssetId,
+                zoomed: { if id == browseState.selectedAssetId { isLarger = $0 } }
+            ) {
                 if showFaces,
                    let detail,
                    let width = detail.width,
