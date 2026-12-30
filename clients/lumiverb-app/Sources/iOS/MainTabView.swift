@@ -79,17 +79,32 @@ struct MainTabView: View {
                         collectionsState: collectionsState,
                         client: appState.client,
                         builtIn: BuiltInCollection.allCases,
+                        elsewhere: [.people: { tab = .people }],
                         canCreate: browseState.canAddToProjects
                     )
                     .navigationTitle("Collections")
                     .navigationDestination(for: BuiltInCollection.self) { collection in
                         switch collection {
                         case .favorites: FavoritesView(appState: appState, browseState: browseState)
+                        case .recentlyAdded:
+                            // The list Photos has, in another order.
+                            DaysPage(
+                                appState: appState, title: collection.name, filters: .newestAdded,
+                                libraries: PhotosMix.saved().only(of: appState.libraries),
+                                said: collection.said, tab: browseState
+                            ) {
+                                for state in states { state.notice = nil }
+                            }
                         case .memories: MemoriesPage(appState: appState)
+                        case .people: EmptyView() // a tab of its own: `elsewhere`
                         }
                     }
                     .navigationDestination(for: MemoryDays.self) { days in
-                        DaysPage(appState: appState, year: days.year, libraries: days.libraries, tab: browseState) {
+                        DaysPage(
+                            appState: appState, title: days.year.filter.datesSaid ?? days.year.name,
+                            filters: days.year.filter, libraries: days.libraries, leavesOutUndated: true,
+                            tab: browseState
+                        ) {
                             for state in states { state.notice = nil }
                         }
                     }

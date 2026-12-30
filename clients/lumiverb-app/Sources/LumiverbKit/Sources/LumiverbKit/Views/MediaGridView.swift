@@ -114,7 +114,7 @@ public struct MediaGridView<ScrollIntrospector: View>: View {
             browseState: browseState,
             items: browseState.assets,
             client: client,
-            dateString: { $0.takenAt },
+            dateString: { browseState.listedAt($0) },
             assetId: { $0.assetId },
             isVideo: { $0.isVideo },
             seconds: { $0.durationSec },

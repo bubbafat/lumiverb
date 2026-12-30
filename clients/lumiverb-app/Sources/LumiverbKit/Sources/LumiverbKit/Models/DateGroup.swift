@@ -52,6 +52,16 @@ public func timeAgo(_ iso: String, now: Date = Date()) -> String? {
 /// everyone, wherever their phone or Mac is.
 private let cameraClock = TimeZone(identifier: "UTC")!
 
+/// When a clip was added to its library, written as `taken_at` is: a clock's
+/// own time as if it were UTC, here this device's. `created_at` is a moment,
+/// so the day it falls on depends on where it is read; written this way,
+/// what reads a camera's clock (`dayKey`, `takenAtText`) reads it too. Nil
+/// when `iso` isn't a time.
+public func addedInOwnClock(_ iso: String, zone: TimeZone = .current) -> String? {
+    guard let added = parseISO8601(iso) else { return nil }
+    return iso8601NoFrac.string(from: added.addingTimeInterval(TimeInterval(zone.secondsFromGMT(for: added))))
+}
+
 /// When a clip was taken, in the camera's own clock; nil when `iso` isn't a date.
 public func takenAtText(_ iso: String, date: DateFormatter.Style, time: DateFormatter.Style) -> String? {
     guard let taken = parseISO8601(iso) else { return nil }

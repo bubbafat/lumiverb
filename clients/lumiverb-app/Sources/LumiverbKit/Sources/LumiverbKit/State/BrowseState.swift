@@ -296,7 +296,7 @@ public class BrowseState: ObservableObject {
     /// Nil when every day is whole.
     public var dayStillLoading: String? {
         guard mode == .library, hasMoreAssets, let last = assets.last else { return nil }
-        return Self.dateKey(for: last)
+        return dateKey(for: last)
     }
 
     /// List the rest of a day that was chosen whole, so all of it is.
@@ -345,7 +345,7 @@ public class BrowseState: ObservableObject {
 
     /// The day (YYYY-MM-DD) is listed to its end, if it has any.
     func hasListed(_ day: String) -> Bool {
-        !hasMoreAssets || (assets.last.map { Self.dateKey(for: $0) } ?? day) < day
+        !hasMoreAssets || (assets.last.map { dateKey(for: $0) } ?? day) < day
     }
 
     /// Called after new assets are appended. Auto-selects any that belong
@@ -353,7 +353,7 @@ public class BrowseState: ObservableObject {
     private func autoSelectNewAssets(_ newAssets: [AssetPageItem]) {
         guard !selectedDateKeys.isEmpty else { return }
         for asset in newAssets {
-            if selectedDateKeys.contains(Self.dateKey(for: asset)) {
+            if selectedDateKeys.contains(dateKey(for: asset)) {
                 selectedAssetIds.insert(asset.assetId)
             }
         }
@@ -997,10 +997,29 @@ public class BrowseState: ObservableObject {
 
     // MARK: - Date group completion
 
+    /// The list is in the order clips were added: its days are the days they
+    /// were added on, not taken on.
+    public var listsByAdded: Bool { filters.sortField == "created_at" }
+
+    /// When a clip is listed at, as a grid's days and their names read it: when
+    /// it was taken, or, in a list by when clips were added, when it was added.
+    /// The one place that says which, so a grid's days are the list's order.
+    public func listedAt(_ clip: AssetPageItem) -> String? {
+        guard listsByAdded else { return clip.takenAt }
+        guard let added = clip.createdAt else { return nil }
+        if let known = addedAt[added] { return known }
+        let own = addedInOwnClock(added)
+        addedAt[added] = own
+        return own
+    }
+    /// `addedInOwnClock` of each `created_at` asked about: a grid asks again
+    /// for every clip each time more are listed, and reading a time is slow.
+    private var addedAt: [String: String?] = [:]
+
     /// The day a clip is listed under (YYYY-MM-DD), "" when it has no date: as
-    /// `groupAssetsByDate` has them.
-    private static func dateKey(for asset: AssetPageItem) -> String {
-        asset.takenAt.flatMap(dayKey) ?? ""
+    /// the grid has them.
+    private func dateKey(for asset: AssetPageItem) -> String {
+        listedAt(asset).flatMap(dayKey) ?? ""
     }
 
     // MARK: - Asset detail

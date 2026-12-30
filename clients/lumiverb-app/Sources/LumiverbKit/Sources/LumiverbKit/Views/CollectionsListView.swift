@@ -9,6 +9,9 @@ public struct CollectionsListView: View {
     /// The app's own collections to list above the projects. The iPhone
     /// lists them; the Mac's sidebar has its own ways to them.
     public let builtIn: [BuiltInCollection]
+    /// Those with no page of their own to push: tapped, this is done instead
+    /// (the iPhone's People is a tab).
+    public let elsewhere: [BuiltInCollection: () -> Void]
     /// Only an editor or admin of the account can make one.
     public let canCreate: Bool
 
@@ -18,11 +21,13 @@ public struct CollectionsListView: View {
         collectionsState: CollectionsState,
         client: APIClient?,
         builtIn: [BuiltInCollection] = [],
+        elsewhere: [BuiltInCollection: () -> Void] = [:],
         canCreate: Bool
     ) {
         self.collectionsState = collectionsState
         self.client = client
         self.builtIn = builtIn
+        self.elsewhere = elsewhere
         self.canCreate = canCreate
     }
 
@@ -31,21 +36,22 @@ public struct CollectionsListView: View {
             if !builtIn.isEmpty {
                 Section {
                     ForEach(builtIn) { collection in
-                        NavigationLink(value: collection) {
-                            HStack(spacing: 12) {
-                                Image(systemName: collection.systemImage)
-                                    .foregroundColor(collection.tint)
-                                    .frame(width: 30, height: 30)
-                                    .background(collection.tint.opacity(0.15))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(collection.name)
-                                        .lineLimit(1)
-                                    Text(collection.said)
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                        if let open = elsewhere[collection] {
+                            // Drawn as the rows that push a page are.
+                            Button(action: open) {
+                                HStack {
+                                    row(collection)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.trailing, 2)
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                        } else {
+                            NavigationLink(value: collection) { row(collection) }
                         }
                     }
                 }
@@ -161,19 +167,23 @@ public struct CollectionDetailRoute: Hashable, Sendable {
     }
 }
 
-/// A collection the app keeps for a person, beside the projects they make.
-/// `CollectionsListView` lists the ones it is given, and the host app draws
-/// each one's page (`.navigationDestination(for: BuiltInCollection.self)`),
-/// which keeps those pages out of LumiverbKit. Another one is another case.
+/// A collection the app keeps for a person, beside the projects they make, in
+/// the order they are listed. `CollectionsListView` lists the ones it is
+/// given, and the host app draws each one's page
+/// (`.navigationDestination(for: BuiltInCollection.self)`), which keeps those
+/// pages out of LumiverbKit, or says what a tap does instead (`elsewhere`).
+/// Another one is another case.
 public enum BuiltInCollection: String, CaseIterable, Hashable, Identifiable, Sendable {
-    case favorites, memories
+    case favorites, recentlyAdded, memories, people
 
     public var id: String { rawValue }
 
     public var name: String {
         switch self {
         case .favorites: "Favorites"
+        case .recentlyAdded: "Recently Added"
         case .memories: "Memories"
+        case .people: "People"
         }
     }
 
@@ -181,21 +191,45 @@ public enum BuiltInCollection: String, CaseIterable, Hashable, Identifiable, Sen
     public var said: String {
         switch self {
         case .favorites: "Photos you marked with a heart"
+        case .recentlyAdded: "Newest first, by the day they were added"
         case .memories: "This week in past years"
+        case .people: "The people in your photos"
         }
     }
 
     var systemImage: String {
         switch self {
         case .favorites: "heart.fill"
+        case .recentlyAdded: "square.and.arrow.down"
         case .memories: "clock.arrow.circlepath"
+        case .people: "person.2.fill"
         }
     }
 
     var tint: Color {
         switch self {
         case .favorites: Theme.favorite
-        case .memories: Theme.accent
+        case .recentlyAdded, .memories, .people: Theme.accent
+        }
+    }
+}
+
+extension CollectionsListView {
+    /// One of the app's own collections: its sign, its name and what is in it.
+    fileprivate func row(_ collection: BuiltInCollection) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: collection.systemImage)
+                .foregroundColor(collection.tint)
+                .frame(width: 30, height: 30)
+                .background(collection.tint.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(collection.name)
+                    .lineLimit(1)
+                Text(collection.said)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
         }
     }
 }

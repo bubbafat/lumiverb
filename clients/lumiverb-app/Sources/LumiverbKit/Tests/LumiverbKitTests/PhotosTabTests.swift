@@ -71,10 +71,33 @@ final class PhotosTabTests: XCTestCase {
     // MARK: - Memories
 
     func testTheAppsOwnCollectionsSayWhatIsInThem() {
-        XCTAssertEqual(BuiltInCollection.allCases.map(\.name), ["Favorites", "Memories"])
+        XCTAssertEqual(BuiltInCollection.allCases.map(\.name),
+                       ["Favorites", "Recently Added", "Memories", "People"], "in the order they are listed")
         XCTAssertEqual(BuiltInCollection.memories.said, "This week in past years",
                        "the name alone doesn't say these are from earlier years")
         XCTAssertEqual(Set(BuiltInCollection.allCases.map(\.id)).count, BuiltInCollection.allCases.count)
+    }
+
+    // MARK: - Recently Added
+
+    func testRecentlyAddedIsTheListInAnotherOrder() {
+        var filter = BrowseFilter.newestAdded
+        XCTAssertEqual(filter.sortField, "created_at")
+        XCTAssertEqual(filter.sortDirection, "desc", "the newest first")
+        filter.sortField = "taken_at"
+        XCTAssertEqual(filter, BrowseFilter(), "and nothing is left out of it")
+    }
+
+    func testAClipIsAddedOnThisDevicesDay() {
+        // Half past eight in the evening of the 28th in New York.
+        let evening = "2026-12-29T01:30:00.123456+00:00"
+        let newYork = TimeZone(identifier: "America/New_York")!
+        XCTAssertEqual(addedInOwnClock(evening, zone: newYork), "2026-12-28T20:30:00Z")
+        XCTAssertEqual(addedInOwnClock(evening, zone: TimeZone(identifier: "UTC")!), "2026-12-29T01:30:00Z")
+        XCTAssertNil(addedInOwnClock("soon"))
+        let days = bucketByDate([evening], dateString: { addedInOwnClock($0, zone: newYork) }, assetId: { $0 })
+        XCTAssertEqual(days.map(\.dateISO), ["2026-12-28"], "the day a grid lists it under")
+        XCTAssertEqual(days.first?.label, "Monday, December 28, 2026")
     }
 
     private func year(_ from: String, _ to: String, count: Int, videos: Int) -> YearAround {

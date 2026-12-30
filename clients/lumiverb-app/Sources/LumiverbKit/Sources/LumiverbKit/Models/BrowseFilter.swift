@@ -322,3 +322,12 @@ public struct BrowseFilter: Equatable, Sendable {
         )
     }
 }
+
+public extension BrowseFilter {
+    /// Everything, in the order it was added, the newest first: Recently Added.
+    static var newestAdded: BrowseFilter {
+        var filter = BrowseFilter()
+        filter.sortField = "created_at"
+        return filter
+    }
+}
