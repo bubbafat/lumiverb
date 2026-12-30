@@ -20,7 +20,7 @@ public struct AssetPageItem: Decodable, Identifiable, Sendable, Equatable {
     public let iso: Int?
     public let aperture: Double?
     public let focalLength: Double?
-    public let focalLength35mm: Double?
+    public let focalLength35Mm: Double?
     public let lensModel: String?
     public let flashFired: Bool?
     public let gpsLat: Double?

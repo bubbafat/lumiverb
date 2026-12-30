@@ -64,6 +64,13 @@ struct SearchTab: View {
             guard let newItem else { return }
             Task { await runImageSimilarSearch(item: newItem) }
         }
+        // A detail tapped in the viewer over these (`searchFiltered`) starts
+        // a search by filters: it takes the place of the one by a picture.
+        .onChange(of: browseState.filters) { _, filters in
+            if filters.hasActiveFilters, imageSimilarSource != nil || !imageSimilarHits.isEmpty {
+                clearImageSimilar()
+            }
+        }
         .searchable(
             text: $browseState.searchQuery,
             placement: .navigationBarDrawer(displayMode: .always),

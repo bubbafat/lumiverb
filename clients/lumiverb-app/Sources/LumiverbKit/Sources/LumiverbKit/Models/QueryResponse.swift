@@ -27,7 +27,7 @@ public struct QueryItem: Decodable, Identifiable, Sendable, Equatable {
     public let iso: Int?
     public let aperture: Double?
     public let focalLength: Double?
-    public let focalLength35mm: Double?
+    public let focalLength35Mm: Double?
     public let lensModel: String?
     public let flashFired: Bool?
     public let gpsLat: Double?
@@ -64,7 +64,7 @@ public struct QueryItem: Decodable, Identifiable, Sendable, Equatable {
             iso: iso,
             aperture: aperture,
             focalLength: focalLength,
-            focalLength35mm: focalLength35mm,
+            focalLength35Mm: focalLength35Mm,
             lensModel: lensModel,
             flashFired: flashFired,
             gpsLat: gpsLat,
