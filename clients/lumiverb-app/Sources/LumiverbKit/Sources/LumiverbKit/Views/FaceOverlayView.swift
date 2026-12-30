@@ -2,11 +2,11 @@ import SwiftUI
 
 /// View model for the lightbox face overlay (M2 of ADR-014 Phase 6).
 ///
-/// Owns the per-asset face list and the in-flight loading state. Hosted as
+/// Owns the per-asset face list (`onPhoto`). Hosted as
 /// a `@StateObject` inside `LightboxView` so its lifetime matches the open
 /// lightbox; the view triggers `loadFaces(forAsset:)` from a `.task(id:)`
-/// keyed on the current asset's id, so navigation between assets cancels
-/// the previous fetch and starts a new one automatically.
+/// keyed on the current asset's id, so navigation between assets starts a
+/// new fetch, and what the one before still brings is dropped.
 ///
 /// **State scope.** This is a small view-scoped state object — it does not
 /// live on `BrowseState`. The same model will be reused in M4 (face
@@ -16,8 +16,9 @@ import SwiftUI
 /// not lightbox-scoped.
 @MainActor
 final class LightboxFacesViewModel: ObservableObject {
-    @Published var faces: [FaceListItem] = []
-    @Published var isLoading: Bool = false
+    /// The faces on the open photo: none until its own are here (`Loaded`).
+    @Published private(set) var onPhoto = Loaded<String, [FaceListItem]>()
+    var faces: [FaceListItem] { onPhoto.items }
 
     // MARK: - M4 selection / mutation state
 
@@ -72,7 +73,6 @@ final class LightboxFacesViewModel: ObservableObject {
     var onHighlightFaceTagged: (() -> Void)?
 
     let client: APIClient?
-    private var loadedAssetId: String?
 
     init(client: APIClient?) {
         self.client = client
@@ -84,23 +84,22 @@ final class LightboxFacesViewModel: ObservableObject {
     /// keep showing stale boxes from the previous asset.
     func loadFaces(forAsset assetId: String) async {
         guard let client else { return }
-        if loadedAssetId == assetId, !faces.isEmpty { return }
-        loadedAssetId = assetId
+        if onPhoto.subject == assetId, !faces.isEmpty { return }
+        // None from here until its own come: another photo's boxes over this
+        // one would be tapped, and named, as this one's.
+        onPhoto.ask(assetId)
         // Switching assets always closes the popover so it doesn't end
         // up anchored to a face that's no longer on screen, and clears
         // any cluster-review highlight from the previous asset (the new
         // asset's highlight, if any, is set after this method returns).
         deselectFace()
         highlightedFaceId = nil
-        isLoading = true
-        defer { isLoading = false }
-
         do {
             let response: FaceListResponse = try await client.get("/v1/assets/\(assetId)/faces")
-            self.faces = response.faces
+            onPhoto.answer(response.faces, for: assetId)
         } catch {
             // Non-fatal — face overlay just stays empty for this asset.
-            self.faces = []
+            onPhoto.fail(APIError.said(error), for: assetId)
         }
     }
 
@@ -108,8 +107,7 @@ final class LightboxFacesViewModel: ObservableObject {
     /// off so reopening with a different asset doesn't briefly flash old
     /// boxes from a stale state.
     func reset() {
-        self.faces = []
-        self.loadedAssetId = nil
+        onPhoto.clear()
         highlightedFaceId = nil
         deselectFace()
     }
@@ -266,11 +264,9 @@ final class LightboxFacesViewModel: ObservableObject {
             try await op(client)
             let wasHighlight = (faceId == highlightedFaceId)
             // Force a re-fetch of this asset's faces.
-            if let assetId = loadedAssetId {
-                let prev = assetId
-                self.faces = []
-                self.loadedAssetId = nil
-                await loadFaces(forAsset: prev)
+            if let assetId = onPhoto.subject {
+                onPhoto.clear()
+                await loadFaces(forAsset: assetId)
             }
             deselectFace()
             if wasHighlight {

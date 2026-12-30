@@ -408,6 +408,134 @@ final class TrashAndAddTests: XCTestCase {
         await settled(state)
     }
 
+    /// Tap the open clip's heart, and wait until the app has said how the save went.
+    private func tapHeart(_ state: BrowseState) async {
+        var tapped = state.currentRating
+        tapped.favorite.toggle()
+        state.currentRating = tapped
+        state.updateCurrentRating(RatingUpdateBody(favorite: tapped.favorite))
+        for _ in 0..<500 where state.notice == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testAHeartThatCouldNotBeSavedGoesBackAndSaysSo() async {
+        let state = await viewing(["a", "b"], open: "a")
+        await state.aheadTask?.value
+        // Neither a save nor a lookup gets through: a phone with no way to the server.
+        server.answers["PUT /v1/assets/a/rating"] = (503, "{}")
+        server.answers["POST /v1/assets/ratings/lookup"] = (503, "{}")
+        await tapHeart(state)
+        XCTAssertFalse(state.currentRating.favorite, "the server can't be asked, and the heart went on looking saved")
+        XCTAssertEqual(state.notice?.isProblem, true)
+        XCTAssertTrue(state.notice?.text.hasPrefix("Couldn't save the favorite: ") == true, state.notice?.text ?? "nothing")
+        XCTAssertNil(state.error, "that one is for a page that didn't load")
+        XCTAssertEqual(server.calls.filter { $0 == "PUT /v1/assets/a/rating" }.count, 2, "tried again before giving up")
+        await settled(state)
+    }
+
+    func testAHeartThatCouldNotBeSavedGoesBackToAnEarlierTapThatWas() async {
+        let state = await viewing(["a", "b"], open: "a")
+        await state.aheadTask?.value
+        server.answers["PUT /v1/assets/a/rating"] = (200, #"{"asset_id": "a", "favorite": true, "stars": 0, "color": null}"#)
+        var tapped = state.currentRating
+        tapped.favorite = true
+        state.currentRating = tapped
+        state.updateCurrentRating(RatingUpdateBody(favorite: true))
+        try? await Task.sleep(for: .milliseconds(200))
+
+        server.answers["PUT /v1/assets/a/rating"] = (503, "{}")
+        server.answers["POST /v1/assets/ratings/lookup"] = (503, "{}")
+        await tapHeart(state)
+        XCTAssertTrue(state.currentRating.favorite)
+        await settled(state)
+    }
+
+    func testAHeartThatFailsAfterSwipingOnIsPutBackOnItsOwnClipOnly() async {
+        let state = await viewing(["a", "b"], open: "a")
+        await state.aheadTask?.value
+        server.answers["PUT /v1/assets/a/rating"] = (503, "{}")
+        var tapped = state.currentRating
+        tapped.favorite = true
+        state.currentRating = tapped
+        state.updateCurrentRating(RatingUpdateBody(favorite: true))
+        state.turnLightbox(to: "b")
+        for _ in 0..<500 where state.notice == nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(state.notice?.isProblem, true, "said, though another clip is open by now")
+        await settled(state)
+        state.turnLightbox(to: "a")
+        XCTAssertFalse(state.currentRating.favorite)
+        await settled(state)
+    }
+
+    func testAHeartIsNotTappedBeforeItsOwnClipsIsKnown() async {
+        server.answers["POST /v1/assets/ratings/lookup"] = (200, #"{"ratings": {"a": \#(favorite)}}"#)
+        let state = await viewing(["a", "b", "c"], open: "a")
+        await state.aheadTask?.value
+        state.turnLightbox(to: "c")
+        // The Mac's F key: what's drawn is still a's heart, so this would take c's away.
+        var tapped = state.currentRating
+        tapped.favorite.toggle()
+        state.currentRating = tapped
+        state.updateCurrentRating(RatingUpdateBody(favorite: tapped.favorite))
+        await settled(state)
+        XCTAssertFalse(server.calls.contains("PUT /v1/assets/c/rating"))
+    }
+
+    func testARatingFromAGridsMenuSaysWhenItFails() async {
+        let state = await viewing(["a", "b"], open: "a")
+        await settled(state)
+        state.closeLightbox()
+        server.answers["PUT /v1/assets/b/rating"] = (503, "{}")
+        for (body, said) in [(RatingUpdateBody(favorite: true), "favorite"), (RatingUpdateBody(stars: 3), "stars"),
+                             (RatingUpdateBody(color: .clear), "color")] {
+            state.notice = nil
+            let saved = await state.saveRating(body, of: "b")
+            XCTAssertNil(saved)
+            XCTAssertTrue(state.notice?.text.hasPrefix("Couldn't save the \(said): ") == true, state.notice?.text ?? "nothing")
+        }
+        server.answers["PUT /v1/assets/b/rating"] = (200, #"{"asset_id": "b", "favorite": true, "stars": 0, "color": null}"#)
+        state.notice = nil
+        let saved = await state.saveRating(RatingUpdateBody(favorite: true), of: "b")
+        XCTAssertEqual(saved?.favorite, true)
+        XCTAssertNil(state.notice)
+    }
+
+    // MARK: - The Mac's face boxes
+
+    private func faces(_ id: String) -> String {
+        #"{"faces": [{"face_id": "\#(id)", "bounding_box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}, "detection_confidence": 0.9}]}"#
+    }
+
+    func testFaceBoxesAreTheOpenPhotosOnly() async {
+        server.answers["GET /v1/assets/a/faces"] = (200, faces("on-a"))
+        server.answers["GET /v1/assets/b/faces"] = (200, faces("on-b"))
+        let boxes = LightboxFacesViewModel(client: client())
+        await boxes.loadFaces(forAsset: "a")
+        XCTAssertEqual(boxes.faces.map(\.faceId), ["on-a"])
+
+        // On to b: a's boxes go at once, not when b's come.
+        let next = Task { await boxes.loadFaces(forAsset: "b") }
+        while boxes.onPhoto.subject != "b" { await Task.yield() }
+        XCTAssertEqual(boxes.faces.map(\.faceId), [], "a's boxes over b: tapped there, a name went to a face on a")
+        await next.value
+        XCTAssertEqual(boxes.faces.map(\.faceId), ["on-b"])
+    }
+
+    func testFacesThatComeLateAreDropped() async {
+        server.answers["GET /v1/assets/a/faces"] = (200, faces("on-a"))
+        server.answers["GET /v1/assets/b/faces"] = (200, faces("on-b"))
+        let boxes = LightboxFacesViewModel(client: client())
+        // Both asked for, a first: whichever answers last, b is open.
+        let first = Task { await boxes.loadFaces(forAsset: "a") }
+        while boxes.onPhoto.subject != "a" { await Task.yield() }
+        await boxes.loadFaces(forAsset: "b")
+        await first.value
+        XCTAssertEqual(boxes.faces.map(\.faceId), ["on-b"])
+    }
+
     // MARK: - Add to projects
 
     private func project(_ id: String, _ name: String, count: Int) -> String {

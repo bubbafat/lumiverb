@@ -273,7 +273,7 @@ extension MediaGridView {
                 .contextMenu {
                     AssetRatingContextMenu(
                         assetId: asset.assetId,
-                        client: client
+                        browseState: browseState
                     )
                     if collectionsState != nil && browseState.canAddToProjects {
                         Divider()
