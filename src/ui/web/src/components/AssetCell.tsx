@@ -156,10 +156,13 @@ function AssetCellInner({
         </div>
       )}
 
-      {/* What found it in a search — top-left, giving way to the checkbox and the full line on hover */}
+      {/* What found it in a search — top-left, giving way to the checkbox and the full line on hover. Beside the
+          checkbox where nothing can hover: it's always there. */}
       {found?.flagged && (
         <div
-          className={`pointer-events-none absolute left-1.5 top-1.5 max-w-[calc(100%-4.5rem)] truncate rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white transition-opacity duration-150 group-hover:opacity-0 ${
+          className={`pointer-events-none absolute ${
+            onSelect ? "left-8 max-w-[calc(100%-6rem)] can-hover:left-1.5 can-hover:max-w-[calc(100%-4.5rem)]" : "left-1.5 max-w-[calc(100%-4.5rem)]"
+          } top-1.5 truncate rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white transition-opacity duration-150 group-hover:opacity-0 ${
             selectionActive ? "opacity-0" : ""
           }`}
         >
@@ -200,8 +203,8 @@ function AssetCellInner({
           className={`absolute left-1.5 top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded border transition-all ${
             selected
               ? "border-indigo-500 bg-indigo-600"
-              : "border-white/40 bg-black/30 opacity-0 group-hover:opacity-100"
-          } ${selectionActive ? "opacity-100" : ""}`}
+              : `border-white/40 bg-black/30 ${selectionActive ? "" : "can-hover:opacity-0 group-hover:opacity-100"}`
+          }`}
           onClick={(e) => {
             e.stopPropagation();
             onSelect(e);
@@ -220,7 +223,7 @@ function AssetCellInner({
         <div className="pointer-events-none absolute inset-0 rounded-lg ring-2 ring-indigo-500 ring-inset" />
       )}
 
-      {/* Heart toggle — bottom-right, always visible */}
+      {/* Heart toggle — bottom-right: a favorite's always there, the others' on hover (always, where nothing can) */}
       {onFavoriteToggle && (
         <div
           role="button"
@@ -229,7 +232,7 @@ function AssetCellInner({
           className={`absolute right-1.5 bottom-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full transition-all ${
             isFavorite
               ? "text-red-500"
-              : "text-white/50 opacity-0 group-hover:opacity-100 hover:text-red-400"
+              : "text-white/50 can-hover:opacity-0 group-hover:opacity-100 hover:text-red-400"
           }`}
           onClick={(e) => {
             e.stopPropagation();
