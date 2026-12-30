@@ -9,6 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from PIL import Image
 from pydantic import BaseModel
 from sqlmodel import Session
 
@@ -27,6 +28,7 @@ from src.server.api.devices import may_call
 from src.server.api.downloads import sends
 from src.server.api.errors import ApiError
 from src.server.api.library_access import role_here
+from src.server.preview_image import size_as_shown
 from src.server.repository.assets import AssetRepository
 from src.server.repository.lineage import record as record_lineage
 from src.server.storage import store as keys
@@ -153,12 +155,20 @@ def artifact_key(tenant_id: str, asset, artifact_type: str) -> str:
     raise ValueError(artifact_type)
 
 
+def _set_preview(session: Session, asset_id: str, key: str, sha256: str, width: int | None, height: int | None) -> None:
+    """A kept preview on its clip, with its original's size when it was sent, the way up the preview is."""
+    if width is not None and height is not None:
+        with get_store().open(key) as file, Image.open(file) as kept:  # its header: nothing decoded
+            width, height = size_as_shown(width, height, kept.size)
+    AssetRepository(session).set_proxy_artifact(asset_id, key, sha256, width, height)
+
+
 def record_kept(session: Session, asset_id: str, artifact_type: str, key: str, sha256: str, made: dict | None,
                 width: int | None = None, height: int | None = None) -> None:
     """A kept artifact on its clip, with how it was made (a proxy, video preview or analysis proxy)."""
     asset_repo = AssetRepository(session)
     if artifact_type == PREVIEW:
-        asset_repo.set_proxy_artifact(asset_id, key, sha256, width, height)
+        _set_preview(session, asset_id, key, sha256, width, height)
     elif artifact_type == THUMBNAIL:
         asset_repo.set_thumbnail_artifact(asset_id, key, sha256)
     elif artifact_type == VIDEO_PREVIEW:
@@ -342,7 +352,7 @@ async def upload_artifacts_batch(
         sha256, duration_sec = await _save_upload(store, key, upload_file, artifact_type, session)
 
         if artifact_type == PREVIEW:
-            asset_repo.set_proxy_artifact(asset_id, key, sha256, width, height)
+            _set_preview(session, asset_id, key, sha256, width, height)
         elif artifact_type == THUMBNAIL:
             asset_repo.set_thumbnail_artifact(asset_id, key, sha256)
         elif artifact_type == VIDEO_PREVIEW:

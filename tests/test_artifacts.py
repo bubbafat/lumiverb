@@ -1154,3 +1154,23 @@ def test_pictures_being_sent_hold_no_database_connection(artifact_env, monkeypat
             small.dispose()
         if usual is not None:
             _engines[tenant_url] = usual
+
+
+@pytest.mark.slow
+def test_a_preview_sent_again_keeps_its_clips_size_the_way_up_it_shows(artifact_env) -> None:
+    auth, _, library_id, _, _, tenant_url, _ = artifact_env
+    asset_id = make_clip(tenant_url, library_id, "held/upright.jpg")
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 300), (90, 120, 150)).save(buf, "JPEG")
+
+    def size(**sent: str) -> tuple[int | None, int | None]:
+        r = auth.post(f"/v1/assets/{asset_id}/artifacts/lumiverb.preview",
+                      files={"file": ("proxy.jpg", buf.getvalue(), "image/jpeg")},
+                      data={**sent, "lineage": made_json("lumiverb.preview")})
+        assert r.status_code == 200, r.text
+        clip = auth.get(f"/v1/assets/{asset_id}").json()
+        return clip["width"], clip["height"]
+
+    assert size() == (None, None), "none sent, none kept"
+    assert size(width="3000", height="2000") == (2000, 3000)
+    assert size() == (2000, 3000), "none sent: the one it has"

@@ -46,6 +46,19 @@ def thumbnail(proxy: bytes, quality: int = WEBP_QUALITY) -> bytes:
         img.close()
 
 
+def size_as_shown(width: int | None, height: int | None, preview: tuple[int, int]) -> tuple[int | None, int | None]:
+    """An original's width and height the way up its preview (its width and height) is: the two change places when
+    one is upright and the other lies down.
+
+    What reads a file's size reads it as stored, before anything is turned: a photo taken upright is stored on its
+    side with a tag that says so, a video filmed upright likewise. Everything that lays a clip out (a grid's tile,
+    the boxes round its faces, an export) means the size it's shown at. Kept so here, where a preview and its
+    original's size come in together, whatever read the size. A square one says nothing: left as it is."""
+    if width is None or height is None or width == height or preview[0] == preview[1]:
+        return width, height
+    return (width, height) if (width > height) == (preview[0] > preview[1]) else (height, width)
+
+
 def reencoded(data: bytes, *, fmt: str, quality: int, max_long_edge: int | None = None) -> tuple[bytes, int, int]:
     """(bytes, width, height) of `data` as `fmt`, at most `max_long_edge` on
     its long side."""
