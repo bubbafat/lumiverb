@@ -31,10 +31,7 @@ public struct SaveSmartCollectionSheet: View {
                 .textFieldStyle(.roundedBorder)
 
             if let errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundColor(.red)
-                    .copiesWhenHeld(errorMessage)
+                ProblemLabel(errorMessage, font: .caption)
             }
 
             HStack {

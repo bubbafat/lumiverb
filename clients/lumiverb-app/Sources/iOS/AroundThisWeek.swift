@@ -36,7 +36,7 @@ struct AroundThisWeek: View {
 
     private func card(_ year: YearAround) -> some View {
         let width = min(width, 200)
-        return Color.gray.opacity(0.2)
+        return Theme.placeholder
             .frame(width: width, height: width * 1.3)
             .overlay { AuthenticatedImageView(assetId: year.coverAssetId, client: client, type: .thumbnail) }
             .overlay {
@@ -72,6 +72,12 @@ struct DaysPage: View {
 
     @StateObject private var browseState: BrowseState
     @Environment(\.readsOnly) private var readsOnly
+    /// The tab's, for this page's own cells: the photos under this page are
+    /// still there, and some of them may be these.
+    @Environment(\.photoZoom) private var tabZoom
+    private var zoom: PhotoZoom? {
+        tabZoom.map { PhotoZoom(space: $0.space, scope: $0.scope + "/days") }
+    }
 
     init(appState: iOSAppState, year: YearAround, libraries: [String]?, tab: BrowseState, hideOlderNotices: @escaping () -> Void) {
         self.appState = appState
@@ -88,6 +94,7 @@ struct DaysPage: View {
             SelectionToolbarView(browseState: browseState, client: appState.client)
             photos
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.photoZoom, zoom)
         }
         .navigationTitle(year.filter.datesSaid ?? year.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -115,6 +122,7 @@ struct DaysPage: View {
             get: { browseState.selectedAssetId != nil }, set: { if !$0 { browseState.closeLightbox() } }
         )) {
             iOSLightboxView(browseState: browseState, client: appState.client)
+                .opensFromCell(browseState.selectedAssetId, in: browseState.scope, zoom: zoom)
         }
     }
 
@@ -132,7 +140,7 @@ struct DaysPage: View {
                 Button("Try again") { Task { await browseState.refreshCurrent() } }
             }
         } else if browseState.hasMoreAssets {
-            ProgressView()
+            WaitingView()
         } else {
             ContentUnavailableView("Nothing left here", systemImage: "photo.on.rectangle")
         }

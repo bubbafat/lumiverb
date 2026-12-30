@@ -4,14 +4,30 @@ import LumiverbKit
 @main
 struct LumiverbiOSApp: App {
     @StateObject private var appState = iOSAppState()
+    /// Light, dark, or the device's own (Settings, Appearance).
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some Scene {
         WindowGroup {
-            if appState.isAuthenticated {
-                MainTabView(appState: appState)
-            } else {
-                LoginView(appState: appState)
+            ZStack {
+                if appState.isAuthenticated {
+                    MainTabView(appState: appState)
+                        .transition(.identity)
+                } else if !appState.isOpeningLastSession {
+                    LoginView(appState: appState)
+                        .transition(.identity)
+                }
+                // Over them while the saved session opens, so neither is
+                // drawn on a guess. It fades away from what turned out true.
+                if appState.isOpeningLastSession {
+                    OpeningView(appState: appState)
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
             }
+            .animation(Theme.Motion.standard, value: appState.isOpeningLastSession)
+            .tint(Theme.accent)
+            .preferredColorScheme(appearance.scheme)
         }
     }
 }

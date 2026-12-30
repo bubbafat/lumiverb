@@ -46,6 +46,11 @@ struct MainTabView: View {
         )
     }
 
+    /// Where an opened photo grows out of: its cell (`PhotoZoom`).
+    @Namespace private var zoomSpace
+
+    private func zoom(_ tab: Tab) -> PhotoZoom { PhotoZoom(space: zoomSpace, scope: "\(tab)") }
+
     var body: some View {
         TabView(selection: $tab) {
             // It has a NavigationStack of its own.
@@ -60,7 +65,9 @@ struct MainTabView: View {
             )
             .fullScreenCover(isPresented: lightbox(togetherState)) {
                 iOSLightboxView(browseState: togetherState, client: appState.client)
+                    .opensFromCell(togetherState.selectedAssetId, in: togetherState.scope, zoom: zoom(.photos))
             }
+            .environment(\.photoZoom, zoom(.photos))
             .tag(Tab.photos)
             .tabItem {
                 Label("Photos", systemImage: "photo.fill")
@@ -87,6 +94,7 @@ struct MainTabView: View {
                         )
                     }
                 }
+                .environment(\.photoZoom, zoom(.projects))
                 .tabItem {
                     Label("Projects", systemImage: "rectangle.stack.fill")
                 }
@@ -102,6 +110,7 @@ struct MainTabView: View {
                 // Naming faces changes something: not in the demo.
                 clusterReviewState: appState.isDemo ? nil : clusterReviewState
             )
+            .environment(\.photoZoom, zoom(.people))
             .tabItem {
                 Label("People", systemImage: "person.2.fill")
             }
@@ -117,7 +126,9 @@ struct MainTabView: View {
             }
             .fullScreenCover(isPresented: lightbox(searchState)) {
                 iOSLightboxView(browseState: searchState, client: appState.client)
+                    .opensFromCell(searchState.selectedAssetId, in: searchState.scope, zoom: zoom(.search))
             }
+            .environment(\.photoZoom, zoom(.search))
             .tabItem {
                 Label("Search", systemImage: "magnifyingglass")
             }
@@ -158,8 +169,9 @@ struct MainTabView: View {
         // gets it too.
         .fullScreenCover(isPresented: lightbox(browseState)) {
             iOSLightboxView(browseState: browseState, client: appState.client)
+                // Opened from whichever tab is in front.
+                .opensFromCell(browseState.selectedAssetId, in: browseState.scope, zoom: zoom(tab))
         }
-        .preferredColorScheme(.dark)
         .environment(\.readsOnly, appState.isDemo)
         .environment(\.cacheBundle, cacheBundle)
         .environment(\.collectionsState, collectionsState)

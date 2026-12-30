@@ -37,21 +37,10 @@ public struct CollectionDetailView: View {
                 Divider()
 
                 // Asset grid
-                if let error = collectionsState.assetsError {
-                    if collectionsState.collectionAssets.isEmpty {
-                        DidNotLoad(error) { await collectionsState.openCollectionDetail(col) }
-                            .frame(maxHeight: .infinity)
-                    } else {
-                        SomeDidNotLoad(error) {
-                            #if os(iOS)
-                            await collectionsState.loadRest()
-                            #else
-                            await collectionsState.loadNextPage()
-                            #endif
-                        }
-                        collectionAssetGrid
-                    }
-                } else if collectionsState.collectionAssets.isEmpty && !collectionsState.isLoadingAssets {
+                WhenLoaded(
+                    collectionsState.assets, fills: true,
+                    again: { await collectionsState.openCollectionDetail(col) }
+                ) {
                     VStack(spacing: 8) {
                         Image(systemName: "photo.on.rectangle")
                             .font(.largeTitle)
@@ -60,7 +49,16 @@ public struct CollectionDetailView: View {
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
+                } content: { _ in
+                    if let error = collectionsState.assetsError {
+                        SomeDidNotLoad(error) {
+                            #if os(iOS)
+                            await collectionsState.loadRest()
+                            #else
+                            await collectionsState.loadNextPage()
+                            #endif
+                        }
+                    }
                     collectionAssetGrid
                 }
             }
@@ -71,11 +69,7 @@ public struct CollectionDetailView: View {
                 browseState.clearSelection()
             }
         }
-        .overlay {
-            if collectionsState.isLoadingAssets && collectionsState.collectionAssets.isEmpty {
-                ProgressView()
-            }
-        }
+        .sensoryFeedback(.selection, trigger: browseState.selectedAssetIds.count) { _, now in now > 0 }
         .sheet(isPresented: $showRenameSheet) {
             if let col = collectionsState.openCollection {
                 RenameCollectionSheet(
@@ -286,10 +280,9 @@ public struct CollectionDetailView: View {
             client: client,
             type: .thumbnail
         )
-        .background(Color.gray.opacity(0.1))
+        .background(Theme.placeholder)
         .frame(width: size.width, height: size.height)
         .clipped()
-        .cornerRadius(2)
         .overlay {
             if asset.isVideo {
                 Image(systemName: "play.fill")
@@ -298,24 +291,17 @@ public struct CollectionDetailView: View {
                     .shadow(color: .black.opacity(0.5), radius: 4)
             }
         }
+        .chosen(isSelected)
         .overlay(alignment: .topLeading) {
             Button {
                 browseState.toggleSelection(assetId: asset.assetId)
             } label: {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundColor(isSelected ? .accentColor : .white.opacity(0.85))
-                    .shadow(color: .black.opacity(0.5), radius: 2)
+                SelectionBadge(isSelected: isSelected)
                     .padding(10)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        }
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 2)
-                    .strokeBorder(Color.accentColor, lineWidth: 3)
-            }
+            .accessibilityLabel(isSelected ? "Deselect" : "Select")
         }
         .contentShape(Rectangle())
     }

@@ -85,7 +85,7 @@ struct LibrariesPage: View {
                 GridRow {
                     ForEach(0..<2, id: \.self) { column in
                         let place = row * 2 + column
-                        Color.gray.opacity(0.15)
+                        Theme.placeholder
                             .aspectRatio(1, contentMode: .fit)
                             .overlay {
                                 if place < shown.count {

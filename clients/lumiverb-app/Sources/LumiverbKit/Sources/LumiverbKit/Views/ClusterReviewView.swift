@@ -11,6 +11,7 @@ import SwiftUI
 /// in a bar under the cards. What went wrong is said over the foot of the
 /// list, where it stays in sight however far down the cards are scrolled.
 public struct ClusterReviewView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject public var state: ClusterReviewState
     @ObservedObject public var browseState: BrowseState
     public let client: APIClient?
@@ -60,14 +61,9 @@ public struct ClusterReviewView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    if state.clusters.isEmpty && !state.isLoading {
-                        if state.didNotLoad, let error = state.error {
-                            DidNotLoad(error) { await state.loadClusters() }
-                                .padding(.top, 80)
-                        } else {
-                            emptyState
-                        }
-                    } else {
+                    WhenLoaded(state.groups, again: { await state.loadClusters() }) {
+                        emptyState
+                    } content: { _ in
                         ForEach(state.clusters) { cluster in
                             ClusterCardView(
                                 cluster: cluster,
@@ -77,7 +73,7 @@ public struct ClusterReviewView: View {
                                 naming: $naming
                             )
                             .id(cluster.clusterId)
-                            .transition(.opacity.combined(with: .move(edge: .leading)))
+                            .transition(Theme.Motion.slide(from: .leading, reduceMotion: reduceMotion))
                             .onAppear {
                                 Task {
                                     await state.loadNearestPeople(forCluster: cluster.clusterId)
@@ -93,14 +89,15 @@ public struct ClusterReviewView: View {
                         }
                     }
 
-                    if state.isLoading {
+                    // Listed again, with the groups still on screen.
+                    if state.isLoading && state.groups.value != nil {
                         ProgressView()
                             .padding()
                             .frame(maxWidth: .infinity)
                     }
                 }
                 .padding(20)
-                .animation(.easeInOut(duration: 0.2), value: state.clusters.count)
+                .animation(Theme.Motion.standard, value: state.clusters.count)
             }
             .contentMargins(.bottom, roomUnderCards, for: .scrollContent)
             .overlay(alignment: .bottom) {
@@ -116,7 +113,7 @@ public struct ClusterReviewView: View {
                         .background(.bar)
                         .overlay(alignment: .top) { Divider() }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { messageHeight = $0 }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(Theme.Motion.slide(from: .bottom, reduceMotion: reduceMotion))
                 }
             }
             #if os(iOS)
@@ -125,7 +122,7 @@ public struct ClusterReviewView: View {
                 Task {
                     // After the system's own scroll, which only brings the field into sight.
                     try? await Task.sleep(for: .milliseconds(350))
-                    withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(id, anchor: .top) }
+                    withAnimation(Theme.Motion.standard) { reader.scrollTo(id, anchor: .top) }
                 }
             }
             .onChange(of: state.clusters.count) {
@@ -137,11 +134,11 @@ public struct ClusterReviewView: View {
             if state.lastDismissedPersonId != nil {
                 // Under the cards, never over one: a card there couldn't be used until it went.
                 undoBar
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(Theme.Motion.slide(from: .bottom, reduceMotion: reduceMotion))
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: state.lastDismissedPersonId)
-        .animation(.easeInOut(duration: 0.2), value: message)
+        .animation(Theme.Motion.standard, value: state.lastDismissedPersonId)
+        .animation(Theme.Motion.standard, value: message)
         .onChange(of: message) { _, said in
             // Read out as well: it appears away from where VoiceOver is.
             if let said { AccessibilityNotification.Announcement(said).post() }
@@ -155,44 +152,72 @@ public struct ClusterReviewView: View {
 
     // MARK: - Sections
 
+    /// One row where it fits. At the largest text sizes it doesn't, and the
+    /// title takes a row of its own instead of breaking in mid-word.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Review Faces")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-            Spacer()
-            if !state.clusters.isEmpty {
-                Text("\(state.clusters.count) group\(state.clusters.count == 1 ? "" : "s")")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                headerTitle
+                Spacer()
+                headerCount
+                refreshButton
             }
-            Button {
-                Task { await state.loadClusters() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+            VStack(alignment: .leading, spacing: 8) {
+                headerTitle
+                HStack(alignment: .firstTextBaseline) {
+                    headerCount
+                    Spacer()
+                    refreshButton
+                }
             }
-            .controlSize(.small)
-            .disabled(state.isLoading)
         }
+    }
+
+    private var headerTitle: some View {
+        Text("Review Faces")
+            .font(.largeTitle)
+            .fontWeight(.bold)
+    }
+
+    @ViewBuilder
+    private var headerCount: some View {
+        if !state.clusters.isEmpty {
+            Text("\(state.clusters.count) group\(state.clusters.count == 1 ? "" : "s")")
+                .font(.callout)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task { await state.loadClusters() }
+        } label: {
+            Label("Refresh", systemImage: "arrow.clockwise")
+                .finger()
+        }
+        .controlSize(.small)
+        .disabled(state.isLoading)
     }
 
     private var truncatedBanner: some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundColor(.yellow)
+            Image(systemName: "info.circle.fill")
+                .foregroundColor(Theme.accent)
+                .accessibilityHidden(true)
             Text("Showing the biggest groups. Name some to see more.")
                 .font(.callout)
             Spacer()
         }
         .padding(10)
-        .background(Color.yellow.opacity(0.15))
-        .cornerRadius(8)
+        .background(Theme.accent.opacity(0.12))
+        .cornerRadius(Theme.Corner.small)
     }
 
     private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.octagon.fill")
-                .foregroundColor(.red)
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(Theme.error)
+                .accessibilityHidden(true)
             Text(message)
                 .font(.callout)
                 .lineLimit(2)
@@ -202,15 +227,15 @@ public struct ClusterReviewView: View {
                 .controlSize(.small)
         }
         .padding(10)
-        .background(Color.red.opacity(0.12))
-        .cornerRadius(8)
+        .background(Theme.error.opacity(0.12))
+        .cornerRadius(Theme.Corner.small)
     }
 
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 40))
-                .foregroundColor(.green)
+                .foregroundColor(Theme.success)
             Text("All groups reviewed")
                 .font(.title3)
             Text("Run face detection on new photos to find more people to name.")
@@ -313,25 +338,45 @@ struct ClusterCardView: View {
 
     private var facesStrip: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("\(cluster.size) face\(cluster.size == 1 ? "" : "s")")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                if cluster.editable > 0 {
-                    Text(Self.faceHint)
-                        .font(.caption2)
-                        .foregroundColor(.secondary.opacity(0.7))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    faceCount
+                    faceHintText
+                    if expanded {
+                        Spacer(minLength: 0)
+                        showFewer
+                    }
                 }
-                if expanded {
-                    Spacer(minLength: 0)
-                    Button("Show fewer") { opened = false }
-                        .font(.caption)
-                        .buttonStyle(.borderless)
+                VStack(alignment: .leading, spacing: 2) {
+                    faceCount
+                    faceHintText
+                    if expanded { showFewer }
                 }
             }
 
             if expanded { allFaces } else { firstFaces }
         }
+    }
+
+    private var faceCount: some View {
+        Text("\(cluster.size) face\(cluster.size == 1 ? "" : "s")")
+            .font(.caption)
+            .foregroundColor(.secondary)
+    }
+
+    @ViewBuilder
+    private var faceHintText: some View {
+        if cluster.editable > 0 {
+            Text(Self.faceHint)
+                .font(.caption2)
+                .foregroundColor(.secondary.opacity(0.7))
+        }
+    }
+
+    private var showFewer: some View {
+        Button("Show fewer") { opened = false }
+            .font(.caption)
+            .buttonStyle(.borderless)
     }
 
     /// Every face loaded so far, wrapped into rows, and a way to the rest.
@@ -379,7 +424,7 @@ struct ClusterCardView: View {
         return Button {
             openLightbox(for: face)
         } label: {
-            Color.gray.opacity(0.1)
+            Theme.placeholder
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { FaceThumbnailView(faceId: face.faceId, client: client) }
                 .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -418,13 +463,13 @@ struct ClusterCardView: View {
                 opened = true
             }
         } label: {
-            Color.gray.opacity(0.1)
+            Theme.placeholder
                 .aspectRatio(1, contentMode: .fit)
                 .overlay {
                     if state.loadingFaces.contains(cluster.clusterId) {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("+\(hidden)").font(.callout).foregroundColor(.accentColor)
+                        Text("+\(hidden)").font(.callout).foregroundColor(Theme.accent)
                             .lineLimit(1).minimumScaleFactor(0.5).padding(2)
                     }
                 }
@@ -592,7 +637,7 @@ struct ClusterCardView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Color.accentColor.opacity(0.12))
+            .background(Theme.accent.opacity(0.12))
             .cornerRadius(6)
         }
         .buttonStyle(.plain)

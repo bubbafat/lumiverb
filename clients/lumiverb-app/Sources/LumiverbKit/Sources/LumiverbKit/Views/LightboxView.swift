@@ -334,7 +334,7 @@ struct MetadataSidebar: View {
                                             .font(.caption)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Color.accentColor.opacity(0.15))
+                                            .background(Theme.accent.opacity(0.15))
                                             .cornerRadius(4)
                                     }
                                     .buttonStyle(.plain)
@@ -344,7 +344,7 @@ struct MetadataSidebar: View {
                                         .font(.caption)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Color.accentColor.opacity(0.15))
+                                        .background(Theme.accent.opacity(0.15))
                                         .cornerRadius(4)
                                 }
                             }
@@ -508,7 +508,7 @@ struct MetadataSidebar: View {
                         .multilineTextAlignment(.leading)
                 }
                 .buttonStyle(.plain)
-                .foregroundColor(.accentColor)
+                .foregroundColor(Theme.accent)
                 .help(tooltip ?? "Filter by \(value)")
             } else {
                 Text(value)
@@ -549,7 +549,7 @@ struct MetadataSidebar: View {
                                 .underline()
                         }
                         .buttonStyle(.plain)
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(Theme.accent)
                         .help("Filter by \(path)")
                     } else {
                         Text(segment)

@@ -203,7 +203,7 @@ struct PhotosPage: View {
         case .library where browseState.libraryChangeError != nil:
             didNotLoad
         case .library where browseState.hasMoreAssets:
-            ProgressView()
+            WaitingView()
         case .library where isNarrowed:
             nothingFound
         default:

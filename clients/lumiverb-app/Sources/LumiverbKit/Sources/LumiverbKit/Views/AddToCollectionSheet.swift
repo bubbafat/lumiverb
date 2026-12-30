@@ -32,7 +32,7 @@ public struct AddToCollectionSheet: View {
                 Button("Cancel", role: .cancel) { newName = "" }
             }
             .task {
-                if collectionsState.collections.isEmpty {
+                if collectionsState.projects.value == nil {
                     await collectionsState.loadCollections()
                     problem = collectionsState.error
                 }
@@ -81,24 +81,29 @@ public struct AddToCollectionSheet: View {
             if done != nil || problem != nil {
                 Section {
                     if let done { Text(done) }
-                    if let problem { Text(problem).foregroundStyle(.red).copiesWhenHeld(problem) }
+                    if let problem { ProblemLabel(problem, font: .subheadline) }
                 }
                 .font(.subheadline)
             }
             Section {
-                ForEach(collectionsState.ownCollections) { project in
-                    row(project)
-                }
+                // First, as it is there from the start: the projects come
+                // in under it and it stays put. (Google Photos has "New
+                // album" above the albums too.)
                 Button {
                     showCreate = true
                 } label: {
                     Label("New project…", systemImage: "plus")
                 }
                 .disabled(isWorking)
+                ForEach(collectionsState.ownCollections) { project in
+                    row(project)
+                }
             }
         }
         .overlay {
-            if collectionsState.isLoadingList && collectionsState.collections.isEmpty { ProgressView() }
+            // Not known yet (`Loaded`), and not a list that didn't come:
+            // that is said above.
+            if collectionsState.projects.value == nil, problem == nil { WaitingView() }
         }
     }
 
@@ -109,7 +114,7 @@ public struct AddToCollectionSheet: View {
         } label: {
             HStack {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(selected ? .accentColor : .secondary)
+                    .foregroundColor(selected ? Theme.accent : .secondary)
                     .accessibilityHidden(true)
                 Text(project.name)
                 Spacer()

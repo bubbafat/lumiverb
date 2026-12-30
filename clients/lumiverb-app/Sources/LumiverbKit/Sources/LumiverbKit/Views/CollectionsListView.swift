@@ -35,15 +35,15 @@ public struct CollectionsListView: View {
                 Section {
                     NavigationLink(value: FavoritesDestination.shared) {
                         HStack(spacing: 12) {
-                            Image(systemName: "star.fill")
-                                .foregroundColor(.yellow)
+                            Image(systemName: "heart.fill")
+                                .foregroundColor(Theme.favorite)
                                 .frame(width: 30, height: 30)
-                                .background(Color.yellow.opacity(0.15))
+                                .background(Theme.favorite.opacity(0.15))
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Favorites")
                                     .lineLimit(1)
-                                Text("Photos you've starred")
+                                Text("Photos you marked with a heart")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -68,16 +68,20 @@ public struct CollectionsListView: View {
                 }
             }
 
-            if collectionsState.collections.isEmpty && !collectionsState.isLoadingList {
+            // Said only when the server said so (`Loaded.isNone`); a list
+            // that didn't come says why.
+            if collectionsState.projects.isNone {
                 Text("No projects yet")
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding()
+            } else if collectionsState.projects.value == nil, let problem = collectionsState.projects.problem {
+                DidNotLoad(problem) { await collectionsState.loadCollections() }
             }
         }
         .overlay {
-            if collectionsState.isLoadingList && collectionsState.collections.isEmpty {
-                ProgressView()
+            if collectionsState.projects.isWaiting {
+                WaitingView()
             }
         }
         .toolbar {

@@ -150,7 +150,7 @@ struct ShareSheet: View {
     @ViewBuilder
     private var fields: some View {
         if let problem, !asksPassword { // else it's said beside the password
-            Text(problem).foregroundStyle(.red).copiesWhenHeld(problem)
+            ProblemLabel(problem)
         }
         if case .project = what { whoFields }
         if let link, picked == isOpenTo || one != nil {
@@ -219,7 +219,7 @@ struct ShareSheet: View {
                 }
             } footer: {
                 if let problem {
-                    Text(problem).foregroundStyle(.red)
+                    ProblemLabel(problem, font: .footnote)
                 } else {
                     Text("This gives more people access, so Lumiverb checks it's you.")
                 }

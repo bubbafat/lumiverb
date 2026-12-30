@@ -5,7 +5,7 @@ extension BrowseState {
     public enum TrashButton: Equatable, Sendable {
         /// They may not move this clip to the trash, or any clip.
         case hidden
-        /// Not known yet (the clip is loading), or a move is under way.
+        /// Not known yet (the clip's details aren't here), or a move is under way.
         case waiting
         case ready
     }
@@ -20,9 +20,13 @@ extension BrowseState {
 
     public var trashButton: TrashButton {
         guard !appContext.readsOnly, roles.editsSomeLibrary else { return .hidden }
-        guard let detail = assetDetail else { return isLoadingDetail ? .waiting : .hidden }
-        guard roles.edits(library: detail.libraryId) else { return .hidden }
-        return isTrashing ? .waiting : .ready
+        // The clip's library says whether they may. Until the open clip's
+        // details are here that is read from the clip before it
+        // (`Loaded.shown`), so the button keeps its place through a swipe.
+        // It works once this clip's own are known.
+        guard let shown = clipDetail.shown else { return .waiting }
+        guard roles.edits(library: shown.libraryId) else { return .hidden }
+        return clipDetail.value == nil || isTrashing ? .waiting : .ready
     }
 
     /// The items to show: all but what was moved to the trash from here.

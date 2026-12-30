@@ -1,11 +1,12 @@
 import SwiftUI
 import LumiverbKit
 
-/// Settings tab: user info, server, the pictures kept here, the privacy
-/// policy, logout.
+/// Settings tab: user info, server, light or dark, the pictures kept here,
+/// the privacy policy, logout.
 struct iOSSettingsView: View {
     @ObservedObject var appState: iOSAppState
     @AppStorage(PictureRoom.key) private var roomMB = PictureRoom.usualMB
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     /// Nil until it's counted.
     @State private var kept: Int?
 
@@ -23,6 +24,16 @@ struct iOSSettingsView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
+            }
+
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { choice in
+                        Text(choice.name).tag(choice)
+                    }
+                }
+            } footer: {
+                Text("System follows this iPhone's light or dark setting. A photo you open is always shown on black.")
             }
 
             Section {
@@ -44,6 +55,7 @@ struct iOSSettingsView: View {
                     // old size for a moment after it's emptied.
                     kept = 0
                 }
+                .disabled(kept == 0)
             } header: {
                 Text("Storage")
             } footer: {

@@ -28,10 +28,10 @@ private struct CopiesWhenHeld: ViewModifier {
                         // Not a Label: a list lays those out as its own rows.
                         Text("\(Image(systemName: "checkmark")) Copied")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.onFill)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Color.accentColor, in: Capsule())
+                            .background(Theme.fill, in: Capsule())
                             .fixedSize()
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)

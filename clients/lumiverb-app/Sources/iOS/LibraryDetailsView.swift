@@ -58,7 +58,7 @@ struct LibraryDetailsView: View {
 
     private func header(_ library: Library) -> some View {
         VStack(spacing: 8) {
-            Color.gray.opacity(0.2)
+            Theme.placeholder
                 .frame(width: 120, height: 120)
                 .overlay {
                     if let cover = library.coverAssetId {

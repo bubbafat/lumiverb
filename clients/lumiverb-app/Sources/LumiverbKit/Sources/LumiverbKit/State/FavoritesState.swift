@@ -3,12 +3,14 @@ import Foundation
 /// The person's favorites, in every library they can see, the latest taken first.
 @MainActor
 public final class FavoritesState: ObservableObject {
-    @Published public private(set) var items: [QueryItem] = []
+    /// The favorites (`Loaded`): nil until the list is here.
+    @Published public private(set) var list = Loaded<TheList, [QueryItem]>()
+    public var items: [QueryItem] { list.items }
     @Published public private(set) var isLoading = false
     /// There are more than `items` has.
     @Published public private(set) var hasMore = false
     /// Why they didn't load, or not all of them, or those shown may be out of date.
-    @Published public private(set) var error: String?
+    public var error: String? { list.problem }
 
     /// How much of the list, which is by day, is here.
     public var listed: DaysListed {
@@ -26,7 +28,7 @@ public final class FavoritesState: ObservableObject {
         loads += 1
         let mine = loads
         isLoading = true
-        error = nil
+        list.ask(.whole)
         defer { if loads == mine { isLoading = false } }
         func page(after cursor: String?) async throws -> (items: [QueryItem], next: String?) {
             var asked = [URLQueryItem(name: "f", value: "favorite:yes"), URLQueryItem(name: "limit", value: "500")]
@@ -36,21 +38,26 @@ public final class FavoritesState: ObservableObject {
         }
         let isNew = items.isEmpty
         func say(_ what: String, _ problem: Error) {
-            if !APIError.isCancellation(problem) { error = "\(what) \(APIError.said(problem))" }
+            if !APIError.isCancellation(problem) { list.fail("\(what) \(APIError.said(problem))", for: .whole) }
         }
         do {
             let first = try await page(after: nil)
             guard loads == mine else { return [] }
-            if isNew { (items, hasMore) = (first.items, first.next != nil) }
+            if isNew {
+                list.answer(first.items, for: .whole)
+                hasMore = first.next != nil
+            }
             let rest = if let next = first.next { await restOfList(after: next, page: page) } else {
                 (items: [QueryItem](), next: String?.none, problem: Error?.none)
             }
             guard loads == mine else { return [] }
-            if let problem = rest.problem {
-                say(isNew ? "Couldn't load all of your favorites." : "Couldn't refresh your favorites.", problem)
-                guard isNew else { return [] }
+            if let problem = rest.problem, !isNew {
+                say("Couldn't refresh your favorites.", problem)
+                return []
             }
-            (items, hasMore) = (first.items + rest.items, rest.next != nil)
+            list.answer(first.items + rest.items, for: .whole)
+            hasMore = rest.next != nil
+            if let problem = rest.problem { say("Couldn't load all of your favorites.", problem) }
             return items.map(\.assetId)
         } catch {
             if loads == mine { say(isNew ? "Couldn't load your favorites." : "Couldn't refresh your favorites.", error) }

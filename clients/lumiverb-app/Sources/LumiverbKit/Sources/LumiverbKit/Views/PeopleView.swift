@@ -56,14 +56,9 @@ public struct PeopleView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
 
-                if peopleState.people.isEmpty && !peopleState.isLoadingPeople {
-                    if let error = peopleState.peopleError {
-                        DidNotLoad(error) { await peopleState.tryAgain() }
-                            .padding(.top, 80)
-                    } else {
-                        emptyState
-                    }
-                } else {
+                WhenLoaded(peopleState.peopleList, again: { await peopleState.tryAgain() }) {
+                    emptyState
+                } content: { _ in
                     LazyVGrid(columns: columns, spacing: 20) {
                         ForEach(peopleState.people) { person in
                             NavigationLink(value: person) {
@@ -83,16 +78,14 @@ public struct PeopleView: View {
                     .padding(20)
                 }
 
-                if peopleState.isLoadingPeople {
+                // A further page is on its way.
+                if peopleState.isLoadingPeople && peopleState.peopleList.value != nil {
                     ProgressView()
                         .padding()
                 }
 
                 if let error = peopleState.peopleError, !peopleState.people.isEmpty {
-                    Text(error)
-                        .foregroundColor(.red)
-                        .font(.caption)
-                        .copiesWhenHeld(error)
+                    ProblemLabel(error, font: .caption)
                         .padding()
                 }
             }
@@ -113,7 +106,7 @@ public struct PeopleView: View {
                     }
                 }
                 .onDisappear {
-                    peopleState.clearSelection()
+                    peopleState.leave(person)
                 }
             }
             .navigationDestination(for: ClusterReviewDestination.self) { _ in
@@ -154,9 +147,9 @@ public struct PeopleView: View {
             HStack(spacing: 12) {
                 Image(systemName: "person.crop.rectangle.stack")
                     .font(.title2)
-                    .foregroundColor(.accentColor)
+                    .foregroundColor(Theme.accent)
                     .frame(width: 40, height: 40)
-                    .background(Color.accentColor.opacity(0.15))
+                    .background(Theme.accent.opacity(0.15))
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Review unnamed faces")
@@ -174,7 +167,7 @@ public struct PeopleView: View {
             .padding(12)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.gray.opacity(0.1))
+                    .fill(Theme.placeholder)
             )
         }
         .buttonStyle(.plain)
@@ -236,7 +229,7 @@ struct PersonCardView: View {
         VStack(spacing: 6) {
             FaceThumbnailView(faceId: person.representativeFaceId, client: client)
                 .frame(width: faceSize, height: faceSize)
-                .background(Circle().fill(Color.gray.opacity(0.15)))
+                .background(Circle().fill(Theme.placeholder))
                 .clipShape(Circle())
                 .overlay(
                     Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1)

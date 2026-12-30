@@ -128,6 +128,10 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         var days: [(day: String, rows: Range<Int>)] = []
         /// Where those days are, from what's listed.
         var rail: DaysRail?
+        /// The items whose clip is in the list earlier too. A search finds a
+        /// video once for each scene that matches; the photo viewer opens
+        /// from, and closes into, the first of its cells (`opensPhoto`).
+        var again: Set<Item.ID> = []
 
         /// Where a point of the list is: a day that isn't in it, where the one
         /// before it is.
@@ -149,6 +153,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
         made.width = width
         // Before counting dates or finding the last one, which loads more.
         made.items = browseState.inSight(self.items, id: assetId)
+        var seen = Set<String>(), again = Set<Item.ID>()
+        for item in made.items where !seen.insert(assetId(item)).inserted { again.insert(item.id) }
+        made.again = again
         made.rows = []
         made.days = []
         made.rail = nil
@@ -235,7 +242,11 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                     .onChange(of: geo.size.width) { width = geo.size.width }
             }
         }
-        .sensoryFeedback(.selection, trigger: browseState.isSelecting) { _, now in now }
+        // Once for starting to choose, and once for each change of what's
+        // chosen (a whole day at a time counts once). Not for stopping.
+        .sensoryFeedback(.selection, trigger: [browseState.isSelecting ? 1 : 0, browseState.selectedAssetIds.count]) { _, now in
+            now[0] == 1 || now[1] > 0
+        }
         .overlay {
             // Every one it had was just moved to the trash.
             if made.items.isEmpty && !self.items.isEmpty && !isLoading {
@@ -341,6 +352,7 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
                 }
             )
             .frame(height: size.height)
+            .opensPhoto(made.again.contains(item.id) ? nil : id, in: browseState.scope)
             if let captionText = caption?(item),
                !String(captionText.characters).isEmpty {
                 Text(captionText)
@@ -415,7 +427,7 @@ struct DateBucketHeader: View {
             if isSelecting {
                 Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundColor(isChosen ? .accentColor : .secondary)
+                    .foregroundColor(isChosen ? Theme.accent : .secondary)
             }
 
             if let from {

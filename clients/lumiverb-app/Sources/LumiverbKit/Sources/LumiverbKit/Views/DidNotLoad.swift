@@ -12,10 +12,7 @@ public struct SomeDidNotLoad: View {
 
     public var body: some View {
         HStack {
-            Text(message)
-                .foregroundColor(.red)
-                .font(.caption)
-                .copiesWhenHeld(message)
+            ProblemLabel(message, font: .caption)
             Spacer()
             Button("Try again") { Task { await again() } }
                 .controlSize(.small)

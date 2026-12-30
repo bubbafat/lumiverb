@@ -52,6 +52,9 @@ public struct AuthenticatedImageView: View {
         self.assetId = assetId
         self.client = client
         self.type = type
+        // Already in memory: there from the first frame, with no blank one
+        // before it (scrolling back, or coming back from the photo viewer).
+        _image = State(initialValue: ImageCache.shared.image(forKey: ClipPicture.cacheKey(assetId, type)))
     }
 
     public var body: some View {
@@ -74,9 +77,11 @@ public struct AuthenticatedImageView: View {
                     .resizable()
                     .aspectRatio(contentMode: type == .thumbnail ? .fill : .fit)
                 #endif
-            } else if isLoading {
-                ProgressView()
-                    .controlSize(.small)
+            } else if isLoading && type == .proxy {
+                // A photo being opened. A grid's cell waits on its plain
+                // placeholder: a screenful of small spinners is busier than
+                // the wait is long.
+                WaitingView()
             } else if failed {
                 Image(systemName: "photo")
                     .foregroundColor(.secondary)
@@ -85,7 +90,7 @@ public struct AuthenticatedImageView: View {
                 Color.clear
             }
         }
-        .task(id: assetId) {
+        .task(id: cacheKey) {
             await loadImage()
         }
     }
@@ -93,10 +98,13 @@ public struct AuthenticatedImageView: View {
     private func loadImage() async {
         // 1. In-memory cache — fast path, runs on main actor. NSCache
         // lookups are thread-safe and cheap, no reason to dispatch.
-        if let cached = ImageCache.shared.image(forKey: cacheKey) {
-            self.image = cached
-            return
-        }
+        // What this view showed until now may be another clip's (a view kept
+        // for the next one): it goes, even when this one has to be waited
+        // for, or can't be had.
+        let cached = ImageCache.shared.image(forKey: cacheKey)
+        if image !== cached { image = cached }
+        if failed { failed = false }
+        if cached != nil { return }
 
         guard let client else {
             failed = true
@@ -114,11 +122,21 @@ public struct AuthenticatedImageView: View {
 
         // 2+3. Disk-check, network fetch, and image decode, off main
         // (`ClipPicture`), shared with whoever else wants this picture.
+        let started = ContinuousClock.now
         let loaded = await ClipPicture.load(assetId: assetId, type: type, client: client, caches: cacheBundle)
         // This view shows another clip by now: that load sets its picture.
         if Task.isCancelled { return }
+
         if let loaded {
-            self.image = loaded
+            // A thumbnail that was waited for fades in; a quick one, or one
+            // rushing by under a finger, is simply there. A whole grid of
+            // fades would shimmer. An opened photo never waits on a fade.
+            let waited = ContinuousClock.now - started
+            if type == .thumbnail, waited > Theme.Motion.fadeAfter, !isRushing {
+                withAnimation(Theme.Motion.quick) { self.image = loaded }
+            } else {
+                self.image = loaded
+            }
         } else {
             failed = true
         }

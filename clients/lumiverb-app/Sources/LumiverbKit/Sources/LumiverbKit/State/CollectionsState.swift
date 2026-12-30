@@ -13,17 +13,34 @@ public final class CollectionsState: ObservableObject {
 
     // MARK: - List
 
-    @Published public var collections: [Project] = []
+    /// The projects (`Loaded`): nil until the list is here.
+    @Published public private(set) var projects = Loaded<TheList, [Project]>()
+    /// The projects listed. Set to change what's listed: one made, renamed
+    /// or deleted here.
+    public var collections: [Project] {
+        get { projects.items }
+        set {
+            // One made here before the list came is listed all the same.
+            if !projects.change(for: .whole, { $0 = newValue }) { projects.ask(.whole, known: newValue) }
+        }
+    }
     @Published public var isLoadingList = false
 
     // MARK: - Detail
 
     @Published public var openCollection: Project?
-    @Published public var collectionAssets: [ProjectAsset] = []
+    /// The open project's clips (`Loaded`), by project: nil until the first
+    /// page is here.
+    @Published public private(set) var assets = Loaded<String, [ProjectAsset]>()
+    public var collectionAssets: [ProjectAsset] {
+        get { assets.items }
+        set { if let id = openCollection?.projectId { assets.change(for: id) { $0 = newValue } } }
+    }
+    /// A page of them is on its way.
     @Published public var isLoadingAssets = false
     @Published public var nextCursor: String?
     /// Why the open project's clips didn't load, or not all of them.
-    @Published public private(set) var assetsError: String?
+    public var assetsError: String? { assets.problem }
 
     // MARK: - Mutations
 
@@ -41,10 +58,13 @@ public final class CollectionsState: ObservableObject {
         guard let client else { return }
         isLoadingList = true
         error = nil
+        projects.ask(.whole)
         do {
-            collections = try await client.listProjects()
+            projects.answer(try await client.listProjects(), for: .whole)
         } catch {
-            self.error = "Couldn't load your projects: \(APIError.said(error))"
+            let said = "Couldn't load your projects: \(APIError.said(error))"
+            self.error = said
+            projects.fail(said, for: .whole)
         }
         isLoadingList = false
     }
@@ -53,21 +73,25 @@ public final class CollectionsState: ObservableObject {
 
     public func openCollectionDetail(_ collection: Project) async {
         guard let client else { return }
+        let id = collection.projectId
         openCollection = collection
-        collectionAssets = []
+        // Another project's clips aren't this one's, and nor is "nothing":
+        // not known until they come. Opened again, the same project keeps
+        // what it lists until the new list is here.
+        assets.ask(id)
         nextCursor = nil
-        assetsError = nil
         isLoadingAssets = true
         do {
-            let response = try await client.listProjectAssets(id: collection.projectId)
-            collectionAssets = response.items
+            let response = try await client.listProjectAssets(id: id)
+            // Another project was opened meanwhile: these aren't its clips.
+            guard assets.answer(response.items, for: id) else { return }
             nextCursor = response.nextCursor
         } catch {
             if !APIError.isCancellation(error) {
-                assetsError = "Couldn't load the project. \(APIError.said(error))"
+                assets.fail("Couldn't load the project. \(APIError.said(error))", for: id)
             }
         }
-        isLoadingAssets = false
+        if assets.subject == id { isLoadingAssets = false }
     }
 
     public func loadNextPage() async {
@@ -75,45 +99,43 @@ public final class CollectionsState: ObservableObject {
               let collection = openCollection,
               let cursor = nextCursor,
               !isLoadingAssets else { return }
+        let id = collection.projectId
         isLoadingAssets = true
-        assetsError = nil
+        assets.ask(id)
         do {
-            let response = try await client.listProjectAssets(
-                id: collection.projectId, after: cursor
-            )
-            collectionAssets.append(contentsOf: response.items)
+            let response = try await client.listProjectAssets(id: id, after: cursor)
+            guard assets.add(response.items, for: id) else { return }
             nextCursor = response.nextCursor
         } catch {
             if !APIError.isCancellation(error) {
-                assetsError = "Couldn't load all of the project. \(APIError.said(error))"
+                assets.fail("Couldn't load all of the project. \(APIError.said(error))", for: id)
             }
         }
-        isLoadingAssets = false
+        if assets.subject == id { isLoadingAssets = false }
     }
 
     /// List the rest of the open project.
     func loadRest() async {
         guard let client, let id = openCollection?.projectId, let cursor = nextCursor, !isLoadingAssets else { return }
         isLoadingAssets = true
-        assetsError = nil
-        defer { isLoadingAssets = false }
+        assets.ask(id)
+        defer { if assets.subject == id { isLoadingAssets = false } }
         let rest = await restOfList(after: cursor) { after in
             let page = try await client.listProjectAssets(id: id, after: after, limit: 500)
             return (page.items, page.nextCursor)
         }
-        guard openCollection?.projectId == id else { return }
-        collectionAssets += rest.items
+        guard assets.add(rest.items, for: id) else { return }
         nextCursor = rest.next
         if let problem = rest.problem, !APIError.isCancellation(problem) {
-            assetsError = "Couldn't load all of the project. \(APIError.said(problem))"
+            assets.fail("Couldn't load all of the project. \(APIError.said(problem))", for: id)
         }
     }
 
     public func closeDetail() {
         openCollection = nil
-        collectionAssets = []
+        assets.clear()
         nextCursor = nil
-        assetsError = nil
+        isLoadingAssets = false // what's still on its way is for the project that was open
     }
 
     // MARK: - CRUD

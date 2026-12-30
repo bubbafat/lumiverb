@@ -258,10 +258,7 @@ struct SearchTab: View {
                 .padding(.top, 8)
 
                 if let error = imageSimilarError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundColor(.red)
-                        .copiesWhenHeld(error)
+                    ProblemLabel(error, font: .caption)
                         .padding(.horizontal, 16)
                 }
 

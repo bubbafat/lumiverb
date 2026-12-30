@@ -98,21 +98,48 @@ final class PhotoPagesTests: XCTestCase {
         return state
     }
 
-    func testASwipeMovesTheOpenClipAtOnceAndItsDetailsFollow() async {
+
+    /// Everything the viewer asked for has been answered, so nothing arrives
+    /// after the test has taken its server away.
+    private func settled(_ state: BrowseState) async {
+        await state.turnTask?.value
+        await state.aheadTask?.value
+    }
+
+    func testASwipeMovesTheOpenClipAtOnceAndItsDetailsComeWithIt() async {
         let state = viewer(["a", "b", "c"], faces: ["fa", "fb", "fc"])
         await state.showInLightbox("a")
         XCTAssertEqual(state.lightboxPages, ["a", "b", "c"])
+        // "b" is a swipe away: its details were asked for ahead, as its picture is.
+        await state.aheadTask?.value
 
         state.turnLightbox(to: "b")
-        // Before anything else runs: the pages and the open clip agree.
+        // Before anything else runs: the pages and the open clip agree,
         XCTAssertEqual(state.selectedAssetId, "b")
-        XCTAssertNil(state.assetDetail, "the last clip's details aren't this one's")
         XCTAssertEqual(state.pendingHighlightFaceId, "fb", "the group's face on this photo is the one outlined")
+        // and what the bars say of it is here with it, not a moment after.
+        XCTAssertEqual(state.assetDetail?.assetId, "b")
+        XCTAssertFalse(state.isLoadingDetail)
+        await settled(state)
+    }
+
+    func testAClipThatWasNotAskedAheadIsNotKnownYet() async {
+        let state = viewer(["a", "b", "c"])
+        await state.showInLightbox("a")
+        await state.aheadTask?.value
+
+        // Two pages on: not one a swipe leads to from "a".
+        state.turnLightbox(to: "c")
+        XCTAssertNil(state.assetDetail, "the last clip's details aren't this one's: nothing acts on them")
+        XCTAssertTrue(state.isLoadingDetail)
+        XCTAssertEqual(state.clipDetail.shown?.assetId, "a", "the bars draw from them until c's come")
 
         for _ in 0..<500 where state.assetDetail == nil {
             try? await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(state.assetDetail?.assetId, "b")
+        XCTAssertEqual(state.assetDetail?.assetId, "c")
+        XCTAssertEqual(state.clipDetail.shown?.assetId, "c")
+        await settled(state)
     }
 
     func testTurningToTheOpenClipDoesNothing() async {

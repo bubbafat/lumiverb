@@ -69,20 +69,13 @@ struct FavoritesView: View {
 
     @ViewBuilder
     private var content: some View {
-        let items = favorites.items
-        if favorites.isLoading && items.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if items.isEmpty, let error = favorites.error {
-            DidNotLoad(error) { await loadFavorites() }
-                .frame(maxHeight: .infinity)
-        } else if items.isEmpty {
+        WhenLoaded(favorites.list, fills: true, again: { await loadFavorites() }) {
             ContentUnavailableView(
                 "No Favorites Yet",
-                systemImage: "star",
-                description: Text("Tap the star in the lightbox to favorite a photo.")
+                systemImage: "heart",
+                description: Text("Tap the heart on a photo to make it a favorite.")
             )
-        } else {
+        } content: { items in
             let listed = favorites.listed
             if let error = favorites.error { SomeDidNotLoad(error) { await loadFavorites() } }
             DateGroupedGrid(

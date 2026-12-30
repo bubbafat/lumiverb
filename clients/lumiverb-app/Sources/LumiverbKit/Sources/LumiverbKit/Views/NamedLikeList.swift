@@ -59,7 +59,7 @@ public struct NamedLikeList: View {
     private func row(_ person: PersonItem) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "person.crop.circle.badge.checkmark")
-                .foregroundColor(.accentColor)
+                .foregroundColor(Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(person.displayName)
                     .font(.callout)
@@ -73,7 +73,7 @@ public struct NamedLikeList: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.12))
+        .background(Theme.accent.opacity(0.12))
         .cornerRadius(6)
         .contentShape(Rectangle())
     }

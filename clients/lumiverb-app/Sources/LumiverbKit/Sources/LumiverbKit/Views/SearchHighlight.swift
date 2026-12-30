@@ -21,7 +21,7 @@ import SwiftUI
 public func highlightSearchTerms(
     in text: String,
     terms: [String],
-    color: Color = .accentColor
+    color: Color = Theme.accent
 ) -> AttributedString {
     var attributed = AttributedString(text)
     guard !text.isEmpty, !terms.isEmpty else { return attributed }

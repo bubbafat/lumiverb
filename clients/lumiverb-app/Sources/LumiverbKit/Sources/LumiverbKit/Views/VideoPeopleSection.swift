@@ -18,7 +18,7 @@ struct VideoPeopleSection: View {
                 HStack(alignment: .top, spacing: 8) {
                     FaceThumbnailView(faceId: face.faceId, client: vm.client)
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.gray.opacity(0.15)))
+                        .background(Circle().fill(Theme.placeholder))
                         .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 4) {
                         Button(name(of: face)) { vm.selectFace(face.faceId) }

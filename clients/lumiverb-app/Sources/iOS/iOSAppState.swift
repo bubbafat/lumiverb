@@ -4,6 +4,12 @@ import LumiverbKit
 @MainActor
 class iOSAppState: ObservableObject {
     @Published var isAuthenticated = false
+    /// At launch, with a session kept from last time: it is being opened, and
+    /// the opening screen shows (`OpeningView`). Until it is, the app doesn't
+    /// know whether anyone is signed in, and the sign-in form would be saying
+    /// that nobody is. False from the start when no session is kept, so
+    /// someone signed out sees the form at once.
+    @Published private(set) var isOpeningLastSession = false
     @Published var isConnecting = false
     @Published var connectionError: String? {
         didSet { (connectionLinks, canTryAgain, plainServer) = ([], false, nil) }
@@ -27,6 +33,9 @@ class iOSAppState: ObservableObject {
     private(set) var client: APIClient?
     private(set) var authManager: AuthManager?
     private var triedLastSession = false
+    /// Which try at the last session is the current one. One that was
+    /// stopped (`stopOpening`) may still be answered: that answer is dropped.
+    private var opening = 0
 
     /// Trying the demo: a session that may only read (`CurrentUser.demo`).
     var isDemo: Bool { currentUser?.demo == true }
@@ -37,6 +46,28 @@ class iOSAppState: ObservableObject {
         // The token every server shared before each had its own. It may
         // belong to any server, so it's never sent anywhere.
         try? KeychainHelper().delete(key: AuthManager.legacyTokenKey)
+        if let server = servers.lastUsed, let url = URL(string: server) {
+            isOpeningLastSession = (try? KeychainHelper().read(key: AuthManager.tokenKey(for: url))) != nil
+        }
+    }
+
+    /// The server whose session is being opened, as the opening screen names it.
+    var openingServer: String? {
+        servers.lastUsed.map { URL(string: $0)?.host ?? $0 }
+    }
+
+    /// Leave the opening screen for the sign-in form: the server is slow to
+    /// answer, or isn't the one wanted now. Whatever it answers from here on
+    /// is dropped. The session is kept, and "Try again" opens it.
+    func stopOpening() {
+        guard isOpeningLastSession else { return }
+        opening += 1
+        client = nil
+        authManager = nil
+        isOpeningLastSession = false
+        isConnecting = false
+        connectionError = "Stopped before \(openingServer ?? "the server") answered."
+        canTryAgain = true
     }
 
     /// A client for `server` whose token is that server's own: a token is
@@ -67,20 +98,28 @@ class iOSAppState: ObservableObject {
     func restoreLastSession() async {
         guard !triedLastSession else { return }
         triedLastSession = true
+        opening += 1
+        let mine = opening
         guard let server = servers.lastUsed,
-              case let (client, auth)? = connection(to: server) else { return }
+              case let (client, auth)? = connection(to: server) else {
+            isOpeningLastSession = false
+            return
+        }
         isConnecting = true
         if await auth.restoreSession() {
             use(client, auth, for: server)
             do {
                 try await client.checkVersions()
-                await fetchUserAndLibraries()
+                if mine == opening { await fetchUserAndLibraries() }
             } catch {
-                say(error, Self.openingMessage(for: error), about: server)
+                if mine == opening { say(error, Self.openingMessage(for: error), about: server) }
             }
+            // Stopped meanwhile: the form is in use, and none of this is its.
+            guard mine == opening else { return }
             canTryAgain = !isAuthenticated && authManager === auth && !appTooOld
         }
         isConnecting = false
+        isOpeningLastSession = false
     }
 
     func tryAgain() async {
@@ -262,21 +301,25 @@ class iOSAppState: ObservableObject {
         do {
             let user: CurrentUser = try await client.get("/v1/me")
             let libs: LibraryListResponse = try await client.get("/v1/libraries")
+            // Stopped, or another server signed in to, while these were on their way.
+            guard client === self.client else { return }
             currentUser = user
             libraries = libs.wrappedValue
             isAuthenticated = true
             connectionError = nil
         } catch {
+            guard client === self.client else { return }
             let firstError = error
             if let authManager, await authManager.refresh() {
                 do {
                     let user: CurrentUser = try await client.get("/v1/me")
                     let libs: LibraryListResponse = try await client.get("/v1/libraries")
+                    guard client === self.client else { return }
                     currentUser = user
                     libraries = libs.wrappedValue
                     isAuthenticated = true
                 } catch {
-                    say(error, Self.openingMessage(for: error), about: serverURL)
+                    if client === self.client { say(error, Self.openingMessage(for: error), about: serverURL) }
                 }
             } else if authManager != nil {
                 say(firstError, Self.openingMessage(for: firstError), about: serverURL)

@@ -15,7 +15,7 @@ struct iOSFaceOverlayView: View {
     let imageHeight: Int
     let client: APIClient?
     /// Carries the face Review Faces opened this photo for. That face is
-    /// drawn with a red border. The assignment sheet opens only when a
+    /// drawn with a thicker outline in `Theme.faceOpen`. The assignment sheet opens only when a
     /// face is tapped: opened by itself it covered the photo the person
     /// came to look at.
     @ObservedObject var browseState: BrowseState
@@ -52,7 +52,8 @@ struct iOSFaceOverlayView: View {
                         }
                         .accessibilityElement()
                         .accessibilityLabel(face.person.flatMap { $0.dismissed ? nil : $0.displayName } ?? "Unnamed face")
-                        .accessibilityAddTraits(.isButton)
+                        // In the demo a face can't be named: it isn't a button there.
+                        .accessibilityAddTraits(readsOnly ? [] : .isButton)
                         .position(x: area.midX, y: area.midY)
                     }
                 }
@@ -129,9 +130,12 @@ struct iOSFaceOverlayView: View {
     @ViewBuilder
     private func faceBox(face: FaceListItem, isHighlighted: Bool) -> some View {
         let identified = face.person != nil && face.person?.dismissed != true
-        let borderColor: Color = isHighlighted ? .red : (identified ? .green : .gray)
+        // Without a name: white with a dark edge, so it shows on snow and on a night sky.
+        let borderColor: Color = isHighlighted ? Theme.faceOpen : (identified ? Theme.faceNamed : .white)
         let lineWidth: CGFloat = isHighlighted ? 3 : 2
         ZStack(alignment: .bottom) {
+            Rectangle()
+                .stroke(Color.black.opacity(0.45), lineWidth: lineWidth + 2)
             Rectangle()
                 .stroke(borderColor, lineWidth: lineWidth)
             if let person = face.person, !person.dismissed {
@@ -140,8 +144,8 @@ struct iOSFaceOverlayView: View {
                     .lineLimit(1)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color.green.opacity(0.85))
-                    .foregroundColor(.white)
+                    .background(Theme.successFill)
+                    .foregroundColor(Theme.onFill)
                     .clipShape(Capsule())
                     .offset(y: 14)
             }
@@ -224,7 +228,7 @@ struct iOSFaceAssignmentSheet: View {
                     Section("Currently Assigned") {
                         HStack {
                             Image(systemName: "person.crop.circle.fill")
-                                .foregroundColor(.green)
+                                .foregroundColor(Theme.success)
                             Text(person.displayName)
                             Spacer()
                             Button("Remove") {
@@ -243,7 +247,7 @@ struct iOSFaceAssignmentSheet: View {
                             } label: {
                                 HStack {
                                     Image(systemName: "person.crop.circle")
-                                        .foregroundColor(.accentColor)
+                                        .foregroundColor(Theme.accent)
                                     name(person.displayName)
                                     Spacer()
                                     Text("\(person.faceCount)")
@@ -270,6 +274,11 @@ struct iOSFaceAssignmentSheet: View {
                             .textInputAutocapitalization(.words)
                             .disableAutocorrection(true)
                             .focused($typingName)
+                            .submitLabel(.done)
+                            .onSubmit {
+                                let name = newPersonName.trimmingCharacters(in: .whitespaces)
+                                if !name.isEmpty && !isMutating { Task { await assign(newName: newPersonName) } }
+                            }
                         Button("Add") {
                             Task { await assign(newName: newPersonName) }
                         }
@@ -289,7 +298,7 @@ struct iOSFaceAssignmentSheet: View {
                         } label: {
                             HStack {
                                 Image(systemName: "person.crop.circle.badge.checkmark")
-                                    .foregroundColor(.accentColor)
+                                    .foregroundColor(Theme.accent)
                                 name(person.displayName)
                                 Spacer()
                                 Text("\(person.faceCount)")
@@ -303,11 +312,7 @@ struct iOSFaceAssignmentSheet: View {
 
                 if let error {
                     Section {
-                        Text(error)
-                            .foregroundColor(.red)
-                            .font(.caption)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .copiesWhenHeld(error)
+                        ProblemLabel(error, font: .caption)
                     }
                 }
             }
@@ -319,7 +324,7 @@ struct iOSFaceAssignmentSheet: View {
                 Task {
                     // After the system's own scroll, which only brings the field into sight.
                     try? await Task.sleep(for: .milliseconds(350))
-                    withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(Self.nameRow, anchor: .top) }
+                    withAnimation(Theme.Motion.standard) { reader.scrollTo(Self.nameRow, anchor: .top) }
                 }
             }
             }
