@@ -51,6 +51,7 @@ export default function LibrariesPage() {
   const [addReader, setAddReader] = useState("server");
   // Its clips without a location placed from those taken around the same time (ADR-017).
   const [addInfer, setAddInfer] = useState(false);
+  const [addFaces, setAddFaces] = useState(true);
   const [addError, setAddError] = useState("");
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   // The library being given a link (/media/<name>).
@@ -94,13 +95,14 @@ export default function LibrariesPage() {
   );
 
   const createMutation = useMutation({
-    mutationFn: () => createLibrary(addName.trim(), addPath.trim(), addReader, addInfer),
+    mutationFn: () => createLibrary(addName.trim(), addPath.trim(), addReader, addInfer, addFaces),
     onSuccess: () => {
       setAddOpen(false);
       setAddName("");
       setAddPath("");
       setAddReader("server");
       setAddInfer(false);
+      setAddFaces(true);
       setAddError("");
       queryClient.invalidateQueries({ queryKey: ["libraries"] });
     },
@@ -618,6 +620,15 @@ export default function LibrariesPage() {
               Infer location
               <span className="block text-xs text-gray-500">
                 Photos and videos without a location are placed from the ones taken around the same time with one.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-gray-300">
+            <input type="checkbox" className="mt-0.5" checked={addFaces} onChange={(e) => setAddFaces(e.target.checked)} />
+            <span>
+              Find faces
+              <span className="block text-xs text-gray-500">
+                Faces are looked for in its photos and videos, so the people in them can be named.
               </span>
             </span>
           </label>

@@ -18,7 +18,8 @@ Only an admin adds libraries.
 2. Click **Add library**.
 3. Fill in **Name** and **Root path**: the folder's full path, such as `/Volumes/Photos/2024`.
 4. Tick **Infer location** to place photos without a location from others taken around the same time (see [Location guesses](#location-guesses)).
-5. Click **Create library**.
+5. Untick **Find faces** if no faces should be looked for in this library (see [Faces](#faces)).
+6. Click **Create library**.
 
 If another computer is registered in Settings › Devices, the form also asks **Read by**: this server, or that computer. See [Libraries on another computer](devices.md).
 
@@ -56,6 +57,7 @@ On the Libraries page, click a library's **Settings**. What you see depends on y
 | Scans | Scan now, and pausing its scans | Scan now: editors; pausing: its admins |
 | Who reads it | This server or a device, and the folder | Account admins (its admins see them) |
 | Location guesses | Infer location on or off | Its admins |
+| Faces | Find faces on or off | Its admins |
 | People | Who sees it, their role there, and whether it's private: see [Roles on one library](users-and-roles.md#roles-on-one-library) | Its admins |
 | Previews | Where its previews are kept: see [A library's own previews folder](storage.md#a-librarys-own-previews-folder) | Account admins |
 
@@ -118,6 +120,10 @@ Each library is read by this server or by one registered device, never both. The
 ### Location guesses
 
 With **Infer location** on, photos and videos without a location are placed from ones in this library taken around the same time that have one, such as a phone's. A guess never replaces a location from the file or one a person set, and shows as a guess. Turning it off asks first, then removes the guesses. See [Places](places.md).
+
+### Faces
+
+With **Find faces** on, as it is unless someone turns it off, faces are looked for in this library's photos and videos. Turning it off asks first, then removes the faces found in this library, named ones too. See [Turning faces off for one library](people.md#turning-faces-off-for-one-library).
 
 ## A public link
 

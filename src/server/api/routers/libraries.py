@@ -49,6 +49,8 @@ class CreateLibraryRequest(RequestModel):
     private: bool = False
     # Its clips without a location are placed from those taken around the same time (ADR-017).
     infer_location: bool = False
+    # Faces are looked for in its photos and videos, at the account's levels (Settings, Processing).
+    find_faces: bool = True
     current_password: str | None = None  # the asker's own, asked for when it's public (opens_up)
 
 
@@ -61,9 +63,9 @@ class ReaderChoice(RequestModel):
 
 # Library fields only an account admin changes (making it public is the account's, and so is where its files
 # are, as on making a library: a folder may be another library's), and those its own admin changes too (who
-# sees it, whether its locations are guessed: ADR-018 decision 8).
+# sees it, whether its locations are guessed, whether faces are looked for in it: ADR-018 decision 8).
 ACCOUNT_ADMINS_FIELDS = {"is_public", "root_path"}
-LIBRARY_ADMINS_FIELDS = {"private", "infer_location"}
+LIBRARY_ADMINS_FIELDS = {"private", "infer_location", "find_faces"}
 
 
 def opens_up(request: Request, password: str | None, library=None, *, is_public: bool | None,
@@ -97,6 +99,10 @@ class LibraryUpdateRequest(RequestModel):
     # (409 guesses_exist) unless remove_guesses says so.
     infer_location: bool | None = None
     remove_guesses: bool = False
+    # Whether faces are looked for in its photos and videos. Turning it off removes the faces found in it, the
+    # named ones too: asked first (409 faces_exist) unless remove_faces says so.
+    find_faces: bool | None = None
+    remove_faces: bool = False
     current_password: str | None = None  # the asker's own, asked for when more people would see it (opens_up)
 
 
@@ -114,6 +120,8 @@ class LibraryResponse(BaseModel):
     private: bool = False
     # Its clips without a location are placed from those taken around the same time (ADR-017).
     infer_location: bool = False
+    # Faces are looked for in its photos and videos.
+    find_faces: bool = True
     # The caller's role on it (ADR-018 decision 8): "admin" (its admin), "editor" or "viewer".
     role: str | None = None
 
@@ -161,6 +169,8 @@ class LibraryListItem(BaseModel):
     private: bool = False
     # Its clips without a location are placed from those taken around the same time (ADR-017).
     infer_location: bool = False
+    # Faces are looked for in its photos and videos.
+    find_faces: bool = True
     # The caller's role on it (ADR-018 decision 8): "admin" (its admin), "editor" or "viewer".
     role: str | None = None
 
@@ -183,6 +193,7 @@ def _response(request: Request, session: Session, library, *, root_path: str | N
         reader_name=_reader_name(session, library.reader),
         private=library.private,
         infer_location=library.infer_location,
+        find_faces=library.find_faces,
         role=role_of(request, session, library.library_id),
     )
 
@@ -263,7 +274,7 @@ def create_library(
     opens_up(request, body.current_password, is_public=body.is_public)
     with account_folders.choosing(request, root_path if body.reader == SERVER else None):
         library = repo.create(name=body.name, root_path=root_path, reader=body.reader, private=body.private,
-                              infer_location=body.infer_location)
+                              infer_location=body.infer_location, find_faces=body.find_faces)
     tenant_id = getattr(request.state, "tenant_id", None)
     if tenant_id:
         path_filter_repo = PathFilterRepository(session)
@@ -310,6 +321,7 @@ def list_libraries(
             checked_in=checked_in_of(seen.get(lib.library_id)),
             private=lib.private,
             infer_location=lib.infer_location,
+            find_faces=lib.find_faces,
             role=role_of(request, session, lib.library_id),
         )
         for lib in libraries
@@ -516,16 +528,20 @@ def update_library(
     session: Annotated[Session, Depends(get_tenant_session)],
     _: Annotated[None, Depends(require_editor)],
 ) -> LibraryResponse:
-    """Update library name, root_path, is_public, private and/or
-    infer_location. A folder is an account admin's, chosen on the library's
+    """Update library name, root_path, is_public, private, infer_location
+    and/or find_faces. A folder is an account admin's, chosen on the library's
     reader: for this server's libraries, as on creating one
     (require_folder_chosen_here), in the account's folders when it has any
     (403 outside_account_folders).
     Turning Infer location off removes the library's location guesses (a
     person's location stays): 409 guesses_exist with how many clips have one,
-    unless remove_guesses says so. Making it public, or not private any more,
+    unless remove_guesses says so. Turning Find faces off removes the faces
+    found in the library, the named ones too (people keep their names): 409
+    faces_exist with how many were found, and how many of them are named, unless
+    remove_faces says so. Making it public, or not private any more,
     asks for the asker's own password (opens_up)."""
-    from src.server.repository import locations
+    from src.server.after_commit import AfterCommit
+    from src.server.repository import faces, locations
 
     require_admin_for(request, body)
     if body.root_path is not None:
@@ -548,12 +564,29 @@ def update_library(
                 "in this library. A location a person set stays.",
                 {"clips": guessed},
             )
+    stop_faces = body.find_faces is False and library.find_faces
+    if stop_faces:
+        found = faces.found_in(session, library_id)
+        if found["found"] and not body.remove_faces:
+            named = f", {found['named']:,} of them named" if found["named"] else ""
+            raise DecisionRequiredError(
+                "faces_exist",
+                f"Turning Find faces off removes the {found['found']:,} face{'' if found['found'] == 1 else 's'} "
+                f"found in this library{named}. People keep their names, and their faces from other libraries.",
+                found,
+            )
     opens_up(request, body.current_password, library, is_public=body.is_public, private=body.private)
     if stop_guessing:
         locations.stop_inferring(session, library_id)  # committed with the setting
+    gone = AfterCommit()
+    if stop_faces:
+        faces.stop_finding(session, library_id, getattr(request.state, "tenant_id", None), gone)  # committed with it
     with account_folders.choosing(request, moved_here):
         repo.update(library, name=body.name, root_path=body.root_path, is_public=body.is_public,
-                    private=body.private, infer_location=body.infer_location)
+                    private=body.private, infer_location=body.infer_location, find_faces=body.find_faces)
+    gone.run()  # the crops of the faces removed
+    if stop_faces:
+        repo.bump_revision(library_id)  # its grids: no clip has a face now
 
     # Maintain public_libraries control plane index
     if body.is_public is not None:

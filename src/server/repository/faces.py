@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from functools import partial
 
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from src.producers.names import FACES
+from src.producers.names import FACES, VIDEO_FACES
 from src.server.after_commit import AfterCommit
 from src.server.models.tenant import (
     Asset,
@@ -321,6 +322,73 @@ def _remove_keys(keys: list[str]) -> None:
             logging.getLogger(__name__).warning("Couldn't remove %s: %s", key, exc)
 
 
+def drop_faces(session: Session, where: str, params: dict) -> None:
+    """The faces of some clips go, with what points at them: their names
+    (face_person_matches), and being a person's picture
+    (people.representative_face_id: another is chosen when it's asked for).
+    Their "not this person" marks go with them (the database's). The one
+    place faces are deleted for their clips' sake: clips deleted for good, a
+    library deleted for good, Find faces turned off in a library.
+    where: SQL on a face's asset_id, with params. Doesn't commit; the crops
+    are the caller's to remove once it has."""
+    faces = f"SELECT face_id FROM faces WHERE {where}"
+    session.execute(text(f"DELETE FROM face_person_matches WHERE face_id IN ({faces})"), params)
+    session.execute(text(f"UPDATE people SET representative_face_id = NULL WHERE representative_face_id IN ({faces})"),
+                    params)
+    session.execute(text(f"DELETE FROM faces WHERE {where}"), params)
+
+
+def finds_faces(session: Session, asset_id: str) -> bool:
+    """Whether Find faces is on in the clip's library (libraries.find_faces),
+    held until the transaction ends. Shared with turning it off
+    (stop_finding): one waits for the other, so faces saved meanwhile go with
+    the rest, and ones that come after find it off."""
+    found = session.execute(text(
+        "SELECT l.find_faces FROM libraries l JOIN assets a ON a.library_id = l.library_id"
+        " WHERE a.asset_id = :a FOR SHARE OF l"), {"a": asset_id}).scalar()
+    return found is not False
+
+
+def found_in(session: Session, library_id: str) -> dict[str, int]:
+    """The faces found in a library's clips (in sight or not): how many, and
+    how many of them have a name (a person's, not a dismissed group's)."""
+    row = session.execute(text(
+        "SELECT count(*) AS found, count(p.person_id) AS named FROM faces f"
+        " JOIN assets a ON a.asset_id = f.asset_id"
+        " LEFT JOIN people p ON p.person_id = f.person_id AND NOT p.dismissed"
+        " WHERE a.library_id = :lib"), {"lib": library_id}).one()
+    return {"found": int(row.found), "named": int(row.named)}
+
+
+def stop_finding(session: Session, library_id: str, tenant_id: str | None, after: AfterCommit) -> None:
+    """Find faces turned off in a library: the faces found in it go, named or
+    not (drop_faces), with their crops once the caller has committed, and
+    its clips are as they were before anything looked at them (face_count,
+    the faces producers' lineage), so turning it on again finds them afresh.
+    People keep their names, and their faces from other libraries.
+    Holds the library until the transaction ends, so faces being saved
+    meanwhile wait and find it off (finds_faces). Doesn't commit: the caller
+    turns the setting off in the same transaction."""
+    from src.server.storage import store as stored
+
+    params = {"lib": library_id}
+    here = "asset_id IN (SELECT asset_id FROM assets WHERE library_id = :lib)"
+    session.execute(text("SELECT 1 FROM libraries WHERE library_id = :lib FOR UPDATE"), params)
+    # Clips, then faces in face_id order (_lock_faces), before any face or name is written.
+    session.execute(text("UPDATE assets SET face_count = NULL WHERE library_id = :lib AND face_count IS NOT NULL"),
+                    params)
+    faces = session.execute(text(f"SELECT face_id, crop_key FROM faces WHERE {here} ORDER BY face_id"), params).all()
+    _lock_faces(session, [f.face_id for f in faces])
+    drop_faces(session, here, params)
+    session.execute(text(
+        "DELETE FROM artifact_lineage l USING assets a WHERE a.asset_id = l.asset_id AND a.library_id = :lib"
+        " AND l.artifact = ANY(:artifacts)"), {**params, "artifacts": [FACES, VIDEO_FACES]})
+    # A crop's key is its row's, or the one a face's id gives (routers/trash.py _files_of).
+    keys = [k for f in faces
+            for k in (f.crop_key, tenant_id and stored.face_crop_key_of(tenant_id, library_id, f.face_id)) if k]
+    after.add("Removing the crops of a library's faces", partial(_remove_keys, list(dict.fromkeys(keys))))
+
+
 class FaceRepository:
     """CRUD for detected faces. Operates within a tenant session."""
 
@@ -415,8 +483,11 @@ class FaceRepository:
         embedding_model: str = "buffalo_l",
         *,
         after: AfterCommit | None = None,
-    ) -> list[str]:
+    ) -> list[str] | None:
         """Store a fresh set of face detections for an asset and update face_count.
+        None, and nothing saved, when the clip's library doesn't look for
+        faces (Find faces turned off since the work was handed out): the
+        caller rolls back, which lets go of the library (finds_faces).
         embedding_model: which model embedded them (compared only within one model).
         after: the dropped faces' crops are removed once the caller has committed.
 
@@ -437,6 +508,9 @@ class FaceRepository:
         """
         from sqlalchemy import delete as sa_delete
 
+        # Its library before the clip (stop_finding takes them in that order too).
+        if not finds_faces(self._session, asset_id):
+            return None
         # The clip, then its faces (_lock_faces), before reading which a
         # person named or dismissed: one naming, dismissing or un-assigning
         # a face meanwhile is waited for and seen, not deleted with the face.
@@ -966,6 +1040,12 @@ class FaceRepository:
         rows = self._session.execute(text("SELECT face_id, person_id FROM face_person_matches WHERE face_id = ANY(:fids)"),
                                      {"fids": face_ids}).all()
         return {r[0]: r[1] for r in rows}
+
+    def gone_among(self, face_ids: list[str]) -> set[str]:
+        """Which of the faces aren't there any more."""
+        there = self._session.execute(text("SELECT face_id FROM faces WHERE face_id = ANY(:fids)"),
+                                      {"fids": face_ids}).scalars()
+        return set(face_ids) - set(there)
 
     def lock_counting_assigned(self, face_ids: list[str]) -> int:
         """Locks the faces (in order: of two requests for them the second
