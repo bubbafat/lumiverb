@@ -16,7 +16,8 @@ import Combine
 /// reaches it, playing at once when the request says so.
 ///
 /// A video plays once, or again and again while Loop (`LoopVideosButton`,
-/// which the viewer puts in its own bar) is on.
+/// which the viewer puts in its own bar) is on. What's said in it is shown
+/// over it while Captions (`CaptionsButton`, beside Loop) is on.
 public struct LightboxVideoPlayerView: View {
     public let detail: AssetDetail
     public let libraryRootPath: String?
@@ -25,6 +26,7 @@ public struct LightboxVideoPlayerView: View {
 
     @StateObject private var viewModel = VideoPlayerViewModel()
     @AppStorage(LoopVideosButton.key) private var loops = false
+    @AppStorage(CaptionsButton.key) private var captionsOn = false
 
     public init(detail: AssetDetail, libraryRootPath: String?, client: APIClient?, start: VideoStart? = nil) {
         self.detail = detail
@@ -116,6 +118,10 @@ public struct LightboxVideoPlayerView: View {
             Task { await viewModel.seek(newValue) }
         }
         .onChange(of: loops, initial: true) { _, newValue in viewModel.loops = newValue }
+        .onChange(of: captionsOn, initial: true) { _, newValue in viewModel.captions.isOn = newValue }
+        .onChange(of: detail.transcriptSrt, initial: true) { _, newValue in
+            viewModel.captions.captions = Captions.of(newValue)
+        }
         .onDisappear {
             // Full screen covers this view, which is not the viewer closing.
             if !viewModel.isFullScreen { viewModel.tearDown() }
@@ -131,9 +137,9 @@ public struct LightboxVideoPlayerView: View {
 
     private func playerView(_ player: AVPlayer) -> some View {
         #if os(iOS)
-        PlayerView(player: player) { viewModel.isFullScreen = $0 }
+        PlayerView(player: player, captions: viewModel.captions) { viewModel.isFullScreen = $0 }
         #else
-        PlayerView(player: player)
+        PlayerView(player: player, captions: viewModel.captions)
         #endif
     }
 
@@ -197,12 +203,14 @@ public struct LoopVideosButton: View {
 #if canImport(AppKit)
 struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
+    let captions: CaptionsOnScreen
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.player = player
         view.controlsStyle = .floating
         view.showsFullScreenToggleButton = true
+        CaptionsOverlay.add(captions, to: view)
         return view
     }
 
@@ -215,6 +223,7 @@ struct PlayerView: NSViewRepresentable {
 #elseif canImport(UIKit)
 struct PlayerView: UIViewControllerRepresentable {
     let player: AVPlayer
+    let captions: CaptionsOnScreen
     /// Told when the player takes the full screen, and when it's back.
     let onFullScreen: (Bool) -> Void
 
@@ -225,6 +234,7 @@ struct PlayerView: UIViewControllerRepresentable {
         vc.player = player
         vc.showsPlaybackControls = true
         vc.delegate = context.coordinator
+        context.coordinator.captions = CaptionsOverlay.add(captions, to: vc)
         return vc
     }
 
@@ -237,6 +247,7 @@ struct PlayerView: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
         private let onFullScreen: (Bool) -> Void
+        var captions: UIViewController?
 
         init(onFullScreen: @escaping (Bool) -> Void) {
             self.onFullScreen = onFullScreen
@@ -282,7 +293,10 @@ enum PlaybackSource: Equatable {
 @MainActor
 final class VideoPlayerViewModel: ObservableObject {
     @Published var player: AVPlayer? {
-        didSet { player?.actionAtItemEnd = loops ? .none : .pause }
+        didSet {
+            player?.actionAtItemEnd = loops ? .none : .pause
+            captions.player = player
+        }
     }
     /// At its end, the video starts again (or stops there). One that has
     /// stopped there goes back to its start, for Play to go on from.
@@ -294,6 +308,7 @@ final class VideoPlayerViewModel: ObservableObject {
             player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
         }
     }
+    let captions = CaptionsOnScreen()
     @Published var source: PlaybackSource = .loading
     @Published var hasStartedPlaying = false
 

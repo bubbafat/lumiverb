@@ -89,7 +89,10 @@ public struct LightboxView: View {
                     HStack(spacing: 0) {
                         Spacer()
                         if browseState.assetDetail?.isVideo == true {
-                            LoopVideosButton()
+                            HStack(spacing: 12) {
+                                if browseState.assetDetail?.hasCaptions == true { CaptionsButton() }
+                                LoopVideosButton()
+                            }
                                 .font(.title2)
                                 .foregroundColor(.white.opacity(0.8))
                                 .shadow(color: .black.opacity(0.6), radius: 2)  // thin lines, maybe over a white sky

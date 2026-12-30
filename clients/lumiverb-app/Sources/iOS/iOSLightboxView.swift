@@ -122,6 +122,10 @@ struct iOSLightboxView: View {
             HStack(spacing: 0) {
                 // A video's faces are from its frames: nothing to outline here.
                 if browseState.clipDetail.shown?.isVideo == true {
+                    if browseState.clipDetail.shown?.hasCaptions == true {
+                        CaptionsButton()
+                            .foregroundColor(.white)
+                    }
                     LoopVideosButton()
                         .foregroundColor(.white)
                 } else {
