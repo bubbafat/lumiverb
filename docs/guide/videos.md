@@ -68,7 +68,7 @@ The viewer's **Transcript** shows each line with its start time, and the languag
 
 **CC**, beside **Loop** under the video, shows the transcript over it as captions. It's off until you click it, or press **c**. Then it stays on for every video, in that browser, until you turn it off. In the iPhone and Mac apps it's the speech bubble at the top, beside the two arrows. A video with no transcript has no such button.
 
-A long line of the transcript is shown a part at a time, two lines at most. If the captions have a word wrong, **Download** the transcript, correct it, and **Replace** it: the captions are then yours.
+A long line of the transcript is shown a part at a time. If the captions have a word wrong, **Download** the transcript, correct it, and **Replace** it: the captions are then yours.
 
 On the web they look the way your device or browser is set to show captions. In the apps they don't show in picture-in-picture or over AirPlay.
 
