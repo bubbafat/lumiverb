@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => ({
   listLibraries: vi.fn(async () => []),
   getAsset: vi.fn(async (id: string) => ({
     asset_id: id, library_id: "", rel_path: "", media_type: "video", status: "active", duration_sec: 25,
-    transcript_srt: srt, transcript_language: "en", transcript_source: "whisper", ai_tags: [], video_facet: null, note: null,
+    transcript_srt: srt, transcript_language: "en", ai_tags: [], video_facet: null, note: null,
   })),
   findSimilar: vi.fn(async () => ({ hits: [] })),
   listFaces: vi.fn(async () => ({ faces: [] })),
@@ -93,6 +93,7 @@ describe("captions", () => {
     open();
     await button();
     expect(await files[files.length - 1].text()).toBe("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nMind the step\n");
+    expect(document.querySelector("track")!.srclang).toBe("en");
   });
 
   it("go on and off with C", async () => {

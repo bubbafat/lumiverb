@@ -125,6 +125,7 @@ Keys in the viewer:
 | 6 to 9 | Red, orange, yellow or green label (the same number again clears it) |
 | Backtick | Clear the color label |
 | d | Show or hide the faces in a photo |
+| c | Show or hide a video's [captions](videos.md#captions) |
 | ? | Show or hide the key hints |
 
 ## Selecting several clips

@@ -66,6 +66,7 @@ export default function VideoPlayer({
   fill = false,
   startAt,
   captions,
+  language,
   captionsOn = false,
   onCaptions,
 }: {
@@ -87,6 +88,8 @@ export default function VideoPlayer({
   startAt?: number;
   /** What's said, and when: none, no CC. */
   captions?: Caption[];
+  /** What it's said in: "en". */
+  language?: string | null;
   captionsOn?: boolean;
   onCaptions?: (on: boolean) => void;
 }) {
@@ -134,7 +137,8 @@ export default function VideoPlayer({
           preload="metadata"
           // Sideways: the photo's room (the screen less the viewer's padding and
           // closed Details bar, 5.5rem) less the gap and caption below (1.5rem).
-          className={`block max-w-full ${fill ? "max-h-[calc(100svh-6rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-6rem)] sideways:max-h-[calc(100svh-7rem)]"}`}
+          // Captions: a browser makes them a share of the video, too small to read in a phone's.
+          className={`block max-w-full [&::cue]:text-[max(1em,15px)] ${fill ? "max-h-[calc(100svh-6rem)]" : "max-h-[55svh] lg:max-h-[calc(100svh-6rem)] sideways:max-h-[calc(100svh-7rem)]"}`}
           onTimeUpdate={(e) => {
             // A new source starts at 0 and says so; keep where the old one was.
             if (resumeOn.current === null) last.current.time = e.currentTarget.currentTime;
@@ -173,7 +177,7 @@ export default function VideoPlayer({
             if (last.current.playing) video.play().catch(() => {});
           }}
         >
-          {track.url && <track ref={track.ref} key={track.url} kind="captions" label="Captions" src={track.url} />}
+          {track.url && <track ref={track.ref} key={track.url} kind="captions" label="Captions" srcLang={language ?? undefined} src={track.url} />}
         </video>
       </div>
       {failed || renewFailed ? (

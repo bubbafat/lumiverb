@@ -90,7 +90,8 @@ export function captionsOf(srt: string | null | undefined): Caption[] {
       captions.push({ from: starts, to: from + ((to - from) * said) / all, lines: some });
     }
   }
-  return captions;
+  // In order, whatever the file's: a person's own may not be.
+  return captions.sort((a, b) => a.from - b.from);
 }
 
 function stamp(seconds: number): string {

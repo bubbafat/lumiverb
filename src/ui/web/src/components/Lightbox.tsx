@@ -1291,6 +1291,7 @@ export function Lightbox({
                 fill={isFullscreen}
                 startAt={startAt ?? found?.startAt ?? undefined}
                 captions={captions}
+                language={detail?.transcript_language}
                 captionsOn={captionsOn}
                 onCaptions={setCaptionsOn}
               />
