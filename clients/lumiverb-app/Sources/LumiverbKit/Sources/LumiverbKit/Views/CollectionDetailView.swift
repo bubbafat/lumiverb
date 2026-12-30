@@ -37,21 +37,10 @@ public struct CollectionDetailView: View {
                 Divider()
 
                 // Asset grid
-                if let error = collectionsState.assetsError {
-                    if collectionsState.collectionAssets.isEmpty {
-                        DidNotLoad(error) { await collectionsState.openCollectionDetail(col) }
-                            .frame(maxHeight: .infinity)
-                    } else {
-                        SomeDidNotLoad(error) {
-                            #if os(iOS)
-                            await collectionsState.loadRest()
-                            #else
-                            await collectionsState.loadNextPage()
-                            #endif
-                        }
-                        collectionAssetGrid
-                    }
-                } else if collectionsState.collectionAssets.isEmpty && !collectionsState.isLoadingAssets {
+                WhenLoaded(
+                    collectionsState.assets, fills: true,
+                    again: { await collectionsState.openCollectionDetail(col) }
+                ) {
                     VStack(spacing: 8) {
                         Image(systemName: "photo.on.rectangle")
                             .font(.largeTitle)
@@ -60,7 +49,16 @@ public struct CollectionDetailView: View {
                             .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
+                } content: { _ in
+                    if let error = collectionsState.assetsError {
+                        SomeDidNotLoad(error) {
+                            #if os(iOS)
+                            await collectionsState.loadRest()
+                            #else
+                            await collectionsState.loadNextPage()
+                            #endif
+                        }
+                    }
                     collectionAssetGrid
                 }
             }
@@ -72,11 +70,6 @@ public struct CollectionDetailView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: browseState.selectedAssetIds.count) { _, now in now > 0 }
-        .overlay {
-            if collectionsState.isLoadingAssets && collectionsState.collectionAssets.isEmpty {
-                WaitingView()
-            }
-        }
         .sheet(isPresented: $showRenameSheet) {
             if let col = collectionsState.openCollection {
                 RenameCollectionSheet(

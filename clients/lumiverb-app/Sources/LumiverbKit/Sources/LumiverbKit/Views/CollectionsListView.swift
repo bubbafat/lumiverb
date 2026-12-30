@@ -68,15 +68,19 @@ public struct CollectionsListView: View {
                 }
             }
 
-            if collectionsState.collections.isEmpty && !collectionsState.isLoadingList {
+            // Said only when the server said so (`Loaded.isNone`); a list
+            // that didn't come says why.
+            if collectionsState.projects.isNone {
                 Text("No projects yet")
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding()
+            } else if collectionsState.projects.value == nil, let problem = collectionsState.projects.problem {
+                DidNotLoad(problem) { await collectionsState.loadCollections() }
             }
         }
         .overlay {
-            if collectionsState.isLoadingList && collectionsState.collections.isEmpty {
+            if collectionsState.projects.isWaiting {
                 WaitingView()
             }
         }

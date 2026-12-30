@@ -238,10 +238,7 @@ struct PersonDetailView: View {
     @ViewBuilder
     private var grid: some View {
         let clips = peopleState.personClips
-        if peopleState.personFaces.isEmpty, let error = peopleState.personFacesError {
-            DidNotLoad(error) { await peopleState.loadNextFacesPage() }
-                .padding(.top, 60)
-        } else if peopleState.personFaces.isEmpty && !peopleState.isLoadingFaces {
+        WhenLoaded(peopleState.faces, again: { await peopleState.loadNextFacesPage() }) {
             VStack(spacing: 8) {
                 Image(systemName: "photo.on.rectangle")
                     .font(.system(size: 32))
@@ -252,7 +249,7 @@ struct PersonDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 60)
-        } else {
+        } content: { _ in
             #if os(iOS)
             DateGroupedGrid(
                 browseState: browseState,

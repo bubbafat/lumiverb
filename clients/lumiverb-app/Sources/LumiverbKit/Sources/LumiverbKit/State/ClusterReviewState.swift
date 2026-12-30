@@ -16,7 +16,14 @@ public final class ClusterReviewState: ObservableObject {
 
     // MARK: - Cluster list
 
-    @Published public var clusters: [ClusterItem] = []
+    /// The groups (`Loaded`): nil until the list is here.
+    @Published public private(set) var groups = Loaded<TheList, [ClusterItem]>()
+    /// The groups listed. Set to change what's listed: one named or
+    /// dismissed here.
+    public var clusters: [ClusterItem] {
+        get { groups.items }
+        set { groups.change(for: .whole) { $0 = newValue } }
+    }
     @Published public var truncated: Bool = false
     @Published public var maxClusterSize: Int = 0
     /// Faces changed since the clusters were computed; upkeep regroups them.
@@ -24,7 +31,7 @@ public final class ClusterReviewState: ObservableObject {
     @Published public var isLoading: Bool = false
     @Published public var error: String?
     /// `error` is about the list itself, not about something done in it.
-    @Published public private(set) var didNotLoad = false
+    public var didNotLoad: Bool { groups.problem != nil }
     /// How many times the groups have been loaded. Each load lets go of who a group looks like,
     /// so the cards ask again when this goes up.
     @Published public private(set) var loads = 0
@@ -82,7 +89,8 @@ public final class ClusterReviewState: ObservableObject {
 
         isLoading = true
         error = nil
-        didNotLoad = false
+        // The groups on screen stay until the new list is here.
+        groups.ask(.whole)
         defer { isLoading = false }
 
         nearestPeople = [:]
@@ -98,15 +106,16 @@ public final class ClusterReviewState: ObservableObject {
                     "min_cluster_size": "3",
                 ]
             )
-            clusters = response.clusters
+            groups.answer(response.clusters, for: .whole)
             truncated = response.truncated
             maxClusterSize = response.maxClusterSize
             pending = response.pending
             loads += 1
         } catch {
             if APIError.isCancellation(error) { return }
-            self.error = "Couldn't load the groups. \(APIError.said(error))"
-            didNotLoad = true
+            let said = "Couldn't load the groups. \(APIError.said(error))"
+            self.error = said
+            groups.fail(said, for: .whole)
         }
     }
 

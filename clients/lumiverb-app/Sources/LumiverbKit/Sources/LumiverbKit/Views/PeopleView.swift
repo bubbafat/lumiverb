@@ -56,14 +56,9 @@ public struct PeopleView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
 
-                if peopleState.people.isEmpty && !peopleState.isLoadingPeople {
-                    if let error = peopleState.peopleError {
-                        DidNotLoad(error) { await peopleState.tryAgain() }
-                            .padding(.top, 80)
-                    } else {
-                        emptyState
-                    }
-                } else {
+                WhenLoaded(peopleState.peopleList, again: { await peopleState.tryAgain() }) {
+                    emptyState
+                } content: { _ in
                     LazyVGrid(columns: columns, spacing: 20) {
                         ForEach(peopleState.people) { person in
                             NavigationLink(value: person) {
@@ -83,7 +78,8 @@ public struct PeopleView: View {
                     .padding(20)
                 }
 
-                if peopleState.isLoadingPeople {
+                // A further page is on its way.
+                if peopleState.isLoadingPeople && peopleState.peopleList.value != nil {
                     ProgressView()
                         .padding()
                 }
@@ -110,7 +106,7 @@ public struct PeopleView: View {
                     }
                 }
                 .onDisappear {
-                    peopleState.clearSelection()
+                    peopleState.leave(person)
                 }
             }
             .navigationDestination(for: ClusterReviewDestination.self) { _ in

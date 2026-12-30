@@ -3,7 +3,7 @@ import SwiftUI
 /// Whether the People view is showing active people (`/v1/people`) or
 /// dismissed people (`/v1/people/dismissed`). Switching modes resets the
 /// list cursor and refetches from page 1. Phase 6 M6 of ADR-014.
-enum PeopleListMode: Equatable {
+enum PeopleListMode: Hashable {
     case active
     case dismissed
 }
@@ -25,10 +25,19 @@ public final class PeopleState: ObservableObject {
 
     // MARK: - People list
 
-    @Published public var people: [PersonItem] = []
+    /// The people listed (`Loaded`), active or dismissed: nil until that
+    /// list's first page is here.
+    @Published private(set) var peopleList = Loaded<PeopleListMode, [PersonItem]>()
+    /// Those listed so far. Set to change what's listed: a rename, a merge.
+    public var people: [PersonItem] {
+        get { peopleList.items }
+        set { peopleList.change(for: mode) { $0 = newValue } }
+    }
+    /// Why the list didn't load, or not all of it.
+    public var peopleError: String? { peopleList.problem }
+    /// A page of the list is on its way.
     @Published public var isLoadingPeople = false
     @Published public var hasMorePeople = true
-    @Published public var peopleError: String?
     private var nextPeopleCursor: String?
 
     /// Active vs dismissed list source. Mutated by the segmented control
@@ -57,14 +66,19 @@ public final class PeopleState: ObservableObject {
     // MARK: - Person detail
 
     @Published public var selectedPerson: PersonItem?
-    @Published public var personFaces: [PersonFaceItem] = [] {
+    /// The open person's photos (`Loaded`), by person: nil until the first
+    /// page is here.
+    @Published public private(set) var faces = Loaded<String, [PersonFaceItem]>() {
         didSet { personClips = PersonClip.group(personFaces) }
     }
+    public var personFaces: [PersonFaceItem] { faces.items }
     /// Their faces as clips: a video they're seen in many times is one.
     private(set) var personClips: [PersonClip] = []
+    /// A page of them is on its way.
     @Published public var isLoadingFaces = false
     @Published public var hasMoreFaces = true
-    @Published public var personFacesError: String?
+    /// Why they didn't load, or not all of them.
+    public var personFacesError: String? { faces.problem }
     private(set) var nextFacesCursor: String?
 
     public init(client: APIClient?) {
@@ -93,19 +107,24 @@ public final class PeopleState: ObservableObject {
         guard let client else { return }
         guard !isLoadingPeople, hasMorePeople else { return }
 
+        let asked = mode
         isLoadingPeople = true
-        peopleError = nil
-        defer { isLoadingPeople = false }
+        peopleList.ask(asked)
+        defer { if mode == asked { isLoadingPeople = false } }
 
-        let path = mode == .active ? "/v1/people" : "/v1/people/dismissed"
+        let path = asked == .active ? "/v1/people" : "/v1/people/dismissed"
 
         do {
+            let cursor = nextPeopleCursor
             var query: [String: String] = ["limit": "50"]
-            if let cursor = nextPeopleCursor { query["after"] = cursor }
+            if let cursor { query["after"] = cursor }
             let response: PersonListResponse = try await client.get(
                 path, query: query
             )
-            people.append(contentsOf: response.items)
+            // The other list was switched to meanwhile: these aren't its people.
+            guard cursor == nil
+                ? peopleList.answer(response.items, for: asked)
+                : peopleList.add(response.items, for: asked) else { return }
             nextPeopleCursor = response.nextCursor
             hasMorePeople = response.nextCursor != nil
         } catch {
@@ -114,34 +133,40 @@ public final class PeopleState: ObservableObject {
             // initial fetch). Leave hasMorePeople true so the next visit
             // can retry. Anything else is a real error worth surfacing.
             if APIError.isCancellation(error) { return }
-            self.peopleError = "Couldn't load the people. \(APIError.said(error))"
-            hasMorePeople = false
+            if peopleList.fail("Couldn't load the people. \(APIError.said(error))", for: asked) {
+                hasMorePeople = false
+            }
         }
     }
 
     // MARK: - Person detail loading
 
     /// Open the detail view for `person` and start fetching their faces.
-    /// Resets per-person state so the previous selection's faces don't
-    /// briefly leak into the new view while page 1 loads.
+    /// Their photos aren't known until the first page comes; the person
+    /// before's are never shown for them.
     func selectPerson(_ person: PersonItem) {
         selectedPerson = person
-        personFaces = []
+        faces.ask(person.personId)
         nextFacesCursor = nil
         hasMoreFaces = true
         isLoadingFaces = false // what's still on its way is for whoever was open
-        personFacesError = nil
         Task { await loadNextFacesPage() }
     }
 
-    /// Pop back to the people grid. Called by the navigation back button.
+    /// Pop back to the people grid.
     func clearSelection() {
         selectedPerson = nil
-        personFaces = []
+        faces.clear()
         nextFacesCursor = nil
         hasMoreFaces = true
         isLoadingFaces = false // what's still on its way is for whoever was open
-        personFacesError = nil
+    }
+
+    /// `person`'s page went away. Only if theirs is still the open one: the
+    /// page of the next person tapped can be up before this one is told it
+    /// has gone, and clearing then left that page saying "No photos" for good.
+    func leave(_ person: PersonItem) {
+        if selectedPerson?.personId == person.personId { clearSelection() }
     }
 
     func loadNextFacesPage() async {
@@ -149,18 +174,21 @@ public final class PeopleState: ObservableObject {
         guard !isLoadingFaces, hasMoreFaces else { return }
 
         isLoadingFaces = true
-        personFacesError = nil
+        faces.ask(personId)
         defer { if selectedPerson?.personId == personId { isLoadingFaces = false } }
 
         do {
-            let page = try await Self.faces(of: personId, after: nextFacesCursor, client: client)
-            guard selectedPerson?.personId == personId else { return }
-            personFaces.append(contentsOf: page.items)
+            let cursor = nextFacesCursor
+            let page = try await Self.faces(of: personId, after: cursor, client: client)
+            // Another person was opened meanwhile: these aren't theirs.
+            guard cursor == nil
+                ? faces.answer(page.items, for: personId)
+                : faces.add(page.items, for: personId) else { return }
             nextFacesCursor = page.next
             hasMoreFaces = page.next != nil
         } catch {
-            guard selectedPerson?.personId == personId, !APIError.isCancellation(error) else { return }
-            personFacesError = "Couldn't load the photos. \(APIError.said(error))"
+            guard !APIError.isCancellation(error) else { return }
+            faces.fail("Couldn't load the photos. \(APIError.said(error))", for: personId)
         }
     }
 
@@ -170,16 +198,15 @@ public final class PeopleState: ObservableObject {
         guard !isLoadingFaces, let cursor = nextFacesCursor else { return }
 
         isLoadingFaces = true
-        personFacesError = nil
+        faces.ask(personId)
         defer { if selectedPerson?.personId == personId { isLoadingFaces = false } }
 
         let rest = await restOfList(after: cursor) { try await Self.faces(of: personId, after: $0, client: client) }
-        guard selectedPerson?.personId == personId else { return }
-        personFaces.append(contentsOf: rest.items)
+        guard faces.add(rest.items, for: personId) else { return }
         nextFacesCursor = rest.next
         hasMoreFaces = rest.next != nil
         if let problem = rest.problem, !APIError.isCancellation(problem) {
-            personFacesError = "Couldn't load all of the photos. \(APIError.said(problem))"
+            faces.fail("Couldn't load all of the photos. \(APIError.said(problem))", for: personId)
         }
     }
 
@@ -200,10 +227,12 @@ public final class PeopleState: ObservableObject {
     func setMode(_ newMode: PeopleListMode) {
         guard newMode != mode else { return }
         mode = newMode
-        people = []
+        // Not known until its first page comes: neither the other list's
+        // people nor "nobody".
+        peopleList.ask(newMode)
         nextPeopleCursor = nil
         hasMorePeople = true
-        peopleError = nil
+        isLoadingPeople = false // what's still on its way is for the other list
         clearSelection()
         Task { await loadNextPage() }
     }

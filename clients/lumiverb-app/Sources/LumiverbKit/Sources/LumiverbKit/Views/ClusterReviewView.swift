@@ -61,14 +61,9 @@ public struct ClusterReviewView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    if state.clusters.isEmpty && !state.isLoading {
-                        if state.didNotLoad, let error = state.error {
-                            DidNotLoad(error) { await state.loadClusters() }
-                                .padding(.top, 80)
-                        } else {
-                            emptyState
-                        }
-                    } else {
+                    WhenLoaded(state.groups, again: { await state.loadClusters() }) {
+                        emptyState
+                    } content: { _ in
                         ForEach(state.clusters) { cluster in
                             ClusterCardView(
                                 cluster: cluster,
@@ -94,7 +89,8 @@ public struct ClusterReviewView: View {
                         }
                     }
 
-                    if state.isLoading {
+                    // Listed again, with the groups still on screen.
+                    if state.isLoading && state.groups.value != nil {
                         ProgressView()
                             .padding()
                             .frame(maxWidth: .infinity)
