@@ -21,6 +21,8 @@ final class TrashAndAddTests: XCTestCase {
         private let lock = NSLock()
         private var asked: [(call: String, body: [String: Any], bearer: String?)] = []
         var answers: [String: (Int, String)] = [:]
+        /// What a ratings lookup answers once a star or heart has been saved.
+        var lookupOnceRated: (Int, String)?
 
         var calls: [String] { lock.withLock { asked.map(\.call) } }
         func bodies(_ call: String) -> [[String: Any]] {
@@ -43,6 +45,9 @@ final class TrashAndAddTests: XCTestCase {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             let (status, json): (Int, String) = lock.withLock {
                 asked.append((call, body, request.value(forHTTPHeaderField: "Authorization")))
+                if request.httpMethod == "PUT", path.hasSuffix("/rating"), let then = lookupOnceRated {
+                    answers["POST /v1/assets/ratings/lookup"] = then
+                }
                 if let given = answers[call] { return given }
                 if call == "POST /v1/assets/ratings/lookup" { return (200, #"{"ratings": {}}"#) }
                 if call == "DELETE /v1/assets" {
@@ -272,14 +277,17 @@ final class TrashAndAddTests: XCTestCase {
         XCTAssertEqual(state.trashButton, .hidden)
     }
 
-    func testTrashIsNotHiddenWhileASwipedToClipsDetailsAreOnTheirWay() async {
-        let state = await viewing(["a", "b"], open: "a")
+    func testTrashKeepsItsPlaceWhileASwipedToClipsDetailsAreOnTheirWay() async {
+        // "c" isn't a swipe from "a", so nothing of it was asked for ahead.
+        let state = await viewing(["a", "b", "c"], open: "a")
+        await state.aheadTask?.value
         XCTAssertEqual(state.trashButton, .ready)
 
-        state.turnLightbox(to: "b")
-        // Before anything else runs: no details, and no load begun yet.
+        state.turnLightbox(to: "c")
+        // Before anything else runs: not known yet.
         XCTAssertNil(state.assetDetail)
-        XCTAssertEqual(state.trashButton, .waiting, "hidden here, the bar loses a button for a moment at every swipe")
+        XCTAssertEqual(state.trashButton, .waiting,
+                       "there, and not to be tapped. Hidden here, the bar lost a button for a moment at every swipe")
 
         for _ in 0..<500 where state.assetDetail == nil {
             try? await Task.sleep(for: .milliseconds(10))
@@ -289,6 +297,115 @@ final class TrashAndAddTests: XCTestCase {
         // Closing: the bar is on screen until the viewer has gone.
         state.closeLightbox()
         XCTAssertEqual(state.trashButton, .waiting)
+        XCTAssertNil(state.clipDetail.shown, "the next clip opened isn't drawn from this one")
+    }
+
+    // MARK: - The heart
+
+    /// Everything the viewer asked for has been answered, so nothing arrives
+    /// after the test has taken its server away.
+    private func settled(_ state: BrowseState) async {
+        await state.turnTask?.value
+        await state.aheadTask?.value
+    }
+
+    private let favorite = #"{"favorite": true, "stars": 0, "color": null}"#
+
+    func testTheHeartOfTheClipASwipeLeadsToIsRightAsItComesIn() async {
+        server.answers["POST /v1/assets/ratings/lookup"] = (200, #"{"ratings": {"b": \#(favorite)}}"#)
+        let state = await viewing(["a", "b"], open: "a")
+        await state.aheadTask?.value
+        XCTAssertFalse(state.currentRating.favorite)
+        XCTAssertEqual(server.bodies("POST /v1/assets/ratings/lookup").first?["asset_ids"] as? [String], ["a", "b"],
+                       "asked with the open clip's, in the one request")
+
+        state.turnLightbox(to: "b")
+        // With the swipe. An empty heart here that fills a moment later is the blink.
+        XCTAssertTrue(state.knowsRating)
+        XCTAssertTrue(state.currentRating.favorite)
+        XCTAssertEqual(state.assetDetail?.assetId, "b")
+        XCTAssertEqual(state.trashButton, .ready)
+        await settled(state)
+    }
+
+    func testAHeartNotKnownYetIsDrawnAsItWasAndCannotBeTapped() async {
+        server.answers["POST /v1/assets/ratings/lookup"] = (200, #"{"ratings": {"a": \#(favorite)}}"#)
+        let state = await viewing(["a", "b", "c"], open: "a")
+        await state.aheadTask?.value
+        XCTAssertTrue(state.currentRating.favorite)
+
+        state.turnLightbox(to: "c")
+        XCTAssertFalse(state.knowsRating, "c's own isn't here")
+        XCTAssertTrue(state.currentRating.favorite, "drawn as the heart was, until c's comes")
+
+        for _ in 0..<500 where !state.knowsRating {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(state.currentRating.favorite, "c's own: changed once, by what the server said")
+        await settled(state)
+    }
+
+    func testASaveAnsweredAfterSwipingOnIsNotTheNextClipsHeart() async {
+        server.answers["PUT /v1/assets/a/rating"] = (200, #"{"asset_id": "a", "favorite": true, "stars": 0, "color": null}"#)
+        server.lookupOnceRated = (200, #"{"ratings": {"a": \#(favorite)}}"#)
+        let state = await viewing(["a", "b"], open: "a")
+        await state.aheadTask?.value
+
+        var tapped = state.currentRating
+        tapped.favorite = true
+        state.currentRating = tapped
+        state.updateCurrentRating(RatingUpdateBody(favorite: true))
+        // Swiped on before the save is answered: we hold the main actor.
+        state.turnLightbox(to: "b")
+        XCTAssertFalse(state.currentRating.favorite)
+
+        for _ in 0..<500 where !server.calls.contains("PUT /v1/assets/a/rating") {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(state.currentRating.favorite, "a's answer isn't b's heart")
+
+        state.turnLightbox(to: "a")
+        XCTAssertTrue(state.currentRating.favorite, "and a has it")
+        await settled(state)
+    }
+
+    /// A clip that comes in known is asked about again all the same, so a
+    /// heart tapped right after a swipe has an older answer on its way.
+    func testATapIsNotUndoneByAnAnswerFromBeforeIt() async {
+        server.answers["PUT /v1/assets/b/rating"] = (200, #"{"asset_id": "b", "favorite": true, "stars": 0, "color": null}"#)
+        server.lookupOnceRated = (200, #"{"ratings": {"b": \#(favorite)}}"#)
+        let state = await viewing(["a", "b"], open: "a")
+        await state.aheadTask?.value
+        state.turnLightbox(to: "b")
+        let notAFavorite: [String: Rating] = [:]
+
+        // A lookup is sent, and the heart is tapped before its answer.
+        let sentBeforeTheTap = state.ratingsAsked
+        var tapped = state.currentRating
+        tapped.favorite = true
+        state.currentRating = tapped
+        state.learn(lookedUp: notAFavorite, of: ["b"], asked: sentBeforeTheTap)
+        XCTAssertTrue(state.currentRating.favorite, "the heart went out, to come back when the save was answered")
+
+        // One answered while the save is under way: from before it, for all the app can tell.
+        state.updateCurrentRating(RatingUpdateBody(favorite: true))
+        let sentBeforeTheSaveWasAnswered = state.ratingsAsked
+        state.learn(lookedUp: notAFavorite, of: ["b"], asked: sentBeforeTheSaveWasAnswered)
+        XCTAssertTrue(state.currentRating.favorite)
+
+        // The same one, answered after the save was.
+        for _ in 0..<500 where !server.calls.contains("PUT /v1/assets/b/rating") {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        state.learn(lookedUp: notAFavorite, of: ["b"], asked: sentBeforeTheSaveWasAnswered)
+        XCTAssertTrue(state.currentRating.favorite)
+
+        // One sent since then is the server's word again.
+        state.learn(lookedUp: notAFavorite, of: ["b"], asked: state.ratingsAsked)
+        XCTAssertFalse(state.currentRating.favorite)
+        await settled(state)
     }
 
     // MARK: - Add to projects

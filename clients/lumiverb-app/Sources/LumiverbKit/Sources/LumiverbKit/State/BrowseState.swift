@@ -430,12 +430,85 @@ public class BrowseState: ObservableObject {
 
     // MARK: - Lightbox
 
-    @Published public var selectedAssetId: String?
-    @Published public var assetDetail: AssetDetail?
-    @Published public var isLoadingDetail = false
-    /// Current rating for the asset shown in the lightbox. Fetched on open,
-    /// optimistically updated on mutation.
-    @Published public var currentRating: Rating = .empty
+    /// The open clip. What is known of it follows it, wherever it is set.
+    @Published public var selectedAssetId: String? {
+        didSet {
+            guard selectedAssetId != oldValue else { return }
+            if let id = selectedAssetId {
+                clipDetail.ask(id, known: learnedDetails[id])
+                clipRating.ask(id, known: learnedRatings[id])
+            } else {
+                // The viewer closed: what it learned goes with it. Stars and
+                // hearts are changed from the grid too, so they don't keep.
+                aheadTask?.cancel()
+                aheadTask = nil
+                clipDetail.clear()
+                clipRating.clear()
+                learnedDetails = [:]
+                learnedRatings = [:]
+                ratingChanges = [:]
+            }
+        }
+    }
+
+    /// What is known of the open clip (`Loaded`): its details, and its stars
+    /// and heart. A bar draws from `shown`, which is the clip before's until
+    /// this one's come, so its buttons keep their places through a swipe.
+    /// Whatever acts on the clip reads `value`, as `assetDetail` does.
+    @Published public private(set) var clipDetail = Loaded<String, AssetDetail>()
+    @Published public private(set) var clipRating = Loaded<String, Rating>()
+
+    /// What the viewer has learned of clips since it opened. A clip seen
+    /// already, or one a swipe leads to (asked for ahead, as its picture
+    /// is), is known the moment it is on screen. It is asked for again
+    /// then all the same, and the fresh answer replaces this one.
+    private var learnedDetails: [String: AssetDetail] = [:]
+    private var learnedRatings: [String: Rating] = [:]
+    /// What has been done to a clip's stars and heart from here: taps, the
+    /// saves of them still under way, and both counted together with saves
+    /// answered. A lookup sent before any of that, or answered while a save
+    /// is under way, may be older than what's on screen: it isn't shown, or
+    /// a heart just tapped would go out and come back.
+    private struct RatingChanges {
+        var taps = 0
+        var saving = 0
+        var all = 0
+    }
+    private var ratingChanges: [String: RatingChanges] = [:]
+    /// What to send a lookup with (`learn(lookedUp:of:asked:)`).
+    var ratingsAsked: [String: Int] { ratingChanges.mapValues(\.all) }
+    /// The asking ahead that is under way, and the load the last swipe
+    /// started. Tests wait on them.
+    private(set) var aheadTask: Task<Void, Never>?
+    private(set) var turnTask: Task<Void, Never>?
+
+    /// The open clip's details: nil until they are here.
+    public var assetDetail: AssetDetail? {
+        get { clipDetail.value }
+        set {
+            if let newValue { clipDetail.ask(newValue.assetId, known: newValue) } else { clipDetail.clear() }
+        }
+    }
+
+    /// The open clip's details are on their way.
+    public var isLoadingDetail: Bool { clipDetail.isWaiting }
+
+    /// The open clip's stars and heart, to draw. Setting it is a tap on a
+    /// star or the heart: shown at once, and saved by `updateCurrentRating`.
+    public var currentRating: Rating {
+        get { clipRating.shown ?? .empty }
+        set {
+            guard let id = selectedAssetId else { return }
+            ratingChanges[id, default: RatingChanges()].taps += 1
+            ratingChanges[id, default: RatingChanges()].all += 1
+            learnedRatings[id] = newValue
+            clipRating.ask(id, known: newValue)
+        }
+    }
+
+    /// The open clip's own stars and heart are here, so a tap changes what
+    /// the person is looking at.
+    public var knowsRating: Bool { clipRating.value != nil }
 
     /// When set, the lightbox prev/next chevrons (and arrow-key navigation)
     /// iterate this list instead of `displayedAssetIds`'s normal mode-based
@@ -647,7 +720,6 @@ public class BrowseState: ObservableObject {
         isSearching = false
         similarResults = []
         selectedAssetId = nil
-        assetDetail = nil
         focusedIndex = 0
         selectedPath = nil
         directories = []
@@ -930,57 +1002,101 @@ public class BrowseState: ObservableObject {
     public func loadAssetDetail(assetId: String) async {
         guard let client else { return }
 
+        // The open clip from here on. What is known of it is there at once
+        // (`selectedAssetId`). Asking again, for a clip that is open already,
+        // keeps what is shown until the fresh answer comes.
         selectedAssetId = assetId
-        isLoadingDetail = true
-        assetDetail = nil
-        currentRating = .empty
+        clipDetail.ask(assetId, known: learnedDetails[assetId])
+        clipRating.ask(assetId, known: learnedRatings[assetId])
 
         do {
             let detail: AssetDetail = try await client.get("/v1/assets/\(assetId)")
-            // Swiped on to another clip while these were on their way:
-            // they aren't the open clip's, and its own load is under way.
-            guard selectedAssetId == assetId else { return }
-            assetDetail = detail
-            // Fetch rating in parallel with the detail load would be ideal,
-            // but the detail call is fast and we need the assetId confirmed.
+            learnedDetails[assetId] = detail
+            // Swiped on to another clip while these were on their way: kept
+            // for a swipe back, and not the open clip's.
+            guard clipDetail.answer(detail, for: assetId) else { return }
             // A demo session may only read, and a demo server answers
             // ratings lookups 404: ask only where stars can be set.
             if !appContext.readsOnly {
-                let ratings = try await client.lookupRatings(assetIds: [assetId])
-                guard selectedAssetId == assetId else { return }
-                currentRating = ratings[assetId] ?? .empty
+                // Asked with it: the clips a swipe leads to, so their
+                // hearts are right as they come in.
+                let ids = [assetId] + PhotoPages.ahead(of: assetId, in: lightboxPages)
+                let asked = ratingsAsked
+                learn(lookedUp: try await client.lookupRatings(assetIds: ids), of: ids, asked: asked)
             }
         } catch {
             guard selectedAssetId == assetId else { return }
-            self.error = "Couldn't open it. \(APIError.said(error))"
+            let said = "Couldn't open it. \(APIError.said(error))"
+            if clipDetail.value == nil { clipDetail.fail(said, for: assetId) }
+            clipRating.fail(said, for: assetId)
+            self.error = said
+            return
         }
-
-        isLoadingDetail = false
+        learnAhead(of: assetId, client: client)
     }
 
-    /// Optimistically update the current rating and persist to the server.
-    /// Retries once on failure; reverts local state if both attempts fail.
+    /// The stars and hearts a lookup came back with, for `ids`. `asked` is
+    /// `ratingsAsked` as it was when the lookup was sent: a clip tapped or
+    /// saved since, or being saved now, keeps what is on screen.
+    func learn(lookedUp ratings: [String: Rating], of ids: [String], asked: [String: Int]) {
+        for id in ids where ratingChanges[id]?.all == asked[id] && (ratingChanges[id]?.saving ?? 0) == 0 {
+            learn(ratings[id] ?? .empty, for: id)
+        }
+    }
+
+    /// A clip's stars and heart, as the server has them: kept while the
+    /// viewer is open, and shown if it is the open clip.
+    private func learn(_ rating: Rating, for assetId: String) {
+        guard selectedAssetId != nil else { return }
+        learnedRatings[assetId] = rating
+        clipRating.answer(rating, for: assetId)
+    }
+
+    /// Ask ahead for the details of the clips a swipe leads to, as their
+    /// pictures are (`PhotoPages.ahead`): the bars are then right the moment
+    /// one comes in. Nothing waits on it.
+    private func learnAhead(of assetId: String, client: APIClient) {
+        aheadTask?.cancel()
+        let ids = PhotoPages.ahead(of: assetId, in: lightboxPages).filter { learnedDetails[$0] == nil }
+        aheadTask = ids.isEmpty ? nil : Task { [weak self] in
+            for id in ids {
+                guard let detail: AssetDetail = try? await client.get("/v1/assets/\(id)") else { continue }
+                guard let self, !Task.isCancelled, self.selectedAssetId != nil else { return }
+                self.learnedDetails[id] = detail
+                // Swiped there while it was on its way.
+                self.clipDetail.answer(detail, for: id)
+            }
+        }
+    }
+
+    /// Save a tap on a star or the heart. It is on screen already
+    /// (`currentRating` was set). The server's answer is for the clip that
+    /// was tapped, whichever is open by the time it comes. Tries twice; if
+    /// neither saves, says so and shows what the server has.
     public func updateCurrentRating(_ body: RatingUpdateBody) {
         guard let client, let assetId = selectedAssetId else { return }
-
-        // Optimistic local update is already done by the RatingEditorView
-        // binding — `currentRating` was mutated before this callback fires.
-        let snapshot = currentRating
+        let tap = ratingChanges[assetId]?.taps
+        ratingChanges[assetId, default: RatingChanges()].saving += 1
 
         Task {
-            do {
-                let result = try await client.updateRating(assetId: assetId, body: body)
-                currentRating = result
-            } catch {
-                // Retry once
-                do {
-                    let result = try await client.updateRating(assetId: assetId, body: body)
-                    currentRating = result
-                } catch {
-                    // Revert to pre-optimistic state
-                    currentRating = snapshot
-                    self.error = "Failed to save rating"
-                }
+            var saved = try? await client.updateRating(assetId: assetId, body: body)
+            if saved == nil { saved = try? await client.updateRating(assetId: assetId, body: body) }
+            // The viewer closed meanwhile: nothing of it is kept.
+            guard var changes = ratingChanges[assetId] else { return }
+            changes.saving -= 1
+            changes.all += 1
+            ratingChanges[assetId] = changes
+            // Tapped again meanwhile: that tap's save has the last word.
+            let isLatest = changes.taps == tap
+            if let saved {
+                if isLatest { learn(saved, for: assetId) }
+                return
+            }
+            self.error = "Failed to save rating"
+            guard isLatest else { return }
+            let asked = ratingsAsked
+            if let truth = try? await client.lookupRatings(assetIds: [assetId]) {
+                learn(lookedUp: truth, of: [assetId], asked: asked)
             }
         }
     }
@@ -1006,8 +1122,6 @@ public class BrowseState: ObservableObject {
 
     public func closeLightbox() {
         selectedAssetId = nil
-        assetDetail = nil
-        currentRating = .empty
         // Clear any People-view installed prev/next override so the next
         // lightbox open from the library grid uses the normal mode list.
         displayedAssetIdsOverride = nil
@@ -1336,9 +1450,7 @@ public class BrowseState: ObservableObject {
         guard assetId != selectedAssetId else { return }
         if let index = displayedAssetIds.firstIndex(of: assetId) { focus(at: index) }
         selectedAssetId = assetId
-        assetDetail = nil
-        currentRating = .empty
-        Task { await loadAssetDetail(assetId: assetId) }
+        turnTask = Task { await loadAssetDetail(assetId: assetId) }
     }
 
     /// Show another clip in the lightbox: next and previous go on from it.

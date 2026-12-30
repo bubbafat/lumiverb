@@ -15,18 +15,10 @@ struct iOSLightboxView: View {
     @Environment(\.collectionsState) private var collectionsState
     @Environment(\.cacheBundle) private var cacheBundle
     @State private var addingAssetId: AddingAsset?
-    /// The date in the title. It stays while the next clip's details are
-    /// on their way, so a swipe doesn't blink it out and back.
-    @State private var titleDate: String?
-    /// Whether Trash had a place in the bar for the last clip whose details
-    /// came. The bar keeps that shape while the next clip's are on their
-    /// way, so its buttons stay where they are as photos are swiped through.
-    @State private var trashHadPlace = true
 
     init(browseState: BrowseState, client: APIClient?) {
         self.browseState = browseState
         self.client = client
-        _titleDate = State(initialValue: browseState.assetDetail?.takenAt)
     }
 
     var body: some View {
@@ -82,19 +74,16 @@ struct iOSLightboxView: View {
                 showFaces = true
             }
         }
-        .onChange(of: browseState.assetDetail?.assetId) {
-            if let detail = browseState.assetDetail { titleDate = detail.takenAt }
-        }
-        .onChange(of: browseState.isLoadingDetail) { _, loading in
-            // Its details never came: not the last clip's date over this one.
-            if !loading, browseState.assetDetail == nil { titleDate = nil }
-        }
     }
 
     @State private var showDetails = false
 
     // MARK: - Top bar
 
+    /// Both bars draw from what `browseState.clipDetail` shows: the open
+    /// clip's details or, for the moment after a swipe, the clip before's
+    /// (`Loaded.shown`). So the date, Loop or Faces, the heart and Trash
+    /// stay put until this clip's own facts change them, once.
     private var topBar: some View {
         HStack {
             Button {
@@ -111,7 +100,7 @@ struct iOSLightboxView: View {
 
             Spacer()
 
-            if let takenAt = browseState.assetDetail.map(\.takenAt) ?? titleDate {
+            if let takenAt = browseState.clipDetail.shown?.takenAt {
                 VStack(spacing: 2) {
                     Text(formattedDate(takenAt))
                         .font(.subheadline.weight(.medium))
@@ -129,7 +118,7 @@ struct iOSLightboxView: View {
 
             HStack(spacing: 0) {
                 // A video's faces are from its frames: nothing to outline here.
-                if browseState.assetDetail?.isVideo == true {
+                if browseState.clipDetail.shown?.isVideo == true {
                     LoopVideosButton()
                         .foregroundColor(.white)
                 } else {
@@ -147,6 +136,8 @@ struct iOSLightboxView: View {
 
                 if !readsOnly {
                     Button {
+                        // Not this clip's heart yet: a tap would change the wrong thing.
+                        guard browseState.knowsRating else { return }
                         var updated = browseState.currentRating
                         updated.favorite.toggle()
                         if updated.favorite { heartTaps += 1 }
@@ -263,7 +254,7 @@ struct iOSLightboxView: View {
                 .accessibilityLabel("Add to a project")
             }
             let trash = browseState.trashButton
-            if trash == .ready || (trash == .waiting && trashHadPlace) {
+            if trash != .hidden {
                 bottomButton("Trash", systemImage: "trash", isLoading: browseState.isTrashing) {
                     Task { await browseState.trashOpenClip() }
                 }
@@ -274,9 +265,6 @@ struct iOSLightboxView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .dynamicTypeSize(Theme.barText)
-        .onChange(of: browseState.trashButton, initial: true) { _, now in
-            if now != .waiting { trashHadPlace = now == .ready }
-        }
         .sheet(item: $addingAssetId) { adding in
             if let collectionsState {
                 AddToCollectionSheet(collectionsState: collectionsState, assetIds: [adding.id]) {
