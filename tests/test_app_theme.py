@@ -146,13 +146,42 @@ def test_what_slides_in_asks_about_reduce_motion():
 
 
 def test_the_crab_mark_has_a_picture_for_each_screen_density():
-    folder = IOS / "Assets.xcassets" / "Mark.imageset"
-    images = json.loads((folder / "Contents.json").read_text())["images"]
+    """Loose files in the app, named as iOS pairs them, and not in the asset catalog: the launch screen draws this
+    picture, and on the simulator it finds nothing in a catalog (a color named there came out black)."""
+    folder = IOS / "Launch"
     sizes = {}
-    for image in images:
-        data = (folder / image["filename"]).read_bytes()
-        assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{image['filename']} is not a PNG"
+    for name in ("Mark.png", "Mark@2x.png", "Mark@3x.png"):
+        data = (folder / name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{name} is not a PNG"
         width, height = struct.unpack(">II", data[16:24])
-        assert width == height, f"{image['filename']} is {width} x {height}, not square"
-        sizes[image["scale"]] = width
-    assert sizes == {"1x": 96, "2x": 192, "3x": 288}, sizes
+        assert width == height, f"{name} is {width} x {height}, not square"
+        # Color type 6 is RGB with transparency: the corners are drawn in, as the launch screen can't round them.
+        assert data[25] == 6, f"{name} has no transparency, so no rounded corners"
+        sizes[name] = width
+    assert sizes == {"Mark.png": 96, "Mark@2x.png": 192, "Mark@3x.png": 288}, sizes
+    assert not (IOS / "Assets.xcassets" / "Mark.imageset").exists(), "two pictures named Mark: which one is drawn?"
+
+
+def test_the_app_opens_on_the_picture_the_launch_screen_showed():
+    """The system draws the launch screen before the app runs: the mark, centered, at its own size. The app's first
+    frame while a saved session opens (`OpeningView`) is the same picture at that size, so nothing jumps."""
+    launch = re.search(r"<key>UILaunchScreen</key>\s*<dict>(.*?)</dict>", (IOS / "Info.plist").read_text(), re.S)
+    assert launch, "Info.plist has no UILaunchScreen"
+    keys = dict(re.findall(r"<key>(\w+)</key>\s*<string>(\w+)</string>", launch.group(1)))
+    # No UIColorName: without one the background is the system's, white or black, which is what's wanted. One that
+    # isn't found is drawn black, in light too.
+    assert keys == {"UIImageName": "Mark"}, keys
+
+    opening = (IOS / "OpeningView.swift").read_text()
+    assert "static let markSize: CGFloat = 96" in opening, "the Mark picture is 96 points: the launch screen's size"
+    assert "BrandMark(size: Self.markSize)" in opening
+    assert "Color(.systemBackground)" in opening, "the launch screen's background, when it names none"
+    assert 'UIImage(named: "Mark")' in (IOS / "BrandMark.swift").read_text(), (
+        "SwiftUI's Image(\"Mark\") looks only in asset catalogs: the mark's files are loose, for the launch screen")
+    assert "clipShape" not in (IOS / "BrandMark.swift").read_text(), (
+        "the corners are in the picture: clipped again here, the app's mark and the launch screen's differ")
+
+    # The form isn't drawn until the app knows nobody is signed in.
+    root = (IOS / "LumiverbiOSApp.swift").read_text()
+    assert "} else if !appState.isOpeningLastSession {" in root
+    assert "OpeningView(appState: appState)" in root

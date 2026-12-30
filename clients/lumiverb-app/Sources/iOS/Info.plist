@@ -47,8 +47,12 @@
     <false/>
     <key>UILaunchScreen</key>
     <dict>
-        <key>UIColorName</key>
-        <string>LaunchBackground</string>
+        <!-- The mark, in the middle, on the system's own background (white, or black in Dark): the same picture,
+             size and place as OpeningView's first frame. It is a file in the app (Sources/iOS/Launch), not in the
+             asset catalog, and no color is named: the launch screen doesn't reliably find either in a catalog, and a
+             color it can't find is drawn black. -->
+        <key>UIImageName</key>
+        <string>Mark</string>
     </dict>
     <key>UISupportedInterfaceOrientations</key>
     <array>

@@ -4,6 +4,12 @@ import LumiverbKit
 @MainActor
 class iOSAppState: ObservableObject {
     @Published var isAuthenticated = false
+    /// At launch, with a session kept from last time: it is being opened, and
+    /// the opening screen shows (`OpeningView`). Until it is, the app doesn't
+    /// know whether anyone is signed in, and the sign-in form would be saying
+    /// that nobody is. False from the start when no session is kept, so
+    /// someone signed out sees the form at once.
+    @Published private(set) var isOpeningLastSession = false
     @Published var isConnecting = false
     @Published var connectionError: String? {
         didSet { (connectionLinks, canTryAgain, plainServer) = ([], false, nil) }
@@ -37,6 +43,21 @@ class iOSAppState: ObservableObject {
         // The token every server shared before each had its own. It may
         // belong to any server, so it's never sent anywhere.
         try? KeychainHelper().delete(key: AuthManager.legacyTokenKey)
+        if let server = servers.lastUsed, let url = URL(string: server) {
+            isOpeningLastSession = (try? KeychainHelper().read(key: AuthManager.tokenKey(for: url))) != nil
+        }
+    }
+
+    /// The server whose session is being opened, as the opening screen names it.
+    var openingServer: String? {
+        servers.lastUsed.map { URL(string: $0)?.host ?? $0 }
+    }
+
+    /// Leave the opening screen for the sign-in form: the server is slow to
+    /// answer, or isn't the one wanted now. The screen's going away stops
+    /// what it was asking. The session is kept, and "Try again" opens it.
+    func stopOpening() {
+        isOpeningLastSession = false
     }
 
     /// A client for `server` whose token is that server's own: a token is
@@ -67,6 +88,7 @@ class iOSAppState: ObservableObject {
     func restoreLastSession() async {
         guard !triedLastSession else { return }
         triedLastSession = true
+        defer { isOpeningLastSession = false }
         guard let server = servers.lastUsed,
               case let (client, auth)? = connection(to: server) else { return }
         isConnecting = true
@@ -79,6 +101,11 @@ class iOSAppState: ObservableObject {
                 say(error, Self.openingMessage(for: error), about: server)
             }
             canTryAgain = !isAuthenticated && authManager === auth && !appTooOld
+            if Task.isCancelled, !isAuthenticated, authManager === auth {
+                // Stopped from the opening screen (`stopOpening`): nothing went wrong.
+                connectionError = "Stopped before \(openingServer ?? "the server") answered."
+                canTryAgain = true
+            }
         }
         isConnecting = false
     }

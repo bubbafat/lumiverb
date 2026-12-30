@@ -92,6 +92,14 @@ public enum Theme {
         /// A picture that took longer than this to load fades in; a faster
         /// one is simply there.
         public static let fadeAfter: Duration = .milliseconds(80)
+        /// The mark while the app opens: it swells a little and settles, over
+        /// and over (`breathScale(reduceMotion:)`).
+        public static let breathe = Animation.easeInOut(duration: 1.1).repeatForever(autoreverses: true)
+        /// A wait this long offers a way out of it.
+        public static let wayOutAfter: Duration = .seconds(5)
+
+        /// How far the mark swells. Not at all with Reduce Motion on.
+        public static func breathScale(reduceMotion: Bool) -> CGFloat { reduceMotion ? 1 : 1.06 }
 
         /// How much a chosen photo shrinks inside its cell.
         public static func chosenScale(reduceMotion: Bool) -> CGFloat { reduceMotion ? 1 : 0.9 }

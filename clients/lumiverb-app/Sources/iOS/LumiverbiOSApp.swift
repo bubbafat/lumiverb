@@ -9,13 +9,23 @@ struct LumiverbiOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
+            ZStack {
                 if appState.isAuthenticated {
                     MainTabView(appState: appState)
-                } else {
+                        .transition(.identity)
+                } else if !appState.isOpeningLastSession {
                     LoginView(appState: appState)
+                        .transition(.identity)
+                }
+                // Over them while the saved session opens, so neither is
+                // drawn on a guess. It fades away from what turned out true.
+                if appState.isOpeningLastSession {
+                    OpeningView(appState: appState)
+                        .transition(.opacity)
+                        .zIndex(1)
                 }
             }
+            .animation(Theme.Motion.standard, value: appState.isOpeningLastSession)
             .tint(Theme.accent)
             .preferredColorScheme(appearance.scheme)
         }
