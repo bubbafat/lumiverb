@@ -25,8 +25,10 @@ from src.server.api.errors import ConflictError
 CHECKING = ("matching", "arrived", "placing")
 # A check that hasn't said it's going on for this long was cut short (a restart): another takes it over.
 STALE = timedelta(minutes=2)
-# A phone that keeps sending something other than what it said is stopped here, before it fills the disk.
+# A file that arrived this many times as something other than what the phone said waits a day: a phone, or a disk, that
+# changes bytes would send it for ever.
 TIMES_WRONG = 5
+WRONG_FOR = timedelta(days=1)
 
 Row = dict[str, Any]
 _ALL = ("file_id, phone_id, photo, file, library_id, name, folder, taken_at, size, said_sha, state, received, blocks, sha,"
@@ -84,51 +86,66 @@ def start(session: Session, *, phone_id: str, library_id: str, photo: str, file:
     row = _one(session, f"SELECT {_ALL} FROM phone_files WHERE phone_id = :p AND photo = :photo AND file = :file"  # noqa: S608
                         " FOR UPDATE", p=phone_id, photo=photo, file=file)
     assert row is not None
+    row_library = row["library_id"]
     another = size != row["size"] or sha != (row["sha"] if row["state"] == "kept" else row["said_sha"])
     if row["state"] == "kept" and not another:
         return row, None
+    if row["times_wrong"] and now - row["last_byte_at"] >= WRONG_FOR:
+        row["times_wrong"] = 0
+        session.execute(text("UPDATE phone_files SET times_wrong = 0 WHERE file_id = :f"), {"f": row["file_id"]})
+    if row["times_wrong"] + another >= TIMES_WRONG:
+        raise ConflictError("phone_file_keeps_changing",
+                            "This file arrived changed or damaged each time. It's tried again tomorrow.")
     if another or row["library_id"] != library_id:
-        if another and row["times_wrong"] + 1 >= TIMES_WRONG:
-            raise ConflictError("phone_file_keeps_changing",
-                                "This file was a different one each time the phone sent it. It isn't tried again.")
-        old = (row["library_id"], again(session, row, now=now, wrong=another, library_id=library_id, size=size,
-                                        sha=sha))
+        was = row["file_id"]
+        again(session, row, now=now, wrong=another, library_id=library_id, name=name, folder=folder,
+              taken_at=taken_at, size=size, said_sha=sha)
+        old = (row_library, was)
     else:
         old = None
-    if row["state"] == "arriving" and same_kept(session, row, row["said_sha"]) is not None:
+    # (One that's part sent goes on: the kept file like it was looked at before that, and wasn't this one.)
+    if row["state"] == "arriving" and not row["received"] and same_kept(session, row, row["said_sha"]) is not None:
         row["state"] = "matching"
         session.execute(text("UPDATE phone_files SET state = 'matching', writer = NULL, checking_at = NULL"
                              " WHERE file_id = :f"), {"f": row["file_id"]})
     return row, old
 
 
-def again(session: Session, row: Row, *, now: datetime, wrong: bool, **changed: Any) -> str:
-    """The file starts over, under an id of its own, so nothing still on its way for the old one counts. The old id."""
-    old = row["file_id"]
-    row.update(file_id=new_id(), state="arriving", received=0, blocks=b"", sha=None, rel_path=None, writer=None,
-               checking_at=None, kept_at=None, agreed_at=None, last_byte_at=now,
-               times_wrong=row["times_wrong"] + wrong)
-    row.update({"said_sha" if k == "sha" else k: v for k, v in changed.items()})
-    session.execute(text("""
+def again(session: Session, row: Row, *, now: datetime, wrong: bool, **changed: Any) -> bool:
+    """The file starts over, under an id of its own, so nothing still on its way for the old one counts; `changed` is
+    what the phone says of it now. False, and nothing changed, when it isn't as `row` has it any more: another check,
+    begun when this one seemed dead, kept it. No commit."""
+    was = {"old": row["file_id"], "was": row["state"]}
+    new = {**row, "file_id": new_id(), "state": "arriving", "received": 0, "blocks": b"", "sha": None, "rel_path": None,
+           "writer": None, "checking_at": None, "kept_at": None, "agreed_at": None, "last_byte_at": now,
+           "times_wrong": row["times_wrong"] + wrong, **changed}
+    done = session.execute(text("""
         UPDATE phone_files SET file_id = :file_id, state = 'arriving', received = 0, blocks = ''::bytea, sha = NULL,
                rel_path = NULL, writer = NULL, checking_at = NULL, kept_at = NULL, agreed_at = NULL,
-               last_byte_at = :now, times_wrong = :times_wrong, library_id = :library_id, size = :size,
-               said_sha = :said_sha
-        WHERE file_id = :old
-    """), {**{k: row[k] for k in ("file_id", "times_wrong", "library_id", "size", "said_sha")}, "now": now,
-           "old": old})
-    return old
+               last_byte_at = :last_byte_at, times_wrong = :times_wrong, library_id = :library_id, name = :name,
+               folder = :folder, taken_at = :taken_at, size = :size, said_sha = :said_sha
+        WHERE file_id = :old AND state = :was
+    """), {**{k: new[k] for k in ("file_id", "last_byte_at", "times_wrong", "library_id", "name", "folder", "taken_at",
+                                  "size", "said_sha")}, **was}).rowcount
+    if done:
+        row.update(new)
+    return bool(done)
 
 
 # -- Bytes on their way ------------------------------------------------------------------------------------------------
 
-def take(session: Session, file_id: str, writer: str) -> Row | None:
-    """`writer` sends the file from now on: whoever did before is refused at their next word (progress). None when it
-    isn't arriving any more. Commits."""
+def take(session: Session, file_id: str, writer: str, offset: int) -> Row | int | None:
+    """`writer` sends the file from `offset` on: whoever did before is refused at their next word (progress). When the
+    server isn't there, how much it has instead, and whoever sends it goes on. None when it isn't arriving any more, or
+    came wrong too often (start says so). Commits."""
     row = _one(session, "UPDATE phone_files SET writer = :w WHERE file_id = :f AND state = 'arriving'"  # noqa: S608
-                        f" RETURNING {_ALL}", w=writer, f=file_id)
+                        f" AND received = :o AND times_wrong < :most RETURNING {_ALL}",
+               w=writer, f=file_id, o=offset, most=TIMES_WRONG)
+    if row is None:
+        has = session.execute(text("SELECT received FROM phone_files WHERE file_id = :f AND state = 'arriving'"
+                                   " AND times_wrong < :most"), {"f": file_id, "most": TIMES_WRONG}).scalar()
     session.commit()
-    return row
+    return has if row is None else row
 
 
 def progress(session: Session, file_id: str, writer: str, received: int, blocks: bytes, now: datetime) -> bool:
@@ -177,7 +194,8 @@ def still_checking(session: Session, file_id: str, now: datetime) -> None:
 
 
 def stop_checking(session: Session, file_id: str) -> None:
-    """Cut short (the drive went): the next look goes on with it. Commits."""
+    """Done with, or there was nothing to do. (One the drive cut short stays claimed until it's STALE, so that those
+    that can't be read don't keep the others waiting.) Commits."""
     session.rollback()
     session.execute(text("UPDATE phone_files SET checking_at = NULL WHERE file_id = :f AND state = ANY(:states)"),
                     {"f": file_id, "states": list(CHECKING)})
@@ -199,7 +217,7 @@ def not_that_one(session: Session, file_id: str) -> None:
 
 
 def placing(session: Session, file_id: str, rel_path: str) -> None:
-    """The name it's about to take, said before it's taken: after a crash, an empty file there is ours. Commits."""
+    """The name it's about to take, said before it's taken: after a crash, that's where its claim is. Commits."""
     session.execute(text("UPDATE phone_files SET state = 'placing', rel_path = :r WHERE file_id = :f"),
                     {"r": rel_path, "f": file_id})
     session.commit()

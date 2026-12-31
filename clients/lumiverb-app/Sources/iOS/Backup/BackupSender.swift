@@ -13,6 +13,9 @@ struct BackupSender: Sendable {
         guard let asset = PhonePhotos.asset(item.id) else { return false } // deleted meanwhile
         let originals = PhonePhotos.originals(asset)
         let wanted = Set(kinds.parts(originals.map(\.part), of: item.kind))
+        guard wanted.contains(where: { $0 != .adjustments }) else {
+            throw BackupProblem.refused("Photos has no original of it.")
+        }
         var safe = true, before = 0
         for (part, file) in originals where wanted.contains(part) {
             do {

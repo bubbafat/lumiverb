@@ -58,7 +58,7 @@ Photos are sent while the Lumiverb app is open. **Use Cellular Data** is off at 
 
 **X** skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.
 
-A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet.
+A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Any you've left out, by skipping them or turning off their kind, are counted separately.
 
 ## Deleting
 

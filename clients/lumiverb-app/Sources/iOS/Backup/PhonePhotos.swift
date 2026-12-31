@@ -15,7 +15,8 @@ enum PhonePhotos {
         found.enumerateObjects { asset, _, _ in
             guard asset.mediaType == .image || asset.mediaType == .video else { return }
             items.append(BackupItem(id: asset.localIdentifier, kind: kind(asset), isVideo: asset.mediaType == .video,
-                                    takenAt: asset.creationDate, bytes: guess(asset)))
+                                    takenAt: asset.creationDate, bytes: guess(asset),
+                                    changedAt: asset.modificationDate))
         }
         return items
     }
@@ -75,7 +76,17 @@ enum PhonePhotos {
             return (at, sha, size)
         } catch {
             try? FileManager.default.removeItem(at: at)
-            throw error
+            throw isFull(error) ? BackupProblem.refused("There isn't enough free space on this iPhone.") : error
+        }
+    }
+
+    private static func isFull(_ error: Error) -> Bool {
+        let error = error as NSError
+        return switch error.domain {
+        case PHPhotosErrorDomain: error.code == PHPhotosError.notEnoughSpace.rawValue
+        case NSCocoaErrorDomain: error.code == NSFileWriteOutOfSpaceError
+        case NSPOSIXErrorDomain: error.code == Int(ENOSPC)
+        default: false
         }
     }
 
@@ -96,4 +107,44 @@ enum PhonePhotos {
         }
         return (hash.finish(), hash.size)
     }
+}
+
+/// Which files each photo has, kept between launches: asking Photos takes some 4 ms a photo, minutes for a big library.
+/// Asked again for one Photos has changed since. iOS may delete this file; then all of them are.
+struct KnownParts: Codable {
+    static let atOnce = 500
+
+    private struct Entry: Codable {
+        let parts: [BackupPart]
+        let changedAt: Date?
+    }
+
+    private var photos: [String: Entry] = [:]
+
+    subscript(item: BackupItem) -> [BackupPart]? {
+        guard let entry = photos[item.id], entry.changedAt == item.changedAt else { return nil }
+        return entry.parts
+    }
+
+    /// `parts` as Photos said them just now. None at all isn't kept: it's asked again.
+    mutating func learn(_ items: [BackupItem], _ parts: [String: [BackupPart]]) {
+        for item in items {
+            photos[item.id] = parts[item.id].flatMap { $0.isEmpty ? nil : Entry(parts: $0, changedAt: item.changedAt) }
+        }
+    }
+
+    static func load() -> KnownParts {
+        guard let data = try? Data(contentsOf: file) else { return KnownParts() }
+        return (try? JSONDecoder().decode(KnownParts.self, from: data)) ?? KnownParts()
+    }
+
+    func save() {
+        try? JSONEncoder().encode(self).write(to: Self.file, options: .atomic)
+    }
+
+    static func remove() {
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private static let file = URL.cachesDirectory.appending(path: "phone-backup-parts.json")
 }

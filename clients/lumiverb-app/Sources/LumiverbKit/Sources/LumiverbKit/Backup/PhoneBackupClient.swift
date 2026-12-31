@@ -88,7 +88,7 @@ public enum BackupProblem: Error, Equatable, Sendable {
 /// What a phone asks of the server with its own key (`/v1/phone-backup`): it can send files and ask how they're
 /// doing, and nothing else.
 public struct PhoneBackupClient: Sendable {
-    /// Small enough that a dropped connection costs little and the ring moves steadily, and one of the hash's blocks.
+    /// Small enough that the ring moves steadily.
     public static let piece = 4 * 1024 * 1024
     public static let mostPhotos = 500
 

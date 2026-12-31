@@ -57,6 +57,7 @@ def finish(session: Session, file_id: str) -> None:
     try:
         library = settings.library(session, row["library_id"])
         if library is None:
+            record.stop_checking(session, file_id)
             return
         landing = Landing.of(library)
         landing.there()
@@ -69,7 +70,11 @@ def finish(session: Session, file_id: str) -> None:
             _name(session, landing, row, beat)
     except (AwayError, OSError) as exc:
         logger.warning("Phone backup: couldn't finish a file (%s); it's tried again", type(exc).__name__)
-    finally:
+        session.rollback()
+    except BaseException:
+        record.stop_checking(session, file_id)
+        raise
+    else:
         record.stop_checking(session, file_id)
 
 
@@ -91,10 +96,15 @@ def _match(session: Session, landing: Landing, row: record.Row, beat) -> None:
 
 
 def _start_over(session: Session, landing: Landing, row: record.Row) -> None:
-    logger.warning("Phone backup: a file of %d bytes wasn't what was sent; the phone sends it again", row["size"])
-    old = record.again(session, row, now=utcnow(), wrong=True)
+    old, claimed = row["file_id"], row["rel_path"] if row["state"] == "placing" else None
+    done = record.again(session, row, now=utcnow(), wrong=True)
     session.commit()
+    if not done:  # another check kept it meanwhile
+        return
+    logger.warning("Phone backup: a file of %d bytes wasn't what was sent; the phone sends it again", row["size"])
     landing.drop_part(old)
+    if claimed is not None:
+        landing.drop_claim(claimed, old)
 
 
 def _was_named(session: Session, landing: Landing, row: record.Row, beat) -> None:
@@ -114,8 +124,8 @@ def _name(session: Session, landing: Landing, row: record.Row, beat) -> None:
         record.keep(session, row, rel_path, row["sha"], utcnow())
         landing.drop_part(row["file_id"])
         return
-    # Its name from before a restart, if the empty file there is ours.
-    if row["state"] == "placing" and landing.size_at(row["rel_path"]) == 0:
+    # Its name from before a restart, if its claim is there.
+    if row["state"] == "placing" and landing.is_claim(row["rel_path"], row["file_id"]):
         rel_path = row["rel_path"]
     else:
         rel_path = _claimed(session, landing, row)
@@ -124,14 +134,14 @@ def _name(session: Session, landing: Landing, row: record.Row, beat) -> None:
 
 
 def _claimed(session: Session, landing: Landing, row: record.Row) -> str:
-    """An empty file of ours at the name it gets: its photo's, and one more number when that's taken."""
+    """Its claim at the name it gets: its photo's, and one more number when that's taken."""
     _, ext = names.cleaned(row["name"])
     folder, stem = _photo_name(session, landing, row)
     n = 1
     while True:
         rel_path = f"{folder}/{names.numbered(stem, n)}{ext}"
         record.placing(session, row["file_id"], rel_path)
-        if landing.claim(rel_path):
+        if landing.claim(rel_path, row["file_id"]):
             return rel_path
         n += 1
 

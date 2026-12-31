@@ -258,3 +258,31 @@ final class PhoneSetUpCheckTests: XCTestCase {
                        "http://studio.test:6464/settings/phone-backup")
     }
 }
+
+final class BackupStandingTests: XCTestCase {
+    private func file(_ part: String, _ state: String, has: Int = 10, safe: Bool) throws -> SentFile {
+        try JSONDecoder().decode(SentFile.self, from: Data("""
+        {"file_id": "pfl_1", "photo": "p1", "file": "\(part)", "size": 10, "received": \(has), "state": "\(state)",
+         "sha": null, "safe": \(safe)}
+        """.utf8))
+    }
+
+    func testAPhotoIsSafeOnceEachOfItsFilesIs() throws {
+        let photo = try file("photo", "kept", safe: true)
+        let moving = try file("live_video", "kept", safe: true)
+        XCTAssertEqual(BackupStanding([.photo, .liveVideo], [photo, moving]), .safe)
+        XCTAssertEqual(BackupStanding([.photo, .liveVideo], [photo, try file("live_video", "checking", safe: false)]), .checking)
+        XCTAssertEqual(BackupStanding([.photo, .liveVideo], [photo, try file("live_video", "sending", has: 0, safe: false)]), .begun(0.5))
+        // A file that was never begun.
+        XCTAssertEqual(BackupStanding([.photo, .liveVideo], [photo]), .begun(0.99))
+    }
+
+    func testTheListOfEditsIsntWaitedFor() throws {
+        XCTAssertEqual(BackupStanding([.photo, .adjustments], [try file("photo", "kept", safe: true)]), .safe)
+    }
+
+    func testOneWithNoOriginalIsNeverSafe() throws {
+        XCTAssertEqual(BackupStanding([], []), .begun(0))
+        XCTAssertNotEqual(BackupStanding([.adjustments], [try file("adjustments", "kept", safe: true)]), .safe)
+    }
+}

@@ -1,7 +1,7 @@
 """A request's bytes, written as they come in and counted once they're on the disk.
 
-Two senders can be at the same file: the open app, and an upload iOS was told to drop and sent anyway (seen on a
-phone, Dec 31). So bytes are written where they belong in the file, never at its end: both send the same file, and
+Two senders can be at the same file: a request whose connection dropped can still be coming in when the phone goes on
+with the file. So bytes are written where they belong in the file, never at its end: both send the same file, and
 the same bytes twice in the same place are the same bytes. The later sender takes the file over, and the earlier one
 hears so at its next word. Whatever went wrong between them, the file is read back from the disk before it's kept
 (finishing.py).
@@ -12,6 +12,7 @@ few seconds of sending, and what's counted is on the disk.
 
 from __future__ import annotations
 
+import errno
 import os
 import secrets
 import time
@@ -48,12 +49,12 @@ class Arriving:
     def __init__(self, session: Session, landing: Landing, file_id: str, offset: int) -> None:
         self._session, self._landing = session, landing
         self.file_id, self.writer = file_id, secrets.token_hex(8)
-        row = record.take(session, file_id, self.writer)
+        landing.there()
+        row = record.take(session, file_id, self.writer, offset)
         if row is None:
             raise TakenOverError
-        if offset != row["received"]:
-            raise GapError(row["received"])
-        landing.there()
+        if isinstance(row, int):
+            raise GapError(row)
         landing.room(row["size"] - offset)
         self.size, self.at = row["size"], offset
         self._counted, self._flushed_at, self._blocks = offset, time.monotonic(), row["blocks"]
@@ -64,10 +65,16 @@ class Arriving:
             raise GapError(0) from None
         self._hashes = hashes.Blocks(offset)
         begins = hashes.Blocks.begins(offset)
-        while begins < offset:
-            data = os.pread(self._fd, offset - begins, begins)
-            self._hashes.again(data)
-            begins += len(data)
+        try:
+            while begins < offset:
+                data = os.pread(self._fd, offset - begins, begins)
+                if not data:
+                    raise OSError(errno.EIO, "the disk has less of the file than it said")
+                self._hashes.again(data)
+                begins += len(data)
+        except BaseException:
+            self.drop()
+            raise
 
     def write(self, data: bytes) -> None:
         if self.at + len(data) > self.size:

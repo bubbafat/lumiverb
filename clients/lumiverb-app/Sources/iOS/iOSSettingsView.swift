@@ -107,7 +107,8 @@ struct iOSSettingsView: View {
         guard let setup = backup.setup, setup.isOn else { return "Off" }
         if backup.trouble != nil, backup.trouble != .waitingForWiFi { return "Needs a look" }
         guard backup.wanted > 0 else { return "On" }
-        return backup.safe == backup.wanted ? "All backed up" : "\(backup.safe.formatted()) of \(backup.wanted.formatted())"
+        if backup.safe < backup.wanted { return "\(backup.safe.formatted()) of \(backup.wanted.formatted())" }
+        return backup.leftOut == 0 ? "All backed up" : "\(backup.leftOut.formatted()) not backed up"
     }
 
     /// Everything Clear Downloaded Pictures would free, counted off the main

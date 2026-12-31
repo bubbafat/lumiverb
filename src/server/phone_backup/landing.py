@@ -2,7 +2,7 @@
 are (ADR-027, the exception to ADR-016 principle 1).
 
 It adds files, and that's all it can do: nothing here opens a file that's there for writing, and the only name it
-ever puts a file over is an empty one it made itself a moment before.
+ever puts a file over is a claim it made itself a moment before.
 
 A file arrives in a hidden folder of the library's own, INCOMING, so it's on the disk it will stay on and moving it to
 its name copies nothing. The scan never sees it there (a .part isn't a photo). INCOMING is made once, when a server
@@ -10,17 +10,20 @@ admin turns phone backup on, and never again by itself: when it isn't there, the
 instead of filling the empty folder a missing drive leaves behind.
 
 A name is taken in two steps, because a network share has neither hard links nor a rename that refuses to replace
-(macOS's SMB: ENOTSUP for both): an empty file is made at the name, which fails when anything is there, whatever its
-case; then the finished file is renamed over that empty one.
+(macOS's SMB: ENOTSUP for both): a claim is made at the name, a file holding nothing but this file's id, which fails
+when anything is there, whatever its case; then the finished file is renamed over the claim. After a restart, a claim
+is told by its id: a file of anyone else's at the name, an empty one too, is never taken for one.
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import re
 import shutil
 import sys
+import unicodedata
 from collections.abc import Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -145,7 +148,8 @@ class Landing:
 
                 fcntl.fcntl(f.fileno(), fcntl.F_NOCACHE, 1)
             elif hasattr(os, "posix_fadvise"):
-                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+                with contextlib.suppress(OSError):  # a kind of mount that doesn't take it
+                    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
             while data := f.read(READ):
                 yield data
 
@@ -166,33 +170,44 @@ class Landing:
     def at(self, rel_path: str) -> Path:
         return self.root / rel_path
 
-    def size_at(self, rel_path: str) -> int | None:
-        try:
-            return os.lstat(self.at(rel_path)).st_size
-        except (FileNotFoundError, NotADirectoryError):
-            return None
-
     def stems(self, folder: str) -> set[str]:
-        """The names in the folder, without their extensions, in one case."""
+        """The names in the folder, without their extensions, in one case and one spelling of é."""
         try:
-            return {Path(name).stem.casefold() for name in os.listdir(self.at(folder))}
+            return {unicodedata.normalize("NFC", Path(name).stem).casefold() for name in os.listdir(self.at(folder))}
         except FileNotFoundError:
             return set()
 
     # -- Its name -------------------------------------------------------------------------------
 
-    def claim(self, rel_path: str) -> bool:
-        """An empty file of ours at that name; False when something is there already."""
+    def claim(self, rel_path: str, file_id: str) -> bool:
+        """The file's claim at that name; False when something is there already."""
         path = self.at(rel_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
             return False
+        try:
+            os.write(fd, file_id.encode())
+        finally:
+            os.close(fd)
         return True
 
+    def is_claim(self, rel_path: str, file_id: str) -> bool:
+        """What's at that name is this file's claim, and nothing else."""
+        try:
+            with open(self.at(rel_path), "rb") as f:
+                return f.read(len(file_id) + 1) == file_id.encode()
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            return False
+
+    def drop_claim(self, rel_path: str, file_id: str) -> None:
+        """The file starts over: its claim goes, if it's there."""
+        if self.is_claim(rel_path, file_id):
+            self.at(rel_path).unlink(missing_ok=True)
+
     def give_name(self, file_id: str, rel_path: str, taken: datetime | None) -> None:
-        """The finished file, over the empty one claimed for it, and on the disk to stay."""
+        """The finished file, over its claim, and on the disk to stay."""
         part, path = self.part(file_id), self.at(rel_path)
         if taken is not None:
             with contextlib.suppress(OSError, OverflowError, ValueError):
@@ -214,11 +229,18 @@ def flush(fd: int, *, drive: bool = False) -> None:
     os.fsync(fd)
 
 
+# What a drive in trouble says. Anything else is a share that can't flush a folder, which many can't.
+_TROUBLE = {errno.EIO, errno.ENXIO, errno.ENODEV, errno.ENOENT, errno.EROFS, errno.ESTALE, errno.ENOSPC, errno.EDQUOT}
+
+
 def flush_folder(folder: Path) -> None:
-    """The folder's names are the disk's, where a folder can be flushed (some shares say no)."""
-    with contextlib.suppress(OSError):
+    """The folder's names are the disk's, where a folder can be flushed."""
+    try:
         fd = os.open(folder, os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+    except OSError as exc:
+        if exc.errno in _TROUBLE:
+            raise

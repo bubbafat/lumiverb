@@ -38,6 +38,8 @@ final class BackupState: NSObject, ObservableObject {
     @Published private(set) var safe = 0
     @Published private(set) var photosLeft = 0
     @Published private(set) var videosLeft = 0
+    /// Those the person left out, skipped or of a kind that's off, that the server doesn't have either.
+    @Published private(set) var leftOut = 0
     /// Those that aren't safe: being sent, failed, paused, then waiting.
     @Published private(set) var rows: [Row] = []
     @Published private(set) var skipped: [Row] = []
@@ -52,11 +54,14 @@ final class BackupState: NSObject, ObservableObject {
     /// All there, and being read back from the server's disk.
     private var checking: Set<String> = []
     private var shares: [String: Double] = [:]
-    private var parts: [String: [BackupPart]] = [:]
+    private var parts: KnownParts?
+    /// Those of a kind that's off that the server doesn't have.
+    private var ofOtherKinds = 0
     private var tries: [String: Int] = [:]
     private var going: [String: (mark: UUID, task: Task<Void, Never>)] = [:]
     private var looking: Task<Void, Never>?
     private var again: Task<Void, Never>?
+    private var againAt = Date.distantFuture
     private let network = NWPathMonitor()
     private var isExpensive = false
 
@@ -96,7 +101,8 @@ final class BackupState: NSObject, ObservableObject {
         close()
         try? BackupSetup.remove(from: store)
         setup = nil
-        (items, line, safeIds, checking, shares, parts) = ([:], [], [], [], [:], [:])
+        (items, line, safeIds, checking, shares, parts, ofOtherKinds) = ([:], [], [], [], [:], nil, 0)
+        KnownParts.remove()
         count()
         if let client = app.client { try? await PhoneSetUp.remove(old.phoneId, client) }
     }
@@ -138,12 +144,12 @@ final class BackupState: NSObject, ObservableObject {
     func close(staysOpen: Bool = false) {
         isOpen = staysOpen
         looking?.cancel()
-        again?.cancel()
+        dontLookAgain()
         for (_, task) in going.values { task.cancel() }
         going = [:]
         PHPhotoLibrary.shared().unregisterChangeObserver(self)
         session?.invalidateAndCancel()
-        (session, client, looking, again) = (nil, nil, nil, nil)
+        (session, client, looking) = (nil, nil, nil)
         isLooking = false
         count()
     }
@@ -165,19 +171,22 @@ final class BackupState: NSObject, ObservableObject {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return stop(.noPhotoAccess) }
         guard setup.usesMobileData || !isExpensive else { return stop(.waitingForWiFi) }
         looking?.cancel()
-        again?.cancel()
+        dontLookAgain()
         if items.isEmpty { isLooking = true }
-        let had = parts, kinds = setup.kinds
+        let kinds = setup.kinds
         looking = Task {
             do {
                 let here = try await client.here()
-                let found = await Task.detached { PhonePhotos.items().filter { kinds.takes($0.kind) } }.value
-                let known = Dictionary(grouping: try await client.known(found.map(\.id)), by: \.photo)
-                let begun = found.map(\.id).filter { known[$0] != nil && had[$0] == nil }
-                let read = await Task.detached { PhonePhotos.parts(of: begun) }.value
+                let all = await Task.detached { PhonePhotos.items() }.value
+                let found = all.filter { kinds.takes($0.kind) }
+                let known = Dictionary(grouping: try await client.known(all.map(\.id)), by: \.photo)
+                try await learnParts(of: all.filter { known[$0.id] != nil })
                 try Task.checkCancellation()
                 libraryName = here.libraryName
-                parts.merge(read) { $1 }
+                let asIfOn = BackupKinds(livePhotos: kinds.livePhotos)
+                ofOtherKinds = all.count {
+                    !kinds.takes($0.kind) && standing($0, known[$0.id] ?? [], asIfOn) != .safe
+                }
                 items = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
                 (safeIds, checking) = ([], [])
                 for item in found {
@@ -196,27 +205,54 @@ final class BackupState: NSObject, ObservableObject {
         }
     }
 
-    private func learn(_ item: BackupItem, _ files: [SentFile], _ kinds: BackupKinds) {
-        // Apple's list of edits isn't waited for.
-        let needed = kinds.parts(parts[item.id] ?? [], of: item.kind).filter { $0 != .adjustments }
-        let there = needed.map { part in files.first { $0.file == part.rawValue } }
-        if !needed.isEmpty, there.allSatisfy({ $0?.safe == true }) {
-            safeIds.insert(item.id)
-        } else if !needed.isEmpty, there.allSatisfy({ $0?.safe == true || $0?.state == .checking }) {
-            checking.insert(item.id)
-            shares[item.id] = 1
-        } else {
-            let (has, size) = files.reduce((0, 0)) { ($0.0 + $1.received, $0.1 + $1.size) }
-            shares[item.id] = size > 0 ? min(Double(has) / Double(size), 0.99) : 0
+    /// What isn't known yet is asked of Photos some at a time, so that leaving the app stops it and loses nothing.
+    private func learnParts(of items: [BackupItem]) async throws {
+        if parts == nil { parts = await Task.detached { KnownParts.load() }.value }
+        let new = items.filter { parts?[$0] == nil }
+        guard !new.isEmpty else { return }
+        defer {
+            let all = parts
+            Task.detached { all?.save() }
+        }
+        for from in stride(from: 0, to: new.count, by: KnownParts.atOnce) {
+            try Task.checkCancellation()
+            let some = Array(new[from..<min(from + KnownParts.atOnce, new.count)])
+            let read = await Task.detached { PhonePhotos.parts(of: some.map(\.id)) }.value
+            parts?.learn(some, read)
         }
     }
 
+    private func standing(_ item: BackupItem, _ files: [SentFile], _ kinds: BackupKinds) -> BackupStanding {
+        BackupStanding(kinds.parts(parts?[item] ?? [], of: item.kind), files)
+    }
+
+    private func learn(_ item: BackupItem, _ files: [SentFile], _ kinds: BackupKinds) {
+        switch standing(item, files, kinds) {
+        case .safe:
+            safeIds.insert(item.id)
+        case .checking:
+            checking.insert(item.id)
+            shares[item.id] = 1
+        case .begun(let share):
+            shares[item.id] = share
+        }
+    }
+
+    /// Unless that's to happen sooner already.
     private func lookAgain(after seconds: Double) {
+        let at = Date.now + seconds
+        guard at < againAt else { return }
         again?.cancel()
+        againAt = at
         again = Task {
             try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { look() }
         }
+    }
+
+    private func dontLookAgain() {
+        again?.cancel()
+        (again, againAt) = (nil, .distantFuture)
     }
 
     // MARK: - Sending
@@ -313,7 +349,8 @@ final class BackupState: NSObject, ObservableObject {
         going = [:]
         (trouble, isLooking) = (why, false)
         count()
-        if let seconds { lookAgain(after: seconds) } else { again?.cancel() }
+        dontLookAgain()
+        if let seconds { lookAgain(after: seconds) }
     }
 
     // MARK: - What the person presses
@@ -348,6 +385,7 @@ final class BackupState: NSObject, ObservableObject {
     private func count() {
         let queue = setup?.queue ?? BackupQueue()
         let counted = items.values.filter { !queue.skipped.contains($0.id) }
+        leftOut = ofOtherKinds + queue.skipped.count { items[$0] != nil && !safeIds.contains($0) }
         let left = counted.filter { !safeIds.contains($0.id) }
         wanted = counted.count
         safe = counted.count - left.count
@@ -372,10 +410,13 @@ final class BackupState: NSObject, ObservableObject {
 }
 
 extension BackupState: PHPhotoLibraryChangeObserver {
-    /// Taken, deleted or edited: looked at again once it's been quiet a moment.
+    /// Taken, deleted or edited: looked at again soon. While it sends that can wait: fetching from iCloud changes
+    /// the library too, and each look goes through all of it.
     nonisolated func photoLibraryDidChange(_ change: PHChange) {
         Task { @MainActor in
-            if self.isOpen, self.client != nil, self.trouble == nil { self.lookAgain(after: 3) }
+            if self.isOpen, self.client != nil, self.trouble == nil {
+                self.lookAgain(after: self.isSending ? 60 : 3)
+            }
         }
     }
 }

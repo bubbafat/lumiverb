@@ -113,6 +113,11 @@ private struct BackupCounts: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if !backup.isLooking, backup.leftOut > 0 {
+                Text("Not backed up, as you chose: \(backup.leftOut.formatted())")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 2)
     }
@@ -142,7 +147,7 @@ private struct TroubleRow: View {
             ProblemLabel("Lumiverb needs access to all your photos.")
             Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
         case .setUpAgain:
-            ProblemLabel("Your server no longer knows this iPhone. Remove it below, then set it up again.")
+            ProblemLabel("Your server no longer knows this iPhone. Disconnect it below, then set it up again.")
         case .server(let why):
             ProblemLabel(why)
         }

@@ -14,6 +14,7 @@ A phone, with its key (phones_only):
 
 from __future__ import annotations
 
+import errno
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from datetime import datetime
@@ -22,7 +23,7 @@ from typing import Annotated, Literal
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
@@ -249,9 +250,19 @@ class PhoneBackupHere(BaseModel):
     library_name: str | None = None
 
 
+def _plain(photo: str) -> str:
+    if has_control_character(photo):
+        raise ValueError("no control characters")
+    return photo
+
+
+# A photo's own id on the phone.
+_Photo = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_plain)]
+
+
 class PhoneFileSent(RequestModel):
-    # The photo's own id on the phone, and which of its files this is.
-    photo: str = Field(min_length=1, max_length=200)
+    # The photo, and which of its files this is.
+    photo: _Photo
     file: Literal["photo", "raw", "video", "audio", "live_video", "adjustments"]
     name: str = Field(min_length=1, max_length=500)  # its name on the phone, with its extension
     size: int = Field(gt=0, le=BIGGEST)
@@ -260,12 +271,11 @@ class PhoneFileSent(RequestModel):
     # The file's hash, as the phone has it (src/server/phone_backup/hashes.py).
     sha: str = Field(pattern=r"^[0-9a-f]{64}$")
 
-    @field_validator("photo")
+    @field_validator("name")
     @classmethod
-    def _plain(cls, photo: str) -> str:
-        if has_control_character(photo):
-            raise ValueError("no control characters")
-        return photo
+    def _writable(cls, name: str) -> str:
+        """The database takes any character but this one; names.py sees to the rest."""
+        return name.replace("\0", "_")
 
 
 class PhoneFile(BaseModel):
@@ -296,7 +306,7 @@ def _shown(row: record.Row) -> PhoneFile:
 
 
 class PhonePhotos(RequestModel):
-    photos: list[Annotated[str, Field(max_length=200)]] = Field(max_length=MOST_AT_ONCE)
+    photos: list[_Photo] = Field(max_length=MOST_AT_ONCE)
 
 
 @router.get("/me", response_model=PhoneBackupHere, dependencies=[Depends(private)])
@@ -444,6 +454,8 @@ def _refused(session: Session, request: Request, row: record.Row, exc: Exception
         return ApiError(413, "too_large", f"The file was said to have {row['size']} bytes.")
     if isinstance(exc, FullError):
         return _full(exc)
+    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return _full(FullError("The library's drive is full."))
     return _away(exc if isinstance(exc, AwayError) else AwayError("The library's drive stopped answering."))
 
 

@@ -40,7 +40,7 @@ This is the one place Lumiverb writes into a library's folder, so it's an except
 
 1. **Arriving.** Its bytes go to `.lumiverb-incoming/<file id>.part` in the library's own folder, so that giving it its name is a rename and not a copy. The scanner leaves hidden folders alone. What's written down as received is on the disk (flushed first), and a phone goes on from there after a dropped connection, a restart, or a day.
 2. **Checked.** The whole file is read back from the disk and compared with the hash worked out as it came in, and with the phone's. A file that differs starts over. One the library's phone files already have (size and hash, read again now) isn't kept twice, which is what makes a new phone, or the app installed again, send nothing again.
-3. **Named.** The name is written in the database, claimed on the disk with an empty file only Lumiverb could have made, and the part renamed over it. This works on a network share, which has neither hard links nor a rename that refuses to replace. A restart in between is settled from what's on the disk.
+3. **Named.** The name is written in the database, claimed on the disk with a file that holds only this file's id, and the part renamed over it. This works on a network share, which has neither hard links nor a rename that refuses to replace. A restart in between is settled from what's on the disk.
 4. **Scanned.** A scan of the library is asked for when nothing has arrived for a minute, or after ten minutes of steady arriving.
 
 **The hash** is SHA-256 over the SHA-256 of each 16 MB: a file can be hashed as it arrives, in pieces, and gone on with after a restart from what's kept in its row.
@@ -53,7 +53,7 @@ This is the one place Lumiverb writes into a library's folder, so it's an except
 |----------|----------|
 | The photo is edited on the phone | The original was sent; edits stay on the phone |
 | A photo is only in iCloud | The phone fetches the original to send it |
-| The file changes on the phone while it's sent | It starts over, and what was kept stays; the fifth time it's refused, and the app says it failed |
+| The file changes on the phone while it's sent, or arrives damaged | It starts over, and what was kept stays; after five times it's refused for a day, and the app says it failed |
 | The drive goes while a file is checked | It's checked again when the drive is back |
 | The library is deleted, or another is chosen | What arrived stays where it is; the rest goes to the new one |
 | The person who set the phone up changes their password and ends their keys | The phone's key ends too; it's set up again |

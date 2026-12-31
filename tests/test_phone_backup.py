@@ -382,6 +382,55 @@ def test_a_file_that_is_another_each_time_is_given_up_on(phones):
     _error(phone.begin(b"another"), 409, "phone_file_keeps_changing")
 
 
+def test_bytes_that_change_on_the_way_are_given_up_on_for_a_day(phones):
+    """A phone, or a disk, that damages what it's given would send it for ever."""
+    phone = phones.add()
+    file_id = _ok(phone.begin(b"data"))["file_id"]
+    for _ in range(record.TIMES_WRONG):
+        now = _ok(phone.piece(file_id, b"dat?"))
+        assert (now["state"], now["received"]) == ("sending", 0) and now["file_id"] != file_id
+        file_id = now["file_id"]
+    _error(phone.piece(file_id, b"data"), 409, "sent_elsewhere")
+    _error(phone.begin(b"data"), 409, "phone_file_keeps_changing")
+    _state(phones, file_id, last_byte_at=utcnow() - record.WRONG_FOR)
+    assert phone.send(b"data")["safe"]
+
+
+def test_bytes_from_the_wrong_place_dont_stop_the_one_sending(phones):
+    from src.server.phone_backup.arriving import Arriving
+
+    phone = phones.add()
+    begun = _ok(phone.begin(b"0123456789"))
+    with Session(phones.db) as one:
+        first = Arriving(one, Landing(phones.folder), begun["file_id"], 0)
+        first.write(b"01234")
+        assert _error(phone.piece(begun["file_id"], b"9", 9), 409, "upload_gap")["details"] == {"received": 0}
+        first.write(b"56789")
+        assert first.close()
+
+
+def test_a_full_disk_says_so(phones, monkeypatch):
+    import errno
+
+    phone = phones.add()
+    begun = _ok(phone.begin(b"data"))
+
+    def full(*_):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "pwrite", full)
+        _error(phone.piece(begun["file_id"], b"data"), 507, "drive_full")
+    assert _ok(phone.piece(begun["file_id"], b"data"), 201)["safe"]
+
+
+def test_another_file_for_the_same_photo_has_its_own_name(phones):
+    phone = phones.add()
+    phone.send(b"first")
+    phone.send(b"second", name="IMG_0001.JPG")
+    assert _there(phones) == {"2026/2026-12/IMG_0001.HEIC": b"first", "2026/2026-12/IMG_0001.JPG": b"second"}
+
+
 def test_a_later_sender_takes_the_file_over(phones, env):
     """A piece whose connection dropped is still pouring in when the app goes on with the file."""
     from src.server.phone_backup.arriving import Arriving, TakenOverError
@@ -408,7 +457,7 @@ def test_more_than_was_said_is_refused(phones):
     assert _ok(phone.piece(begun["file_id"], b"four"), 201)["safe"]
 
 
-@pytest.mark.parametrize("wrong", [{"file": "edited"}, {"size": 0}, {"name": ""}, {"photo": "a\nb"}, {"sha": "ab"}, {"sha": None},
+@pytest.mark.parametrize("wrong", [{"file": "edited"}, {"size": 0}, {"name": ""}, {"photo": "a\nb"}, {"photo": "a\0b"}, {"sha": "ab"}, {"sha": None},
                                    {"taken_at": "2026-12-31T10:00:00"}, {"extra": 1}])
 def test_a_start_that_doesnt_say_what_it_is(phones, wrong):
     assert phones.add().begin(b"data", **wrong).status_code in (400, 422)
@@ -480,7 +529,7 @@ def _finish(phones, file_id: str) -> None:
 
 
 @pytest.mark.parametrize("how", ["before its name", "its name claimed", "named, not written down", "someone else's there",
-                                 "it's gone"])
+                                 "someone else's empty one there", "it's gone"])
 def test_a_restart_while_a_file_gets_its_name(phones, how, monkeypatch):
     phone = phones.add()
     data = os.urandom(3000)
@@ -494,19 +543,23 @@ def test_a_restart_while_a_file_gets_its_name(phones, how, monkeypatch):
     others = {}
     if how != "before its name":
         _state(phones, begun["file_id"], state="placing", rel_path=name)
-    if how == "its name claimed":
-        path.touch()
+    if how in ("its name claimed", "it's gone"):
+        assert Landing(phones.folder).claim(name, begun["file_id"])
     if how == "named, not written down":
         part.rename(path)
     if how == "someone else's there":
         path.write_bytes(b"theirs")
         others = {name: b"theirs"}
+    if how == "someone else's empty one there":
+        path.touch()
+        others = {name: b""}
     if how == "it's gone":
         part.unlink()
     _finish(phones, begun["file_id"])
     [now] = phone.known("A/L0/001")
     if how == "it's gone":
         assert (now["state"], now["received"]) == ("sending", 0)
+        assert _there(phones) == {}, "its claim went with it"
         return
     assert now["state"] == "kept" and now["safe"]
     mine = "2026/2026-12/IMG_0001-2.HEIC" if others else name
@@ -528,6 +581,39 @@ def test_one_check_at_a_time_and_a_dead_ones_is_taken_over(phones, monkeypatch):
         assert record.to_check(session, now + record.STALE + timedelta(seconds=1)) == [begun["file_id"]]
 
 
+def test_a_check_thought_dead_doesnt_undo_the_one_that_kept_the_file(phones, monkeypatch):
+    """The share hung for minutes, another check finished the file, and then the first went on."""
+    phone = phones.add()
+    begun = _ok(phone.begin(b"data"))
+    with monkeypatch.context() as m:
+        m.setattr(finishing, "finish", lambda *_: None)
+        phone.piece(begun["file_id"], b"data")
+    with Session(phones.db) as slow:
+        row = record.check(slow, begun["file_id"], utcnow())
+        _state(phones, begun["file_id"], checking_at=None)
+        _finish(phones, begun["file_id"])
+        finishing._name(slow, Landing(phones.folder), row, lambda: None)
+    [now] = phone.known("A/L0/001")
+    assert now["safe"] and _there(phones) == {"2026/2026-12/IMG_0001.HEIC": b"data"}
+
+
+def test_a_drive_in_trouble_is_no_place_a_file_is_safe(tmp_path, monkeypatch):
+    import errno
+
+    from src.server.phone_backup.landing import flush_folder
+
+    def fsync(code):
+        def said(_fd):
+            raise OSError(code, "said")
+        return said
+
+    monkeypatch.setattr(os, "fsync", fsync(errno.ENOTSUP))
+    flush_folder(tmp_path)
+    monkeypatch.setattr(os, "fsync", fsync(errno.EIO))
+    with pytest.raises(OSError):
+        flush_folder(tmp_path)
+
+
 def test_a_drive_gone_while_its_checked_loses_nothing(phones, monkeypatch):
     phone = phones.add()
     begun = _ok(phone.begin(b"data"))
@@ -541,6 +627,11 @@ def test_a_drive_gone_while_its_checked_loses_nothing(phones, monkeypatch):
         m.setattr(Landing, "hash_of", gone)
         assert _ok(phone.piece(begun["file_id"], b"data"), 201)["state"] == "checking"
     phones.folder.with_name("Unplugged").rename(phones.folder)
+    with Session(phones.db) as session:
+        # After a moment, so that one that can't be read doesn't keep the others waiting.
+        assert record.to_check(session, utcnow()) == []
+        assert record.to_check(session, utcnow() + record.STALE) == [begun["file_id"]]
+    _state(phones, begun["file_id"], checking_at=None)
     _finish(phones, begun["file_id"])
     assert phone.known("A/L0/001")[0]["safe"]
 

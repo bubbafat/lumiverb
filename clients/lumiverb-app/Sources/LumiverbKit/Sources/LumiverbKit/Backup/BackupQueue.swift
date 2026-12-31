@@ -9,13 +9,41 @@ public struct BackupItem: Identifiable, Equatable, Sendable {
     public let takenAt: Date?
     /// All its files together; 0 while it isn't known (a photo that's only in iCloud).
     public var bytes: Int
+    /// When Photos last changed it in any way.
+    public let changedAt: Date?
 
-    public init(id: String, kind: BackupKind, isVideo: Bool, takenAt: Date?, bytes: Int) {
+    public init(id: String, kind: BackupKind, isVideo: Bool, takenAt: Date?, bytes: Int, changedAt: Date? = nil) {
         self.id = id
         self.kind = kind
         self.isVideo = isVideo
         self.takenAt = takenAt
         self.bytes = bytes
+        self.changedAt = changedAt
+    }
+}
+
+/// What the server has of a photo.
+public enum BackupStanding: Equatable, Sendable {
+    /// Every file it needs is kept there, and is the phone's.
+    case safe
+    /// All of it arrived, and the server is still reading some of it back.
+    case checking
+    /// This share of what was begun, and never all of it.
+    case begun(Double)
+
+    /// `needed` is the files that are to go. One Photos named none for is never safe.
+    public init(_ needed: [BackupPart], _ files: [SentFile]) {
+        // Apple's list of edits isn't waited for.
+        let needed = needed.filter { $0 != .adjustments }
+        let there = needed.map { part in files.first { $0.file == part.rawValue } }
+        if !needed.isEmpty, there.allSatisfy({ $0?.safe == true }) {
+            self = .safe
+        } else if !needed.isEmpty, there.allSatisfy({ $0?.safe == true || $0?.state == .checking }) {
+            self = .checking
+        } else {
+            let (has, size) = files.reduce((0, 0)) { ($0.0 + $1.received, $0.1 + $1.size) }
+            self = .begun(size > 0 ? min(Double(has) / Double(size), 0.99) : 0)
+        }
     }
 }
 
