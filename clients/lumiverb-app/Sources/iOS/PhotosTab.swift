@@ -13,8 +13,6 @@ struct PhotosTab: View {
         case libraries
         case library(String)
         case details(String)
-        /// Those days, in these libraries (nil: every one).
-        case days(YearAround, libraries: [String]?)
     }
 
     @ObservedObject var appState: iOSAppState
@@ -65,8 +63,7 @@ struct PhotosTab: View {
             if let together, together.only != [] { togetherState.list(only: together.only) }
         }
         .onChange(of: mix) { mix.save() }
-        // The lightboxes are presented from MainTabView, so they work from any
-        // tab; a page of days has a list, and a lightbox, of its own.
+        // The lightboxes are presented from MainTabView, so they work from any tab.
     }
 
     @ViewBuilder
@@ -89,7 +86,6 @@ struct PhotosTab: View {
                 leftOut: libraries.count - mix.shown(of: libraries).count,
                 isSearchOpen: $isSearchOpenTogether,
                 openLibraries: { pages.append(.libraries) },
-                openDays: { pages.append(.days($0, libraries: togetherState.onlyLibraries)) },
                 searchAll: together?.only == nil ? nil : { searchAll($0, togetherState) }
             )
         }
@@ -102,7 +98,6 @@ struct PhotosTab: View {
             libraries: [library],
             isSearchOpen: $isSearchOpen,
             openDetails: { pages.append(.details(library.libraryId)) },
-            openDays: { pages.append(.days($0, libraries: [library.libraryId])) },
             searchAll: libraries.count > 1 ? { searchAll($0, browseState) } : nil
         )
     }
@@ -126,11 +121,6 @@ struct PhotosTab: View {
                 }
             } else {
                 noLongerHere
-            }
-        case .days(let year, let libraries):
-            DaysPage(appState: appState, year: year, libraries: libraries, tab: togetherState) {
-                browseState.notice = nil
-                togetherState.notice = nil
             }
         }
     }

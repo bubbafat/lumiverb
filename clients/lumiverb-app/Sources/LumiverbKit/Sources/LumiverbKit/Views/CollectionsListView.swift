@@ -1,17 +1,17 @@
 import SwiftUI
 
-/// List of collections grouped into Mine / Shared with a "+" button.
+/// The projects a person made or was given, with a "+" button, under the
+/// collections the app keeps for them (`BuiltInCollection`).
 public struct CollectionsListView: View {
     @ObservedObject public var collectionsState: CollectionsState
     public let client: APIClient?
 
-    /// When true, render a "Favorites" virtual collection entry at the
-    /// top of the list. iOS sets this; the destination is wired by the
-    /// iOS app's `MainTabView` via `.navigationDestination(for:
-    /// FavoritesDestination.self)`. macOS doesn't surface this — the
-    /// macOS sidebar already has its own paths to favorited photos via
-    /// the FilterChicletBar.
-    public let showFavoritesLink: Bool
+    /// The app's own collections to list above the projects. The iPhone
+    /// lists them; the Mac's sidebar has its own ways to them.
+    public let builtIn: [BuiltInCollection]
+    /// Those with no page of their own to push: tapped, this is done instead
+    /// (the iPhone's People is a tab).
+    public let elsewhere: [BuiltInCollection: () -> Void]
     /// Only an editor or admin of the account can make one.
     public let canCreate: Bool
 
@@ -20,40 +20,45 @@ public struct CollectionsListView: View {
     public init(
         collectionsState: CollectionsState,
         client: APIClient?,
-        showFavoritesLink: Bool = false,
+        builtIn: [BuiltInCollection] = [],
+        elsewhere: [BuiltInCollection: () -> Void] = [:],
         canCreate: Bool
     ) {
         self.collectionsState = collectionsState
         self.client = client
-        self.showFavoritesLink = showFavoritesLink
+        self.builtIn = builtIn
+        self.elsewhere = elsewhere
         self.canCreate = canCreate
     }
 
     public var body: some View {
         List {
-            if showFavoritesLink {
+            if !builtIn.isEmpty {
                 Section {
-                    NavigationLink(value: FavoritesDestination.shared) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "heart.fill")
-                                .foregroundColor(Theme.favorite)
-                                .frame(width: 30, height: 30)
-                                .background(Theme.favorite.opacity(0.15))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Favorites")
-                                    .lineLimit(1)
-                                Text("Photos you marked with a heart")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                    ForEach(builtIn) { collection in
+                        if let open = elsewhere[collection] {
+                            // Drawn as the rows that push a page are.
+                            Button(action: open) {
+                                HStack {
+                                    row(collection)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.trailing, 2)
+                                }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                        } else {
+                            NavigationLink(value: collection) { row(collection) }
                         }
                     }
                 }
             }
 
             if !collectionsState.ownCollections.isEmpty {
-                Section("Mine") {
+                Section("My projects") {
                     ForEach(collectionsState.ownCollections) { col in
                         collectionRow(col)
                     }
@@ -61,7 +66,7 @@ public struct CollectionsListView: View {
             }
 
             if !collectionsState.sharedCollections.isEmpty {
-                Section("Shared") {
+                Section("Shared with me") {
                     ForEach(collectionsState.sharedCollections) { col in
                         collectionRow(col)
                     }
@@ -162,13 +167,71 @@ public struct CollectionDetailRoute: Hashable, Sendable {
     }
 }
 
-/// Marker type for the Favorites virtual collection navigation
-/// destination. The host app provides the actual destination view via
-/// `.navigationDestination(for: FavoritesDestination.self)` — keeps
-/// the iOS-specific FavoritesView out of LumiverbKit.
-public struct FavoritesDestination: Hashable, Sendable {
-    public static let shared = FavoritesDestination()
-    private init() {}
+/// A collection the app keeps for a person, beside the projects they make, in
+/// the order they are listed. `CollectionsListView` lists the ones it is
+/// given, and the host app draws each one's page
+/// (`.navigationDestination(for: BuiltInCollection.self)`), which keeps those
+/// pages out of LumiverbKit, or says what a tap does instead (`elsewhere`).
+/// Another one is another case.
+public enum BuiltInCollection: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case favorites, recentlyAdded, memories, people
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .favorites: "Favorites"
+        case .recentlyAdded: "Recently Added"
+        case .memories: "Memories"
+        case .people: "People"
+        }
+    }
+
+    /// One line on what is in it.
+    public var said: String {
+        switch self {
+        case .favorites: "Photos you marked with a heart"
+        case .recentlyAdded: "Newest first, by the day they were added"
+        case .memories: "This week in past years"
+        case .people: "The people in your photos"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .favorites: "heart.fill"
+        case .recentlyAdded: "square.and.arrow.down"
+        case .memories: "clock.arrow.circlepath"
+        case .people: "person.2.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .favorites: Theme.favorite
+        case .recentlyAdded, .memories, .people: Theme.accent
+        }
+    }
+}
+
+extension CollectionsListView {
+    /// One of the app's own collections: its sign, its name and what is in it.
+    fileprivate func row(_ collection: BuiltInCollection) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: collection.systemImage)
+                .foregroundColor(collection.tint)
+                .frame(width: 30, height: 30)
+                .background(collection.tint.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(collection.name)
+                    .lineLimit(1)
+                Text(collection.said)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
 }
 
 // MARK: - Create collection sheet

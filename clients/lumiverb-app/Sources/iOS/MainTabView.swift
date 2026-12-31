@@ -8,13 +8,13 @@ import LumiverbKit
 /// leaves out Collections and every control that changes something
 /// (`\.readsOnly`), as the web app does.
 ///
-/// Owns the shared `BrowseState` (a library's page, Projects and People), the
+/// Owns the shared `BrowseState` (a library's page, Collections and People), the
 /// Photos tab's own for several libraries together, and the Search tab's,
 /// which searches every library; injects the cache bundle +
 /// collections state into the SwiftUI environment so all descendant
 /// views can read them via `@Environment`.
 struct MainTabView: View {
-    private enum Tab { case photos, projects, people, search, settings }
+    private enum Tab { case photos, collections, people, search, settings }
 
     @ObservedObject var appState: iOSAppState
     @State private var tab = Tab.photos
@@ -78,12 +78,35 @@ struct MainTabView: View {
                     CollectionsListView(
                         collectionsState: collectionsState,
                         client: appState.client,
-                        showFavoritesLink: true,
+                        builtIn: BuiltInCollection.allCases,
+                        elsewhere: [.people: { tab = .people }],
                         canCreate: browseState.canAddToProjects
                     )
-                    .navigationTitle("Projects")
-                    .navigationDestination(for: FavoritesDestination.self) { _ in
-                        FavoritesView(appState: appState, browseState: browseState)
+                    .navigationTitle("Collections")
+                    .navigationDestination(for: BuiltInCollection.self) { collection in
+                        switch collection {
+                        case .favorites: FavoritesView(appState: appState, browseState: browseState)
+                        case .recentlyAdded:
+                            // The list Photos has, in another order.
+                            DaysPage(
+                                appState: appState, title: collection.name, filters: .newestAdded,
+                                libraries: PhotosMix.saved().only(of: appState.libraries),
+                                said: collection.said, tab: browseState
+                            ) {
+                                for state in states { state.notice = nil }
+                            }
+                        case .memories: MemoriesPage(appState: appState)
+                        case .people: EmptyView() // a tab of its own: `elsewhere`
+                        }
+                    }
+                    .navigationDestination(for: MemoryDays.self) { days in
+                        DaysPage(
+                            appState: appState, title: days.year.filter.datesSaid ?? days.year.name,
+                            filters: days.year.filter, libraries: days.libraries, leavesOutUndated: true,
+                            tab: browseState
+                        ) {
+                            for state in states { state.notice = nil }
+                        }
                     }
                     .navigationDestination(for: CollectionDetailRoute.self) { route in
                         CollectionDetailDestinationView(
@@ -94,11 +117,11 @@ struct MainTabView: View {
                         )
                     }
                 }
-                .environment(\.photoZoom, zoom(.projects))
+                .environment(\.photoZoom, zoom(.collections))
                 .tabItem {
-                    Label("Projects", systemImage: "rectangle.stack.fill")
+                    Label("Collections", systemImage: "rectangle.stack.fill")
                 }
-                .tag(Tab.projects)
+                .tag(Tab.collections)
             }
 
             // PeopleView wraps itself in a NavigationStack — don't

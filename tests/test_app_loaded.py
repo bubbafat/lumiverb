@@ -63,8 +63,8 @@ SAYS_NOTHING_ITS_OWN_WAY = {
     "iOS/PhotosPage.swift":
         "the main grid: `hasMoreAssets` is true until the server has answered, and a search sets `isSearching`"
         " in the same step as its words",
-    "iOS/AroundThisWeek.swift":
-        "a year's days, in the main grid's state: `hasMoreAssets` is true until the server has answered",
+    "iOS/DaysPage.swift":
+        "a collection's list, in the main grid's state: `hasMoreAssets` is true until the server has answered",
     "iOS/SearchTab.swift":
         "search: `isSearching` and `isFindingSimilar` are set in the same step as what is searched for",
     "iOS/PhotosTab.swift":
