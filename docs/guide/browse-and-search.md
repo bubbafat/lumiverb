@@ -128,11 +128,12 @@ Keys in the viewer:
 | 6 to 9 | Red, orange, yellow or green label (the same number again clears it) |
 | Backtick | Clear the color label |
 | d | Show or hide the faces in a photo |
+| c | Show or hide a video's [captions](videos.md#captions) |
 | ? | Show or hide the key hints |
 
 ## Selecting several clips
 
-Hover over a thumbnail and tick the box in its corner. While anything is selected, a click selects instead of opening, and Shift-click selects everything in between. Click a day's heading to select the whole day: a long one loads to its end first, and the buttons wait for it. The bar at the bottom sets a heart, stars or a color on all of them. **Share** gives you a link to send: see [Share what you've selected](ratings-projects-sharing.md#share-what-youve-selected). Editors and admins also get **Add to project**, **Set location…** (see [Places](places.md#setting-a-location-by-hand)), **Archive** and **Move to trash**. **Clear** unselects.
+Hover over a thumbnail and tick the box in its corner. On a phone or tablet the box is always there. While anything is selected, a click selects instead of opening, and Shift-click selects everything in between. Click a day's heading to select the whole day: a long one loads to its end first, and the buttons wait for it. The bar at the bottom sets a heart, stars or a color on all of them. **Share** gives you a link to send: see [Share what you've selected](ratings-projects-sharing.md#share-what-youve-selected). Editors and admins also get **Add to project**, **Set location…** (see [Places](places.md#setting-a-location-by-hand)), **Archive** and **Move to trash**. **Clear** unselects.
 
 ## Similar photos and search by picture
 

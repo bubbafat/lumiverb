@@ -55,6 +55,12 @@ public struct RatingUpdateBody: Sendable {
         self.color = color
     }
 
+    /// What this changes, in a word: "Couldn't save the favorite".
+    var what: String {
+        if favorite != nil { return "favorite" }
+        return stars != nil ? "stars" : "color"
+    }
+
     /// Build a JSON dictionary suitable for `JSONSerialization`.
     /// - `color == .unchanged` → key omitted
     /// - `color == .clear` → key present, value NSNull

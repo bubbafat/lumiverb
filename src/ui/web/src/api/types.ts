@@ -23,6 +23,8 @@ export interface LibraryListItem {
   private?: boolean;
   /** Its clips without a location are placed from those taken around the same time (ADR-017). */
   infer_location?: boolean;
+  /** Faces are looked for in its photos and videos (on unless turned off). Older servers leave it out. */
+  find_faces?: boolean;
   /** The caller's role on it: "admin" (its admin), "editor" or "viewer". Older servers leave it out. */
   role?: LibraryRole | null;
 }
@@ -218,6 +220,8 @@ export interface LibraryResponse {
   private?: boolean;
   /** Its clips without a location are placed from those taken around the same time (ADR-017). */
   infer_location?: boolean;
+  /** Faces are looked for in its photos and videos (on unless turned off). Older servers leave it out. */
+  find_faces?: boolean;
   /** The caller's role on it. Older servers leave it out. */
   role?: LibraryRole | null;
 }

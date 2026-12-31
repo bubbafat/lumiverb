@@ -449,6 +449,7 @@ export async function createLibrary(
   rootPath: string,
   reader?: string,
   inferLocation = false,
+  findFaces = true,
 ): Promise<LibraryResponse> {
   return apiFetch<LibraryResponse>("/libraries", {
     method: "POST",
@@ -457,6 +458,7 @@ export async function createLibrary(
       root_path: rootPath,
       ...(reader && reader !== "server" ? { reader } : {}),
       ...(inferLocation ? { infer_location: true } : {}),
+      ...(findFaces ? {} : { find_faces: false }),
     },
   });
 }
@@ -607,6 +609,19 @@ export async function setLibraryInferLocation(
   return apiFetch<LibraryResponse>(apiPath`/libraries/${libraryId}`, {
     method: "PATCH",
     body: { infer_location: on, ...(removeGuesses ? { remove_guesses: true } : {}) },
+  });
+}
+
+/** Whether faces are looked for in a library's photos and videos (its admin's). Turning it off removes the faces
+ * found in it, named ones too: 409 faces_exist (details.found, details.named) until removeFaces says so. */
+export async function setLibraryFindFaces(
+  libraryId: string,
+  on: boolean,
+  removeFaces = false,
+): Promise<LibraryResponse> {
+  return apiFetch<LibraryResponse>(apiPath`/libraries/${libraryId}`, {
+    method: "PATCH",
+    body: { find_faces: on, ...(removeFaces ? { remove_faces: true } : {}) },
   });
 }
 

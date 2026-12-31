@@ -363,3 +363,41 @@ describe("AI-assisted search", () => {
     expect(onSetFilter).toHaveBeenCalledWith("query", '"snacks"');
   });
 });
+
+describe("the date buttons", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  // A Wednesday, before the day has begun in UTC east of it and after it has ended west of it.
+  it.each([
+    ["Europe/Berlin", "2026-12-15T23:30:00Z"],
+    ["America/New_York", "2026-12-17T02:30:00Z"],
+  ])("mean the days of the person using them, in %s", (zone, now) => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ now: new Date(now), toFake: ["Date"] });
+    const onSetFilter = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <FilterBar filters={[]} sort="taken_at" dir="desc" onSetFilter={onSetFilter} onSetSort={() => {}}
+            onClearAll={() => {}} facets={facets as never} onSaveAsProject={() => {}} isPublic={false} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTitle("Filter by date"));
+    const days = ["Today", "Yesterday", "This week", "This month", "This year"].map((name) => {
+      onSetFilter.mockClear();
+      fireEvent.click(screen.getByRole("button", { name }));
+      return onSetFilter.mock.calls[0];
+    });
+    expect(days).toEqual([
+      ["date", "2026-12-16,2026-12-16"],
+      ["date", "2026-12-15,2026-12-15"],
+      ["date", "2026-12-13,2026-12-16"],
+      ["date", "2026-12-01,2026-12-16"],
+      ["date", "2026-01-01,2026-12-16"],
+    ]);
+  });
+});

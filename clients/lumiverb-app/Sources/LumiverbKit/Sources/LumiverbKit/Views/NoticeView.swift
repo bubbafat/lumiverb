@@ -60,6 +60,8 @@ public struct NoticeView: View {
             .padding(.leading, 16)
             .padding(.trailing, 2)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Corner.card))
+            // A line, not a band across a Mac's window.
+            .frame(maxWidth: 560)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .accessibilityElement(children: .contain)

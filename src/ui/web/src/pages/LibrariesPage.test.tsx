@@ -237,7 +237,7 @@ describe("LibrariesPage adding a library", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Footage" } });
     fireEvent.change(screen.getByLabelText("Root path"), { target: { value: "/Volumes/Footage" } });
     fireEvent.click(screen.getByRole("button", { name: "Create library" }));
-    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Footage", "/Volumes/Footage", "server", false));
+    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Footage", "/Volumes/Footage", "server", false, true));
     expect(screen.queryByLabelText("Read by")).toBeNull();
   });
 
@@ -273,7 +273,7 @@ describe("LibrariesPage adding a library", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Footage" } });
     fireEvent.change(screen.getByLabelText("Its folder, as Studio Mac sees it"), { target: { value: "/Volumes/Footage" } });
     fireEvent.click(screen.getByRole("button", { name: "Create library" }));
-    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Footage", "/Volumes/Footage", "dev_1", false));
+    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Footage", "/Volumes/Footage", "dev_1", false, true));
   });
 
   it("says when the account has no folders on this server", async () => {
@@ -298,7 +298,20 @@ describe("LibrariesPage adding a library", () => {
     fireEvent.change(screen.getByLabelText("Root path"), { target: { value: "/Volumes/Trips" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /Infer location/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create library" }));
-    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Trips", "/Volumes/Trips", "server", true));
+    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Trips", "/Volumes/Trips", "server", true, true));
+  });
+
+  it("makes one where no faces are looked for when Find faces is unticked", async () => {
+    api.createLibrary.mockResolvedValue({ library_id: "lib_9", name: "Stock", root_path: "/Volumes/Stock" });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Add library" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Stock" } });
+    fireEvent.change(screen.getByLabelText("Root path"), { target: { value: "/Volumes/Stock" } });
+    const faces = screen.getByRole("checkbox", { name: /Find faces/ }) as HTMLInputElement;
+    expect(faces.checked).toBe(true);
+    fireEvent.click(faces);
+    fireEvent.click(screen.getByRole("button", { name: "Create library" }));
+    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Stock", "/Volumes/Stock", "server", false, false));
   });
 
   it("lets an admin make one a device reads, with its folder as the device sees it", async () => {
@@ -311,7 +324,7 @@ describe("LibrariesPage adding a library", () => {
     fireEvent.change(await screen.findByLabelText("Read by"), { target: { value: "dev_1" } });
     fireEvent.change(screen.getByLabelText("Its folder, as Studio Mac sees it"), { target: { value: "/Users/robert/Trips" } });
     fireEvent.click(screen.getByRole("button", { name: "Create library" }));
-    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Trips", "/Users/robert/Trips", "dev_1", false));
+    await waitFor(() => expect(api.createLibrary).toHaveBeenCalledWith("Trips", "/Users/robert/Trips", "dev_1", false, true));
   });
 
   for (const [who, role] of [["an editor", "editor"], ["a viewer", "viewer"]]) {

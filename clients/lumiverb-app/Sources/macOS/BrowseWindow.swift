@@ -77,6 +77,8 @@ struct BrowseWindow: View {
         } detail: {
             detailContent
                 .environment(\.collectionsState, collectionsState)
+                // Over the photo viewer too, which this draws.
+                .overlay(alignment: .bottom) { NoticeView(browseState: browseState) }
         }
         .searchable(
             text: $browseState.searchQuery,

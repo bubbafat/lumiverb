@@ -253,7 +253,7 @@ public struct CollectionDetailView: View {
                                 }
                             }
                         }
-                        AssetRatingContextMenu(assetId: asset.assetId, client: client)
+                        AssetRatingContextMenu(assetId: asset.assetId, browseState: browseState)
                     }
                     .onAppear {
                         if index >= collectionsState.collectionAssets.count - 20 {

@@ -147,6 +147,7 @@ final class PhotoPagesTests: XCTestCase {
         await state.showInLightbox("a")
         state.turnLightbox(to: "a")
         XCTAssertEqual(state.assetDetail?.assetId, "a", "nothing was cleared or asked for again")
+        await settled(state)
     }
 
     /// Swiping on while a clip's details are on their way is the usual

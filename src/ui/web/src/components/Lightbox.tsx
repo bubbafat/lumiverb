@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState, useRef } from "react";
+import { useEffect, useCallback, useMemo, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, findSimilar, listFaces, listPeople, getNearestPeopleForFace, searchPeople, assignFace, unassignFace, updateNote, deleteNote, correctAsset, clearLocations, acceptLocations, uploadTranscript, type SavedNote } from "../api/client";
@@ -15,6 +15,7 @@ import { pressedByKeyboard } from "../lib/pressedByKeyboard";
 import { useRemoved } from "../lib/useRemoved";
 import TranscriptViewer from "./TranscriptViewer";
 import VideoPlayer from "./VideoPlayer";
+import { captionsOf } from "../lib/captions";
 import { useLocalStorage } from "../lib/useLocalStorage";
 import { useAuthenticatedImage } from "../api/useAuthenticatedImage";
 import { usePlayback } from "../api/usePlayback";
@@ -478,6 +479,7 @@ export function Lightbox({
   };
   const [showSimilar, setShowSimilar] = useState(false);
   const [showFaces, setShowFaces] = useLocalStorage("lv_show_faces", false);
+  const [captionsOn, setCaptionsOn] = useLocalStorage("lv_captions", false);
   // Details start open, but closed on a phone held sideways, where they'd take
   // the lower 40% of a screen 320 to 430 tall; they follow the phone as it turns.
   const sideways = useSideways();
@@ -613,6 +615,7 @@ export function Lightbox({
     enabled: !isPublic || !!publicLibraryId || !!publicProjectId,
     refetchInterval: 10_000,
   });
+  const captions = useMemo(() => captionsOf(detail?.transcript_srt), [detail?.transcript_srt]);
   // The tab says which day's photo is open (lib/pageTitle), never its file name or place.
   usePhotoTitle(photoTitle(detail?.taken_at ?? asset.taken_at, detail?.media_type ?? asset.media_type));
 
@@ -1087,6 +1090,9 @@ export function Lightbox({
         case "d":
           if (hasFaces) setShowFaces(!showFaces);
           break;
+        case "c":
+          if (captions.length > 0) setCaptionsOn(!captionsOn);
+          break;
         case "f":
           // f = toggle favorite (Lightroom convention); Shift+F = fullscreen
           if (onRatingChange) {
@@ -1150,6 +1156,8 @@ export function Lightbox({
       rating,
       hasFaces,
       showFaces,
+      captions,
+      captionsOn,
       slideshowActive,
     ],
   );
@@ -1282,6 +1290,10 @@ export function Lightbox({
                 failed={playback.failed}
                 fill={isFullscreen}
                 startAt={startAt ?? found?.startAt ?? undefined}
+                captions={captions}
+                language={detail?.transcript_language}
+                captionsOn={captionsOn}
+                onCaptions={setCaptionsOn}
               />
             ) : mediaUrl ? (
               <div className="relative inline-block">

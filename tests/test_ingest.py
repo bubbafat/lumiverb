@@ -545,3 +545,75 @@ def test_normalize_proxy_jpeg_reencoded_to_webp() -> None:
     assert img.format == "WEBP"
     assert w == 400
     assert h == 300
+
+
+# ---------------------------------------------------------------------------
+# A clip's size is the way up it's shown (preview_image.size_as_shown)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize(("size", "shown", "kept"), [
+    ((6000, 4000), (1365, 2048), (4000, 6000)),  # read as stored, shown upright
+    ((4000, 6000), (2048, 1365), (6000, 4000)),
+    ((6000, 4000), (2048, 1365), (6000, 4000)),
+    ((4000, 6000), (1365, 2048), (4000, 6000)),  # read once turned
+    ((4000, 4000), (2048, 2047), (4000, 4000)),
+    ((6000, 4000), (512, 512), (6000, 4000)),  # a square preview says nothing
+    ((None, None), (1365, 2048), (None, None)),
+    ((6000, None), (1365, 2048), (6000, None)),
+])
+def test_a_size_is_kept_the_way_up_its_preview_is(size, shown, kept) -> None:
+    from src.server.preview_image import size_as_shown
+
+    assert size_as_shown(*size, shown) == kept
+
+
+def _sent_by_a_scan(ingest_env, rel_path: str, media_type: str, made: tuple[bytes, int, int]) -> dict:
+    """The clip as the API shows it, after a scan sends its preview with the size it read."""
+    client, auth, library_id, *_ = ingest_env
+    preview, width, height = made
+    r = client.post(
+        "/v1/ingest",
+        headers=auth,
+        files={"lumiverb.preview": ("proxy.jpg", io.BytesIO(preview), "image/jpeg")},
+        data={"lineage": ingest_made(), "library_id": library_id, "rel_path": rel_path, "file_size": "5000",
+              "media_type": media_type, "width": str(width), "height": str(height)},
+    )
+    assert r.status_code == 200, r.text
+    clip = client.get(f"/v1/assets/{r.json()['asset_id']}", headers=auth)
+    assert clip.status_code == 200, clip.text
+    assert (r.json()["width"], r.json()["height"]) == (clip.json()["width"], clip.json()["height"])
+    return clip.json()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("way", "kept"), [(1, (900, 600)), (3, (900, 600)), (6, (600, 900)), (8, (600, 900))])
+def test_a_photo_taken_upright_is_kept_upright(ingest_env, tmp_path, way, kept) -> None:
+    """A camera stores it lying down with a tag that says how it was held."""
+    from src.processing.proxy.proxy_gen import generate_proxy_bytes
+
+    exif = Image.Exif()
+    exif[0x0112] = way
+    photo = tmp_path / "photo.jpg"
+    Image.new("RGB", (900, 600), (90, 120, 150)).save(photo, "JPEG", exif=exif)
+    clip = _sent_by_a_scan(ingest_env, f"held/{way}.jpg", "image", generate_proxy_bytes(photo))
+    assert (clip["width"], clip["height"]) == kept
+
+
+@pytest.mark.slow
+def test_a_video_filmed_upright_is_kept_upright(ingest_env, tmp_path) -> None:
+    """A phone stores it lying down with a rotation."""
+    import subprocess
+
+    from src.processing.ingest import _extract_video_poster
+
+    flat, upright = tmp_path / "flat.mp4", tmp_path / "upright.mov"
+    run = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    subprocess.run([*run, "-f", "lavfi", "-i", "testsrc2=size=640x360:duration=1", "-c:v", "libx264",
+                    "-preset", "ultrafast", str(flat)], check=True)
+    subprocess.run([*run, "-display_rotation", "90", "-i", str(flat), "-c", "copy", str(upright)], check=True)
+    clip = _sent_by_a_scan(ingest_env, "held/upright.mov", "video", _extract_video_poster(upright))
+    assert (clip["width"], clip["height"]) == (360, 640)
+    clip = _sent_by_a_scan(ingest_env, "held/flat.mp4", "video", _extract_video_poster(flat))
+    assert (clip["width"], clip["height"]) == (640, 360)

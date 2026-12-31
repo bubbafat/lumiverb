@@ -39,8 +39,14 @@ def gates(detail: str | None) -> dict[str, float]:
     return dict(GATES.get(detail or "normal", GATES["normal"]))
 
 
+# The clip's library looks for faces (libraries.find_faces: each library's own switch, on unless turned off).
+HERE = "EXISTS (SELECT 1 FROM libraries fl WHERE fl.library_id = a.library_id AND fl.find_faces)"
+
+
 def on(artifact: str, default: str) -> str:
-    """SQL: the producer's level, as the account has it, isn't Off. In its
-    applies, so it applies to nothing while it's off."""
+    """SQL: the producer's level, as the account has it, isn't Off, and the
+    clip's library looks for faces (HERE). In its applies, so it applies to
+    nothing while it's off, and to nothing in a library where Find faces is
+    off: a photo's faces and a video's alike."""
     return (f"COALESCE((SELECT CAST(sm.value AS jsonb) ->> 'detail' FROM system_metadata sm"
-            f" WHERE sm.key = 'producer.{artifact}'), '{default}') <> '{OFF}'")
+            f" WHERE sm.key = 'producer.{artifact}'), '{default}') <> '{OFF}' AND {HERE}")

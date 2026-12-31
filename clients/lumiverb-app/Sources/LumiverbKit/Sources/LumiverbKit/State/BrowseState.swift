@@ -446,6 +446,7 @@ public class BrowseState: ObservableObject {
                 clipRating.clear()
                 learnedDetails = [:]
                 learnedRatings = [:]
+                savedRatings = [:]
                 ratingChanges = [:]
             }
         }
@@ -464,6 +465,9 @@ public class BrowseState: ObservableObject {
     /// then all the same, and the fresh answer replaces this one.
     private var learnedDetails: [String: AssetDetail] = [:]
     private var learnedRatings: [String: Rating] = [:]
+    /// The stars and hearts the server last gave, without the taps it hasn't
+    /// answered: what a tap that couldn't be saved goes back to.
+    private var savedRatings: [String: Rating] = [:]
     /// What has been done to a clip's stars and heart from here: taps, the
     /// saves of them still under way, and both counted together with saves
     /// answered. A lookup sent before any of that, or answered while a save
@@ -495,10 +499,12 @@ public class BrowseState: ObservableObject {
 
     /// The open clip's stars and heart, to draw. Setting it is a tap on a
     /// star or the heart: shown at once, and saved by `updateCurrentRating`.
+    /// Not before its own are here (`knowsRating`): what's drawn until then
+    /// is the clip before's, and a tap would change this one by that.
     public var currentRating: Rating {
         get { clipRating.shown ?? .empty }
         set {
-            guard let id = selectedAssetId else { return }
+            guard let id = selectedAssetId, knowsRating else { return }
             ratingChanges[id, default: RatingChanges()].taps += 1
             ratingChanges[id, default: RatingChanges()].all += 1
             learnedRatings[id] = newValue
@@ -1073,6 +1079,7 @@ public class BrowseState: ObservableObject {
     /// viewer is open, and shown if it is the open clip.
     private func learn(_ rating: Rating, for assetId: String) {
         guard selectedAssetId != nil else { return }
+        savedRatings[assetId] = rating
         learnedRatings[assetId] = rating
         clipRating.answer(rating, for: assetId)
     }
@@ -1096,16 +1103,15 @@ public class BrowseState: ObservableObject {
 
     /// Save a tap on a star or the heart. It is on screen already
     /// (`currentRating` was set). The server's answer is for the clip that
-    /// was tapped, whichever is open by the time it comes. Tries twice; if
-    /// neither saves, says so and shows what the server has.
+    /// was tapped, whichever is open by the time it comes. One that can't be
+    /// saved goes back to what the server last said.
     public func updateCurrentRating(_ body: RatingUpdateBody) {
-        guard let client, let assetId = selectedAssetId else { return }
+        guard let client, let assetId = selectedAssetId, knowsRating else { return }
         let tap = ratingChanges[assetId]?.taps
         ratingChanges[assetId, default: RatingChanges()].saving += 1
 
         Task {
-            var saved = try? await client.updateRating(assetId: assetId, body: body)
-            if saved == nil { saved = try? await client.updateRating(assetId: assetId, body: body) }
+            let saved = await saveRating(body, of: assetId)
             // The viewer closed meanwhile: nothing of it is kept.
             guard var changes = ratingChanges[assetId] else { return }
             changes.saving -= 1
@@ -1117,12 +1123,29 @@ public class BrowseState: ObservableObject {
                 if isLatest { learn(saved, for: assetId) }
                 return
             }
-            self.error = "Failed to save rating"
             guard isLatest else { return }
+            // Back at once, by what is known here: with no connection the
+            // server can't be asked, and the tap would go on looking saved.
+            if let before = savedRatings[assetId] { learn(before, for: assetId) }
             let asked = ratingsAsked
             if let truth = try? await client.lookupRatings(assetIds: [assetId]) {
                 learn(lookedUp: truth, of: [assetId], asked: asked)
             }
+        }
+    }
+
+    /// Save a clip's stars, heart or color. Tries twice; if neither saves,
+    /// says so (`notice`), whatever is on screen by then, and gives nil. The
+    /// one way a single clip's are saved, so none fails without a word.
+    @discardableResult
+    func saveRating(_ body: RatingUpdateBody, of assetId: String) async -> Rating? {
+        guard let client else { return nil }
+        if let saved = try? await client.updateRating(assetId: assetId, body: body) { return saved }
+        do {
+            return try await client.updateRating(assetId: assetId, body: body)
+        } catch {
+            notice = Notice("Couldn't save the \(body.what): \(APIError.said(error))", isProblem: true)
+            return nil
         }
     }
 

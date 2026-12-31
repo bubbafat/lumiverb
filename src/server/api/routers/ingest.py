@@ -213,8 +213,8 @@ def _do_ingest(
     thumb_sha256 = hashlib.sha256(thumb_bytes).hexdigest()
 
     # --- Update DB: proxy + thumbnail ---
-    source_w = width if width is not None else proxy_w
-    source_h = height if height is not None else proxy_h
+    source_w, source_h = preview_image.size_as_shown(width if width is not None else proxy_w,
+                                                     height if height is not None else proxy_h, (proxy_w, proxy_h))
     asset_repo.set_proxy_artifact(asset_id, proxy_key, proxy_sha256, source_w, source_h)
     asset_repo.set_thumbnail_artifact(asset_id, thumb_key, thumb_sha256)
 
@@ -444,7 +444,7 @@ async def create_and_ingest(
     Optional:
       - file_mtime: ISO8601 timestamp of source file
       - media_type: "image" or "video" (default "image")
-      - width/height: original source dimensions
+      - width/height: the original's, kept the way up its preview is
       - exif, vision, embeddings: JSON strings (same as /v1/assets/{id}/ingest)
     """
     if media_type not in ("image", "video"):

@@ -354,6 +354,9 @@ function ProducerRow({
       {producer.artifact === LOCATION_GUESS && (
         <p className="text-xs text-gray-500">Only in the libraries where Infer location is on, in each library&apos;s settings.</p>
       )}
+      {producer.artifact === FACES && (
+        <p className="text-xs text-gray-500">Not in a library whose Find faces is off, in the library&apos;s settings.</p>
+      )}
       {!producer.scheduled && scansPaused && <p className="text-sm text-amber-300">Paused with scans</p>}
       {off ? (
         <p className="text-sm text-gray-400">Off: nothing new is found. What's found stays.</p>

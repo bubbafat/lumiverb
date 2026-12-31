@@ -239,8 +239,8 @@ function GridHeader({ label, day, count, onDay, picked, picking, onPick }: GridH
           <span className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-all ${
             picked
               ? "border-indigo-500 bg-indigo-600"
-              : "border-gray-600 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-          } ${picking ? "opacity-100" : ""}`}>
+              : `border-gray-600 ${picking ? "" : "can-hover:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`
+          }`}>
             {picked && (
               <svg className="h-2.5 w-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <polyline points="20 6 9 17 4 12" />

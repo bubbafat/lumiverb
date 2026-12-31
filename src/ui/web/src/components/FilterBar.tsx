@@ -7,6 +7,7 @@ import { RATING_COLORS, COLOR_HEX } from "../api/types";
 import { searchPeople, getPerson } from "../api/client";
 import { FaceCropImage } from "./FaceCropImage";
 import { clipCount } from "./ProjectUsageList";
+import { localDay } from "../lib/localDay";
 import type { LeafFilter } from "../lib/queryFilter";
 import { takenLiterally, type UnderstoodPart } from "../lib/understood";
 import {
@@ -28,10 +29,7 @@ interface DatePreset {
 
 function getDatePresets(): DatePreset[] {
   const today = new Date();
-  const fmt = (d: Date) => d.toISOString().slice(0, 10);
-  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-
-  const todayStr = fmt(startOf(today));
+  const todayStr = localDay(today);
   const yday = new Date(today);
   yday.setDate(today.getDate() - 1);
   const weekStart = new Date(today);
@@ -41,10 +39,10 @@ function getDatePresets(): DatePreset[] {
 
   return [
     { label: "Today", from: todayStr, to: todayStr },
-    { label: "Yesterday", from: fmt(startOf(yday)), to: fmt(startOf(yday)) },
-    { label: "This week", from: fmt(weekStart), to: todayStr },
-    { label: "This month", from: fmt(monthStart), to: todayStr },
-    { label: "This year", from: fmt(yearStart), to: todayStr },
+    { label: "Yesterday", from: localDay(yday), to: localDay(yday) },
+    { label: "This week", from: localDay(weekStart), to: todayStr },
+    { label: "This month", from: localDay(monthStart), to: todayStr },
+    { label: "This year", from: localDay(yearStart), to: todayStr },
   ];
 }
 
