@@ -48,6 +48,7 @@ What each number added:
 | 3 | A note saved only over the one its writer started from: `replaces` on `PUT /v1/assets/{asset_id}/note`, and its 409 `note_changed` |
 | 4 | The people whose names are nearest what's typed, for a name box: `order=match` on `GET /v1/people` |
 | 5 | Find faces for each library: `find_faces` on a library (in its answers, and on `POST` and `PATCH /v1/libraries`), `remove_faces`, and the 409 `faces_exist` |
+| 6 | Phone backup (`/v1/phone-backup`), `phone_backup` in upkeep's answer, and the 409 `phones_back_up_here` |
 
 ## Database Model
 
@@ -137,7 +138,7 @@ A **device's** key (Devices API) has no person's role: it scans the libraries th
 
 **Your password, again.** What gives a person, a key or a machine more than it had asks the person signed in for their own password first, as `current_password` in the body (`routers/auth.py` `person_confirms`); what only takes away never asks:
 
-- a key (`POST /v1/keys`, `POST /v1/admin/tenants/{id}/keys`) or a device's (`POST /v1/devices`, `POST /v1/devices/{id}/key`), as it keeps working after whoever made it signs out; more key-idle days, or none (`PATCH /v1/tenant/settings`)
+- a key (`POST /v1/keys`, `POST /v1/admin/tenants/{id}/keys`), a device's (`POST /v1/devices`, `POST /v1/devices/{id}/key`) or a phone's (`POST /v1/phone-backup/phones`), as it keeps working after whoever made it signs out; more key-idle days, or none (`PATCH /v1/tenant/settings`)
 - a person: `POST /v1/users`, `POST /v1/users/{id}/invite`, a higher `role` or `every_library: true` (`PATCH /v1/users/{id}`), a higher role on a library than they have (`PUT /v1/libraries/{id}/people/{user_id}`)
 - opening something: a library's `is_public: true`, or `private: false` for a private one; a project's `visibility: "public"` (made so or changed to it; adding clips to a public one doesn't ask)
 - a machine sent the account's pictures: `POST /v1/ai/machines`, a new URL or fingerprint for one (`PATCH`), `PATCH /v1/admin/tenants/{id}` that makes or moves one
@@ -211,6 +212,31 @@ A device is a computer that scans the libraries it reads, not a person (ADR-018 
 - **DELETE /v1/devices/{device_id}** — Removes it and ends its key. 409 `device_reads_libraries` (`details.libraries`: `library_id` and `name`) while a library names it: choose another reader for those first. 204.
 
 404 for an unknown device. A device's key is the person's who made it (registered or gave it a new key) as any key they made is: a new password of theirs (a reset), or their removal, ends it, and the device stays, for an admin to give it a new key.
+
+## Phone backup API
+
+An iPhone's photos and videos, sent as they are to one library (ADR-027; `src/server/phone_backup/`, `routers/phone_backup.py`). HTTPS only: over plain HTTP, 403 `https_needed`, but for the machine itself.
+
+A server admin who is an admin of the account:
+
+- **GET /v1/phone-backup/settings** — `{ "library_id", "library_name", "keep_days", "problem", "https" }`: the library phones back up into (null: phone backup is off), the days a file that never all arrived is kept after its last byte (30), why nothing can arrive now, in words (null: it can), and whether this server's own nginx serves other devices HTTPS, which a phone needs (null where another nginx does).
+- **PUT /v1/phone-backup/settings** — Body: `{ "library_id", "keep_days"? }`. `library_id` null turns it off. Turning it off or choosing another library moves and deletes nothing. 404 for a library that isn't there; 422 `library_not_for_phones` (another computer reads it, or it's public) or `cannot_write_there` (its folder isn't there or can't be written to). While it's chosen, `PATCH /v1/libraries/{id}` with `is_public: true` is a 409 `phones_back_up_here`.
+- **GET /v1/phone-backup/phones** — `{ "phones": [{ "phone_id", "name", "registered_at", "has_key", "last_seen_at", "last_sent_at", "safe", "unfinished", "bytes" }] }`, by name: how many photos and videos are safe, how many begun aren't yet, and the bytes here.
+- **POST /v1/phone-backup/phones** — Signed in, never with a key. Body: `{ "name", "current_password" }` (your password again: Roles). Sets a phone up and returns it with `key`, shown this once. 409 `phone_backup_off` until a library is chosen.
+- **DELETE /v1/phone-backup/phones/{phone_id}** — Ends its key and forgets it. What it sent stays. 204.
+
+A phone, with its key. It reaches these and nothing else (403 `not_for_phones` anywhere else; anyone else's key or session here is a 403 `phones_only`, a device's `not_for_devices`). A file is `{ "file_id", "photo", "file", "size", "received", "state", "sha", "safe" }`: `photo` is the photo's own id on the phone and `file` which of its files (`photo`, `raw`, `video`, `audio`, `live_video`, `adjustments`); `state` is `sending` (go on from `received`), `checking` (it's all here, being read back from the disk) or `kept`; `safe` once it's kept and the phone has said the same `sha`. A photo is backed up when each of its files is `safe`, and never before.
+
+- **GET /v1/phone-backup/me** — `{ "phone_id", "name", "on", "library_name", "background_port" }`: whether phone backup is on, and the port on this host iOS can send to by itself (null: only the open app sends).
+- **POST /v1/phone-backup/known** — Body: `{ "photos": [ids] }`, 500 at most. `{ "files": [...] }`: those of these photos' files the server knows.
+- **POST /v1/phone-backup/files** — Body: `{ "photo", "file", "name", "size", "taken_at"?, "sha"? }` (`taken_at` with the phone's offset from UTC: the month it's filed under). Begins a file, or says how far it is: the same photo and file again is the same file. With a `sha` the server has already kept, it's `safe` with nothing sent. Said another size or `sha` than before, it starts over under another `file_id`, and what was kept stays; the fifth time it's a 409 `phone_file_keeps_changing`. 422 `kind_not_kept` for a kind of file Lumiverb doesn't take.
+- **PATCH /v1/phone-backup/files/{file_id}** — The next bytes as the body, `Upload-Offset` saying where they go, `Upload-Complete: ?1` with the last. At most 100 MB through the web server; the app sends 16 MB at a time. 409 `upload_gap` past what's here (`details.received`), 409 `sent_elsewhere` when another connection took the file over, 413 `too_large` past its size.
+- **POST /v1/phone-backup/agreed** — Body: `{ "files": [{ "file_id", "sha" }] }`: the phone's own hashes, for files iOS sent by itself. One that differs is sent again; what's here stays.
+- **PUT /v1/phone-backup/file** and **HEAD /v1/phone-backup/files/{file_id}** — iOS's own (its background upload, draft-ietf-httpbis-resumable-upload, interop version 6), on `background_port`: the whole file, what it is in `Lumiverb-Photo`, `-File`, `-Name` (percent-encoded), `-Taken` and `-Sha`.
+
+Any of them: 409 `phone_backup_off`, 503 `library_away` (the library's drive isn't connected; `Retry-After`), 507 `drive_full` (less than `LUMIVERB_PHONE_RESERVE_GB`, 10, would be left free). Nothing is lost by any of these: try again.
+
+**The hash** (`sha`): SHA-256, in hex, of the SHA-256 digests (raw, 32 bytes each) of the file's 16 MiB blocks one after another, the last as long as it is. A 1-block file's is the hash of its one digest.
 
 ## AI machines API
 
@@ -819,6 +845,8 @@ DATA_DIR=./data
 ADMIN_KEY=...
 API_SECRET_KEY=...
 APP_ENV=development|production
+WEB_PHONES_PORT=6466            # a Mac's: where iPhones backing up by themselves send (Phone backup API)
+LUMIVERB_PHONE_RESERVE_GB=10    # what a phone's files leave free on the library's drive
 ```
 
 Vision AI runs on the account's AI machines, stored per tenant in the control plane DB (`ai_machines`), not in environment variables. Set them in Settings → AI (`/v1/ai`), or the first one with `PATCH /v1/admin/tenants/{tenant_id}` or `lumiverb admin tenants set-vision`.

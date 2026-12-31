@@ -49,8 +49,8 @@ from src.server.api.devices import phones_only
 from src.server.api.errors import ApiError, ConflictError, InvalidChoiceError
 from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
-from src.server.models.request_model import RequestModel
 from src.server.lifecycle.network import GOES_ON
+from src.server.models.request_model import RequestModel
 from src.server.phone_backup import finishing, names, own_port, phones, record, settings
 from src.server.phone_backup.arriving import Arriving, GapError, TakenOverError, TooBigError
 from src.server.phone_backup.landing import AwayError, FullError, Landing
@@ -85,12 +85,12 @@ def private(request: Request) -> None:
 _ADMINS = [Depends(require_server_admin), Depends(require_tenant_admin)]
 
 
-class SettingsIn(RequestModel):
+class PhoneBackupChange(RequestModel):
     library_id: str | None = Field(default=None, max_length=100)  # None: off
     keep_days: int = Field(default=settings.KEEP_DAYS, ge=1, le=settings.MOST_DAYS)
 
 
-class SettingsOut(BaseModel):
+class PhoneBackup(BaseModel):
     # The library phones back up into; None: phone backup is off.
     library_id: str | None = None
     library_name: str | None = None
@@ -103,9 +103,9 @@ class SettingsOut(BaseModel):
     https: bool | None = None
 
 
-def _settings(session: Session) -> SettingsOut:
+def _settings(session: Session) -> PhoneBackup:
     chosen = settings.read(session)
-    out = SettingsOut(library_id=chosen.library_id, keep_days=chosen.keep_days, https=own_port.https())
+    out = PhoneBackup(library_id=chosen.library_id, keep_days=chosen.keep_days, https=own_port.https())
     if chosen.library_id is None:
         return out
     library = settings.library(session, chosen.library_id)
@@ -122,14 +122,14 @@ def _settings(session: Session) -> SettingsOut:
     return out
 
 
-@router.get("/settings", response_model=SettingsOut, dependencies=_ADMINS)
-def phone_backup_settings(session: _Session) -> SettingsOut:
+@router.get("/settings", response_model=PhoneBackup, dependencies=_ADMINS)
+def phone_backup_settings(session: _Session) -> PhoneBackup:
     """Which library phones back up into, and how long a half-sent file is kept."""
     return _settings(session)
 
 
-@router.put("/settings", response_model=SettingsOut, dependencies=_ADMINS)
-def set_phone_backup(body: SettingsIn, session: _Session) -> SettingsOut:
+@router.put("/settings", response_model=PhoneBackup, dependencies=_ADMINS)
+def set_phone_backup(body: PhoneBackupChange, session: _Session) -> PhoneBackup:
     """Turn phone backup on, into that library, or off (library_id null). It must be one this server reads and nobody
     sees signed out (422 library_not_for_phones), whose folder Lumiverb can write to (422 cannot_write_there): it makes
     a hidden folder in it, where files arrive. Turning it off, or choosing another library, moves and deletes nothing."""
@@ -258,7 +258,7 @@ def _library(session: Session) -> dict:
     return library
 
 
-class Me(BaseModel):
+class PhoneBackupHere(BaseModel):
     phone_id: str
     name: str
     # Whether phone backup is on; the library's name.
@@ -268,7 +268,7 @@ class Me(BaseModel):
     background_port: int | None = None
 
 
-class WhichFile(RequestModel):
+class PhoneFileSent(RequestModel):
     # The photo's own id on the phone, and which of its files this is.
     photo: str = Field(min_length=1, max_length=200)
     file: Literal["photo", "raw", "video", "audio", "live_video", "adjustments"]
@@ -287,7 +287,7 @@ class WhichFile(RequestModel):
         return photo
 
 
-class File(BaseModel):
+class PhoneFile(BaseModel):
     file_id: str
     photo: str
     file: str
@@ -302,55 +302,55 @@ class File(BaseModel):
     safe: bool
 
 
-class Files(BaseModel):
-    files: list[File]
+class PhoneFiles(BaseModel):
+    files: list[PhoneFile]
 
 
-def _shown(row: record.Row) -> File:
+def _shown(row: record.Row) -> PhoneFile:
     kept = row["state"] == "kept"
-    return File(file_id=row["file_id"], photo=row["photo"], file=row["file"], size=row["size"],
+    return PhoneFile(file_id=row["file_id"], photo=row["photo"], file=row["file"], size=row["size"],
                 received=row["size"] if row["state"] in record.CHECKING else row["received"],
                 state="kept" if kept else "sending" if row["state"] == "arriving" else "checking",
                 sha=row["sha"] if kept else None, safe=kept and row["agreed_at"] is not None)
 
 
-class Photos(RequestModel):
+class PhonePhotos(RequestModel):
     photos: list[Annotated[str, Field(max_length=200)]] = Field(max_length=MOST_AT_ONCE)
 
 
-class Said(RequestModel):
+class PhoneFileHash(RequestModel):
     file_id: str = Field(max_length=40)
     sha: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class Agreed(RequestModel):
-    files: list[Said] = Field(max_length=MOST_AT_ONCE)
+class PhoneFileHashes(RequestModel):
+    files: list[PhoneFileHash] = Field(max_length=MOST_AT_ONCE)
 
 
-@router.get("/me", response_model=Me, dependencies=[Depends(private)])
+@router.get("/me", response_model=PhoneBackupHere, dependencies=[Depends(private)])
 @phones_only
-def me(request: Request, session: _Session) -> Me:
+def me(request: Request, session: _Session) -> PhoneBackupHere:
     """Whether phone backup is on here, and how iOS can send by itself."""
     phone = phones.get(session, request.state.device_id)
     if phone is None:
         raise HTTPException(status_code=404, detail="Phone not found")
     finishing.wake(session, request.state.connection_string)
     library = settings.library(session, settings.read(session).library_id)
-    return Me(phone_id=phone["phone_id"], name=phone["name"], on=library is not None,
+    return PhoneBackupHere(phone_id=phone["phone_id"], name=phone["name"], on=library is not None,
               library_name=library["name"] if library else None, background_port=own_port.port())
 
 
-@router.post("/known", response_model=Files, dependencies=[Depends(private)])
+@router.post("/known", response_model=PhoneFiles, dependencies=[Depends(private)])
 @phones_only
-def known(body: Photos, request: Request, session: _Session) -> Files:
+def known(body: PhonePhotos, request: Request, session: _Session) -> PhoneFiles:
     """What the server has of these photos' files. One it says nothing of has never been sent."""
     finishing.wake(session, request.state.connection_string)
-    return Files(files=[_shown(r) for r in record.known(session, request.state.device_id, body.photos)])
+    return PhoneFiles(files=[_shown(r) for r in record.known(session, request.state.device_id, body.photos)])
 
 
-@router.post("/files", response_model=File, dependencies=[Depends(private)])
+@router.post("/files", response_model=PhoneFile, dependencies=[Depends(private)])
 @phones_only
-def start(body: WhichFile, request: Request, session: _Session) -> File:
+def start(body: PhoneFileSent, request: Request, session: _Session) -> PhoneFile:
     """A file the phone wants to send, or go on with: its file_id, and `received`, where to go on from. With its hash
     said, one the library has already isn't sent again ("checking" while that's made sure of). A kept file said to
     have another size or hash is another file: it's sent under a name of its own, and what was kept stays.
@@ -362,7 +362,7 @@ def start(body: WhichFile, request: Request, session: _Session) -> File:
     return _shown(row)
 
 
-def _start(session: Session, request: Request, which: WhichFile) -> record.Row:
+def _start(session: Session, request: Request, which: PhoneFileSent) -> record.Row:
     library = _library(session)
     now = utcnow()
     try:
@@ -414,9 +414,9 @@ def _row(session: Session, request: Request, file_id: str, *, or_photo: record.R
     return row
 
 
-@router.post("/agreed", response_model=Files, dependencies=[Depends(private)])
+@router.post("/agreed", response_model=PhoneFiles, dependencies=[Depends(private)])
 @phones_only
-def agreed(body: Agreed, request: Request, session: _Session) -> Files:
+def agreed(body: PhoneFileHashes, request: Request, session: _Session) -> PhoneFiles:
     """The phone's own hashes of files iOS sent by itself. The same as what's on the disk: safe. Another: it comes back
     not safe, with the hash that's here; the phone sends the file again (POST files with its hash), and what was kept
     stays."""
@@ -428,7 +428,7 @@ def agreed(body: Agreed, request: Request, session: _Session) -> Files:
             record.agree(session, row, said.sha, now)
             rows.append(row)
     session.commit()
-    return Files(files=[_shown(r) for r in rows])
+    return PhoneFiles(files=[_shown(r) for r in rows])
 
 
 # -- Bytes ---------------------------------------------------------------------------------------------------------------
@@ -504,7 +504,7 @@ def _refused(session: Session, request: Request, row: record.Row, exc: Exception
 _BYTES = takes("application/octet-stream", {"type": "string", "format": "binary"})
 
 
-@router.patch("/files/{file_id}", response_model=File, dependencies=[Depends(private)], **_BYTES)
+@router.patch("/files/{file_id}", response_model=PhoneFile, dependencies=[Depends(private)], **_BYTES)
 @phones_only
 async def send(file_id: str, request: Request, session: _Session) -> Response:
     """The file's next bytes, the request's body, beginning at the Upload-Offset header. What has arrived when a
@@ -566,11 +566,11 @@ class _Address(Response):
 _TAKEN = TypeAdapter(AwareDatetime)
 
 
-def _said_in_headers(request: Request) -> WhichFile:
+def _said_in_headers(request: Request) -> PhoneFileSent:
     said = {k: request.headers.get(f"lumiverb-{k}") for k in ("photo", "file", "name", "taken", "sha")}
     size = request.headers.get("content-length", "")
     try:
-        return WhichFile(photo=unquote(said["photo"] or ""), file=said["file"], name=unquote(said["name"] or ""),
+        return PhoneFileSent(photo=unquote(said["photo"] or ""), file=said["file"], name=unquote(said["name"] or ""),
                          size=int(size) if size.isdecimal() else 0, sha=said["sha"],
                          taken_at=_TAKEN.validate_python(said["taken"]) if said["taken"] else None)
     except ValidationError as exc:
@@ -578,7 +578,7 @@ def _said_in_headers(request: Request) -> WhichFile:
                        {"errors": [str(e["loc"]) for e in exc.errors()]}) from exc
 
 
-@router.put("/file", response_model=File, dependencies=[Depends(private)], **_BYTES)
+@router.put("/file", response_model=PhoneFile, dependencies=[Depends(private)], **_BYTES)
 @phones_only
 async def send_whole(request: Request, session: _Session) -> Response:
     """A whole file in one request, as iOS sends one by itself: the body is the file, and headers say what it is
