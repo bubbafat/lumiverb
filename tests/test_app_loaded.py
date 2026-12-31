@@ -33,6 +33,8 @@ LOADED = {
     "State/CollectionsState.swift": "projects assets",
     "State/ClusterReviewState.swift": "groups",
     "State/FavoritesState.swift": "list",
+    "Views/FaceOverlayView.swift": "onPhoto",
+    "../../../iOS/iOSFaceOverlayView.swift": "onPhoto",
 }
 
 # A list that is empty while nothing is loading. True too for the moment
@@ -128,6 +130,17 @@ def test_a_page_that_says_nothing_is_here_knows_it():
         f" what tells it so: {left}")
     stale = sorted(set(SAYS_NOTHING_ITS_OWN_WAY) - (says - knows))
     assert stale == [], f"listed, and no longer so: take it out of SAYS_NOTHING_ITS_OWN_WAY: {stale}"
+
+
+def test_a_star_that_could_not_be_saved_is_said():
+    """A save tried with `try?` alone fails without a word, and the star goes on looking saved. One clip's go through
+    BrowseState.saveRating, which says so; a selection's say so where they're sent."""
+    found = [f"{_name(path)}:{n}: {line.strip()}" for path in _swift() if path.name != "APIClient.swift"
+             for n, line in _code(path) if re.search(r"\.updateRating\(|try\?.*batchUpdateRatings\(", line)]
+    one_way = [at for at in found if at.startswith("LumiverbKit/Sources/LumiverbKit/State/BrowseState.swift:")]
+    assert found == one_way and len(one_way) == 2, (
+        "save one clip's stars, heart or color with BrowseState.saveRating, and a selection's in a do/catch that"
+        " sets a notice:\n" + "\n".join(found))
 
 
 @pytest.mark.parametrize("line, is_it", [

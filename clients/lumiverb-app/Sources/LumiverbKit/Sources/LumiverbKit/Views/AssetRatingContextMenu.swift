@@ -4,18 +4,18 @@ import SwiftUI
 /// `SearchResultsGrid`, and `SimilarResultsGrid` cell context menus.
 /// macOS shows these on right-click; iOS on long-press (SwiftUI handles both).
 ///
-/// Fetches the current rating on appear so the menu reflects the latest state.
-/// Mutations fire-and-forget (context menus dismiss immediately).
+/// The menu is gone before a save is answered: one that fails says so in the
+/// page's notice (`BrowseState.saveRating`).
 public struct AssetRatingContextMenu: View {
     public let assetId: String
-    public let client: APIClient?
+    /// Not observed: the menu draws nothing from it.
+    private let browseState: BrowseState
 
     @State private var rating: Rating = .empty
-    @State private var loaded = false
 
-    public init(assetId: String, client: APIClient?) {
+    public init(assetId: String, browseState: BrowseState) {
         self.assetId = assetId
-        self.client = client
+        self.browseState = browseState
     }
 
     public var body: some View {
@@ -78,9 +78,6 @@ public struct AssetRatingContextMenu: View {
     }
 
     private func sendUpdate(_ body: RatingUpdateBody) {
-        guard let client else { return }
-        Task {
-            _ = try? await client.updateRating(assetId: assetId, body: body)
-        }
+        Task { await browseState.saveRating(body, of: assetId) }
     }
 }

@@ -177,22 +177,22 @@ struct iOSFaceOverlayView: View {
 
 @MainActor
 final class iOSFaceOverlayViewModel: ObservableObject {
-    @Published var faces: [FaceListItem] = []
+    /// The faces on this photo: none until its own are here.
+    @Published private(set) var onPhoto = Loaded<String, [FaceListItem]>()
+    var faces: [FaceListItem] { onPhoto.items }
     @Published var selectedFace: FaceListItem?
     @Published var highlightedFaceId: String?
-    @Published var isLoading = false
 
     func loadFaces(client: APIClient?, assetId: String) async {
         guard let client else { return }
-        isLoading = true
-        defer { isLoading = false }
+        onPhoto.ask(assetId)
         do {
             let response: FaceListResponse = try await client.get(
                 "/v1/assets/\(assetId)/faces"
             )
-            faces = response.faces
+            onPhoto.answer(response.faces, for: assetId)
         } catch {
-            faces = []
+            onPhoto.fail(APIError.said(error), for: assetId)
         }
     }
 
