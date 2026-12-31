@@ -137,6 +137,29 @@ describe("PluginsSection", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("says why it couldn't be switched in its own row, and in the window while that asks", async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "PUT"
+        ? json({ error: { code: "busy", message: "It's restarting. Try again.", details: {} } }, 503)
+        : answer(url, init));
+    state = "on";
+    accepted = { version: "1", by: "owner@example.com", at: "2026-10-18T12:00:00Z" };
+    renderSection();
+    fireEvent.click(await toggle());
+    const row = (await toggle()).closest("li")!;
+    expect((await within(row).findByRole("alert")).textContent).toBe("It's restarting. Try again.");
+    cleanup();
+
+    state = "off";
+    renderSection();
+    fireEvent.click(await toggle());
+    const asked = await screen.findByRole("dialog");
+    fireEvent.click(within(asked).getByRole("button", { name: "OK" }));
+    expect((await within(asked).findByRole("alert")).textContent).toBe("It's restarting. Try again.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
   it("says why it's off when its text changed since it was accepted", async () => {
     state = "waiting";
     accepted = { version: "0", by: "owner@example.com", at: "2026-10-01T12:00:00Z" };

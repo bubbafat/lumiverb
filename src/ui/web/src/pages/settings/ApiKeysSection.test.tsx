@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import PasswordWindow from "../../components/PasswordWindow";
 import ApiKeysSection from "./ApiKeysSection";
@@ -133,6 +133,18 @@ describe("ApiKeysSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
     expect((await screen.findByRole("alert")).textContent).toBe("That label is Lumiverb's own.");
     expect(screen.queryByLabelText("Your password")).toBeNull();
+  });
+
+  it("says why a key couldn't be revoked in its own row", async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? json({ error: { code: "in_use", message: "Lumiverb is using it.", details: {} } }, 409) : answer(url, init));
+    renderSection();
+    const row = (await screen.findByText("laptop")).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Revoke" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Confirm" }));
+    expect((await within(row).findByRole("alert")).textContent).toBe("Lumiverb is using it.");
   });
 
   it("spells out when a key was made and last used", async () => {

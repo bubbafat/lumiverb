@@ -143,6 +143,32 @@ describe("AdminUsersPage", () => {
     await waitFor(() => expect(patches).toEqual([{ url: "/v1/users/u2", body: { every_library: false } }]));
   });
 
+  it("says why a change to someone couldn't be made in their own row", async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    let status = 409;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "PATCH" || url.endsWith("/invite")
+        ? new Response(JSON.stringify({ error: { code: "no", message: "Not that one.", details: {} } }), { status })
+        : answer(url, init));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderPage();
+    const said = async (does: () => void) => {
+      does();
+      const row = screen.getByText("d@e.f").closest("tr")!;
+      await waitFor(() => expect(within(row).getByRole("alert")).toBeTruthy());
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      return within(row).getByRole("alert").textContent;
+    };
+    const change = (label: string, value: string) => () =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await screen.findByText("d@e.f");
+    expect(await said(change("Role of d@e.f", "editor"))).toBe("The last admin has to stay one.");
+    status = 500;
+    expect(await said(change("Libraries d@e.f sees", "given"))).toBe(
+      "Couldn't change which libraries they see. Try again.");
+    expect(await said(() => fireEvent.click(screen.getByRole("button", { name: "New link" })))).toBe("Not that one.");
+  });
+
   it("offers an account admin nothing to change on a server admin", async () => {
     u2ServerAdmin = true;
     renderPage();

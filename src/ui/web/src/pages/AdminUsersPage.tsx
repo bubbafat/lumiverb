@@ -38,6 +38,7 @@ function UserRow({
   user,
   currentUserId,
   viewerIsServerAdmin,
+  refused,
   onRoleChange,
   onLibrariesChange,
   onRemove,
@@ -46,6 +47,8 @@ function UserRow({
   user: UserItem;
   currentUserId: string | null;
   viewerIsServerAdmin: boolean;
+  /** Why the last change to them couldn't be made. */
+  refused: string | null;
   onRoleChange: (userId: string, role: string) => void;
   onLibrariesChange: (userId: string, everyLibrary: boolean) => void;
   onRemove: (user: UserItem) => void;
@@ -60,6 +63,7 @@ function UserRow({
       <td className="px-4 py-3 text-sm text-gray-200">
         {user.email}
         {user.server_admin && <span className="ml-2 text-xs text-gray-500">Server admin</span>}
+        {refused && <p role="alert" className="mt-1 text-red-300">{refused}</p>}
       </td>
       <td className="px-4 py-3">
         <select
@@ -138,8 +142,9 @@ export default function AdminUsersPage() {
     mutationFn: ({ userId, everyLibrary }: { userId: string; everyLibrary: boolean }) =>
       setUserEveryLibrary(userId, everyLibrary),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "users"] }),
-    onError: (err) => {
-      setRoleError(err instanceof ApiError && err.status === 403 ? err.message : "Failed to update which libraries they see.");
+    onError: (err, { userId }) => {
+      setRefused({ userId, why: err instanceof ApiError && err.status === 403
+        ? err.message : "Couldn't change which libraries they see. Try again." });
       qc.invalidateQueries({ queryKey: ["admin", "users"] });
     },
   });
@@ -157,9 +162,10 @@ export default function AdminUsersPage() {
     mutationFn: (user: UserItem) => newInviteLink(user.user_id).then((link) => ({ email: user.email, urls: link.invite_urls })),
     onSuccess: (made) => {
       setMadeLink(made);
-      setLinkError(null);
+      setRefused(null);
     },
-    onError: (err) => setLinkError(err instanceof ApiError ? err.message : "Couldn't make a new link. Try again."),
+    onError: (err, user) => setRefused({
+      userId: user.user_id, why: err instanceof ApiError ? err.message : "Couldn't make a new link. Try again." }),
   });
 
   // An invite link works only where other people can open Lumiverb: a Mac's
@@ -168,25 +174,20 @@ export default function AdminUsersPage() {
   const thisMacOnly = !!network?.available && !network.other_devices;
 
   const [madeLink, setMadeLink] = useState<MadeLink | null>(null);
-  const [linkError, setLinkError] = useState<string | null>(null);
-
-  const [roleError, setRoleError] = useState<string | null>(null);
+  // Why a change to someone couldn't be made: said in their own row, wherever that is in a long list.
+  const [refused, setRefused] = useState<{ userId: string; why: string } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<UserItem | null>(null);
 
   function handleRoleChange(userId: string, role: string) {
-    setRoleError(null);
+    setRefused(null);
     roleMutation.mutate(
       { userId, role },
       {
         onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) {
-            setRoleError("Cannot demote the last admin.");
-          } else if (err instanceof ApiError && err.status === 403) {
-            setRoleError(err.message);
-          } else {
-            setRoleError("Failed to update role.");
-          }
+          const said = err instanceof ApiError
+            ? { 403: err.message, 409: "The last admin has to stay one." }[err.status] : undefined;
+          setRefused({ userId, why: said ?? "Couldn't change their role. Try again." });
           qc.invalidateQueries({ queryKey: ["admin", "users"] });
         },
       },
@@ -210,7 +211,7 @@ export default function AdminUsersPage() {
   }
 
   function handleNewLink(user: UserItem) {
-    setLinkError(null);
+    setRefused(null);
     if (!window.confirm(`Make a new link for ${user.email}? The one they have stops working.`)) return;
     linkMutation.mutate(user);
   }
@@ -243,9 +244,6 @@ export default function AdminUsersPage() {
 
       {/* User table */}
       <section>
-        {roleError && <p className="mb-3 text-sm text-red-400">{roleError}</p>}
-        {linkError && <p className="mb-3 text-sm text-red-400">{linkError}</p>}
-
         {isLoading ? (
           <div className="h-24 rounded-lg border border-gray-700/50 bg-gray-900/50 animate-pulse" />
         ) : error && !users ? (
@@ -270,9 +268,10 @@ export default function AdminUsersPage() {
                     user={u}
                     currentUserId={currentUserId}
                     viewerIsServerAdmin={viewerIsServerAdmin}
+                    refused={refused?.userId === u.user_id ? refused.why : null}
                     onRoleChange={handleRoleChange}
                     onLibrariesChange={(userId, everyLibrary) => {
-                      setRoleError(null);
+                      setRefused(null);
                       librariesMutation.mutate({ userId, everyLibrary });
                     }}
                     onRemove={(user) => {
