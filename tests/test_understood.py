@@ -57,13 +57,13 @@ def test_every_body_refuses_a_field_it_doesn_t_have():
 
 
 def test_a_body_a_route_reads_itself_is_held_to_the_same():
-    """The ratings' (which tell a colour left out from one taken off), and a chunk's bytes, are the only ones: a route
-    that read another itself would be missed above."""
+    """The ratings' (which tell a colour left out from one taken off), and a chunk's or a phone's file's bytes, are the
+    only ones: a route that read another itself would be missed above."""
     from src.server.api.routers import ratings
 
     reads = {(path.name, how) for path in Path(ratings.__file__).parent.glob("*.py")
              for how in re.findall(r"request\.(body|json|stream|form)\(", path.read_text(encoding="utf-8"))}
-    assert reads == {("ratings.py", "body"), ("uploads.py", "stream")}
+    assert reads == {("ratings.py", "body"), ("uploads.py", "stream"), ("phone_backup.py", "stream")}
     for model in (ratings.RatingUpdate, ratings.BatchRatingUpdate):
         assert model.model_config.get("extra") == "forbid"
 

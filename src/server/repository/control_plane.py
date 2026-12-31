@@ -291,8 +291,9 @@ class ApiKeyRepository:
             or_(ApiKey.created_by_user_id == user_id,
                 ApiKey.created_by_user_id.is_(None) if nobodys else false()))).all())  # type: ignore[union-attr]
 
-    def new_device_key(self, tenant_id: str, device_id: str, created_by_user_id: str | None) -> tuple[ApiKey, str]:
-        """A new key for the device, and its old one (if any) revoked in the
+    def new_device_key(self, tenant_id: str, device_id: str, created_by_user_id: str | None,
+                       scope: str = "scan") -> tuple[ApiKey, str]:
+        """A new key for the device (a scanning computer, or a phone: scope "phone_backup"), and its old one (if any) revoked in the
         same commit: a device has one key. Its role is "device", which is no
         person's (src/server/api/devices.py). Like any key a user minted, a
         new password of theirs ends it. Returns (record, plaintext); the
@@ -305,7 +306,7 @@ class ApiKeyRepository:
         self._session.flush()
         plaintext = self._generate_plaintext()
         api_key = ApiKey(key_id="key_" + str(ULID()), key_hash=self._hash_key(plaintext), tenant_id=tenant_id,
-                         name="device", label=None, scopes=["scan"], role=DEVICE_ROLE,
+                         name="device", label=None, scopes=[scope], role=DEVICE_ROLE,
                          created_by_user_id=created_by_user_id, device_id=device_id)
         self._session.add(api_key)
         self._session.commit()

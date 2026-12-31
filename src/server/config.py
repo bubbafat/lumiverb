@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     lumiverb_ai_tries: int = Field(default=3, ge=0, le=10)
     # When the backup and the cleanup run each night, "04:00 America/New_York" (src/server/nightly.py)
     lumiverb_nightly_at: str = ""
+    # Phones back up (src/server/phone_backup/) until this much space is left on the library's drive, in GB.
+    lumiverb_phone_reserve_gb: float = Field(default=10.0, ge=0)
     # A visitor's search (a public page's, a demo session's) is stopped once its statements have run this many
     # seconds in the database (src/server/search/time_limit.py; 400 search_took_too_long). 0: no limit. A day
     # at most: PostgreSQL takes the limit in milliseconds, as a 32-bit number.
