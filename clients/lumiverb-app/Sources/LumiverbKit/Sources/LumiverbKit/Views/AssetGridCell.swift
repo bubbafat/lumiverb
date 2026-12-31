@@ -75,7 +75,7 @@ public struct AssetGridCell: View {
     }
 
     /// Its length and a play mark, or the mark alone where the length has no
-    /// room: a narrow video, larger text.
+    /// room: a narrow video, larger text, a circle to choose it by.
     private var videoMark: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
@@ -90,6 +90,8 @@ public struct AssetGridCell: View {
         .foregroundColor(.white)
         .shadow(color: .black.opacity(0.7), radius: 2)
         .padding(6)
+        // Clear of the circle in the other corner.
+        .padding(.leading, showsCircle || isSelected ? 44 : 0)
         .dynamicTypeSize(Theme.barText)
     }
 
