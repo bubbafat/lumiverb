@@ -218,7 +218,11 @@ it("is flagged in Settings when it can't send, or the last one didn't go", () =>
   expect(emailHasProblem(undefined)).toBe(false);
   expect(emailHasProblem(email())).toBe(false);
   expect(emailHasProblem(email({ ...RESEND, running: { state: "starting" } }))).toBe(false);
-  expect(emailHasProblem(email({ ...RESEND, running: { state: "stopped" } }))).toBe(true);
+  for (const state of ["stopped", "off", "not_running"] as const) {
+    expect(emailHasProblem(email({ ...RESEND, running: { state } }))).toBe(true);
+  }
+  expect(emailHasProblem(email({ ...RESEND, links_open_at: null }))).toBe(true);
+  expect(emailHasProblem(email({ links_open_at: null })), "off is a choice").toBe(false);
   expect(emailHasProblem(email({ ...RESEND, last_error: "No." }))).toBe(true);
   expect(emailHasProblem(email({ sender: "resend", problem: "No key" }))).toBe(true);
 });

@@ -257,8 +257,9 @@ def test_a_saved_password_never_follows_to_another_mail_server(client):
     assert (r.status_code, r.json()["error"]["details"]["errors"]) == (
         422, {"password": "Enter it again: Mail server has changed"})
     assert mail.get_email_provider().settings["host"] == "smtp.example.com"
-    assert change(host="mail.example.com", password=None).status_code == 200, "or taken away"
-    assert mail.get_email_provider().settings["password"] == ""
+    for none in (None, ""):
+        assert change(host="mail.example.com", password=none).status_code == 200, "or taken away"
+        assert mail.get_email_provider().settings["password"] == ""
 
 
 def test_a_plug_in_that_checks_its_settings_sees_them_once_the_password_is_given(client, data, monkeypatch):

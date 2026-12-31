@@ -22,12 +22,12 @@ const inputClass =
 const linkClass = "text-sm text-indigo-300 hover:text-indigo-200";
 const redClass = "space-y-2 rounded-md border border-red-500/60 bg-red-500/15 px-4 py-3 text-sm text-red-100";
 
-const DOWN: PluginRunning["state"][] = ["failing", "stopped"];
+const DOWN: PluginRunning["state"][] = ["failing", "stopped", "off", "not_running"];
 
 /** Email is on and can't be sent, or the last one wasn't: Settings flags it. */
 export function emailHasProblem(e: EmailSettings | undefined): boolean {
-  if (!e) return false;
-  return !!e.problem || !!e.last_error || (!!e.running && DOWN.includes(e.running.state));
+  if (!e || e.sender === null) return false;
+  return !!e.problem || !!e.last_error || e.links_open_at === null || (!!e.running && DOWN.includes(e.running.state));
 }
 
 function message(error: unknown): string {

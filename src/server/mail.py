@@ -129,11 +129,13 @@ def missing(manifest: Manifest, chosen: dict[str, Any]) -> dict[str, str]:
     """Of the settings it can't do without, those not given here, and any secret this server can't read (sealed by
     another's key), by key, each with what to do."""
     from src.server.plugin_settings import SECRET, server_values
+    from src.server.sealing import opened
 
     values = server_values(manifest, chosen)
-    return {s.key: "It can't be read here: enter it again" if chosen.get(s.key) else "It's needed"
-            for s in manifest.settings
-            if (s.required or (s.type == SECRET and chosen.get(s.key))) and not str(values[s.key]).strip()}
+    unread = {s.key for s in manifest.settings
+              if s.type == SECRET and isinstance(chosen.get(s.key), str) and opened(chosen[s.key]) is None}
+    return {s.key: "It can't be read here: enter it again" if s.key in unread else "It's needed"
+            for s in manifest.settings if s.key in unread or (s.required and not str(values[s.key]).strip())}
 
 
 def chosen() -> Chosen:
