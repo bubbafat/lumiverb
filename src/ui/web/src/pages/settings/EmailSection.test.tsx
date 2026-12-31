@@ -22,6 +22,7 @@ function email(over: Partial<EmailSettings> = {}): EmailSettings {
   return {
     sender: null, from_address: "", from_name: "Lumiverb", problem: null, running: null, last_at: null,
     last_error: null, links_open_at: "https://photos.example.com", links_only_here: false, env_unused: false,
+    default_sender: "smtp",
     senders: [
       { plugin_id: "resend", title: "Resend", description: "An email service.", author: "Lumiverb", homepage: null,
         settings: [setting({ key: "api_key", type: "secret", label: "API key", required: true })] },
@@ -86,15 +87,18 @@ function show() {
 
 const puts = () => sent.filter((s) => s.method === "PUT").map((s) => s.body);
 const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+const pick = (id: string) => fireEvent.change(screen.getByLabelText("Send with"), { target: { value: id } });
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("Settings › Email", () => {
-  it("is off until one is chosen and set up, and says it's starting", async () => {
+  it("is off until one is set up, offers SMTP first, and says it's starting", async () => {
     show();
-    expect(((await screen.findByRole("radio", { name: "Off" })) as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByRole("button", { name: "Send me a test email" })).toBeNull();
-    expect(save().disabled).toBe(true);
-    fireEvent.click(screen.getByRole("radio", { name: /^Resend/ }));
+    expect(await screen.findByText("Email is off.")).toBeTruthy();
+    const list = screen.getByLabelText("Send with") as HTMLSelectElement;
+    expect([list.value, ...Array.from(list.options, (o) => o.text)]).toEqual(["smtp", "Resend", "SMTP"]);
+    expect(screen.getByLabelText("Mail server")).toBeTruthy();
+    for (const name of ["Send me a test email", "Turn off"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    pick("resend");
     expect(screen.queryByLabelText("Mail server")).toBeNull();
     type("API key", "re_1");
     type("From address", "noreply@example.com");
@@ -108,12 +112,12 @@ describe("Settings › Email", () => {
 
   it("keeps what's typed for each while they're compared, and sends only the chosen one's", async () => {
     show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^SMTP/ }));
+    await screen.findByLabelText("Send with");
     type("Mail server", "smtp.example.com");
     type("Port", "465");
-    fireEvent.click(screen.getByRole("radio", { name: /^Resend/ }));
+    pick("resend");
     type("API key", "re_1");
-    fireEvent.click(screen.getByRole("radio", { name: /^SMTP/ }));
+    pick("smtp");
     expect((screen.getByLabelText("Mail server") as HTMLInputElement).value).toBe("smtp.example.com");
     // One it can do without can be taken away; the change is sent with the rest.
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
@@ -125,7 +129,8 @@ describe("Settings › Email", () => {
 
   it("says what's wrong beside its field", async () => {
     show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Resend/ }));
+    await screen.findByLabelText("Send with");
+    pick("resend");
     refusal = { status: 422, code: "invalid_from", message: "Enter the address email comes from.",
                 details: { field: "from_address" } };
     fireEvent.click(save());
@@ -158,7 +163,7 @@ describe("Settings › Email", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Send me a test email" }));
     expect(await screen.findByText(/^Sent to ada@example.com/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: /^SMTP/ }));
+    pick("smtp");
     type("Mail server", "smtp.example.com");
     fireEvent.click(save());
     expect(await screen.findByText("Starting…")).toBeTruthy();
@@ -168,10 +173,10 @@ describe("Settings › Email", () => {
   it("is turned off without a word of its settings", async () => {
     state = email(RESEND);
     show();
-    fireEvent.click(await screen.findByRole("radio", { name: "Off" }));
-    fireEvent.click(save());
-    await waitFor(() => expect(puts()).toEqual([{ sender: null }]));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Send me a test email" })).toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+    expect(await screen.findByText("Email is off.")).toBeTruthy();
+    expect(puts()).toEqual([{ sender: null }]);
+    expect(screen.queryByRole("button", { name: "Send me a test email" })).toBeNull();
   });
 
   it("says when its links are no use to anyone else", async () => {
@@ -188,8 +193,17 @@ describe("Settings › Email", () => {
     state = email({ sender: "pigeon", problem: "The plug-in pigeon isn't installed, or doesn't send email", env_unused: true });
     show();
     expect((await screen.findByRole("alert")).textContent).toContain("pigeon isn't installed");
-    expect(save().disabled, "Off is what's shown, and can be saved").toBe(false);
+    expect((screen.getByLabelText("Send with") as HTMLSelectElement).value).toBe("smtp");
+    expect(save().disabled, "another can be saved in its place").toBe(false);
+    expect(screen.getByRole("button", { name: "Turn off" })).toBeTruthy();
     expect(screen.getByText(/lines in this server's env file aren't used any more/)).toBeTruthy();
+  });
+
+  it("says so when none is installed", async () => {
+    state = email({ senders: [], default_sender: null });
+    show();
+    expect(await screen.findByText(/No plug-in that sends email is installed/)).toBeTruthy();
+    expect(screen.queryByLabelText("Send with")).toBeNull();
   });
 
   it("is a server admin's", async () => {

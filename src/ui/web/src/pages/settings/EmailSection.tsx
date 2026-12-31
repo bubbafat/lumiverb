@@ -74,8 +74,19 @@ export default function EmailSection() {
   }
   return (
     <Frame>
-      {data.sender !== null && <Status key={`status-${saves}`} email={data} />}
-      <Choice key={`choice-${saves}`} email={data} onSaved={() => setSaves((n) => n + 1)} />
+      {data.sender !== null ? (
+        <Status key={`status-${saves}`} email={data} onSaved={() => setSaves((n) => n + 1)} />
+      ) : (
+        <p className="text-sm text-gray-300">Email is off.</p>
+      )}
+      {data.senders.length > 0 ? (
+        <Choice key={`choice-${saves}`} email={data} onSaved={() => setSaves((n) => n + 1)} />
+      ) : (
+        <p className="text-sm text-gray-400">
+          No plug-in that sends email is installed.{" "}
+          <a href={`${HELP}#another-way-to-send-it`} target="_blank" rel="noopener noreferrer" className={linkClass}>Help</a>
+        </p>
+      )}
       {data.env_unused && (
         <p className="text-xs text-gray-500">
           The <code>SMTP_</code> lines in this server&apos;s env file aren&apos;t used any more. You can delete them.
@@ -83,6 +94,19 @@ export default function EmailSection() {
       )}
     </Frame>
   );
+}
+
+/** Saves a choice, and shows what the server says came of it. */
+function useSave(onSaved: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: setEmailSettings,
+    onSuccess: (saved) => {
+      queryClient.setQueryData(EMAIL_QUERY_KEY, saved);
+      void queryClient.invalidateQueries({ queryKey: SYSTEM_HEALTH_KEY });
+      onSaved();
+    },
+  });
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
@@ -100,8 +124,8 @@ function Frame({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Whether email goes out as it's set up now, and a way to try it. */
-function Status({ email }: { email: EmailSettings }) {
+/** Whether email goes out as it's set up now, and ways to try it and to stop it. */
+function Status({ email, onSaved }: { email: EmailSettings; onSaved: () => void }) {
   const queryClient = useQueryClient();
   const test = useMutation({
     mutationFn: sendTestEmail,
@@ -110,6 +134,7 @@ function Status({ email }: { email: EmailSettings }) {
       void queryClient.invalidateQueries({ queryKey: SYSTEM_HEALTH_KEY });
     },
   });
+  const off = useSave(onSaved);
   const title = email.senders.find((s) => s.plugin_id === email.sender)?.title ?? email.sender;
   const ready = email.running?.state === "ready";
   const failed = test.data && !test.data.sent ? test.data.why : null;
@@ -136,6 +161,10 @@ function Status({ email }: { email: EmailSettings }) {
           )}
           {email.running && !ready && <RunningLine running={email.running} />}
           <Links email={email} />
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-4">
+        {!email.problem && (
           <button
             type="button"
             className="rounded-md bg-gray-700 px-4 py-2 text-sm font-medium text-gray-100 hover:bg-gray-600 disabled:cursor-not-allowed disabled:opacity-50"
@@ -144,14 +173,20 @@ function Status({ email }: { email: EmailSettings }) {
           >
             {test.isPending ? "Sending…" : "Send me a test email"}
           </button>
-          {test.data?.sent && (
-            <p role="status" className="text-sm text-green-300">
-              Sent to {test.data.to}. If it doesn&apos;t arrive, look in your spam folder.
-            </p>
-          )}
-          {test.isError && <p role="alert" className="text-sm text-red-300">{message(test.error)}</p>}
-        </>
+        )}
+        <button type="button" className={`${linkClass} disabled:opacity-50`} disabled={off.isPending}
+                onClick={() => off.mutate({ sender: null })}>
+          {off.isPending ? "Turning off…" : "Turn off"}
+        </button>
+      </div>
+      {test.data?.sent && (
+        <p role="status" className="text-sm text-green-300">
+          Sent to {test.data.to}. If it doesn&apos;t arrive, look in your spam folder.
+        </p>
       )}
+      {[test, off].map((m, i) => m.isError && (
+        <p key={i} role="alert" className="text-sm text-red-300">{message(m.error)}</p>
+      ))}
     </section>
   );
 }
@@ -179,11 +214,10 @@ function Links({ email }: { email: EmailSettings }) {
   return <p className="text-xs text-gray-500">Links open at {email.links_open_at}</p>;
 }
 
-/** Off, or one of the plug-ins that send email, with who it's from and its settings. */
+/** Which of the installed plug-ins sends it, with its settings and who it's from. */
 function Choice({ email, onSaved }: { email: EmailSettings; onSaved: () => void }) {
-  const queryClient = useQueryClient();
-  const [pick, setPick] = useState<string | null>(
-    () => email.senders.find((s) => s.plugin_id === email.sender)?.plugin_id ?? null,
+  const [pick, setPick] = useState(
+    () => email.senders.find((s) => s.plugin_id === email.sender)?.plugin_id ?? email.default_sender,
   );
   const [address, setAddress] = useState(email.from_address);
   const [name, setName] = useState(email.from_name);
@@ -197,22 +231,12 @@ function Choice({ email, onSaved }: { email: EmailSettings; onSaved: () => void 
   const changed =
     pick !== email.sender ||
     (!!sender && (address !== email.from_address || name !== email.from_name || Object.keys(settings).length > 0));
-  const save = useMutation({
-    mutationFn: () =>
-      setEmailSettings(sender ? { sender: sender.plugin_id, from_address: address, from_name: name, settings }
-        : { sender: null }),
-    onMutate: () => setWrong({}),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(EMAIL_QUERY_KEY, saved);
-      void queryClient.invalidateQueries({ queryKey: SYSTEM_HEALTH_KEY });
-      onSaved();
-    },
-    onError: (e) => {
-      if (!(e instanceof ApiError)) return;
-      const field = e.code === "invalid_from" ? (e.details?.field as string | undefined) : undefined;
-      setWrong(field ? { [field]: e.message } : ((e.details?.errors as Record<string, string> | undefined) ?? {}));
-    },
-  });
+  const save = useSave(onSaved);
+  const refused = (e: unknown) => {
+    if (!(e instanceof ApiError)) return;
+    const field = e.code === "invalid_from" ? (e.details?.field as string | undefined) : undefined;
+    setWrong(field ? { [field]: e.message } : ((e.details?.errors as Record<string, string> | undefined) ?? {}));
+  };
   const set = (key: string, value: Raw) =>
     setRaws({ ...raws, [sender!.plugin_id]: { ...raw, [key]: value } });
   const field = (s: NonNullable<typeof sender>["settings"][number]) => (
@@ -230,31 +254,23 @@ function Choice({ email, onSaved }: { email: EmailSettings; onSaved: () => void 
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (changed) save.mutate();
+        if (!changed || !sender) return;
+        setWrong({});
+        save.mutate({ sender: sender.plugin_id, from_address: address, from_name: name, settings }, { onError: refused });
       }}
     >
-      <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-400">Send with</legend>
-        {[{ plugin_id: null, title: "Off", description: "" }, ...email.senders].map((s) => (
-          <label key={s.plugin_id ?? "off"} className="flex cursor-pointer items-start gap-3 py-1">
-            <input
-              type="radio"
-              name="email-sender"
-              className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500"
-              checked={pick === s.plugin_id}
-              onChange={() => { setPick(s.plugin_id); setWrong({}); save.reset(); }}
-            />
-            <span className="min-w-0">
-              <span className="block text-sm text-gray-200">{s.title}</span>
-              {s.description && <span className="block text-xs text-gray-500">{s.description}</span>}
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <div className="space-y-1">
+        <label htmlFor="email-sender" className="block text-sm text-gray-300">Send with</label>
+        <select id="email-sender" className={`${inputClass} sm:max-w-64`} value={pick ?? ""} disabled={save.isPending}
+                aria-describedby="email-sender-about"
+                onChange={(e) => { setPick(e.target.value); setWrong({}); save.reset(); }}>
+          {email.senders.map((s) => <option key={s.plugin_id} value={s.plugin_id}>{s.title}</option>)}
+        </select>
+        <p id="email-sender-about" className="text-xs text-gray-500">{sender?.description}</p>
+      </div>
 
       {sender && (
         <div className="space-y-4">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-400">{sender.title}</h3>
           {main.map(field)}
           {advanced.length > 0 && (
             <details>

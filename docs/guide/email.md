@@ -6,20 +6,12 @@ With email set up, someone who forgets their password gets a link to choose a ne
 
 A server admin, once for the whole server:
 
-1. Open **Settings › Email** and choose what sends it: [Resend](#resend), [SMTP](#smtp), or another plug-in you've installed.
+1. Open **Settings › Email**. **Send with** lists the installed plug-ins that send email: [SMTP](#smtp), the default, [Resend](#resend), and any you've added.
 2. Fill in what it asks for, and the address email comes from.
 3. Click **Save**. Lumiverb asks for your password: whoever decides where reset links go could get into anyone's account.
 4. Click **Send me a test email**. It goes to the address you sign in with.
 
-**Off** stops all email. What you filled in is kept for next time.
-
-## Resend
-
-[Resend](https://resend.com/) is an email service. Lumiverb reaches it as it would a website, so it works where a hosting company blocks mail ports, as DigitalOcean does. You need a domain of your own.
-
-1. In Resend, add your domain and follow its steps to verify it.
-2. Under **API Keys**, make a key. **Sending access** is enough.
-3. In Lumiverb, paste the key, and use a from address at that domain.
+**Turn off** stops all email. What you filled in is kept for next time.
 
 ## SMTP
 
@@ -34,6 +26,14 @@ SMTP works with nearly every mail server: your email provider's, or your own. It
 | Password | Many providers want one made for apps, not the one you sign in with |
 
 The mail server's certificate has to be one this computer trusts, for the name you typed. If it isn't, nothing is sent, the password included.
+
+## Resend
+
+[Resend](https://resend.com/) is an email service. Lumiverb reaches it as it would a website, so it works where a hosting company blocks mail ports, as DigitalOcean does. You need a domain of your own.
+
+1. In Resend, add your domain and follow its steps to verify it.
+2. Under **API Keys**, make a key. **Sending access** is enough.
+3. In Lumiverb, paste the key, and use a from address at that domain.
 
 ## Where the links lead
 

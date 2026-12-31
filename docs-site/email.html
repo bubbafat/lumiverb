@@ -125,19 +125,12 @@
 <h2 id="set-it-up">Set it up<a class="anchor" href="#set-it-up" aria-label="Link to this section">#</a></h2>
 <p>A server admin, once for the whole server:</p>
 <ol>
-<li>Open <strong>Settings › Email</strong> and choose what sends it: <a href="#resend">Resend</a>, <a href="#smtp">SMTP</a>, or another plug-in you've installed.</li>
+<li>Open <strong>Settings › Email</strong>. <strong>Send with</strong> lists the installed plug-ins that send email: <a href="#smtp">SMTP</a>, the default, <a href="#resend">Resend</a>, and any you've added.</li>
 <li>Fill in what it asks for, and the address email comes from.</li>
 <li>Click <strong>Save</strong>. Lumiverb asks for your password: whoever decides where reset links go could get into anyone's account.</li>
 <li>Click <strong>Send me a test email</strong>. It goes to the address you sign in with.</li>
 </ol>
-<p><strong>Off</strong> stops all email. What you filled in is kept for next time.</p>
-<h2 id="resend">Resend<a class="anchor" href="#resend" aria-label="Link to this section">#</a></h2>
-<p><a href="https://resend.com/">Resend</a> is an email service. Lumiverb reaches it as it would a website, so it works where a hosting company blocks mail ports, as DigitalOcean does. You need a domain of your own.</p>
-<ol>
-<li>In Resend, add your domain and follow its steps to verify it.</li>
-<li>Under <strong>API Keys</strong>, make a key. <strong>Sending access</strong> is enough.</li>
-<li>In Lumiverb, paste the key, and use a from address at that domain.</li>
-</ol>
+<p><strong>Turn off</strong> stops all email. What you filled in is kept for next time.</p>
 <h2 id="smtp">SMTP<a class="anchor" href="#smtp" aria-label="Link to this section">#</a></h2>
 <p>SMTP works with nearly every mail server: your email provider's, or your own. It tells you what to fill in.</p>
 <div class="table"><table>
@@ -171,6 +164,13 @@
 </tbody>
 </table></div>
 <p>The mail server's certificate has to be one this computer trusts, for the name you typed. If it isn't, nothing is sent, the password included.</p>
+<h2 id="resend">Resend<a class="anchor" href="#resend" aria-label="Link to this section">#</a></h2>
+<p><a href="https://resend.com/">Resend</a> is an email service. Lumiverb reaches it as it would a website, so it works where a hosting company blocks mail ports, as DigitalOcean does. You need a domain of your own.</p>
+<ol>
+<li>In Resend, add your domain and follow its steps to verify it.</li>
+<li>Under <strong>API Keys</strong>, make a key. <strong>Sending access</strong> is enough.</li>
+<li>In Lumiverb, paste the key, and use a from address at that domain.</li>
+</ol>
 <h2 id="where-the-links-lead">Where the links lead<a class="anchor" href="#where-the-links-lead" aria-label="Link to this section">#</a></h2>
 <p>A reset link opens the address people use for your Lumiverb. Settings › Email shows it.</p>
 <ul>
@@ -219,7 +219,7 @@
       <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/email.md">This page on GitHub</a></p>
     </main>
 
-    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#set-it-up">Set it up</a></li><li><a href="#resend">Resend</a></li><li><a href="#smtp">SMTP</a></li><li><a href="#where-the-links-lead">Where the links lead</a></li><li><a href="#if-no-email-comes">If no email comes</a></li><li><a href="#another-way-to-send-it">Another way to send it</a></li></ul></nav>
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#set-it-up">Set it up</a></li><li><a href="#smtp">SMTP</a></li><li><a href="#resend">Resend</a></li><li><a href="#where-the-links-lead">Where the links lead</a></li><li><a href="#if-no-email-comes">If no email comes</a></li><li><a href="#another-way-to-send-it">Another way to send it</a></li></ul></nav>
   </div>
 </body>
 </html>

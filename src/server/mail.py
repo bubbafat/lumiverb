@@ -33,7 +33,7 @@ from src.shared.utils import utcnow
 logger = logging.getLogger(__name__)
 
 EMAIL = "email"  # what a manifest's sends says
-SMTP = "smtp"  # the plug-in the env file's SMTP_* are for (take_from_env)
+SMTP = "smtp"  # what's offered until one is chosen, and what the env file's SMTP_* are for (take_from_env)
 WHY_MAX = 300  # characters of a plug-in's own words
 ANSWER_GRACE_SEC = 5.0  # its time to answer, past the time it's given to send in
 _ADDRESS = re.compile(r"[^\s@<>,;:\"()\[\]\\]+@[^\s@<>,;:\"()\[\]\\]+")

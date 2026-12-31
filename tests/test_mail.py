@@ -128,7 +128,7 @@ def test_a_server_admin_chooses_what_sends_email_and_a_reset_link_goes_with_it(c
     c, robert, tenant_id = client
     ours = c.get("/v1/system/email", headers=robert).json()
     assert ours["sender"] is None and ours["problem"] is None and ours["running"] is None and ours["env_unused"] is False
-    assert [s["plugin_id"] for s in ours["senders"]] == ["resend", "smtp"]
+    assert [s["plugin_id"] for s in ours["senders"]] == ["resend", "smtp"] and ours["default_sender"] == "smtp"
     assert ours["links_open_at"] == "https://lumiverb.example.com" and ours["links_only_here"] is False
     assert mail.get_email_provider() is None and _row(c, robert) is None, "off is a choice, not a fault"
     off = c.post("/v1/system/email/test", headers=robert)

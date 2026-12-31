@@ -61,6 +61,7 @@ class EmailOut(BaseModel):
     from_address: str = ""
     from_name: str = FROM_NAME
     senders: list[EmailSender]
+    default_sender: str | None = None  # the one to offer until one is chosen; None: none is installed
     problem: str | None = None  # why the one chosen can't send at all (not installed, a key this server can't read)
     running: RunningOut | None = None  # its process, as the plug-in runner last said
     last_at: datetime | None = None  # the last email tried since it was chosen, and why it wasn't sent
@@ -91,6 +92,11 @@ def _senders():
     return [e for e in entries() if mail.EMAIL in e.installed.manifest.sends]
 
 
+def _default(ids: list[str]) -> str | None:
+    """SMTP, which nearly any email service takes; without it, the first there is."""
+    return mail.SMTP if mail.SMTP in ids else next(iter(ids), None)
+
+
 def _out() -> EmailOut:
     now = mail.chosen()
     row, opens_at = now.row, mail.links_open_at()
@@ -107,7 +113,7 @@ def _out() -> EmailOut:
         env_unused = bool(get_settings().smtp_host) and ServerEmailRepository(control).chosen_before()
     return EmailOut(
         sender=row.sender, from_address=row.from_address, from_name=row.from_name, senders=senders,
-        problem=now.why_not, running=running,
+        default_sender=_default([s.plugin_id for s in senders]), problem=now.why_not, running=running,
         last_at=row.last_at, last_error=row.last_error, links_open_at=opens_at[0] if opens_at else None,
         links_only_here=bool(opens_at) and mail.only_here(opens_at[0]), env_unused=env_unused)
 

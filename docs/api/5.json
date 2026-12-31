@@ -3791,6 +3791,16 @@
    },
    "EmailOut": {
     "properties": {
+     "default_sender": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "env_unused": {
       "default": false,
       "type": "boolean"

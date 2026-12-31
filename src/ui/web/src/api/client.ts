@@ -1876,6 +1876,8 @@ export interface EmailSettings {
   from_address: string;
   from_name: string;
   senders: EmailSender[];
+  /** The one to offer until one is chosen; null: none is installed. */
+  default_sender: string | null;
   /** Why the one chosen can't send at all. */
   problem: string | null;
   running: PluginRunning | null;
