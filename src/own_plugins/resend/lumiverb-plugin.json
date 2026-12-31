@@ -3,7 +3,7 @@
   "version": "1",
   "protocol": 1,
   "title": "Resend",
-  "description": "Sends this server's email with Resend, an email service. It works where a hosting company blocks mail ports.",
+  "description": "Sends email with Resend, an email service. Works where a hosting company blocks mail ports.",
   "author": "Lumiverb",
   "homepage": "https://resend.com/",
   "run": [

@@ -55,6 +55,7 @@
 <li><a href="ai-machines.html">AI machines</a></li>
 <li><a href="users-and-roles.html">Users and roles</a></li>
 <li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html">Email</a></li>
 <li><a href="storage.html">Storage</a></li>
 <li><a href="backups.html">Backups and restore</a></li>
 <li><a href="processing.html">Processing</a></li>
@@ -98,6 +99,7 @@
 <li><a href="ai-machines.html">AI machines</a></li>
 <li><a href="users-and-roles.html">Users and roles</a></li>
 <li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html">Email</a></li>
 <li><a href="storage.html">Storage</a></li>
 <li><a href="backups.html">Backups and restore</a></li>
 <li><a href="processing.html">Processing</a></li>
@@ -162,6 +164,10 @@
 <td>Lumiverb's own plug-ins</td>
 <td>Server admins: one couldn't be installed</td>
 </tr>
+<tr>
+<td>Email</td>
+<td>Server admins, once it's set up: the last one wasn't sent, or none can be</td>
+</tr>
 </tbody>
 </table></div>
 <p>Under <strong>Libraries</strong>, each library says whether its files can be reached: Reachable, Can't be reached, or Not checked lately.</p>
@@ -198,7 +204,7 @@
 <h2 id="a-forgotten-password">A forgotten password<a class="anchor" href="#a-forgotten-password" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>At the Mac Lumiverb is installed on</strong>: on the sign-in page, click <strong>Forgot password?</strong>, type your email and click <strong>Continue</strong>. It goes straight to setting a new password.</li>
-<li><strong>Anywhere else</strong>: Forgot password emails a link if the server has <a href="install-linux.html#email-for-password-resets">email set up</a>. If not, the page says so.</li>
+<li><strong>Anywhere else</strong>: Forgot password emails a link if the server has <a href="email.html">email</a> set up. If not, the page says so.</li>
 <li><strong>On the server itself, any install</strong>: set a new one. It asks for the email, then the new password twice, and signs that person out everywhere. On a Mac:</li>
 </ul>
 <div class="cmd"><pre><code>lumiverb-server reset-password --env "$(brew --prefix)/etc/lumiverb/env"</code></pre></div>

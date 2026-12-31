@@ -3,7 +3,7 @@
   "version": "1",
   "protocol": 1,
   "title": "SMTP",
-  "description": "Sends this server's email through a mail server: your email service's, or your own.",
+  "description": "Sends email through a mail server: your email provider's, or your own.",
   "author": "Lumiverb",
   "run": [
     "python3",

@@ -153,6 +153,18 @@ describe("Settings › Email", () => {
       .toBe("https://docs.lumiverb.io/email.html#if-no-email-comes");
   });
 
+  it("forgets how the last test went once something else is chosen", async () => {
+    state = email(RESEND);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Send me a test email" }));
+    expect(await screen.findByText(/^Sent to ada@example.com/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /^SMTP/ }));
+    type("Mail server", "smtp.example.com");
+    fireEvent.click(save());
+    expect(await screen.findByText("Starting…")).toBeTruthy();
+    expect(screen.queryByText(/^Sent to ada@example.com/)).toBeNull();
+  });
+
   it("is turned off without a word of its settings", async () => {
     state = email(RESEND);
     show();

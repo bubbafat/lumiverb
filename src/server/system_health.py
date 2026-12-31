@@ -404,24 +404,27 @@ def plugins_row(*, left_out: Sequence[Mapping[str, str]], now: datetime) -> Row 
                link="/settings/plugins", checked_at=now)
 
 
-def email_row(*, title: str, why_not: str | None, not_running: str | None, last_at: datetime | None,
-              last_error: str | None, knows_address: bool, now: datetime) -> Row | None:
+def email_row(*, title: str, why_not: str | None, starting: bool, not_running: str | None,
+              last_at: datetime | None, last_error: str | None, knows_address: bool, now: datetime) -> Row | None:
     """This server's email (src/server/mail.py): red when what was chosen can't send, isn't running, or couldn't send
     the last one. None while email is off (title ""), which is a choice."""
     if not title:
         return None
     row = Row("email", "Email", RED, "", link="/settings/email", checked_at=now)
+    last = None if last_at is None else "just now" if now - last_at < timedelta(minutes=1) else f"{ago(now - last_at)} ago"
     if why_not:
         row.reason = f"{why_not}."
     elif not knows_address:
         row.reason = "This server doesn't know its own address, so no reset link can be sent: set APP_HOST in its env file."
+    elif starting:
+        row.state, row.reason = GREEN, f"{title} is starting."
     elif not_running:
         row.reason = f"{title} can't send now: {not_running}."
     elif last_error:
-        row.reason = f"The last email wasn't sent ({ago(now - last_at)} ago): {last_error.rstrip('.')}."
+        row.reason = f"The last email wasn't sent ({last}): {last_error.rstrip('.')}."
     else:
         row.state = GREEN
-        row.reason = f"Sent with {title}." + (f" The last one went {ago(now - last_at)} ago." if last_at else "")
+        row.reason = f"Sent with {title}." + (f" The last one went {last}." if last else "")
     return row
 
 

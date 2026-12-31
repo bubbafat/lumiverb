@@ -157,6 +157,14 @@ def test_a_server_admin_chooses_what_sends_email_and_a_reset_link_goes_with_it(c
     # Not running yet: said, and why.
     assert _row(c, robert)["reason"] == "Resend can't send now: the plug-in runner isn't running."
     plugin = Plugin(data, "resend")
+    for just_chosen in ("off", "starting"):  # until the runner looks again, it says it's off
+        plugin.says(just_chosen, "It starts when it's chosen")
+        assert c.get("/v1/system/email", headers=robert).json()["running"]["state"] == "starting"
+        assert (_row(c, robert)["state"], _row(c, robert)["reason"]) == ("green", "Resend is starting.")
+        why = mail.get_email_provider().send(mail.Message(ADMIN, "Hello", "Hello."))
+        assert why == "Resend is still starting: try again in a few seconds" and plugin.asked == []
+    c.put("/v1/system/email", json=_resend(settings={}), headers=robert)
+    plugin.says("ready")
     assert _row(c, robert) | {"checked_at": None} == {
         "key": "email", "title": "Email", "state": "green", "reason": "Sent with Resend.", "link": "/settings/email",
         "checked_at": None}
@@ -192,7 +200,7 @@ def test_a_test_email_says_how_it_went(client, data, caplog):
     assert [r.getMessage() for r in caplog.records] == [f"An email couldn't be sent with Resend: {why}"]
     assert c.get("/v1/system/email", headers=robert).json()["last_error"] == why
     row = _row(c, robert)
-    assert row["state"] == "red" and row["reason"].startswith("The last email wasn't sent (") and "550" in row["reason"]
+    assert row["state"] == "red" and row["reason"].startswith("The last email wasn't sent (just now): 550")
 
     plugin.answer = {"sent": "yes"}
     assert c.post("/v1/system/email/test", headers=robert).json()["why"] == "Resend didn't say why"

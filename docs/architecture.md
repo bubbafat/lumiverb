@@ -69,6 +69,8 @@ installed_plugins — each plug-in installed on the server: its version, manifes
                     default on or off and what was accepted (ADR-023)
 plugin_install_log — every install, update, uninstall and failure, by whom
 plugin_server_settings — each plug-in's server settings
+server_email      — one row: the plug-in that sends this server's email, who it's from,
+                    and how the last one went (never who it was to)
 model_licenses_accepted — model, version, accepted_by, accepted_at: each yes to a
                     model's license (the face model's), for the whole server
 ```
@@ -250,7 +252,7 @@ A plug-in is a program of its own, in any language, run outside Lumiverb's proce
 
 The plug-in runner (`src/server/plugin_runner.py`: a Mac's `run` child, Linux's `lumiverb-plugins.service`) starts each one that's on somewhere as a process of its own (`plugin_launch.py`: niced, each file it writes capped, no core files, a clean environment; its data folder's size watched), talks to it over its socket (`plugin_client.py`), watches its memory, and restarts it with back-off. A plug-in never gets a database or an API key: Lumiverb pushes it what it reads and keeps what it gives back.
 
-Its work is a producer (`src/server/plugin_producers.py`, named by the plug-in's id): the scheduler hands it its clips' inputs (`src/producers/plugin_work.py`, one `POST /v1/work`), checks its outputs against the manifest and keeps them in the account's `plugin_outputs` with the inputs' hash, so a clip whose inputs change is due again. Its outputs are shown with the clip while it's on (the Lightbox's facts) and, those it marks searchable, found by search (`plugin_outputs.words`). A plug-in can also answer lookups (`src/server/plugin_lookups.py`: `places`, for Set location). Lumiverb's own plug-ins (`src/own_plugins/`: GeoNames) are installed by Lumiverb itself as migrating's last step (`src/server/own_plugins.py`), off by default. Lumiverb's own data and each plug-in's outputs have names (ADR-024: `lumiverb.*` for Lumiverb's, the plug-in's id for its own: `geonames.landmark`), listed in `docs/data-names.md`.
+Its work is a producer (`src/server/plugin_producers.py`, named by the plug-in's id): the scheduler hands it its clips' inputs (`src/producers/plugin_work.py`, one `POST /v1/work`), checks its outputs against the manifest and keeps them in the account's `plugin_outputs` with the inputs' hash, so a clip whose inputs change is due again. Its outputs are shown with the clip while it's on (the Lightbox's facts) and, those it marks searchable, found by search (`plugin_outputs.words`). A plug-in can also answer lookups (`src/server/plugin_lookups.py`: `places`, for Set location). One that sends email (`sends`) does it for the whole server and no account: a server admin chooses it (`server_email`), and whatever has an email to send asks `mail.get_email_provider()` for the provider and hands it the message (`src/server/mail.py`, `POST /v1/email`). Lumiverb's own plug-ins (`src/own_plugins/`: GeoNames, SMTP, Resend) are installed by Lumiverb itself as migrating's last step (`src/server/own_plugins.py`), off by default. Lumiverb's own data and each plug-in's outputs have names (ADR-024: `lumiverb.*` for Lumiverb's, the plug-in's id for its own: `geonames.landmark`), listed in `docs/data-names.md`.
 
 ---
 
@@ -492,7 +494,7 @@ Superseded: the native macOS app is a browse client. The server's scheduler scan
 ### Phase 5: User Accounts (Done)
 - Email + password auth with JWT sessions (see ADR: user-accounts.mdc)
 - CLI bootstrap: `lumiverb create-user`
-- Password reset via SMTP
+- Password reset by email (Settings › Email)
 - Operators add users via CLI; no public signup flow in v1
 - Settings page with API key management (admin/editor)
 

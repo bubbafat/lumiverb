@@ -152,7 +152,7 @@ A password has at least 12 characters.
 **Forgot password?** on the sign-in page works three ways:
 
 - On a Mac, on that Mac itself: type your email and click **Continue**, and you go straight to choosing a new password. No email is needed.
-- Where the install's env file has its `SMTP_*` lines filled in, it emails a reset link.
+- Where a server admin has set up [email](email.md), it emails a reset link.
 - Otherwise it says password reset isn't set up here.
 
 Whoever looks after the install can always set a new password on the machine. It asks for the new password twice. On a Mac:

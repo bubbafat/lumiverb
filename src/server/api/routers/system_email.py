@@ -94,6 +94,9 @@ def _senders():
 def _out() -> EmailOut:
     now = mail.chosen()
     row, opens_at = now.row, mail.links_open_at()
+    running = None
+    if now.provider:
+        running = RunningOut(state="starting") if mail.starting(row.sender) else _running(row.sender, _said())
     with get_control_session() as control:
         saved = PluginSettingsRepository(control, SERVER)
         senders = [EmailSender(
@@ -104,7 +107,7 @@ def _out() -> EmailOut:
         env_unused = bool(get_settings().smtp_host) and ServerEmailRepository(control).chosen_before()
     return EmailOut(
         sender=row.sender, from_address=row.from_address, from_name=row.from_name, senders=senders,
-        problem=now.why_not, running=_running(row.sender, _said()) if now.provider else None,
+        problem=now.why_not, running=running,
         last_at=row.last_at, last_error=row.last_error, links_open_at=opens_at[0] if opens_at else None,
         links_only_here=bool(opens_at) and mail.only_here(opens_at[0]), env_unused=env_unused)
 

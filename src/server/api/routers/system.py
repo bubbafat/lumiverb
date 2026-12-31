@@ -310,13 +310,13 @@ def _plugins_row(now: datetime) -> h.Row | None:
 
 def _email_row(now: datetime) -> h.Row | None:
     from src.server import mail
-    from src.server.config import get_settings
-    from src.server.plugin_runner import not_ready, read_state
 
     chosen = mail.chosen()
-    running = not_ready(read_state(Path(get_settings().data_dir)), chosen.row.sender) if chosen.provider else None
-    return h.email_row(title=chosen.title, why_not=chosen.why_not, not_running=running, last_at=chosen.row.last_at,
-                       last_error=chosen.row.last_error, knows_address=bool(mail.links_open_at()), now=now)
+    sender = chosen.row.sender if chosen.provider else None
+    return h.email_row(
+        title=chosen.title, why_not=chosen.why_not, starting=bool(sender) and mail.starting(sender),
+        not_running=mail.not_running(sender) if sender else None, last_at=chosen.row.last_at,
+        last_error=chosen.row.last_error, knows_address=bool(mail.links_open_at()), now=now)
 
 
 def _own_plugins_row(now: datetime) -> h.Row | None:

@@ -73,10 +73,11 @@ class EmailProvider:
 
     def _ask(self, message: Message) -> str | None:
         from src.server.plugin_client import PluginAnswerError, ask, socket_path
-        from src.server.plugin_runner import not_ready, read_state
 
         data, limit = Path(get_settings().data_dir), get_settings().lumiverb_email_timeout_sec
-        if why := not_ready(read_state(data), self.plugin_id):
+        if starting(self.plugin_id):
+            return f"{self.title} is still starting: try again in a few seconds"
+        if why := not_running(self.plugin_id):
             return f"{self.title} can't send now: {why}"
         body = {"to": message.to, "subject": message.subject, "text": message.text,
                 "from": {"address": self.from_address, "name": self.from_name},
@@ -154,6 +155,28 @@ def chosen() -> Chosen:
 def get_email_provider() -> EmailProvider | None:
     """What this server's email is sent with; None when email is off, or what was chosen can't send."""
     return chosen().provider
+
+
+def _said() -> dict[str, Any] | None:
+    from src.server.plugin_runner import read_state
+
+    return read_state(Path(get_settings().data_dir))
+
+
+def starting(plugin_id: str) -> bool:
+    """The one chosen isn't up yet, as it is for seconds after it's chosen: the runner has it as off, or not at all,
+    until it next looks."""
+    from src.server.plugin_runner import OFF, STARTING
+
+    said = _said()
+    return said is not None and (said.get(plugin_id) or {}).get("state", OFF) in (OFF, STARTING)
+
+
+def not_running(plugin_id: str) -> str | None:
+    """Why its process can't be asked now; None when it can."""
+    from src.server.plugin_runner import not_ready
+
+    return not_ready(_said(), plugin_id)
 
 
 def links_open_at() -> list[str]:

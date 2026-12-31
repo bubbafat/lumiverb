@@ -52,7 +52,7 @@ export default function EmailSection() {
       return state && state !== "ready" ? 2_000 : 60_000;
     },
   });
-  // The form starts afresh from what was saved.
+  // Both start afresh from what was saved: a test of what was chosen before says nothing of what's chosen now.
   const [saves, setSaves] = useState(0);
 
   if (user && !admin) {
@@ -74,8 +74,8 @@ export default function EmailSection() {
   }
   return (
     <Frame>
-      {data.sender !== null && <Status email={data} />}
-      <Choice key={saves} email={data} onSaved={() => setSaves((n) => n + 1)} />
+      {data.sender !== null && <Status key={`status-${saves}`} email={data} />}
+      <Choice key={`choice-${saves}`} email={data} onSaved={() => setSaves((n) => n + 1)} />
       {data.env_unused && (
         <p className="text-xs text-gray-500">
           The <code>SMTP_</code> lines in this server&apos;s env file aren&apos;t used any more. You can delete them.
@@ -263,9 +263,9 @@ function Choice({ email, onSaved }: { email: EmailSettings; onSaved: () => void 
             </details>
           )}
           <From label="From address" id="email-from-address" type="email" value={address} error={wrong.from_address}
-                placeholder="lumiverb@example.com" help={`One ${sender.title} lets you send from.`} onChange={setAddress} />
+                placeholder="lumiverb@example.com" help="An address you're allowed to send from." onChange={setAddress} />
           <From label="From name" id="email-from-name" type="text" value={name} error={wrong.from_name}
-                placeholder="Lumiverb" help="Who people see it's from." onChange={setName} />
+                placeholder="Lumiverb" help="The name people see it's from." onChange={setName} />
         </div>
       )}
 

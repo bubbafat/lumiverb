@@ -629,11 +629,7 @@ putting a tunnel or proxy in front of Lumiverb.
 
 ### Optional: enable password reset emails
 
-Edit `/etc/lumiverb/env`, uncomment and fill in the `SMTP_*` lines, then restart:
-
-```bash
-systemctl restart lumiverb-api
-```
+In the web app: Settings › Email ([Email](https://docs.lumiverb.io/email.html)).
 
 ### Useful commands
 

@@ -14,6 +14,7 @@ What a plug-in can do:
 
 - **Work on each photo and video.** It's handed only what it asks for (where a clip was taken, when, its size and camera, a photo's preview) and gives back short facts. They show in the clip's details in the Lightbox, under the plug-in's name, and search finds a clip by the ones the plug-in marks searchable.
 - **Find places by name** for Set location.
+- **Send Lumiverb's email.** One for the whole server, chosen by a server admin in **Settings › Email** rather than turned on here. SMTP and Resend come with Lumiverb. See [Email](email.md).
 
 ## Turn one on
 
@@ -60,7 +61,7 @@ lumiverb-server plugins install FOLDER --off --env "$(brew --prefix)/etc/lumiver
 
 `FOLDER` is the plug-in's folder, a `.zip` of it, or an `https` URL to a `.zip`. With a download, `--sha256 HASH` installs it only if it's the file you meant. It first shows what the plug-in reads and reaches, and asks before installing.
 
-The first time, say whether it's on or off by default:
+The first time, say whether it's on or off by default (one that sends email is neither: choose it in Settings › Email):
 
 - `--off`: off until each account's admin turns it on.
 - `--on`: on in every account that hasn't turned it off. If it asks for a license to be accepted, you accept it for those accounts.

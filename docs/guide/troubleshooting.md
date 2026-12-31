@@ -16,6 +16,7 @@ Admins have **Admin** in the sidebar, with a dot when something needs a look. Un
 | Disk | Server admins: the data disk or the previews' drive is nearly full or not there |
 | Backups | Server admins: no backup for 2 days, or the last one failed |
 | Lumiverb's own plug-ins | Server admins: one couldn't be installed |
+| Email | Server admins, once it's set up: the last one wasn't sent, or none can be |
 
 Under **Libraries**, each library says whether its files can be reached: Reachable, Can't be reached, or Not checked lately.
 
@@ -90,7 +91,7 @@ Each row in Settings › Processing says why its work waits, in a sentence, ambe
 ## A forgotten password
 
 - **At the Mac Lumiverb is installed on**: on the sign-in page, click **Forgot password?**, type your email and click **Continue**. It goes straight to setting a new password.
-- **Anywhere else**: Forgot password emails a link if the server has [email set up](install-linux.md#email-for-password-resets). If not, the page says so.
+- **Anywhere else**: Forgot password emails a link if the server has [email](email.md) set up. If not, the page says so.
 - **On the server itself, any install**: set a new one. It asks for the email, then the new password twice, and signs that person out everywhere. On a Mac:
 
 ```bash
