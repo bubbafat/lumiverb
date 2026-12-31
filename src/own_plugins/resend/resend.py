@@ -62,7 +62,7 @@ def refused(exc: urllib.error.HTTPError) -> str:
 
 def why_not(exc: object, limit: float | None) -> str:
     if isinstance(exc, socket.timeout):
-        return f"Resend didn't answer within {limit:g} seconds"
+        return "Resend didn't answer" + (f" within {limit:g} seconds" if limit else "")
     if isinstance(exc, ssl.SSLCertVerificationError):
         return f"Resend's certificate isn't one this server trusts: {exc.verify_message}"
     if isinstance(exc, socket.gaierror):

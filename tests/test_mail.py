@@ -32,8 +32,10 @@ from src.server.plugin_catalog import OnSomewhere, installed, server_settings
 from src.server.plugin_client import socket_path, sockets_dir
 from src.server.plugin_runner import state_file
 from src.server.repository.server_email import ServerEmailRepository
-from src.server.sealing import is_sealed, new_key
+from src.server.sealing import is_sealed
+from src.server.sealing import new_key as new_secrets_key
 from src.shared.utils import utcnow
+from tests.made_keys import bearer, new_key
 from tests.real_account import admin_with_database, drop_databases, someone
 from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
     HERE,
@@ -92,7 +94,7 @@ def data(control, monkeypatch) -> Iterator[Path]:  # noqa: F811
     """An install with Lumiverb's own plug-ins, its data in a folder short enough for a socket's path."""
     root = Path(tempfile.mkdtemp(prefix="lvm", dir="/tmp"))
     monkeypatch.setenv("DATA_DIR", str(root))
-    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_key())
+    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_secrets_key())
     monkeypatch.setenv("APP_HOST", "https://lumiverb.example.com/")
     for name in ENV:
         monkeypatch.delenv(name, raising=False)
@@ -136,8 +138,11 @@ def test_a_server_admin_chooses_what_sends_email_and_a_reset_link_goes_with_it(c
     assert c.get("/v1/setup").json()["reset_unavailable"].startswith("Password reset isn't set up here.")
 
     # Whoever chooses where reset links go could take any account over: their password, again.
-    unsure = c.put("/v1/system/email", json=_resend(current_password=None), headers=robert)
-    assert (unsure.status_code, unsure.json()["error"]["code"]) == (400, "password_needed")
+    for headers, password, refusal in (
+            (robert, None, (400, "password_needed")), (robert, "not it", (400, "wrong_password")),
+            (bearer(new_key(robert, "cli")), PASSWORD, (403, "server_admin_required"))):
+        unsure = c.put("/v1/system/email", json=_resend(current_password=password), headers=headers)
+        assert (unsure.status_code, unsure.json()["error"]["code"]) == refusal
     assert mail.get_email_provider() is None
     chosen = c.put("/v1/system/email", json=_resend(), headers=robert)
     assert chosen.status_code == 200, chosen.text
@@ -202,6 +207,13 @@ def test_a_test_email_says_how_it_went(client, data, caplog):
     row = _row(c, robert)
     assert row["state"] == "red" and row["reason"].startswith("The last email wasn't sent (just now): 550")
 
+    # Nor with a link in it, quoted whole or as it was encoded, or the key as it's sent when it was pasted with spaces.
+    c.put("/v1/system/email", json=_resend(settings={"api_key": f" {KEY}\n"}), headers=robert)
+    link = "https://lumiverb.example.com/reset-password#token=abc123"
+    plugin.answer = {"sent": False, "why": f"552 no: {KEY}, Open {link} now, reset-password#token=3Dabc123"}
+    why = mail.get_email_provider().send(mail.Message(ADMIN, "Hello", f"Open {link} now"))
+    assert why == "552 no: …, Open … now, reset-password#token=…"
+
     plugin.answer = {"sent": "yes"}
     assert c.post("/v1/system/email/test", headers=robert).json()["why"] == "Resend didn't say why"
     plugin.server.shutdown()
@@ -232,6 +244,54 @@ def test_what_wont_do_is_refused_before_the_password_is_asked(client):
     assert mail.get_email_provider() is None
 
 
+def test_a_saved_password_never_follows_to_another_mail_server(client):
+    c, robert, _ = client
+    ours = {"host": "smtp.example.com", "user": "ada", "password": "open sesame"}
+    assert c.put("/v1/system/email", json=_resend(sender="smtp", settings=ours), headers=robert).status_code == 200
+
+    def change(**settings):
+        return c.put("/v1/system/email", json=_resend(sender="smtp", settings=settings), headers=robert)
+
+    assert change(port=2587).status_code == 200 and change(host="smtp.example.com").status_code == 200
+    r = change(host="evil.example")
+    assert (r.status_code, r.json()["error"]["details"]["errors"]) == (
+        422, {"password": "Enter it again: Mail server has changed"})
+    assert mail.get_email_provider().settings["host"] == "smtp.example.com"
+    assert change(host="mail.example.com", password=None).status_code == 200, "or taken away"
+    assert mail.get_email_provider().settings["password"] == ""
+
+
+def test_a_plug_in_that_checks_its_settings_sees_them_once_the_password_is_given(client, data, monkeypatch):
+    import dataclasses
+
+    from src.server.api.routers import system_email
+
+    c, robert, _ = client
+    plugin, senders = Plugin(data, "resend"), system_email._senders
+
+    def checking():
+        return [dataclasses.replace(e, installed=dataclasses.replace(
+            e.installed, manifest=dataclasses.replace(e.installed.manifest, check_settings=True))) for e in senders()]
+
+    monkeypatch.setattr(system_email, "_senders", checking)
+    r = c.put("/v1/system/email", json=_resend(current_password=None), headers=robert)
+    assert r.json()["error"]["code"] == "password_needed" and plugin.asked == []
+    assert c.put("/v1/system/email", json=_resend(), headers=robert).status_code == 200
+    assert [a["settings"] for a in plugin.asked] == [{"api_key": KEY}]
+
+
+def test_one_that_never_starts_is_said_after_a_minute(client, data):
+    c, robert, _ = client
+    c.put("/v1/system/email", json=_resend(), headers=robert)
+    Plugin(data, "resend").says("off", "It starts when it's chosen")
+    assert _row(c, robert)["reason"] == "Resend is starting."
+    with get_control_session() as session:
+        session.execute(text("UPDATE server_email SET changed_at = changed_at - interval '2 minutes'"))
+        session.commit()
+    row = _row(c, robert)
+    assert row["state"] == "red" and row["reason"].startswith("Resend can't send now: ")
+
+
 def test_it_is_the_installs_and_no_accounts(client):
     c, robert, tenant_id = client
     theirs = someone(c, tenant_id, "admin")
@@ -260,13 +320,20 @@ def test_one_that_cant_send_any_more_is_said(client, monkeypatch):
     c, robert, _ = client
     c.put("/v1/system/email", json=_resend(), headers=robert)
     # Restored on another install: its key can't be read there.
-    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_key())
+    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_secrets_key())
     get_settings.cache_clear()
     said = c.get("/v1/system/email", headers=robert).json()
     assert said["problem"] == "Resend isn't fully set up: API key can't be read, or was never given"
     assert mail.get_email_provider() is None and _row(c, robert)["state"] == "red"
     r = c.put("/v1/system/email", json=_resend(settings={}), headers=robert)
     assert r.json()["error"]["details"]["errors"] == {"api_key": "It can't be read here: enter it again"}
+    # A password it can do without is said too: it's set, and can't be used.
+    c.put("/v1/system/email", json=_resend(sender="smtp", settings={"host": "smtp.example.com", "password": "x"}),
+          headers=robert)
+    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_secrets_key())
+    get_settings.cache_clear()
+    assert "Password can't be read" in c.get("/v1/system/email", headers=robert).json()["problem"]
+    c.put("/v1/system/email", json=_resend(), headers=robert)
     # Uninstalled: the server admin is told what stops, and the page says it's gone.
     from src.server.plugin_install import impact, uninstall
 

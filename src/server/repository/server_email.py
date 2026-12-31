@@ -21,6 +21,7 @@ class ServerEmail:
     from_name: str = FROM_NAME
     last_at: datetime | None = None  # the last one tried since it was chosen, and why it wasn't sent (None: it was)
     last_error: str | None = None
+    changed_at: datetime | None = None  # when it was chosen, or its settings changed
 
 
 class ServerEmailRepository:
@@ -29,7 +30,7 @@ class ServerEmailRepository:
 
     def get(self) -> ServerEmail:
         row = self._session.execute(text(
-            "SELECT sender, from_address, from_name, last_at, last_error FROM server_email")).mappings().first()
+            "SELECT sender, from_address, from_name, last_at, last_error, changed_at FROM server_email")).mappings().first()
         return ServerEmail(**row) if row else ServerEmail()
 
     def chosen_before(self) -> bool:

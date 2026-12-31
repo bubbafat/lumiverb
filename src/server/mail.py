@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from email.utils import parseaddr
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 EMAIL = "email"  # what a manifest's sends says
 SMTP = "smtp"  # what's offered until one is chosen, and what the env file's SMTP_* are for (take_from_env)
 WHY_MAX = 300  # characters of a plug-in's own words
+STARTS_WITHIN_SEC = 60.0  # of being chosen: past it, one that isn't up is said not to be running
 ANSWER_GRACE_SEC = 5.0  # its time to answer, past the time it's given to send in
 _ADDRESS = re.compile(r"[^\s@<>,;:\"()\[\]\\]+@[^\s@<>,;:\"()\[\]\\]+")
 
@@ -56,6 +58,7 @@ class EmailProvider:
     from_name: str
     settings: dict[str, Any] = field(repr=False)
     secrets: tuple[str, ...] = field(default=(), repr=False)  # of its settings: never in what's said of a failure
+    chosen_at: datetime | None = None
 
     def send(self, message: Message) -> str | None:
         """None once it's sent, else why it wasn't: said in the log and kept for the Admin page too, so a caller with
@@ -75,7 +78,7 @@ class EmailProvider:
         from src.server.plugin_client import PluginAnswerError, ask, socket_path
 
         data, limit = Path(get_settings().data_dir), get_settings().lumiverb_email_timeout_sec
-        if starting(self.plugin_id):
+        if starting(self.plugin_id, self.chosen_at):
             return f"{self.title} is still starting: try again in a few seconds"
         if why := not_running(self.plugin_id):
             return f"{self.title} can't send now: {why}"
@@ -98,9 +101,11 @@ class EmailProvider:
         return self._told(why, message) if isinstance(why, str) and why.strip() else f"{self.title} didn't say why"
 
     def _told(self, why: str, message: Message) -> str:
-        """Its words, on one line, without who the email was to or a secret of its settings."""
-        for secret in self.secrets:
-            why = why.replace(secret, "…")
+        """Its words, on one line, without who the email was to, a link in it (whoever has a reset link can use it) or
+        a secret of its settings: a mail server may quote any of them back."""
+        for private in (*self.secrets, *(word for word in message.text.split() if "://" in word)):
+            why = why.replace(private, "…")
+        why = re.sub(r"token=\S+", "token=…", why)
         why = re.sub(re.escape(message.to), "the address", why, flags=re.IGNORECASE)
         why = " ".join("".join(c if c.isprintable() else " " for c in why).split())
         return why if len(why) <= WHY_MAX else why[:WHY_MAX - 1] + "…"
@@ -121,12 +126,14 @@ def is_address(address: str) -> bool:
 
 
 def missing(manifest: Manifest, chosen: dict[str, Any]) -> dict[str, str]:
-    """Of the settings it can't do without, those not given here, by key, each with what to do."""
-    from src.server.plugin_settings import server_values
+    """Of the settings it can't do without, those not given here, and any secret this server can't read (sealed by
+    another's key), by key, each with what to do."""
+    from src.server.plugin_settings import SECRET, server_values
 
     values = server_values(manifest, chosen)
     return {s.key: "It can't be read here: enter it again" if chosen.get(s.key) else "It's needed"
-            for s in manifest.settings if s.required and not str(values[s.key]).strip()}
+            for s in manifest.settings
+            if (s.required or (s.type == SECRET and chosen.get(s.key))) and not str(values[s.key]).strip()}
 
 
 def chosen() -> Chosen:
@@ -149,7 +156,8 @@ def chosen() -> Chosen:
     values = server_values(m, saved)
     return Chosen(row, m.title, EmailProvider(
         m.plugin_id, m.title, row.from_address, row.from_name, values,
-        tuple(values[s.key] for s in m.settings if s.type == SECRET and values[s.key])))
+        # As they're sent: a plug-in may leave out the spaces a key was pasted with.
+        tuple(v for s in m.settings if s.type == SECRET and (v := values[s.key].strip())), row.changed_at))
 
 
 def get_email_provider() -> EmailProvider | None:
@@ -163,13 +171,17 @@ def _said() -> dict[str, Any] | None:
     return read_state(Path(get_settings().data_dir))
 
 
-def starting(plugin_id: str) -> bool:
+def starting(plugin_id: str, chosen_at: datetime | None) -> bool:
     """The one chosen isn't up yet, as it is for seconds after it's chosen: the runner has it as off, or not at all,
     until it next looks."""
     from src.server.plugin_runner import OFF, STARTING
 
     said = _said()
-    return said is not None and (said.get(plugin_id) or {}).get("state", OFF) in (OFF, STARTING)
+    if said is None:
+        return False
+    state = (said.get(plugin_id) or {}).get("state", OFF)
+    just_chosen = chosen_at is not None and (utcnow() - chosen_at).total_seconds() < STARTS_WITHIN_SEC
+    return state == STARTING or (state == OFF and just_chosen)
 
 
 def not_running(plugin_id: str) -> str | None:
@@ -222,7 +234,7 @@ def _take(host: str, port: int, user: str, password: str, sender: str) -> None:
             return  # another worker did, just now
         settings = PluginSettingsRepository(session, SERVER)
         after, errors = changed(found.manifest, SERVER, settings.get(SMTP), {
-            "host": host, "port": port, "security": "starttls", "user": user, "password": password})
+            "host": host.strip(), "port": port, "security": "starttls", "user": user, "password": password})
         if errors:
             session.rollback()
             logger.warning("The env file's SMTP_* aren't used: %s", "; ".join(errors.values()))

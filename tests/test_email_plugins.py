@@ -259,6 +259,16 @@ def test_without_a_limit_it_waits(authority):
     assert smtp.send(asked(by_smtp(server), timeout_sec=0)) is None and server.message
 
 
+def test_the_system_giving_up_is_said_without_a_limit_too():
+    assert smtp.why_not(TimeoutError(), "localhost", 587, "tls", None).startswith("localhost, port 587, didn't answer. ")
+    assert resend.why_not(TimeoutError(), None) == "Resend didn't answer"
+
+
+def test_a_mail_server_by_its_ipv6_address_in_brackets():
+    why = smtp.send(asked({"host": "[::1]", "port": 1, "security": "none", "user": "", "password": ""}))
+    assert why == "::1 isn't taking email on port 1"
+
+
 def test_a_mail_server_that_isnt_there():
     with socket.create_server(("127.0.0.1", 0)) as was:
         port = was.getsockname()[1]

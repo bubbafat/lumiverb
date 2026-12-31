@@ -75,6 +75,7 @@
       "scope": "server",
       "default": "",
       "max_length": 1000,
+      "goes_to": "host",
       "label": "Password",
       "help": "Many services want one made for apps here, not the one you sign in with."
     }

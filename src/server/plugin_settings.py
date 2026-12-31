@@ -79,6 +79,10 @@ def changed(manifest: Manifest, scope: str, before: dict[str, Any],
                 chosen[key] = seal(checked) if setting.type == SECRET else checked
             except ValueError as exc:
                 errors[key] = str(exc)
+    for s in manifest.settings:
+        # A key or password never goes along to another host unless it's given again, as an AI machine's (ai.py).
+        if s.goes_to and before.get(s.key) and s.key not in sent and chosen.get(s.goes_to) != before.get(s.goes_to):
+            errors.setdefault(s.key, f"Enter it again: {manifest.setting(s.goes_to).label} has changed")
     return chosen, errors
 
 

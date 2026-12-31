@@ -56,7 +56,7 @@ FIELDS = ("id", "version", "protocol", "title", "description", "author", "homepa
           "credit", "downloads", "data_version", "internet", "memory_mb", "disk_mb", "check_settings", "settings",
           "work", "lookups", "sends")
 SETTING_FIELDS = ("key", "type", "default", "label", "help", "minimum", "maximum", "unit", "pattern", "max_length",
-                  "choices", "scope", "advanced", "remakes", "required")
+                  "choices", "scope", "advanced", "remakes", "required", "goes_to")
 WORK_FIELDS = ("title", "version", "media", "inputs", "batch", "outputs")
 OUTPUT_FIELDS = ("key", "kind", "label", "searchable", "empty", "was")
 _TOO_BIG = 256 * 1024  # bytes: a manifest is a page of JSON
@@ -98,6 +98,7 @@ class PluginSetting:
     advanced: bool = False  # folded away until asked for
     remakes: bool = False  # its outputs are made again when it changes
     required: bool = False  # text and secret: it can't do its job until this is set
+    goes_to: str = ""  # secret: the text setting saying where it's sent; asked for again when that changes
 
     def check(self, value: Any) -> Any:
         """The value as stored, or ValueError saying what's wrong with it."""
@@ -467,9 +468,12 @@ def _setting(data: Any, where: str, problems: list[str]) -> PluginSetting | None
                             label=label or key, help=help_text, minimum=minimum, maximum=maximum,
                             unit=f.text("unit", most=20) if numeric else "", pattern=pattern, max_length=max_length,
                             choices=tuple(choices), scope=scope, advanced=f.boolean("advanced"),
-                            remakes=f.boolean("remakes"), required=f.boolean("required"))
+                            remakes=f.boolean("remakes"), required=f.boolean("required"),
+                            goes_to=f.text("goes_to", most=40))
     if setting.required and (kind not in ("text", "secret") or setting.default != ""):
         f.bad("required", "only for text or a secret, its default empty (\"\"): anything else always has a value")
+    if setting.goes_to and kind != "secret":
+        f.bad("goes_to", "only for a secret")
     if setting.remakes and (scope != "account" or kind == "secret"):
         # What a remake is made with is kept with what it made (its lineage), each account's.
         f.bad("remakes", "only an account's setting, and never a secret")
@@ -564,6 +568,9 @@ def parse(data: Any, folder: Path | None = None) -> Manifest:
     keys = [s.key for s in settings]
     for key in sorted({k for k in keys if keys.count(k) > 1}):
         problems.append(f"settings: {key} twice")
+    for s in settings:
+        if s.goes_to and (s.goes_to, "text", s.scope) not in [(o.key, o.type, o.scope) for o in settings]:
+            problems.append(f"settings: {s.key} goes to {s.goes_to}, which isn't a text setting of the same scope")
     manifest = Manifest(
         plugin_id=plugin_id, version=f.version("version"), protocol=protocol if protocol in PROTOCOLS else 0,
         title=f.text("title", required=True, most=100), description=f.text("description", required=True, most=1000),

@@ -238,6 +238,12 @@ def test_one_that_sends_email_does_it_for_the_whole_server_and_nothing_else() ->
     needed = "settings[0].required: only for text or a secret, its default empty (\"\"): anything else always has a value"
     assert problems(settings=[{**setting, "default": "here"}]) == [needed]
     assert problems(settings=[{**setting, "type": "bool", "default": False}]) == [needed]
+    # Where a secret is sent: a text setting beside it.
+    key = {**setting, "key": "whistle", "type": "secret", "goes_to": "loft"}
+    assert parse({**copy.deepcopy(SENDER), "settings": [setting, key]}).setting("whistle").goes_to == "loft"
+    assert problems(settings=[setting, {**key, "goes_to": "coop"}]) == [
+        "settings: whistle goes to coop, which isn't a text setting of the same scope"]
+    assert problems(settings=[{**setting, "goes_to": "loft"}]) == ["settings[0].goes_to: only for a secret"]
 
 
 def test_what_it_reads_and_reaches_in_words_and_an_update_that_asks_more() -> None:

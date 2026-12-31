@@ -264,6 +264,7 @@ def test_every_route_that_takes_the_password_is_one_of_these():
         ("POST", "/v1/keys"), ("POST", "/v1/admin/tenants/{tenant_id}/keys"),
         ("POST", "/v1/devices"), ("POST", "/v1/devices/{device_id}/key"),
         ("POST", "/v1/me/password"), ("POST", REMEMBER),
+        ("PUT", "/v1/system/email"),  # tests/test_mail.py: it needs a plug-in that sends email installed
     }
 
 

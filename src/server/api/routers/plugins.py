@@ -28,6 +28,7 @@ Each acceptance is kept for good (who, which version, when).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -390,14 +391,18 @@ def _installed(plugin_id: str) -> Entry:
     return entry
 
 
-def _check(entry: Entry, scope: str, before: dict, body: SettingsChange, other: dict) -> tuple[dict, str | None]:
+def _check(entry: Entry, scope: str, before: dict, body: SettingsChange, other: dict,
+           first: Callable[[dict], None] | None = None) -> tuple[dict, str | None]:
     """The values to save, after its schema's check and, when it checks them itself, the plug-in's; 422
-    invalid_settings with each error by key otherwise. Also why the plug-in's check didn't run, if it didn't."""
+    invalid_settings with each error by key otherwise. Also why the plug-in's check didn't run, if it didn't.
+    first: the route's own refusals, given the values, before the plug-in is handed any."""
     m = entry.installed.manifest
     chosen, errors = changed(m, scope, before, body.settings)
     if errors:
         raise ApiError(422, "invalid_settings", "Some settings aren't ones it takes: " + "; ".join(
             f"{k}: {v}" for k, v in errors.items()), {"errors": errors})
+    if first is not None:
+        first(chosen)
     if not m.check_settings:
         return chosen, None
     data = Path(get_settings().data_dir)

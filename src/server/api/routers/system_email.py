@@ -102,7 +102,7 @@ def _out() -> EmailOut:
     row, opens_at = now.row, mail.links_open_at()
     running = None
     if now.provider:
-        running = RunningOut(state="starting") if mail.starting(row.sender) else _running(row.sender, _said())
+        running = RunningOut(state="starting") if mail.starting(row.sender, row.changed_at) else _running(row.sender, _said())
     with get_control_session() as control:
         saved = PluginSettingsRepository(control, SERVER)
         senders = [EmailSender(
@@ -147,10 +147,13 @@ def choose_email(body: EmailChange, request: Request) -> EmailOut:
         raise ApiError(422, "invalid_from", "Enter a name on one line.", {"field": "from_name"})
     with get_control_session() as control:
         settings = PluginSettingsRepository(control, SERVER)
-        after, _ = _check(entry, SERVER, settings.get(body.sender), SettingsChange(settings=body.settings), {})
-        if absent := mail.missing(entry.installed.manifest, after):
-            raise ApiError(422, "invalid_settings", f"{entry.spec.title} needs more to send email.", {"errors": absent})
-        person_confirms(request, body.current_password, SIGNED_IN)
+
+        def first(after: dict) -> None:
+            if absent := mail.missing(entry.installed.manifest, after):
+                raise ApiError(422, "invalid_settings", f"{entry.spec.title} needs more to send email.", {"errors": absent})
+            person_confirms(request, body.current_password, SIGNED_IN)
+
+        after, _ = _check(entry, SERVER, settings.get(body.sender), SettingsChange(settings=body.settings), {}, first)
         settings.save(body.sender, after, by=by, now=now)
         ServerEmailRepository(control).choose(body.sender, address, name or FROM_NAME, by=by, now=now)
         control.commit()

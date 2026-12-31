@@ -121,6 +121,7 @@ Each setting is `{"key", "type", "default", "label", "help", ...}`:
 - `scope`: `account` (the default: each account's admin sets it) or `server` (the server admin's, for the whole server: a key or a mirror).
 - `advanced`: folded away until asked for.
 - `required` (text or a secret, its default `""`): it can't do its job until this is set. One that sends email can't be chosen without it.
+- `goes_to` (a secret): the key of the text setting that says where it's sent, such as a server's name. When that changes, the secret has to be entered again: Lumiverb never lets a saved one follow to another host.
 - `remakes`: its outputs are made again when it changes (an account's setting only, never a secret). Lumiverb asks the admin first whether what was made is made again or kept.
 
 Lumiverb checks every value against these before saving it or handing it to the plug-in.

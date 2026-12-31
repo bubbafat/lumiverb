@@ -44,7 +44,7 @@ def written(sent: dict) -> EmailMessage:
 def send(sent: dict) -> str | None:
     """None once the mail server has taken it, else why it wasn't sent."""
     settings, limit = sent["settings"], sent.get("timeout_sec") or None
-    host, port = settings["host"].strip(), settings["port"]
+    host, port = settings["host"].strip().strip("[]"), settings["port"]  # an IPv6 address may come in brackets
     try:
         message = written(sent)
     except NOT_ONE as exc:
@@ -100,7 +100,8 @@ def why_not(exc: Exception, host: str, port: int, how: str, limit: float | None)
     if isinstance(exc, socket.gaierror):
         return f"There's no mail server at {host}: is its name right?"
     if isinstance(exc, socket.timeout):
-        return (f"{at} didn't answer within {limit:g} seconds. Some hosting companies block the usual mail ports: ask "
+        within = f" within {limit:g} seconds" if limit else ""
+        return (f"{at} didn't answer{within}. Some hosting companies block the usual mail ports: ask "
                 "your email service for another one")
     if isinstance(exc, ssl.SSLCertVerificationError):
         return f"{host}'s certificate isn't one this server trusts: {exc.verify_message}"
