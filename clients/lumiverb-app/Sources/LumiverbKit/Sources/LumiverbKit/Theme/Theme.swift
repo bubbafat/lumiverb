@@ -31,6 +31,9 @@ public enum Theme {
     /// shell has this color. A mark's color, never text's.
     public static let favorite = Color(light: 0xC67100, dark: 0xEA8A18)
 
+    /// Paused by the person: the ring of a photo whose backup they stopped for now. A mark's color, never text's.
+    public static let paused = Color(light: 0xAA8500, dark: 0xFFD60A)
+
     // MARK: - Fills: the same in light and dark, with white on them
 
     /// What a filled control is filled with: the main button, a chosen chip,

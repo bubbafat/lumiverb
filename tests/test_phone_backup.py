@@ -111,6 +111,14 @@ def _on_their_way(phones) -> list[str]:
 
 # -- Pure ----------------------------------------------------------------------------------------------------------------
 
+def test_the_hash_is_the_apps():
+    """The iPhone app's test has the same three (BackupTests.swift): the two sides must agree to the byte."""
+    assert hashes.of([b"lumiverb"])[0] == "c5c95644f7a86e12d95eba25eb64b361c8a63f7569be3ecc669330e43910d654"
+    assert hashes.of([bytes(i * 31 & 255 for i in range(BLOCK + 1000))])[0] == \
+        "1c20c8fc72f9c72752efa136202126432758ffbef1068e2e0317f1bfd7e8cc3e"
+    assert hashes.of([bytes(BLOCK)])[0] == "b12afdbdd738c61e47acbf38d93b350c7c5e555bae5762d122d8eeb54a82aa2a"
+
+
 @pytest.mark.fast
 @pytest.mark.parametrize("size", [1, BLOCK - 1, BLOCK, BLOCK + 1, 2 * BLOCK, 2 * BLOCK + 7])
 def test_the_hash_is_the_same_however_the_bytes_come(size):

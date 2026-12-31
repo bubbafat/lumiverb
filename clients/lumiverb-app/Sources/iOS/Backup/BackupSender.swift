@@ -1,0 +1,64 @@
+import Foundation
+import LumiverbKit
+import Photos
+
+/// Sends one photo or video, all its files, while the app is open.
+struct BackupSender: Sendable {
+    let client: PhoneBackupClient
+    let kinds: BackupKinds
+    let usesMobileData: Bool
+
+    /// Returns once the server has every file and calls it safe (or, for a big one, is still reading it back:
+    /// false). `progress`: the bytes the server has said it has, of how many.
+    func send(_ item: BackupItem, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Bool {
+        guard let asset = PhonePhotos.asset(item.id) else { return false } // deleted meanwhile
+        let originals = PhonePhotos.originals(asset)
+        let wanted = Set(kinds.parts(originals.map(\.part), of: item.kind))
+        var safe = true, before = 0
+        for (part, file) in originals where wanted.contains(part) {
+            do {
+                let sent = try await send(file, as: part, of: asset) { [before] has, size in
+                    progress(before + has, before + size)
+                }
+                before += sent.size
+                if part != .adjustments { safe = safe && sent.safe }
+            } catch let problem as BackupProblem {
+                // Apple's list of edits never holds up the photo.
+                if case .refused = problem, part == .adjustments { continue }
+                throw problem
+            }
+        }
+        return safe
+    }
+
+    private func send(_ file: PHAssetResource, as part: BackupPart, of asset: PHAsset,
+                      progress: @Sendable (Int, Int) -> Void) async throws -> SentFile {
+        let copy = try await PhonePhotos.copy(file, usesMobileData: usesMobileData)
+        defer { try? FileManager.default.removeItem(at: copy.at) }
+        guard copy.size > 0 else { throw BackupProblem.refused("Photos gave an empty file.") }
+        let wanted = FileToSend(photo: asset.localIdentifier, file: part, name: file.originalFilename, size: copy.size,
+                                takenAt: asset.creationDate, sha: copy.sha)
+        let bytes = try FileHandle(forReadingFrom: copy.at)
+        defer { try? bytes.close() }
+
+        var sent = try await client.begin(wanted), asked = 0
+        progress(sent.received, copy.size)
+        while sent.state == .sending {
+            try Task.checkCancellation()
+            do {
+                try bytes.seek(toOffset: UInt64(sent.received))
+                let piece = try bytes.read(upToCount: PhoneBackupClient.piece) ?? Data()
+                let isLast = sent.received + piece.count == copy.size
+                sent = try await client.send(piece, of: sent.fileId, at: sent.received, isLast: isLast)
+                asked = 0
+            } catch BackupProblem.askAgain where asked < 5 {
+                // iOS had it in hand, or the server has less than it said: begin says where to go on from.
+                asked += 1
+                try await Task.sleep(for: .seconds(asked))
+                sent = try await client.begin(wanted)
+            }
+            progress(sent.received, copy.size)
+        }
+        return sent
+    }
+}

@@ -1,0 +1,260 @@
+import CryptoKit
+import Foundation
+import XCTest
+@testable import LumiverbKit
+
+final class BlockHashTests: XCTestCase {
+    private func whole(_ data: Data) -> String {
+        var hash = BlockHash()
+        hash.update(data)
+        return hash.finish()
+    }
+
+    /// The server's test has the same three (tests/test_phone_backup.py): the two sides must agree to the byte.
+    func testTheHashIsTheServers() {
+        XCTAssertEqual(whole(Data("lumiverb".utf8)), "c5c95644f7a86e12d95eba25eb64b361c8a63f7569be3ecc669330e43910d654")
+        XCTAssertEqual(whole(Data((0..<(BlockHash.block + 1000)).map { UInt8(truncatingIfNeeded: $0 &* 31) })),
+                       "1c20c8fc72f9c72752efa136202126432758ffbef1068e2e0317f1bfd7e8cc3e")
+        XCTAssertEqual(whole(Data(count: BlockHash.block)),
+                       "b12afdbdd738c61e47acbf38d93b350c7c5e555bae5762d122d8eeb54a82aa2a")
+    }
+
+    func testAFileOfOneBlockIsHashedTwice() {
+        let once = Data(SHA256.hash(data: Data("lumiverb".utf8)))
+        XCTAssertEqual(whole(Data("lumiverb".utf8)), SHA256.hash(data: once).map { String(format: "%02x", $0) }.joined())
+    }
+
+    func testHowTheBytesCameMakesNoDifference() {
+        let data = Data((0..<(BlockHash.block + 1000)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        var hash = BlockHash()
+        for from in stride(from: 0, to: data.count, by: 700_001) {
+            hash.update(data[from..<min(from + 700_001, data.count)])
+        }
+        XCTAssertEqual(hash.finish(), whole(data))
+        XCTAssertEqual(hash.size, data.count)
+    }
+
+    func testABlockThatEndsExactlyAddsNoEmptyOne() {
+        let data = Data(count: BlockHash.block)
+        let once = Data(SHA256.hash(data: data))
+        XCTAssertEqual(whole(data), SHA256.hash(data: once).map { String(format: "%02x", $0) }.joined())
+    }
+}
+
+final class BackupKindsTests: XCTestCase {
+    func testPhotosOffTurnsLivePhotosOffAndBringsItBackAsItWas() {
+        var kinds = BackupKinds()
+        kinds.photos = false
+        XCTAssertFalse(kinds.livePhotosOn)
+        kinds.photos = true
+        XCTAssertTrue(kinds.livePhotosOn)
+        kinds.livePhotos = false
+        kinds.photos = false
+        kinds.photos = true
+        XCTAssertFalse(kinds.livePhotosOn)
+    }
+
+    func testLivePhotosOffSendsTheStillWithoutItsMovingPart() {
+        let all: [BackupPart] = [.photo, .liveVideo, .adjustments]
+        XCTAssertEqual(BackupKinds().parts(all, of: .photo), all)
+        XCTAssertEqual(BackupKinds(livePhotos: false).parts(all, of: .photo), [.photo, .adjustments])
+        XCTAssertEqual(BackupKinds(photos: false).parts(all, of: .photo), [])
+    }
+
+    func testScreenshotsAndVideosHaveSwitchesOfTheirOwn() {
+        let kinds = BackupKinds(photos: false, videos: true, screenshots: true)
+        XCTAssertTrue(kinds.takes(.screenshot))
+        XCTAssertTrue(kinds.takes(.video))
+        XCTAssertFalse(BackupKinds(screenshots: false).takes(.screenshot))
+    }
+}
+
+final class BackupQueueTests: XCTestCase {
+    private func item(_ id: String, video: Bool = false, day: Double = 0, bytes: Int = 1) -> BackupItem {
+        BackupItem(id: id, kind: video ? .video : .photo, isVideo: video,
+                   takenAt: Date(timeIntervalSince1970: day * 86_400), bytes: bytes)
+    }
+
+    func testPhotosGoNewestFirstThenVideosSmallestFirst() {
+        let items = [item("long", video: true, day: 9, bytes: 900), item("old", day: 1), item("new", day: 5),
+                     item("short", video: true, day: 2, bytes: 10)]
+        XCTAssertEqual(BackupQueue().next(items, safe: []).map(\.id), ["new", "old", "short", "long"])
+        XCTAssertEqual(BackupQueue().next(items, safe: ["new", "short"]).map(\.id), ["old", "long"])
+    }
+
+    func testThosePressedGoFirstInTheOrderTheyWerePressed() {
+        var queue = BackupQueue()
+        queue.press(.sendNext, on: "long")
+        queue.press(.sendNext, on: "old")
+        queue.press(.sendNext, on: "long")
+        let items = [item("new", day: 5), item("old", day: 1), item("long", video: true, bytes: 900)]
+        XCTAssertEqual(queue.next(items, safe: []).map(\.id), ["long", "old", "new"])
+    }
+
+    func testWhatAPressDoesInEachState() {
+        XCTAssertEqual(BackupStatus.working(0.5).press, .pause)
+        XCTAssertEqual(BackupStatus.paused(0.5).press, .resume)
+        XCTAssertEqual(BackupStatus.failed("no").press, .retry)
+        XCTAssertEqual(BackupStatus.waiting.press, .sendNext)
+        XCTAssertNil(BackupStatus.done.press)
+        XCTAssertFalse(BackupStatus.done.canSkip)
+        XCTAssertTrue(BackupStatus.failed("no").canSkip)
+    }
+
+    func testPausedFailedAndSkippedOnesWaitForThePerson() {
+        var queue = BackupQueue()
+        queue.press(.pause, on: "a")
+        queue.fail("b", "It keeps changing.")
+        queue.skip("c")
+        let items = ["a", "b", "c", "d"].map { item($0) }
+        XCTAssertEqual(queue.next(items, safe: []).map(\.id), ["d"])
+        XCTAssertEqual(queue.status(of: "a", safe: false, share: 0.4, sending: true), .paused(0.4))
+        XCTAssertEqual(queue.status(of: "b", safe: false, share: 0, sending: false), .failed("It keeps changing."))
+        XCTAssertEqual(queue.status(of: "c", safe: false, share: 0, sending: false), .skipped)
+        queue.press(.resume, on: "a")
+        queue.press(.retry, on: "b")
+        queue.press(.backUpAfterAll, on: "c")
+        XCTAssertEqual(queue.next(items, safe: []).map(\.id), ["a", "b", "c", "d"])
+    }
+
+    func testWhatTheServerCallsSafeIsDoneWhateverWasPressed() {
+        var queue = BackupQueue()
+        queue.press(.pause, on: "a")
+        XCTAssertEqual(queue.status(of: "a", safe: true, share: 1, sending: false), .done)
+    }
+}
+
+final class PhoneBackupClientTests: XCTestCase {
+    func testWhatEachRefusalMeansForTheFile() {
+        let say = PhoneBackupClient.problem
+        XCTAssertEqual(say(409, "sent_elsewhere", "x"), .askAgain)
+        XCTAssertEqual(say(409, "upload_gap", "x"), .askAgain)
+        XCTAssertEqual(say(503, "library_away", "The drive isn't connected."), .notNow("The drive isn't connected."))
+        XCTAssertEqual(say(507, "drive_full", "Full."), .notNow("Full."))
+        XCTAssertEqual(say(422, "kind_not_kept", "Not this kind."), .refused("Not this kind."))
+        XCTAssertEqual(say(401, "unauthorized", "x"), .setUpAgain)
+        XCTAssertEqual(say(502, nil, nil), .unreachable)
+        XCTAssertEqual(say(404, nil, nil), .unreachable) // a web page from something in front of it
+    }
+
+    func testTheDateGoesWithThePhonesOffset() throws {
+        let file = FileToSend(photo: "p1", file: .liveVideo, name: "IMG_1.MOV", size: 5,
+                              takenAt: Date(timeIntervalSince1970: 1_798_776_000), zone: TimeZone(secondsFromGMT: -18_000)!,
+                              sha: "ab")
+        let said = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(file)) as? [String: Any])
+        XCTAssertEqual(said["file"] as? String, "live_video")
+        XCTAssertEqual(said["taken_at"] as? String, "2026-12-31T23:00:00-05:00")
+    }
+}
+
+final class PhoneSetUpTests: XCTestCase {
+    private let now = URL(string: "http://studio:6464")!
+
+    func testTheNameThatWorksNowIsTriedFirst() {
+        let found = PhoneSetUp.candidates(now: now, addresses: ["https://studio.local:6465", "https://studio:6465"], port: 6465)
+        XCTAssertEqual(found.map(\.absoluteString), ["https://studio:6465", "https://studio.local:6465"])
+    }
+
+    func testAServerWithoutHTTPSHasNoneToTry() {
+        XCTAssertEqual(PhoneSetUp.candidates(now: now, addresses: [], port: 6465), [])
+    }
+
+    func testOnlyTheMachineItselfGoesWithoutHTTPS() {
+        XCTAssertTrue(PhoneSetUp.isThisMachine(URL(string: "http://localhost:6464")!))
+        XCTAssertFalse(PhoneSetUp.isThisMachine(now))
+        XCTAssertFalse(PhoneSetUp.isThisMachine(URL(string: "http://localhost.example.com")!))
+    }
+}
+
+final class BackupSetupTests: XCTestCase {
+    private final class Memory: TokenStore, @unchecked Sendable {
+        var kept: [String: String] = [:]
+        func save(key: String, value: String) { kept[key] = value }
+        func read(key: String) throws -> String {
+            guard let value = kept[key] else { throw KeychainError.itemNotFound }
+            return value
+        }
+        func delete(key: String) { kept[key] = nil }
+    }
+
+    func testWhatWasChosenIsKeptButNotWhyOneFailed() throws {
+        let store = Memory()
+        var setup = BackupSetup(server: URL(string: "https://studio:6465")!, key: "k", phoneId: "pho_1")
+        setup.kinds.livePhotos = false
+        setup.queue.press(.pause, on: "a")
+        setup.queue.skip("b")
+        setup.queue.fail("c", "No.")
+        try setup.save(to: store)
+        let back = try XCTUnwrap(BackupSetup.load(from: store))
+        XCTAssertEqual(back.kinds, setup.kinds)
+        XCTAssertEqual(back.queue.paused, ["a"])
+        XCTAssertEqual(back.queue.skipped, ["b"])
+        XCTAssertTrue(back.queue.failed.isEmpty)
+        try BackupSetup.remove(from: store)
+        XCTAssertNil(BackupSetup.load(from: store))
+    }
+}
+
+/// Asked before anyone types a password: whether backup can work with this server.
+final class PhoneSetUpCheckTests: XCTestCase {
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        MockURLProtocol.answersForServer = true
+        super.tearDown()
+    }
+
+    /// Why a phone can't be set up with a server that answers so; nil when it can.
+    private func problem(at address: String = "https://lumiverb.test", api: Int = AddedIn.phoneBackup,
+                         settings: String = #"{"library_id": "lib_1", "keep_days": 30}"#,
+                         network: String = "{}") async throws -> PhoneSetUp.Problem? {
+        MockURLProtocol.answersForServer = false
+        MockURLProtocol.requestHandler = { @Sendable request in
+            let body = switch request.url!.path {
+            case "/v1/server": #"{"api": \#(api), "oldest_api": 1}"#
+            case "/v1/phone-backup/settings": settings
+            default: network
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "application/json"])!, Data(body.utf8))
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let client = APIClient(baseURL: URL(string: address)!, session: URLSession(configuration: config), accessToken: "jwt")
+        do {
+            try await PhoneSetUp.check(client)
+            return nil
+        } catch let problem as PhoneSetUp.Problem {
+            return problem
+        }
+    }
+
+    func testAServerWithALibraryForPhonesIsReady() async throws {
+        let found = try await problem()
+        XCTAssertNil(found)
+    }
+
+    func testAnOlderServerIsNotAskedForWhatItLacks() async throws {
+        let found = try await problem(api: AddedIn.phoneBackup - 1, settings: "not JSON")
+        XCTAssertEqual(found, .serverTooOld)
+    }
+
+    func testBackupThatIsOffIsSaidSo() async throws {
+        let found = try await problem(settings: #"{"library_id": null, "keep_days": 30}"#)
+        XCTAssertEqual(found, .off)
+    }
+
+    func testTheServersOwnReasonIsPassedOn() async throws {
+        let found = try await problem(settings: #"{"library_id": "lib_1", "keep_days": 30, "problem": "The drive is full."}"#)
+        XCTAssertEqual(found, .server("The drive is full."))
+    }
+
+    func testAServerWithoutHTTPSIsNotReady() async throws {
+        let found = try await problem(at: "http://studio.test:6464", network: #"{"https_addresses": []}"#)
+        XCTAssertEqual(found, .needsHTTPS)
+    }
+
+    func testItsSettingsPageIsOnTheServerItself() {
+        XCTAssertEqual(ErrorLink.phoneBackupSettings(on: URL(string: "http://studio.test:6464")!).url.absoluteString,
+                       "http://studio.test:6464/settings/phone-backup")
+    }
+}

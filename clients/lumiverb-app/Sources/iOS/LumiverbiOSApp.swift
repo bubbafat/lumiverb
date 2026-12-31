@@ -4,6 +4,8 @@ import LumiverbKit
 @main
 struct LumiverbiOSApp: App {
     @StateObject private var appState = iOSAppState()
+    @StateObject private var backup = BackupState()
+    @Environment(\.scenePhase) private var scenePhase
     /// Light, dark, or the device's own (Settings, Appearance).
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
@@ -11,7 +13,7 @@ struct LumiverbiOSApp: App {
         WindowGroup {
             ZStack {
                 if appState.isAuthenticated {
-                    MainTabView(appState: appState)
+                    MainTabView(appState: appState, backup: backup)
                         .transition(.identity)
                 } else if !appState.isOpeningLastSession {
                     LoginView(appState: appState)
@@ -28,6 +30,14 @@ struct LumiverbiOSApp: App {
             .animation(Theme.Motion.standard, value: appState.isOpeningLastSession)
             .tint(Theme.accent)
             .preferredColorScheme(appearance.scheme)
+            // Whoever is signed in, or nobody: the phone has a key of its own.
+            .onChange(of: scenePhase, initial: true) {
+                switch scenePhase {
+                case .active: backup.open()
+                case .background: backup.close()
+                default: break
+                }
+            }
         }
     }
 }
