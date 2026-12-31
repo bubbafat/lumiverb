@@ -50,7 +50,8 @@ from src.server.api.errors import ApiError, ConflictError, InvalidChoiceError
 from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
 from src.server.models.request_model import RequestModel
-from src.server.phone_backup import finishing, names, phones, record, settings
+from src.server.lifecycle.network import GOES_ON
+from src.server.phone_backup import finishing, names, own_port, phones, record, settings
 from src.server.phone_backup.arriving import Arriving, GapError, TakenOverError, TooBigError
 from src.server.phone_backup.landing import AwayError, FullError, Landing
 from src.server.repository.control_plane import ApiKeyRepository
@@ -97,11 +98,14 @@ class SettingsOut(BaseModel):
     keep_days: int
     # Why nothing can arrive now (its drive isn't connected, the library is gone), in words; None: it can.
     problem: str | None = None
+    # Where this server's own nginx says who can reach it (a Mac's: Settings › Network): False while other devices
+    # aren't served HTTPS, which a phone needs. None where it's set up otherwise.
+    https: bool | None = None
 
 
 def _settings(session: Session) -> SettingsOut:
     chosen = settings.read(session)
-    out = SettingsOut(library_id=chosen.library_id, keep_days=chosen.keep_days)
+    out = SettingsOut(library_id=chosen.library_id, keep_days=chosen.keep_days, https=own_port.https())
     if chosen.library_id is None:
         return out
     library = settings.library(session, chosen.library_id)
@@ -144,6 +148,8 @@ def set_phone_backup(body: SettingsIn, session: _Session) -> SettingsOut:
         except AwayError as exc:
             raise InvalidChoiceError("cannot_write_there", str(exc)) from exc
     settings.write(session, settings.Settings(body.library_id, body.keep_days))
+    if body.library_id is not None:  # off is upkeep's: another account's phones may back up here
+        own_port.want(True)
     return _settings(session)
 
 
@@ -331,7 +337,7 @@ def me(request: Request, session: _Session) -> Me:
     finishing.wake(session, request.state.connection_string)
     library = settings.library(session, settings.read(session).library_id)
     return Me(phone_id=phone["phone_id"], name=phone["name"], on=library is not None,
-              library_name=library["name"] if library else None)
+              library_name=library["name"] if library else None, background_port=own_port.port())
 
 
 @router.post("/known", response_model=Files, dependencies=[Depends(private)])
@@ -577,11 +583,12 @@ def _said_in_headers(request: Request) -> WhichFile:
 async def send_whole(request: Request, session: _Session) -> Response:
     """A whole file in one request, as iOS sends one by itself: the body is the file, and headers say what it is
     (Lumiverb-Photo, Lumiverb-File, Lumiverb-Name, both of them percent-encoded, Lumiverb-Taken, and Lumiverb-Sha when
-    the phone has it). A big one, to a client that can go on from an address (Upload-Draft-Interop-Version), is
-    answered 104 with one, and arrives there."""
+    the phone has it). A big one, on the phones' port and to a client that can go on from an address
+    (Upload-Draft-Interop-Version), is answered 104 with one, and arrives there."""
     which = _said_in_headers(request)
     row = await run_in_threadpool(_start, session, request, which)
-    if which.size >= WORTH_AN_ADDRESS and request.headers.get("upload-draft-interop-version") == DRAFT:
+    goes_on = request.headers.get(GOES_ON) and request.headers.get("upload-draft-interop-version") == DRAFT
+    if goes_on and which.size >= WORTH_AN_ADDRESS:
         return _Address(f"/v1/phone-backup/files/{row['file_id']}")
     if row["state"] != "arriving":  # here already: what's sent again is let go
         async for _ in request.stream():

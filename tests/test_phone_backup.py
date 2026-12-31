@@ -176,7 +176,7 @@ def test_a_server_admin_sets_it_up_and_nobody_else(env, boss, phones):
     _error(env.client.post("/v1/phone-backup/phones", json={"name": "x"}, headers=boss), 400, "password_needed")
     assert _ok(env.client.get("/v1/phone-backup/settings", headers=boss)) == {
         "library_id": phones.library, "library_name": phones.name, "keep_days": 30,
-        "problem": None}
+        "problem": None, "https": None}
 
 
 def test_which_library_it_can_be(env, boss, phones, tmp_path):
@@ -669,3 +669,47 @@ def test_another_library_takes_what_wasnt_finished_and_keeps_the_rest(env, phone
     assert _on_their_way(phones) == []
     assert phone.send(b"data", photo="B")["safe"]
     assert (tmp_path / "Other/2026/2026-12/IMG_0001.HEIC").read_bytes() == b"data"
+
+
+# -- iOS's own port ----------------------------------------------------------------------------------------------------
+
+
+def test_the_phones_port_opens_with_phone_backup_and_closes_after_the_last_account_s(env, phones, tmp_path, monkeypatch):
+    """On a Mac, whose nginx is Lumiverb's own. Until then, or where it can't be, phones send while the app is open."""
+    from src.server.api.routers import upkeep
+    from src.server.config import get_settings
+    from src.server.lifecycle import network
+    from src.server.lifecycle.init import nginx_conf, nginx_site
+    from src.server.phone_backup import own_port
+
+    phone, data = phones.add(), tmp_path / "data"
+    url = "/v1/phone-backup"
+
+    def me() -> int | None:
+        return _ok(env.client.get(f"{url}/me", headers=phone.headers))["background_port"]
+
+    def said() -> dict:
+        return _ok(env.client.get(f"{url}/settings", headers=phones.boss))
+
+    assert me() is None and said()["https"] is None, "another nginx's: not Lumiverb's to say"
+    data.mkdir()
+    conf = data / "nginx.conf"
+    conf.write_text(nginx_conf(nginx_site(listen=(network.include_line(data),), server_name="_", root=tmp_path,
+                                          upstream="http://127.0.0.1:6364"), data))
+    settings = get_settings()
+    for name, value in (("data_dir", str(data)), ("nginx_config", str(conf)), ("web_port", 6464)):
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(network, "free", lambda port: True)
+    assert me() is None and said()["https"] is False
+    on = {"library_id": phones.library}
+    _ok(env.client.put(f"{url}/settings", json=on, headers=phones.boss))
+    assert network.phones_on(data) and me() is None, "wanted; it opens once other devices are served HTTPS"
+    network.set_choice(data, network.Choice(other_devices=True, https=True))
+    assert me() == 6466 and said()["https"] is True
+    upkeep._phones_port()
+    assert me() == 6466, "this account's phones still do"
+    _ok(env.client.put(f"{url}/settings", json={"library_id": None}, headers=phones.boss))
+    assert network.phones_on(data), "another account's may"
+    monkeypatch.setattr("src.server.phone_backup.settings.read", lambda session: SimpleNamespace(library_id=None, keep_days=30))
+    upkeep._phones_port()
+    assert not network.phones_on(data) and own_port.port() is None

@@ -9,7 +9,11 @@ test_server_run.py."""
 from __future__ import annotations
 
 import datetime as dt
+import http.server
+import shutil
 import socket
+import ssl
+import subprocess
 import threading
 import time
 
@@ -351,3 +355,145 @@ def test_addresses_are_the_mac_s_name_then_its_address(monkeypatch):
     monkeypatch.setattr(network.socket, "gethostname", lambda: "macstudio.local")
     monkeypatch.setattr(network, "lan_address", lambda: None)
     assert network.addresses(6465, "https") == ["https://macstudio.local:6465"], "no network: its name only"
+
+
+# The phones' port (ADR-027): iOS goes on with a file only over HTTP/1.1.
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _names(monkeypatch) -> None:
+    from src.server.lifecycle import tls
+
+    monkeypatch.setattr(tls, "names_here", lambda: ("macstudio.local", "localhost", "127.0.0.1"))
+
+
+def test_the_phones_port_is_open_only_while_they_back_up_over_https(tmp_path, monkeypatch):
+    _names(monkeypatch)
+    monkeypatch.setattr(network, "free", lambda port: True)
+    network.set_choice(tmp_path, OTHERS)
+    lines = network.phones_file(tmp_path)
+    network.apply(tmp_path, DEFAULTS)
+    assert "server" not in lines.read_text().replace("lumiverb-server", "") and not network.phones_on(tmp_path)
+    assert network.want_phones(tmp_path, MAC, DEFAULTS, True) is None and network.phones_on(tmp_path)
+    network.apply(tmp_path, DEFAULTS)
+    assert "listen" not in lines.read_text(), "no HTTPS for other devices: a phone's photos never go in the clear"
+    network.set_choice(tmp_path, WITH_HTTPS)
+    assert network.phones_on(tmp_path), "Settings › Network's choices leave it as it was"
+    assert network.apply(tmp_path, DEFAULTS) and "listen 6466 ssl default_server;" in lines.read_text()
+    assert "http2" not in lines.read_text() and network.apply(tmp_path, DEFAULTS) is False
+    assert network.listened(WITH_HTTPS, DEFAULTS, phones=True) == {6464, 6465, 6466}
+    assert network.listened(OTHERS, DEFAULTS, phones=True) == {6464}
+    network.want_phones(tmp_path, MAC, DEFAULTS, False)
+    assert network.apply(tmp_path, DEFAULTS) and "listen" not in lines.read_text()
+
+
+def test_the_phones_port_is_the_env_file_s_and_nobody_else_s(tmp_path, monkeypatch):
+    monkeypatch.setattr(network, "free", lambda port: port != 7000)
+    at = network.default_ports("6464", "6465", "7001", "6364")
+    assert at == network.Ports(6464, 6465, 7001, 6364) and network.ports(tmp_path, at) == at
+    assert network.port_problem(MAC, network.Ports(6464, 7001, 7001)) == (
+        "HTTPS's port 7001 is kept for phones backing up (WEB_PHONES_PORT)")
+    for port, why in ((6464, "is HTTP's"), (6465, "is HTTPS's"), (6364, "is the API's port"),
+                      (7000, "Something else on this Mac is using port 7000")):
+        said = network.want_phones(tmp_path, MAC, network.Ports(phones=port), True)
+        assert why in said and not network.phones_on(tmp_path), port
+
+
+def test_a_phones_port_something_took_since_goes_alone(tmp_path, monkeypatch):
+    """nginx starts with every port or none: without the phones' the rest is as it was chosen."""
+    _names(monkeypatch)
+    monkeypatch.setattr(network, "free", lambda port: True)
+    network.set_choice(tmp_path, OTHERS)
+    network.apply(tmp_path, DEFAULTS)
+    stop, restarts = threading.Event(), []
+    watcher = _watching(tmp_path, monkeypatch, stop, restarts, every=0.02,
+                        answers=lambda port, _stop: not network.phones_on(tmp_path))
+    try:
+        network._say(tmp_path, other_devices=True, https=True, plain_http=True, phones=True)
+        deadline = time.monotonic() + 60
+        while len(restarts) < 2:
+            assert time.monotonic() < deadline, restarts
+            time.sleep(0.02)
+        time.sleep(0.1)
+    finally:
+        stop.set()
+        watcher.join(60)
+    assert network.choice(tmp_path) == WITH_HTTPS and not network.phones_on(tmp_path) and len(restarts) == 2
+
+
+class _Api(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    began = threading.Event()
+
+    def do_PUT(self):  # noqa: N802 — http.server's name
+        first = self.rfile.read(1000)
+        self.began.set()
+        rest = self.rfile.read(int(self.headers["Content-Length"]) - len(first))
+        said = "|".join([str(len(first) + len(rest)), self.headers[network.GOES_ON], self.headers["X-Forwarded-Proto"],
+                         self.path]).encode()
+        self.send_response(201)
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.mark.skipif(not shutil.which("nginx"), reason="no nginx here to try the config on")
+def test_nginx_passes_a_phone_s_file_on_as_it_comes_and_serves_nothing_else_there(tmp_path, monkeypatch):
+    api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Api)
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    at = network.Ports(phones=_free_port(), api=api.server_address[1])
+    (tmp_path / "nginx").mkdir()
+    network.phones_file(tmp_path).write_text(network.phones_lines(at, _served(tmp_path)))
+    temp = "".join(f"    {d} {tmp_path / d};\n" for d in ("client_body_temp_path", "proxy_temp_path",
+                                                         "fastcgi_temp_path", "uwsgi_temp_path", "scgi_temp_path"))
+    conf = "master_process off;\n" + nginx_conf(f"{temp}", tmp_path)
+    (tmp_path / "nginx.conf").write_text(conf)
+    server = subprocess.Popen(["nginx", "-e", str(tmp_path / "error.log"), "-p", str(tmp_path), "-c",
+                               str(tmp_path / "nginx.conf")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    trust = ssl.create_default_context()
+    trust.check_hostname, trust.verify_mode = False, ssl.CERT_NONE
+    trust.set_alpn_protocols(["h2", "http/1.1"])
+
+    def connect() -> ssl.SSLSocket:
+        return trust.wrap_socket(socket.create_connection(("127.0.0.1", at.phones), timeout=10))
+
+    def answer(s: ssl.SSLSocket) -> bytes:
+        got = b""
+        while part := s.recv(65536):  # until it hangs up: each connection is one answer's
+            got += part
+        return got
+
+    try:
+        for _ in range(100):
+            try:
+                with connect() as s:
+                    assert s.selected_alpn_protocol() == "http/1.1"
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            pytest.fail("nginx never answered: " + (tmp_path / "error.log").read_text())
+        for path in ("/", "/v1/me", "/v1/phone-backup/settings", "/v1/phone-backup/phones"):
+            with connect() as s:
+                s.sendall(f"GET {path} HTTP/1.1\r\nHost: macstudio\r\nConnection: close\r\n\r\n".encode())
+                assert answer(s).startswith(b"HTTP/1.1 404 "), path
+        size = 3_000_000
+        with connect() as s:
+            s.sendall(f"PUT /v1/phone-backup/file HTTP/1.1\r\nHost: macstudio\r\nContent-Length: {size}\r\n"
+                      "\r\n".encode() + b"a" * 1000)
+            assert _Api.began.wait(10), "its first bytes reach the API before the rest are sent"
+            s.sendall(b"a" * (size - 1000))
+            got = answer(s)
+        assert got.startswith(b"HTTP/1.1 201 ") and got.endswith(f"{size}|1|https|/v1/phone-backup/file".encode()), got
+    finally:
+        server.terminate()
+        server.wait(30)
+        api.shutdown()
