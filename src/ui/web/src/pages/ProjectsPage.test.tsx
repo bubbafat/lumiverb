@@ -101,7 +101,7 @@ describe("ProjectsPage", () => {
     const archive = await screen.findByRole("button", { name: "Archive" });
     const actions = archive.parentElement!;
     expect(actions.className.split(/\s+/)).not.toContain("opacity-0");
-    expect(actions.className).toContain("[@media(hover:hover)]:opacity-0");
+    expect(actions.className).toContain("can-hover:opacity-0");
   });
 
   it("puts card actions under the name, not beside it", async () => {

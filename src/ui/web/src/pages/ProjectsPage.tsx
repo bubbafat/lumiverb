@@ -305,7 +305,7 @@ export default function ProjectsPage() {
     if (project.owner_user_id == null ? !isAdmin : project.ownership === "shared") return null;
     return (
       // Hidden until hover only where hovering exists; a phone can't hover.
-      <div className="flex items-center gap-1 transition-opacity focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
+      <div className="flex items-center gap-1 transition-opacity can-hover:opacity-0 focus-within:opacity-100 group-hover:opacity-100">
         <button type="button" onClick={() => archiveMutation.mutate(project)} className={actionClass}>
           {project.status === "archived" ? "Restore" : "Archive"}
         </button>

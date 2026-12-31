@@ -13,6 +13,11 @@
 /* touch: a touch screen with no mouse or trackpad, where keyboard hints mean nothing. */
 @custom-variant touch (@media (hover: none) and (pointer: coarse));
 
+/* can-hover: something here can hover (a mouse, a trackpad). A control may hide until the pointer is over it only
+   where one can be: `can-hover:opacity-0 group-hover:opacity-100`, never a bare opacity-0, which a phone could
+   never show though it still takes taps (src/lib/hiddenUntilHover.test.ts). */
+@custom-variant can-hover (@media (hover: hover));
+
 @theme {
   /* v3's line heights, fixed in rem: v4's scale with the font size, so a field
      made 16px on touch screens (below) grew taller than it was. */

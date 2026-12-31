@@ -591,7 +591,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, onOpenPalette, adminAler
                           setMenuViewId(menuViewId === sv.view_id ? null : sv.view_id);
                         }}
                         aria-label={`Rename or delete ${sv.name}`}
-                        className="ml-auto shrink-0 rounded-sm p-0.5 text-gray-500 opacity-0 transition-opacity hover:text-gray-300 group-hover/sv:opacity-100"
+                        className="ml-auto shrink-0 rounded-sm p-0.5 text-gray-500 transition-opacity can-hover:opacity-0 hover:text-gray-300 focus-visible:opacity-100 group-hover/sv:opacity-100"
                       >
                         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                           <circle cx="12" cy="5" r="1.5" />

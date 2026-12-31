@@ -44,3 +44,20 @@ describe("a search result's thumbnail", () => {
     expect(screen.queryByText(/Text in photo/)).toBeNull();
   });
 });
+
+describe("a thumbnail's checkbox and heart", () => {
+  const classes = (el: HTMLElement) => el.className.split(/\s+/);
+
+  it("wait for hover only where something can hover, so a phone always shows them", () => {
+    render(<AssetCell asset={clip(null)} onClick={() => {}} onSelect={() => {}} onFavoriteToggle={() => {}} />);
+    for (const control of [screen.getByRole("checkbox"), screen.getByRole("button", { name: "Add to favorites" })]) {
+      expect(classes(control)).toContain("can-hover:opacity-0");
+      expect(classes(control)).not.toContain("opacity-0");
+    }
+  });
+
+  it("never hide the checkbox once something is selected", () => {
+    render(<AssetCell asset={clip(null)} onClick={() => {}} onSelect={() => {}} selectionActive />);
+    expect(classes(screen.getByRole("checkbox"))).not.toContain("can-hover:opacity-0");
+  });
+});
