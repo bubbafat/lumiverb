@@ -17,7 +17,8 @@ import Combine
 ///
 /// A video plays once, or again and again while Loop (`LoopVideosButton`,
 /// which the viewer puts in its own bar) is on. What's said in it is shown
-/// over it while Captions (`CaptionsButton`, beside Loop) is on.
+/// over it while Captions is on (`CaptionsSwitch` on an iPhone's video;
+/// `CaptionsButton`, beside Loop, on a Mac).
 public struct LightboxVideoPlayerView: View {
     public let detail: AssetDetail
     public let libraryRootPath: String?
@@ -26,7 +27,7 @@ public struct LightboxVideoPlayerView: View {
 
     @StateObject private var viewModel = VideoPlayerViewModel()
     @AppStorage(LoopVideosButton.key) private var loops = false
-    @AppStorage(CaptionsButton.key) private var captionsOn = false
+    @AppStorage(CaptionsOnScreen.key) private var captionsOn = false
 
     public init(detail: AssetDetail, libraryRootPath: String?, client: APIClient?, start: VideoStart? = nil) {
         self.detail = detail
@@ -234,7 +235,7 @@ struct PlayerView: UIViewControllerRepresentable {
         vc.player = player
         vc.showsPlaybackControls = true
         vc.delegate = context.coordinator
-        context.coordinator.captions = CaptionsOverlay.add(captions, to: vc)
+        context.coordinator.captions = CaptionsOverlay(captions, on: vc)
         return vc
     }
 
@@ -247,7 +248,7 @@ struct PlayerView: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
         private let onFullScreen: (Bool) -> Void
-        var captions: UIViewController?
+        var captions: CaptionsOverlay?
 
         init(onFullScreen: @escaping (Bool) -> Void) {
             self.onFullScreen = onFullScreen

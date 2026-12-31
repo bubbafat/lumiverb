@@ -1,12 +1,11 @@
 import AVKit
+import Combine
 import SwiftUI
 
-/// Shows what's said over every video that has a transcript. For every
-/// video, and remembered on this device; off until it's turned on.
+/// Shows what's said over every video that has a transcript, for the
+/// viewer's bar. An iPhone's is on the video itself (`CaptionsSwitch`).
 public struct CaptionsButton: View {
-    /// Named as the web page's.
-    static let key = "lv_captions"
-    @AppStorage(Self.key) private var isOn = false
+    @AppStorage(CaptionsOnScreen.key) private var isOn = false
 
     public init() {}
 
@@ -25,11 +24,15 @@ public struct CaptionsButton: View {
 /// that are in the video's own file, so the player's overlay draws these.
 @MainActor
 final class CaptionsOnScreen: ObservableObject {
+    /// On or off is for every video, and remembered on this device; off
+    /// until it's turned on. Named as the web page's.
+    static let key = "lv_captions"
+
     @Published private(set) var lines: [String] = []
 
-    var captions: [Caption] = [] { didSet { watch() } }
-    var isOn = false { didSet { if isOn != oldValue { watch() } } }
-    var player: AVPlayer? { didSet { if player !== oldValue { watch() } } }
+    @Published var captions: [Caption] = [] { didSet { watch() } }
+    @Published var isOn = false { didSet { if isOn != oldValue { watch() } } }
+    @Published var player: AVPlayer? { didSet { if player !== oldValue { watch() } } }
 
     private var watching: Watch?
 
@@ -136,19 +139,197 @@ final class CaptionsOverlay: NSHostingView<CaptionsView> {
     }
 }
 #elseif canImport(UIKit)
-enum CaptionsOverlay {
-    /// The caller keeps what's returned for as long as the player.
-    @MainActor
-    static func add(_ captions: CaptionsOnScreen, to player: AVPlayerViewController) -> UIViewController? {
-        guard let overlay = player.contentOverlayView else { return nil }
-        let host = UIHostingController(rootView: CaptionsView(captions: captions))
-        host.safeAreaRegions = []
-        host.view.backgroundColor = .clear
-        host.view.isUserInteractionEnabled = false
-        host.view.frame = overlay.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        overlay.addSubview(host.view)
-        return host
+/// The words, and the switch for them.
+@MainActor
+final class CaptionsOverlay {
+    private let words: UIHostingController<CaptionsView>
+    private let button: CaptionsSwitch
+
+    /// The caller keeps it for as long as the player.
+    init(_ captions: CaptionsOnScreen, on player: AVPlayerViewController) {
+        words = UIHostingController(rootView: CaptionsView(captions: captions))
+        button = CaptionsSwitch(captions)
+        guard let overlay = player.contentOverlayView else { return }
+        words.safeAreaRegions = []
+        words.view.backgroundColor = .clear
+        words.view.isUserInteractionEnabled = false
+        words.view.fill(overlay)
+        let place = InWindow { [weak player, button] in player.map(button.join) }
+        place.isUserInteractionEnabled = false
+        place.fill(overlay)
+    }
+
+    /// Says when it's on screen: only then are the player's own views in place.
+    private final class InWindow: UIView {
+        private let tell: () -> Void
+
+        init(_ tell: @escaping () -> Void) {
+            self.tell = tell
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("not from a file") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { tell() }
+        }
+    }
+}
+
+/// Turns captions on and off, on the video, in full screen too. It's there
+/// as a video starts, and then comes and goes with the player's own
+/// controls. The player doesn't say when it shows those, so this keeps the
+/// same rules: a tap on the picture brings them or puts them away, and they
+/// leave by themselves a few seconds after the last touch, unless the video
+/// is paused.
+@MainActor
+final class CaptionsSwitch: UIView, UIGestureRecognizerDelegate {
+    private let captions: CaptionsOnScreen
+    private let button = UIButton(type: .custom)
+    private var changes: Set<AnyCancellable> = []
+    private var leaving: Task<Void, Never>?
+    private var isPaused = true
+    /// The player's own controls are there, as far as can be told.
+    private var isUp = false
+    private var isFull = false
+
+    init(_ captions: CaptionsOnScreen) {
+        self.captions = captions
+        super.init(frame: .zero)
+        button.accessibilityLabel = "Captions"
+        button.addAction(UIAction { [weak self] _ in self?.toggle() }, for: .primaryActionTriggered)
+        addSubview(button)
+
+        captions.$isOn.sink { [weak self] in self?.draw($0) }.store(in: &changes)
+        captions.$captions.map(\.isEmpty).removeDuplicates()
+            .sink { [weak self] in self?.isHidden = $0 }.store(in: &changes)
+        let player = captions.$player.compactMap { $0 }
+        player.map { $0.publisher(for: \.currentItem?.presentationSize) }.switchToLatest()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.setNeedsLayout() }.store(in: &changes)
+        player.map { $0.publisher(for: \.timeControlStatus) }.switchToLatest()
+            .map { $0 == .paused }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] paused in
+                guard let self else { return }
+                isPaused = paused
+                if button.alpha > 0 { come(up: isUp) }
+            }.store(in: &changes)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a file") }
+
+    /// Goes over the player's picture and controls, in the view that holds
+    /// both: the player takes that one to full screen, and back.
+    func join(_ player: AVPlayerViewController) {
+        guard superview == nil, var holder = player.contentOverlayView else { return }
+        while let above = holder.superview, above !== player.view { holder = above }
+        guard holder.superview != nil else { return }
+        fill(holder)
+        let taps = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        taps.cancelsTouchesInView = false
+        taps.delegate = self
+        holder.addGestureRecognizer(taps)
+    }
+
+    @objc private func tapped() {
+        if isUp { go() } else { come(up: true) }
+    }
+
+    /// A touch on a control isn't a tap on the picture: it keeps them there.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var on = touch.view
+        while let view = on, !(view is UIControl) { on = view.superview }
+        guard let control = on else { return true }
+        come(up: control === button ? isUp : true)
+        return false
+    }
+
+    /// The player has its own taps on the picture.
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
+
+    private func toggle() {
+        captions.isOn.toggle()
+        UserDefaults.standard.set(captions.isOn, forKey: CaptionsOnScreen.key)
+    }
+
+    private func draw(_ isOn: Bool) {
+        var look = UIButton.Configuration.filled()
+        look.image = UIImage(systemName: isOn ? "captions.bubble.fill" : "captions.bubble")
+        look.preferredSymbolConfigurationForImage = .init(pointSize: 15, weight: .medium)
+        look.baseForegroundColor = isOn ? .black : .white
+        look.baseBackgroundColor = isOn ? .white : .black.withAlphaComponent(0.55)
+        look.cornerStyle = .capsule
+        look.contentInsets = .zero
+        // Smaller to see than to touch.
+        look.background.backgroundInsets = .init(top: 4, leading: 4, bottom: 4, trailing: 4)
+        button.configuration = look
+        button.accessibilityValue = isOn ? "On" : "Off"
+    }
+
+    private func come(up: Bool) {
+        isUp = up
+        leaving?.cancel()
+        fade(to: 1)
+        guard !isPaused else { return }
+        leaving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.go() }
+        }
+    }
+
+    private func go() {
+        isUp = false
+        leaving?.cancel()
+        // Someone who can't see the video has no picture to tap.
+        if !UIAccessibility.isVoiceOverRunning { fade(to: 0) }
+    }
+
+    private func fade(to alpha: CGFloat) {
+        setNeedsLayout()
+        guard button.alpha != alpha else { return }
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.button.alpha = alpha
+        }
+    }
+
+    /// Only the button is touched here: the rest is the player's.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let picture = CaptionsView.picture(captions.player?.currentItem?.presentationSize, in: bounds.size)
+        let isFull = bounds.size == window?.bounds.size
+        // On the way to full screen or back, the player puts its controls away.
+        if isFull != self.isFull {
+            self.isFull = isFull
+            go()
+        }
+        button.frame = Self.place(on: picture, in: bounds.size, clear: isFull ? safeAreaInsets : nil)
+    }
+
+    /// At the top of the picture, in the player's own column of buttons at
+    /// the right, and under the one it has there (mute). In full screen
+    /// they keep to the safe area (`clear`); in the page, near its edge.
+    static func place(on picture: CGRect, in room: CGSize, clear: UIEdgeInsets?) -> CGRect {
+        let size: CGFloat = 44
+        let right = clear.map { max($0.right, 21) } ?? 5
+        let mute = clear.map { max($0.top, 24) + 44 } ?? 47
+        return CGRect(x: room.width - right - size, y: max(picture.minY, min(mute, room.height / 3)) + 4,
+                      width: size, height: size)
+    }
+}
+
+private extension UIView {
+    func fill(_ holder: UIView) {
+        frame = holder.bounds
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        holder.addSubview(self)
     }
 }
 #endif
