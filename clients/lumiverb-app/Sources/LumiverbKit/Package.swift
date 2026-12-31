@@ -5,7 +5,7 @@ let package = Package(
     name: "LumiverbKit",
     platforms: [
         .macOS(.v14),
-        .iOS(.v17),
+        .iOS(.v18),
     ],
     products: [
         .library(name: "LumiverbKit", targets: ["LumiverbKit"]),
