@@ -76,6 +76,8 @@ final class BackupState: NSObject, ObservableObject {
     }
 
     var isSending: Bool { !going.isEmpty }
+    /// Whether there's anything to say of how far it is.
+    var hasCounts: Bool { isLooking || wanted > 0 || leftOut > 0 }
 
     // MARK: - Setting it up
 
@@ -316,6 +318,9 @@ final class BackupState: NSObject, ObservableObject {
             if let problem = error as? BackupProblem {
                 if case .refused(let why) = problem {
                     keep { $0.fail(item.id, why) }
+                } else if case .askAgain = problem {
+                    // The next look puts it back in line. The others go on meanwhile.
+                    lookAgain(after: 5)
                 } else {
                     line.insert(item, at: 0)
                     return failed(with: problem)

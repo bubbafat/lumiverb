@@ -81,4 +81,4 @@ def test_the_apps_here_work_with_the_server_here():
     # One place makes a request, so none goes without it.
     made = {p.name: n for p in apps.rglob("*.swift") if "Tests" not in p.parts
             and (n := len(re.findall(r"URLRequest\(url:|\.data\(from:", p.read_text())))}
-    assert made == {"APIClient.swift": 1}
+    assert made == {"Versions.swift": 1}

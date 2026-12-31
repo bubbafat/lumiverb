@@ -55,6 +55,11 @@ enum PhonePhotos {
         }
     }
 
+    /// iOS lists a photo it's still processing with a stand-in for the original.
+    static func isBeingMade(_ asset: PHAsset) -> Bool {
+        PHAssetResource.assetResources(for: asset).contains { $0.type == .photoProxy }
+    }
+
     /// Which files each of these has.
     static func parts(of ids: [String]) -> [String: [BackupPart]] {
         var all: [String: [BackupPart]] = [:]

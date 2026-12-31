@@ -13,6 +13,16 @@ public enum AppAPI {
     public static let oldestServer = 0
 
     static let header = "Lumiverb-Api"
+
+    /// Every request starts here: who's asking, and the API this app was written for, so a server that no longer works
+    /// with it says so.
+    static func request(_ method: String, _ url: URL, token: String?) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("\(number)", forHTTPHeaderField: header)
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
 }
 
 /// What a server says it can do, and the oldest app it works with: `GET /v1/server`, no sign-in.

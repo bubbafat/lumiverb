@@ -139,11 +139,7 @@ public struct PhoneBackupClient: Sendable {
     }
 
     private func request(_ method: String, _ path: String) -> URLRequest {
-        var request = URLRequest(url: server.appendingPathComponent("/v1/phone-backup/\(path)"))
-        request.httpMethod = method
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        request.setValue("\(AppAPI.number)", forHTTPHeaderField: AppAPI.header)
-        return request
+        AppAPI.request(method, server.appendingPathComponent("/v1/phone-backup/\(path)"), token: key)
     }
 
     private func ask<T: Decodable>(_ method: String, _ path: String, _ body: Data? = nil) async throws -> T {

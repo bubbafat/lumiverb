@@ -27,13 +27,13 @@ struct BackupView: View {
         List {
             Section {
                 Toggle("Back Up This iPhone", isOn: has(\.isOn))
-                if setup.isOn { BackupCounts(backup: backup) }
+                if setup.isOn, backup.hasCounts { BackupCounts(backup: backup) }
             } footer: {
                 Text(setup.isOn ? "Photos are sent while Lumiverb is open." : "Nothing is sent. What's on your server stays there.")
             }
 
             if let trouble = backup.trouble, setup.isOn {
-                Section { TroubleRow(trouble: trouble) }
+                Section { TroubleRow(trouble: trouble) { Task { await backup.remove(with: appState) } } }
             }
 
             Section {
@@ -135,6 +135,7 @@ private struct BackupCounts: View {
 /// Why nothing is going now: a sentence, then what to do about it.
 private struct TroubleRow: View {
     let trouble: BackupState.Trouble
+    let setUpAgain: () -> Void
 
     var body: some View {
         switch trouble {
@@ -147,7 +148,8 @@ private struct TroubleRow: View {
             ProblemLabel("Lumiverb needs access to all your photos.")
             Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
         case .setUpAgain:
-            ProblemLabel("Your server no longer knows this iPhone. Disconnect it below, then set it up again.")
+            ProblemLabel("Your server no longer knows this iPhone.")
+            Button("Set Up Again", action: setUpAgain)
         case .server(let why):
             ProblemLabel(why)
         }
