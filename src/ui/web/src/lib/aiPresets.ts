@@ -38,3 +38,18 @@ export const AI_PRESETS: AiPreset[] = [
 export function presetOf(id: string): AiPreset {
   return AI_PRESETS.find((p) => p.id === id) ?? AI_PRESETS[0];
 }
+
+/** The address probably meant by one that couldn't be connected to: a provider's own, for its host; /v1 on one with
+ * nothing after the host, where Ollama and most other servers answer. Null when there's nothing to suggest. */
+export function meantUrl(typed: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(typed.trim());
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return null;
+  const provider = AI_PRESETS.find((p) => p.keyFrom && new URL(p.url).hostname === url.hostname);
+  const meant = provider ? provider.url : url.pathname === "/" ? `${url.origin}/v1` : null;
+  return meant === url.href.replace(/\/+$/, "") ? null : meant;
+}

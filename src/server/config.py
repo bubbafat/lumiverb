@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    # A mail server that hasn't answered for this many seconds is given up on (src/server/mail.py). 0: no limit.
+    smtp_timeout_sec: float = Field(default=30.0, ge=0, le=86400)
     app_host: str = ""  # Public URL, e.g. https://app.example.com
     # Forgot password on this machine itself gives the reset link at once: the
     # person at it owns the install (a Mac's: init --reset-on-this-machine).

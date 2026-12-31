@@ -113,4 +113,13 @@ To update to a new version, see [Updating](updating.md).
 ## Email for password resets
 
 Without email, a forgotten password is reset on the server with `lumiverb-server reset-password`. To have
-Lumiverb send reset links by email, fill in the `SMTP_` lines in `/etc/lumiverb/env` and restart the API.
+Lumiverb send reset links by email, fill in the `SMTP_` lines in `/etc/lumiverb/env` and restart the API. Your
+email service gives you the host, port, user name and password.
+
+- **Port**: use one with STARTTLS, usually 587. Some hosting companies block it, DigitalOcean among them: many
+  email services offer another, such as 2525 or 2587.
+- **Certificate**: the mail server's has to be one this server trusts, for the name in `SMTP_HOST`. If it isn't,
+  nothing is sent.
+- **If no email comes**: `journalctl -u lumiverb-api` says why.
+- **A slow mail server**: Lumiverb gives up once it hasn't answered for 30 seconds. `SMTP_TIMEOUT_SEC=60` gives it
+  longer, and `0` takes the limit away.

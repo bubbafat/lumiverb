@@ -90,7 +90,7 @@ Each row in Settings › Processing says why its work waits, in a sentence, ambe
 ## A forgotten password
 
 - **At the Mac Lumiverb is installed on**: on the sign-in page, click **Forgot password?**, type your email and click **Continue**. It goes straight to setting a new password.
-- **Anywhere else**: Forgot password emails a link if the server has email set up (on Linux, the `SMTP_` lines in `/etc/lumiverb/env`). If not, the page says so.
+- **Anywhere else**: Forgot password emails a link if the server has [email set up](install-linux.md#email-for-password-resets). If not, the page says so.
 - **On the server itself, any install**: set a new one. It asks for the email, then the new password twice, and signs that person out everywhere. On a Mac:
 
 ```bash

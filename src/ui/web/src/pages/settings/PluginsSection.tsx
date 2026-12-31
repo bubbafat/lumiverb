@@ -67,7 +67,6 @@ export default function PluginsSection() {
         </p>
       </div>
       {error && <p role="alert" className="text-sm text-red-300">{said(error)}</p>}
-      {failed && <p role="alert" className="text-sm text-red-300">{said(failed)}</p>}
       {isLoading ? (
         <div className="h-16 rounded-lg bg-gray-900/50 animate-pulse" />
       ) : (
@@ -75,6 +74,8 @@ export default function PluginsSection() {
           {(plugins ?? []).map((p) => (
             <PluginRow key={p.plugin_id} plugin={p} admin={admin} busy={change.isPending}
                        turningOn={asking?.plugin.plugin_id === p.plugin_id} onToggle={(on) => toggle(p, on)}
+                       refused={failed && !asking && change.variables?.plugin.plugin_id === p.plugin_id
+                         ? said(failed) : null}
                        onSaved={() => queryClient.invalidateQueries({ queryKey: PLUGINS_QUERY_KEY })} />
           ))}
         </ul>
@@ -84,6 +85,7 @@ export default function PluginsSection() {
         <AcknowledgmentDialog
           acknowledgment={asking.acknowledgment}
           busy={change.isPending}
+          refused={failed ? said(failed) : null}
           onOk={() => change.mutate({ plugin: asking.plugin, on: true, acknowledged: asking.acknowledgment.version })}
           onCancel={() => {
             setAsking(null);
@@ -147,12 +149,14 @@ function KeptPlugins({ admin }: { admin: boolean }) {
   );
 }
 
-function PluginRow({ plugin, admin, busy, turningOn, onToggle, onSaved }: {
+function PluginRow({ plugin, admin, busy, turningOn, refused, onToggle, onSaved }: {
   plugin: Plugin;
   admin: boolean;
   busy: boolean;
   // Its acknowledgment is shown: the switch is on until it's accepted or cancelled.
   turningOn: boolean;
+  // Why it couldn't be turned on or off.
+  refused: string | null;
   onToggle: (on: boolean) => void;
   // Its settings were saved.
   onSaved: () => void;
@@ -176,6 +180,7 @@ function PluginRow({ plugin, admin, busy, turningOn, onToggle, onSaved }: {
           <span className="shrink-0 text-sm text-gray-300">{plugin.state === "on" ? "On" : "Off"}</span>
         )}
       </div>
+      {refused && <p role="alert" className="text-sm text-red-300">{refused}</p>}
       {plugin.state === "waiting" && (
         <p className="text-sm text-amber-300">
           Off: {plugin.acknowledgment?.title ?? "what it asks"} changed since it was accepted.
@@ -194,9 +199,10 @@ function PluginRow({ plugin, admin, busy, turningOn, onToggle, onSaved }: {
 }
 
 /** What turning a plug-in on asks, in full: OK accepts it, Cancel leaves the plug-in off. */
-function AcknowledgmentDialog({ acknowledgment, busy, onOk, onCancel }: {
+function AcknowledgmentDialog({ acknowledgment, busy, refused, onOk, onCancel }: {
   acknowledgment: PluginAcknowledgment;
   busy: boolean;
+  refused: string | null;
   onOk: () => void;
   onCancel: () => void;
 }) {
@@ -224,6 +230,7 @@ function AcknowledgmentDialog({ acknowledgment, busy, onOk, onCancel }: {
             </ul>
           )}
         </div>
+        {refused && <p role="alert" className="mt-3 text-sm text-red-300">{refused}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={onCancel}
                   className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-medium text-gray-300 hover:bg-gray-800">

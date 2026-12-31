@@ -444,6 +444,37 @@ describe("AiSection", () => {
     expect(add.disabled).toBe(true);
   });
 
+  it("says why Connect couldn't right under it, above the rest of the form", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Add machine" }));
+    const form = screen.getByRole("form", { name: "Add a machine" });
+    const connect = within(form).getByRole("button", { name: "Connect" });
+    fireEvent.change(within(form).getByLabelText("Endpoint URL"), { target: { value: "http://nowhere:1/v1" } });
+    fireEvent.click(connect);
+    const said = await within(form).findByRole("alert");
+    const after = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(connect, said) && after(said, within(form).getByRole("group", { name: "Does" }))).toBe(true);
+    expect(within(form).queryByText("Connect to check it before saving.")).toBeNull();
+    expect(within(form).queryByText(/Did you mean/)).toBeNull(); // nothing better to suggest
+  });
+
+  it("suggests the address that was probably meant, and a click fills it in", async () => {
+    const whole = "https://api.anthropic.com/v1";
+    offers = { [whole]: ["claude-haiku-4-5-20251001"] };
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: "Add machine" }));
+    const form = screen.getByRole("form", { name: "Add a machine" });
+    const url = within(form).getByLabelText("Endpoint URL") as HTMLInputElement;
+    fireEvent.change(url, { target: { value: "https://api.anthropic.com" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Connect" }));
+    expect((await within(form).findByRole("alert")).textContent).toContain(`Did you mean ${whole}?`);
+    fireEvent.click(within(form).getByRole("button", { name: whole }));
+    expect(url.value).toBe(whole);
+    expect(within(form).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Connect" }));
+    await within(form).findByText(/Connected: offers claude-haiku/);
+  });
+
   it("Connect gives a new machine the jobs whose model it offers", async () => {
     whisper = "small";
     machines = [builtIn(), machine({ name: "Gaming PC" })];

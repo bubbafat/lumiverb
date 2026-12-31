@@ -37,9 +37,12 @@ function Ends({ apiKey }: { apiKey: ApiKeyItem }) {
 
 function KeyRow({
   apiKey,
+  refused,
   onRevoke,
 }: {
   apiKey: ApiKeyItem;
+  /** Why it couldn't be revoked. */
+  refused: string | null;
   onRevoke: (keyId: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -86,6 +89,7 @@ function KeyRow({
             Revoke
           </button>
         )}
+        {refused && <p role="alert" className="mt-1 text-sm text-red-300">{refused}</p>}
       </td>
     </tr>
   );
@@ -99,7 +103,6 @@ export default function ApiKeysSection() {
   // Whether the key was copied: "copied", "select" (it couldn't be: selected to copy by hand), or not yet.
   const [copied, setCopied] = useState<"copied" | "select" | null>(null);
   const keyText = useRef<HTMLElement>(null);
-  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const { data: me } = useQuery({
     queryKey: ["settings", "me"],
@@ -125,18 +128,10 @@ export default function ApiKeysSection() {
 
   const revokeMutation = useMutation({
     mutationFn: (keyId: string) => revokeApiKey(keyId),
-    onSuccess: () => {
-      setRevokeError(null);
-      qc.invalidateQueries({ queryKey: ["settings", "apiKeys"] });
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setRevokeError(err.message);
-      } else {
-        setRevokeError("Failed to revoke key.");
-      }
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "apiKeys"] }),
   });
+  const notRevoked = revokeMutation.error instanceof ApiError
+    ? revokeMutation.error.message : "Couldn't revoke it. Try again.";
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -160,10 +155,6 @@ export default function ApiKeysSection() {
       <div className="rounded-lg border border-gray-700/50 bg-gray-900/50 p-6 space-y-5">
         <h2 className="text-lg font-semibold text-gray-100">API Keys</h2>
 
-        {revokeError && (
-          <p className="text-sm text-red-400">{revokeError}</p>
-        )}
-
         {isLoading ? (
           <div className="h-24 rounded-lg border border-gray-700/50 bg-gray-900/50 animate-pulse" />
         ) : keys && keys.length > 0 ? (
@@ -183,6 +174,7 @@ export default function ApiKeysSection() {
                   <KeyRow
                     key={k.key_id}
                     apiKey={k}
+                    refused={revokeMutation.isError && revokeMutation.variables === k.key_id ? notRevoked : null}
                     onRevoke={(keyId) => revokeMutation.mutate(keyId)}
                   />
                 ))}

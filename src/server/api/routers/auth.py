@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import secrets
-import smtplib
 from datetime import timedelta
-from email.mime.text import MIMEText
 from typing import Annotated
 
 import bcrypt
@@ -15,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from src.server import mail
 from src.server.config import get_settings
 from src.server.database import get_control_engine
 from src.server.models.request_model import RequestModel
@@ -407,15 +406,8 @@ def _send_reset_email(email: str) -> None:
 
     # The token after "#", which a browser never sends: it reaches no log or Referer (pages/ResetPasswordPage.tsx).
     reset_url = f"{settings.app_host.rstrip('/')}/reset-password#token={plaintext_token}"
-    msg = MIMEText(f"Click the link to reset your password (expires in 1 hour):\n\n{reset_url}")
-    msg["Subject"] = "Reset your Lumiverb password"
-    msg["From"] = settings.smtp_from
-    msg["To"] = user_email
-
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as smtp:
-        smtp.starttls()
-        smtp.login(settings.smtp_user, settings.smtp_password)
-        smtp.send_message(msg)
+    mail.send(user_email, "Reset your Lumiverb password",
+              f"Click the link to reset your password (expires in 1 hour):\n\n{reset_url}")
 
 
 MIN_PASSWORD_LENGTH = 12

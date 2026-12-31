@@ -20,7 +20,7 @@ import {
   type MachineTry,
 } from "../../api/client";
 import { ModelLicense } from "../../components/ModelLicense";
-import { AI_PRESETS, CUSTOM, presetOf } from "../../lib/aiPresets";
+import { AI_PRESETS, CUSTOM, meantUrl, presetOf } from "../../lib/aiPresets";
 import { AI_WORKER_GUIDE, OLLAMA_GUIDE } from "../../lib/guides";
 import { AI_QUERY_KEY, waitsForLicense } from "../../lib/aiSettings";
 
@@ -433,7 +433,9 @@ function MachineForm({ ai, machine, onDone }: { ai: AiSettings; machine?: AiMach
   const [sharesGpu, setSharesGpu] = useState(machine?.shares_gpu ?? false);
   // What it offered at the last Connect; null until connected (again).
   const [models, setModels] = useState<string[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Why Connect or Save couldn't, said by the button pressed: on a phone the other one is off the screen.
+  const [problem, setProblem] = useState<{ of: "connect" | "save"; why: string } | null>(null);
+  const meant = problem?.of === "connect" ? meantUrl(url) : null;
   // Where a new machine is (lib/aiPresets.ts): it fills in the URL and a name, and says what to know.
   const [kind, setKind] = useState(CUSTOM);
   const preset = presetOf(kind);
@@ -475,7 +477,7 @@ function MachineForm({ ai, machine, onDone }: { ai: AiSettings; machine?: AiMach
     },
     onError: (e) => {
       setModels(null);
-      setProblem(message(e));
+      setProblem({ of: "connect", why: message(e) });
     },
   });
 
@@ -495,7 +497,7 @@ function MachineForm({ ai, machine, onDone }: { ai: AiSettings; machine?: AiMach
       queryClient.setQueryData(AI_QUERY_KEY, next);
       onDone();
     },
-    onError: (e) => setProblem(message(e)),
+    onError: (e) => setProblem({ of: "save", why: message(e) }),
   });
 
   // A job whose model this machine doesn't offer can't be given to it.
@@ -647,8 +649,31 @@ function MachineForm({ ai, machine, onDone }: { ai: AiSettings; machine?: AiMach
             {models && preset.model && !models.includes(preset.model) && (
               <span className="text-sm text-amber-300">It doesn&apos;t list {preset.model}: pick another under Models.</span>
             )}
-            {!models && moved && <span className="text-sm text-gray-500">Connect to check it before saving.</span>}
+            {!models && moved && problem?.of !== "connect" && (
+              <span className="text-sm text-gray-500">Connect to check it before saving.</span>
+            )}
           </div>
+          {problem?.of === "connect" && (
+            <div role="alert" className="space-y-1 text-sm text-red-300">
+              <p className="break-words">{problem.why}</p>
+              {meant && (
+                <p>
+                  Did you mean{" "}
+                  <button
+                    type="button"
+                    className="break-all underline hover:text-red-200"
+                    onClick={() => {
+                      setUrl(meant);
+                      edited();
+                    }}
+                  >
+                    {meant}
+                  </button>
+                  ?
+                </p>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -707,9 +732,9 @@ function MachineForm({ ai, machine, onDone }: { ai: AiSettings; machine?: AiMach
           Use this machine
         </label>
       )}
-      {problem && (
+      {problem?.of === "save" && (
         <p role="alert" className="text-sm text-red-300">
-          {problem}
+          {problem.why}
         </p>
       )}
       <div className="flex flex-wrap gap-3">

@@ -198,7 +198,7 @@
 <h2 id="a-forgotten-password">A forgotten password<a class="anchor" href="#a-forgotten-password" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>At the Mac Lumiverb is installed on</strong>: on the sign-in page, click <strong>Forgot password?</strong>, type your email and click <strong>Continue</strong>. It goes straight to setting a new password.</li>
-<li><strong>Anywhere else</strong>: Forgot password emails a link if the server has email set up (on Linux, the <code>SMTP_</code> lines in <code>/etc/lumiverb/env</code>). If not, the page says so.</li>
+<li><strong>Anywhere else</strong>: Forgot password emails a link if the server has <a href="install-linux.html#email-for-password-resets">email set up</a>. If not, the page says so.</li>
 <li><strong>On the server itself, any install</strong>: set a new one. It asks for the email, then the new password twice, and signs that person out everywhere. On a Mac:</li>
 </ul>
 <div class="cmd"><pre><code>lumiverb-server reset-password --env "$(brew --prefix)/etc/lumiverb/env"</code></pre></div>
