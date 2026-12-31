@@ -265,6 +265,7 @@ def test_every_route_that_takes_the_password_is_one_of_these():
         ("POST", "/v1/devices"), ("POST", "/v1/devices/{device_id}/key"),
         ("POST", "/v1/me/password"), ("POST", REMEMBER),
         ("PUT", "/v1/system/email"),  # tests/test_mail.py: it needs a plug-in that sends email installed
+        ("POST", "/v1/phone-backup/phones"),  # tests/test_phone_backup.py: it needs a library phones back up into
     }
 
 

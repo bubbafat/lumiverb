@@ -203,7 +203,7 @@ def list_phones(request: Request, session: _Session) -> PhoneList:
 
 
 @router.post("/phones", response_model=PhoneWithKey, dependencies=[
-    Depends(signed_in_only("A phone is set up signed in on it, in the Lumiverb app: Settings › Backup.")), *_ADMINS,
+    *_ADMINS, Depends(signed_in_only("A phone is set up signed in on it, in the Lumiverb app: Settings › Backup.")),
     Depends(private)])
 def add_phone(body: NewPhone, request: Request, session: _Session) -> PhoneWithKey:
     """Set up a phone, with the caller's password again (check_password): its key comes back this once. 409
