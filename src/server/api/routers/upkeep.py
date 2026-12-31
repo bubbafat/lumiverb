@@ -448,27 +448,6 @@ def _phone_backup(session, tenant_id: str) -> dict:
             "deleted": finishing.clean_up(session)}
 
 
-def _phones_port() -> None:
-    """The port iPhones send to by themselves, open while any account's phones back up here and closed after the
-    last's stop. Never fails upkeep."""
-    from src.server.database import get_control_session, get_tenant_session
-    from src.server.phone_backup import own_port, settings
-    from src.server.repository.control_plane import TenantRepository
-
-    if not own_port.here():
-        return
-    try:
-        with get_control_session() as ctrl:
-            tenants = [t.tenant_id for t in TenantRepository(ctrl).list_live()]
-        wanted = False
-        for tenant_id in tenants:
-            with get_tenant_session(tenant_id) as session:
-                wanted = wanted or settings.read(session).library_id is not None
-        own_port.want(wanted)
-    except Exception:  # noqa: BLE001 — as it was until the next upkeep
-        logger.exception("Upkeep: couldn't look at who backs phones up")
-
-
 def _end_idle_keys(_session, tenant_id: str) -> dict:
     """End the account's keys unused past its key-idle days (none while they're off)."""
     from datetime import timedelta
@@ -628,7 +607,6 @@ def run_upkeep(scope: Scope) -> UpkeepResult:
                                     pausable=False, with_account=True)
     phone_backup = _each_account(scope, "Phones' unfinished files aren't deleted", _phone_backup,
                                  pausable=False, with_account=True)
-    _phones_port()
     idle_keys = _each_account(scope, "Unused keys aren't ended", _end_idle_keys, pausable=False, with_account=True)
     visits = _each_account(scope, "Visits aren't added up", _add_up_visits, pausable=False)
     other_names = _each_account(scope, "People's other names aren't asked for", _ask_for_other_names,

@@ -8871,16 +8871,6 @@
    },
    "PhoneBackupHere": {
     "properties": {
-     "background_port": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
      "library_name": {
       "anyOf": [
        {
@@ -8971,40 +8961,6 @@
     ],
     "type": "object"
    },
-   "PhoneFileHash": {
-    "additionalProperties": false,
-    "properties": {
-     "file_id": {
-      "maxLength": 40,
-      "type": "string"
-     },
-     "sha": {
-      "pattern": "^[0-9a-f]{64}$",
-      "type": "string"
-     }
-    },
-    "required": [
-     "file_id",
-     "sha"
-    ],
-    "type": "object"
-   },
-   "PhoneFileHashes": {
-    "additionalProperties": false,
-    "properties": {
-     "files": {
-      "items": {
-       "$ref": "#/components/schemas/PhoneFileHash"
-      },
-      "maxItems": 500,
-      "type": "array"
-     }
-    },
-    "required": [
-     "files"
-    ],
-    "type": "object"
-   },
    "PhoneFileSent": {
     "additionalProperties": false,
     "properties": {
@@ -9030,15 +8986,8 @@
       "type": "string"
      },
      "sha": {
-      "anyOf": [
-       {
-        "pattern": "^[0-9a-f]{64}$",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ]
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
      },
      "size": {
       "exclusiveMinimum": 0.0,
@@ -9061,7 +9010,8 @@
      "photo",
      "file",
      "name",
-     "size"
+     "size",
+     "sha"
     ],
     "type": "object"
    },
@@ -20445,71 +20395,6 @@
     }
    }
   },
-  "/v1/phone-backup/agreed": {
-   "post": {
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PhoneFileHashes"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PhoneFiles"
-        }
-       }
-      },
-      "description": "200"
-     }
-    }
-   }
-  },
-  "/v1/phone-backup/file": {
-   "options": {
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "200"
-     }
-    }
-   },
-   "put": {
-    "requestBody": {
-     "content": {
-      "application/octet-stream": {
-       "schema": {
-        "format": "binary",
-        "type": "string"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PhoneFile"
-        }
-       }
-      },
-      "description": "200"
-     }
-    }
-   }
-  },
   "/v1/phone-backup/files": {
    "post": {
     "requestBody": {
@@ -20537,28 +20422,6 @@
    }
   },
   "/v1/phone-backup/files/{file_id}": {
-   "head": {
-    "parameters": [
-     {
-      "in": "path",
-      "name": "file_id",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "200"
-     }
-    }
-   },
    "patch": {
     "parameters": [
      {

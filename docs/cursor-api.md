@@ -227,12 +227,10 @@ A server admin who is an admin of the account:
 
 A phone, with its key. It reaches these and nothing else (403 `not_for_phones` anywhere else; anyone else's key or session here is a 403 `phones_only`, a device's `not_for_devices`). A file is `{ "file_id", "photo", "file", "size", "received", "state", "sha", "safe" }`: `photo` is the photo's own id on the phone and `file` which of its files (`photo`, `raw`, `video`, `audio`, `live_video`, `adjustments`); `state` is `sending` (go on from `received`), `checking` (it's all here, being read back from the disk) or `kept`; `safe` once it's kept and the phone has said the same `sha`. A photo is backed up when each of its files is `safe`, and never before.
 
-- **GET /v1/phone-backup/me** — `{ "phone_id", "name", "on", "library_name", "background_port" }`: whether phone backup is on, and the port on this host iOS can send to by itself (null: only the open app sends).
+- **GET /v1/phone-backup/me** — `{ "phone_id", "name", "on", "library_name" }`: whether phone backup is on, and into which library.
 - **POST /v1/phone-backup/known** — Body: `{ "photos": [ids] }`, 500 at most. `{ "files": [...] }`: those of these photos' files the server knows.
-- **POST /v1/phone-backup/files** — Body: `{ "photo", "file", "name", "size", "taken_at"?, "sha"? }` (`taken_at` with the phone's offset from UTC: the month it's filed under). Begins a file, or says how far it is: the same photo and file again is the same file. With a `sha` the server has already kept, it's `safe` with nothing sent. Said another size or `sha` than before, it starts over under another `file_id`, and what was kept stays; the fifth time it's a 409 `phone_file_keeps_changing`. 422 `kind_not_kept` for a kind of file Lumiverb doesn't take.
-- **PATCH /v1/phone-backup/files/{file_id}** — The next bytes as the body, `Upload-Offset` saying where they go, `Upload-Complete: ?1` with the last. At most 100 MB through the web server; the app sends 16 MB at a time. 409 `upload_gap` past what's here (`details.received`), 409 `sent_elsewhere` when another connection took the file over, 413 `too_large` past its size.
-- **POST /v1/phone-backup/agreed** — Body: `{ "files": [{ "file_id", "sha" }] }`: the phone's own hashes, for files iOS sent by itself. One that differs is sent again; what's here stays.
-- **PUT /v1/phone-backup/file** and **HEAD /v1/phone-backup/files/{file_id}** — iOS's own (its background upload, draft-ietf-httpbis-resumable-upload, interop version 6), on `background_port`: the whole file, what it is in `Lumiverb-Photo`, `-File`, `-Name` (percent-encoded), `-Taken` and `-Sha`.
+- **POST /v1/phone-backup/files** — Body: `{ "photo", "file", "name", "size", "taken_at"?, "sha" }` (`taken_at` with the phone's offset from UTC: the month it's filed under). Begins a file, or says how far it is: the same photo and file again is the same file. One the library already has (size and `sha`) is `safe` with nothing sent. Said another size or `sha` than before, it starts over under another `file_id`, and what was kept stays; the fifth time it's a 409 `phone_file_keeps_changing`. 422 `kind_not_kept` for a kind of file Lumiverb doesn't take.
+- **PATCH /v1/phone-backup/files/{file_id}** — The next bytes as the body, `Upload-Offset` saying where they go. At most 100 MB through the web server; the app sends 4 MB at a time. 409 `upload_gap` past what's here (`details.received`), 409 `sent_elsewhere` when another connection took the file over, 413 `too_large` past its size.
 
 Any of them: 409 `phone_backup_off`, 503 `library_away` (the library's drive isn't connected; `Retry-After`), 507 `drive_full` (less than `LUMIVERB_PHONE_RESERVE_GB`, 10, would be left free). Nothing is lost by any of these: try again.
 
@@ -845,7 +843,6 @@ DATA_DIR=./data
 ADMIN_KEY=...
 API_SECRET_KEY=...
 APP_ENV=development|production
-WEB_PHONES_PORT=6466            # a Mac's: where iPhones backing up by themselves send (Phone backup API)
 LUMIVERB_PHONE_RESERVE_GB=10    # what a phone's files leave free on the library's drive
 ```
 

@@ -26,20 +26,17 @@ public struct SentFile: Decodable, Equatable, Sendable {
     }
 }
 
-/// Whether phone backup is on at the server, and how iOS can send by itself.
+/// Whether phone backup is on at the server.
 public struct PhoneBackupHere: Decodable, Equatable, Sendable {
     public let phoneId: String
     public let name: String
     public let on: Bool
     public let libraryName: String?
-    /// Nil: only the open app sends.
-    public let backgroundPort: Int?
 
     enum CodingKeys: String, CodingKey {
         case phoneId = "phone_id"
         case name, on
         case libraryName = "library_name"
-        case backgroundPort = "background_port"
     }
 }
 
@@ -125,19 +122,11 @@ public struct PhoneBackupClient: Sendable {
     }
 
     /// The file's next bytes. The answer says how much the server has now.
-    public func send(_ bytes: Data, of fileId: String, at offset: Int, isLast: Bool) async throws -> SentFile {
+    public func send(_ bytes: Data, of fileId: String, at offset: Int) async throws -> SentFile {
         var request = request("PATCH", "files/\(fileId)")
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.setValue("\(offset)", forHTTPHeaderField: "Upload-Offset")
-        request.setValue(isLast ? "?1" : "?0", forHTTPHeaderField: "Upload-Complete")
         return try await answer(to: request, with: bytes)
-    }
-
-    /// The phone's own hashes of files iOS sent by itself.
-    public func agree(_ hashes: [(fileId: String, sha: String)]) async throws -> [SentFile] {
-        let files = hashes.map { ["file_id": $0.fileId, "sha": $0.sha] }
-        let answer: Files = try await ask("POST", "agreed", JSONEncoder().encode(["files": files]))
-        return answer.files
     }
 
     // MARK: - Asking

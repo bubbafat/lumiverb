@@ -108,15 +108,6 @@ _SERVER = re.compile(r"(\s*)server\s*\{\s*")
 _TLS_LISTEN = re.compile(r"(\s*listen\s+(?:\S*:)?443\s+ssl)\b(.*)")
 HTTP2_ON = (1, 25, 1)  # the http2 directive; before it, the listen line's parameter
 
-
-def for_phones(data: str) -> tuple[str, ...]:
-    """A Mac's: where phones send by themselves, its server written by lumiverb-server run (network.py) while they
-    back up here. A pattern, so that a file that isn't there stops nothing."""
-    return ("# Phones backing up by themselves: a port of their own, while they do.", f"include {data}/nginx/phones*.conf;")
-
-
-_LISTENS = re.compile(r"\s*include (/.*)/nginx/listen\.conf;")
-
 GAINED = {
     "csp": "Video from blob: URLs plays (the CSP)",
     "referrer": "The referrer policy is the API's",
@@ -125,7 +116,6 @@ GAINED = {
     "pages": "A hidden file or a file the app doesn't have is a 404, not the page",
     "http2": "HTTPS speaks HTTP/2",
     "tokens": "nginx doesn't say its version on any of the site's answers (certbot's redirects too)",
-    "phones": "Phones can back up by themselves, on a port of their own",
     "log": "Its access log names the site, for lumiverb-server site-visits",
 }
 
@@ -221,16 +211,6 @@ def _server(block: list[str], gained: set[str], left: list[str], nginx: tuple[in
     return out
 
 
-def _phones(lines: list[str], gained: set[str]) -> list[str]:
-    """A Mac's own config (its server listens where network.py says) given the phones' server, before its own."""
-    data = next((m.group(1) for line in lines if (m := _LISTENS.fullmatch(line))), None)
-    at = next((i for i, line in enumerate(lines) if line == "    server {"), None)
-    if data is None or at is None or any(line.strip() == for_phones(data)[1] for line in lines):
-        return lines
-    gained.add("phones")
-    return [*lines[:at], *("    " + line for line in for_phones(data)), "", *lines[at:]]
-
-
 def updated(text: str, nginx: tuple[int, ...] | None = None, *, static: bool = False,
             logged: bool = False) -> tuple[str, list[str], list[str]]:
     """The site's text with what it has gained, what it gained (for the log), and what was left as it was. HTTP/2
@@ -252,7 +232,6 @@ def updated(text: str, nginx: tuple[int, ...] | None = None, *, static: bool = F
         block = _tokens(block if static else _server(block, gained, left, nginx), gained)
         out.extend(_logged(block, gained, left) if logged else block)
         i = end + 1
-    out = _phones(out, gained)
     return "\n".join(out), [GAINED[key] for key in GAINED if key in gained], left
 
 

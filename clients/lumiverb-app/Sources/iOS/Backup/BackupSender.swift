@@ -47,11 +47,11 @@ struct BackupSender: Sendable {
             do {
                 try bytes.seek(toOffset: UInt64(sent.received))
                 let piece = try bytes.read(upToCount: PhoneBackupClient.piece) ?? Data()
-                let isLast = sent.received + piece.count == copy.size
-                sent = try await client.send(piece, of: sent.fileId, at: sent.received, isLast: isLast)
+                sent = try await client.send(piece, of: sent.fileId, at: sent.received)
                 asked = 0
             } catch BackupProblem.askAgain where asked < 5 {
-                // iOS had it in hand, or the server has less than it said: begin says where to go on from.
+                // A dropped connection's piece was still coming in, or the server has less than it said: begin says where
+                // to go on from.
                 asked += 1
                 try await Task.sleep(for: .seconds(asked))
                 sent = try await client.begin(wanted)

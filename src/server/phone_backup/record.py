@@ -59,10 +59,8 @@ def known(session: Session, phone_id: str, photos: list[str]) -> list[Row]:
         " ORDER BY photo, file"), {"p": phone_id, "photos": photos}).mappings()]
 
 
-def same_kept(session: Session, row: Row, sha: str | None) -> str | None:
+def same_kept(session: Session, row: Row, sha: str) -> str | None:
     """Where the library keeps a file of this size and hash, or None. The oldest: it's the one others point at."""
-    if sha is None:
-        return None
     return session.execute(text(
         "SELECT rel_path FROM phone_files WHERE state = 'kept' AND library_id = :l AND size = :size AND sha = :sha"
         " AND file_id <> :f ORDER BY kept_at LIMIT 1"),
@@ -70,13 +68,12 @@ def same_kept(session: Session, row: Row, sha: str | None) -> str | None:
 
 
 def start(session: Session, *, phone_id: str, library_id: str, photo: str, file: str, name: str, folder: str,
-          taken_at: datetime | None, size: int, sha: str | None, now: datetime) -> tuple[Row, tuple[str, str] | None]:
+          taken_at: datetime | None, size: int, sha: str, now: datetime) -> tuple[Row, tuple[str, str] | None]:
     """The phone's file, as the server has it: its row, new or picked up, and the library and id of one it replaced
     (whose bytes are to be dropped), if any. No commit.
 
-    One that's kept stays kept, wherever the library is now; the phone saying its hash is what makes it agreed. Said
-    another size or hash than before, it's another file: it starts over under an id of its own, and what was kept
-    stays where it is."""
+    One that's kept stays kept, wherever the library is now. Said another size or hash than before, it's another file:
+    it starts over under an id of its own, and what was kept stays where it is."""
     session.execute(text("""
         INSERT INTO phone_files (file_id, phone_id, photo, file, library_id, name, folder, taken_at, size,
                                  said_sha, started_at, last_byte_at)
@@ -87,13 +84,8 @@ def start(session: Session, *, phone_id: str, library_id: str, photo: str, file:
     row = _one(session, f"SELECT {_ALL} FROM phone_files WHERE phone_id = :p AND photo = :photo AND file = :file"  # noqa: S608
                         " FOR UPDATE", p=phone_id, photo=photo, file=file)
     assert row is not None
-    was = row["sha"] if row["state"] == "kept" else row["said_sha"]
-    another = size != row["size"] or (sha is not None and was is not None and sha != was)
+    another = size != row["size"] or sha != (row["sha"] if row["state"] == "kept" else row["said_sha"])
     if row["state"] == "kept" and not another:
-        if sha is not None and row["agreed_at"] is None:
-            row.update(agreed_at=now, said_sha=sha)
-            session.execute(text("UPDATE phone_files SET agreed_at = :now, said_sha = :sha WHERE file_id = :f"),
-                            {"now": now, "sha": sha, "f": row["file_id"]})
         return row, None
     if another or row["library_id"] != library_id:
         if another and row["times_wrong"] + 1 >= TIMES_WRONG:
@@ -103,10 +95,6 @@ def start(session: Session, *, phone_id: str, library_id: str, photo: str, file:
                                         sha=sha))
     else:
         old = None
-        if sha is not None and row["said_sha"] is None:
-            row["said_sha"] = sha
-            session.execute(text("UPDATE phone_files SET said_sha = :sha WHERE file_id = :f"),
-                            {"sha": sha, "f": row["file_id"]})
     if row["state"] == "arriving" and same_kept(session, row, row["said_sha"]) is not None:
         row["state"] = "matching"
         session.execute(text("UPDATE phone_files SET state = 'matching', writer = NULL, checking_at = NULL"
@@ -132,18 +120,6 @@ def again(session: Session, row: Row, *, now: datetime, wrong: bool, **changed: 
     return old
 
 
-def agree(session: Session, row: Row, sha: str, now: datetime) -> None:
-    """The phone's own hash of a file it didn't say one of before. The same as the kept file's: agreed. No commit."""
-    if row["state"] != "kept":
-        row["said_sha"] = row["said_sha"] or sha
-    elif sha == row["sha"]:
-        row["agreed_at"] = row["agreed_at"] or now
-    else:
-        return
-    session.execute(text("UPDATE phone_files SET said_sha = COALESCE(said_sha, :sha), agreed_at = :at WHERE file_id = :f"),
-                    {"sha": sha, "at": row["agreed_at"], "f": row["file_id"]})
-
-
 # -- Bytes on their way ------------------------------------------------------------------------------------------------
 
 def take(session: Session, file_id: str, writer: str) -> Row | None:
@@ -163,13 +139,6 @@ def progress(session: Session, file_id: str, writer: str, received: int, blocks:
         {"r": received, "b": blocks, "now": now, "f": file_id, "w": writer}).rowcount
     session.commit()
     return bool(done)
-
-
-def rewind(session: Session, file_id: str) -> None:
-    """It's sent from its beginning again, by whoever takes it next. Commits."""
-    session.execute(text("UPDATE phone_files SET received = 0, blocks = ''::bytea, writer = NULL WHERE file_id = :f"
-                         " AND state = 'arriving'"), {"f": file_id})
-    session.commit()
 
 
 def from_nothing(session: Session, file_id: str, writer: str) -> None:

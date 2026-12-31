@@ -187,6 +187,24 @@ def test_a_server_admin_sets_it_up_and_nobody_else(env, boss, phones):
         "problem": None, "https": None}
 
 
+def test_a_mac_says_whether_phones_are_served_https(env, phones, tmp_path, monkeypatch):
+    """Only where nginx is Lumiverb's own: another's isn't Lumiverb's to say."""
+    from src.server.config import get_settings
+    from src.server.lifecycle import network
+
+    def https() -> bool | None:
+        return _ok(env.client.get("/v1/phone-backup/settings", headers=phones.boss))["https"]
+
+    assert https() is None
+    conf, settings = tmp_path / "nginx.conf", get_settings()
+    conf.write_text(network.include_line(tmp_path))
+    for name, value in (("data_dir", str(tmp_path)), ("nginx_config", str(conf)), ("web_port", 6464)):
+        monkeypatch.setattr(settings, name, value)
+    assert https() is False
+    network.set_choice(tmp_path, network.Choice(other_devices=True, https=True))
+    assert https() is True
+
+
 def test_which_library_it_can_be(env, boss, phones, tmp_path):
     def choose(library_id):
         return env.client.put("/v1/phone-backup/settings", json={"library_id": library_id}, headers=boss)
@@ -230,8 +248,7 @@ def test_a_phones_key_backs_up_and_does_nothing_else(env, phones):
                 assert env.client.request(method, path, headers=others).status_code == 403, (method, path)
     prefix = "/v1/phone-backup"
     assert theirs == {("GET", f"{prefix}/me"), ("POST", f"{prefix}/known"), ("POST", f"{prefix}/files"),
-                      ("POST", f"{prefix}/agreed"), ("PATCH", f"{prefix}/files/{{file_id}}"),
-                      ("HEAD", f"{prefix}/files/{{file_id}}"), ("PUT", f"{prefix}/file"), ("OPTIONS", f"{prefix}/file")}
+                      ("PATCH", f"{prefix}/files/{{file_id}}")}
     # Nor is it a computer that scans.
     listed = _ok(env.client.get("/v1/devices", headers=env.admin))["devices"]
     assert phone.phone_id not in {d["device_id"] for d in listed}
@@ -269,10 +286,8 @@ def test_a_photo_in_one_go_is_kept_under_its_month_with_its_own_time(phones):
     begun = _ok(phone.begin(data))
     assert (begun["received"], begun["state"], begun["safe"]) == (0, "sending", False)
     assert phone.known("A/L0/001") == [begun]
-    r = phone.piece(begun["file_id"], data)
-    kept = _ok(r, 201)
+    kept = _ok(phone.piece(begun["file_id"], data), 201)
     assert kept == {**begun, "received": len(data), "state": "kept", "sha": _sha(data), "safe": True}
-    assert (r.headers["upload-offset"], r.headers["upload-complete"]) == (str(len(data)), "?1")
     assert _there(phones) == {"2026/2026-12/IMG_0001.HEIC": data}
     path = phones.folder / "2026/2026-12/IMG_0001.HEIC"
     assert path.stat().st_mtime == datetime.fromisoformat(TAKEN).timestamp()
@@ -291,7 +306,6 @@ def test_a_big_file_in_pieces_goes_on_where_it_was_cut(phones):
     # From anywhere else: told where, and nothing is written.
     r = phone.piece(begun["file_id"], data[BLOCK:], BLOCK)
     assert _error(r, 409, "upload_gap")["details"] == {"received": BLOCK + 99}
-    assert r.headers["upload-offset"] == str(BLOCK + 99)
     again = _ok(phone.begin(data, name="IMG_0002.MOV", file="video"))
     assert again == {**begun, "received": BLOCK + 99}
     kept = _ok(phone.piece(begun["file_id"], data[BLOCK + 99:], BLOCK + 99), 201)
@@ -369,7 +383,7 @@ def test_a_file_that_is_another_each_time_is_given_up_on(phones):
 
 
 def test_a_later_sender_takes_the_file_over(phones, env):
-    """iOS goes on with an upload it was told to drop, while the open app sends the same file."""
+    """A piece whose connection dropped is still pouring in when the app goes on with the file."""
     from src.server.phone_backup.arriving import Arriving, TakenOverError
 
     phone = phones.add()
@@ -394,7 +408,7 @@ def test_more_than_was_said_is_refused(phones):
     assert _ok(phone.piece(begun["file_id"], b"four"), 201)["safe"]
 
 
-@pytest.mark.parametrize("wrong", [{"file": "edited"}, {"size": 0}, {"name": ""}, {"photo": "a\nb"}, {"sha": "ab"},
+@pytest.mark.parametrize("wrong", [{"file": "edited"}, {"size": 0}, {"name": ""}, {"photo": "a\nb"}, {"sha": "ab"}, {"sha": None},
                                    {"taken_at": "2026-12-31T10:00:00"}, {"extra": 1}])
 def test_a_start_that_doesnt_say_what_it_is(phones, wrong):
     assert phones.add().begin(b"data", **wrong).status_code in (400, 422)
@@ -531,57 +545,6 @@ def test_a_drive_gone_while_its_checked_loses_nothing(phones, monkeypatch):
     assert phone.known("A/L0/001")[0]["safe"]
 
 
-# -- iOS by itself -----------------------------------------------------------------------------------------------------------
-
-def _whole(phone: Phone, data: bytes, **headers):
-    return phone.env.client.put("/v1/phone-backup/file", content=data, headers={
-        **phone.headers, "Content-Type": "image/heic", "Lumiverb-Photo": "A%2FL0%2F001", "Lumiverb-File": "photo",
-        "Lumiverb-Name": "IMG%5F0001.HEIC", "Lumiverb-Taken": TAKEN, **headers})
-
-
-def test_ios_sends_a_file_whole_and_the_phone_agrees_later(phones):
-    phone = phones.add()
-    kept = _ok(_whole(phone, b"data"), 201)
-    assert (kept["photo"], kept["state"], kept["sha"], kept["safe"]) == ("A/L0/001", "kept", _sha(b"data"), False)
-    assert _ok(_whole(phone, b"data"), 201) == kept  # sent again: the same one
-    say = lambda sha: _ok(phones.client.post("/v1/phone-backup/agreed", headers=phone.headers, json={  # noqa: E731
-        "files": [{"file_id": kept["file_id"], "sha": sha}, {"file_id": "pfl_none", "sha": sha}]}))["files"]
-    assert say(_sha(b"dat?")) == [kept]
-    assert say(_sha(b"data")) == [{**kept, "safe": True}]
-    assert _there(phones) == {"2026/2026-12/IMG_0001.HEIC": b"data"}
-
-
-def test_ios_starts_a_half_sent_small_file_over(phones):
-    phone = phones.add()
-    data = os.urandom(9000)
-    begun = _ok(phone.begin(data))
-    _ok(phone.piece(begun["file_id"], data[:5000]))
-    assert _ok(_whole(phone, data), 201)["safe"]
-    assert _there(phones) == {"2026/2026-12/IMG_0001.HEIC": data}
-
-
-def test_ios_is_told_how_far_a_file_is(phones):
-    phone = phones.add()
-    data = os.urandom(9000)
-    begun = _ok(phone.begin(data))
-    _ok(phone.piece(begun["file_id"], data[:5000]))
-
-    def far():
-        r = phones.client.head(f"/v1/phone-backup/files/{begun['file_id']}", headers=phone.headers)
-        assert r.status_code == 204
-        return r.headers["upload-offset"], r.headers["upload-length"], r.headers["upload-complete"]
-
-    assert far() == ("5000", "9000", "?0")
-    _ok(phone.piece(begun["file_id"], data[5000:], 5000), 201)
-    assert far() == ("9000", "9000", "?0")
-    assert _ok(phone.piece(begun["file_id"], b"", 9000), 201)["safe"]  # the empty last piece it then sends
-
-
-@pytest.mark.parametrize("without", ["Lumiverb-Photo", "Lumiverb-File", "Lumiverb-Name"])
-def test_a_file_that_doesnt_say_what_it_is(phones, without):
-    assert _whole(phones.add(), b"data", **{without: ""}).status_code == 422
-
-
 # -- Afterwards ---------------------------------------------------------------------------------------------------------------
 
 def _upkeep(env) -> dict:
@@ -677,47 +640,3 @@ def test_another_library_takes_what_wasnt_finished_and_keeps_the_rest(env, phone
     assert _on_their_way(phones) == []
     assert phone.send(b"data", photo="B")["safe"]
     assert (tmp_path / "Other/2026/2026-12/IMG_0001.HEIC").read_bytes() == b"data"
-
-
-# -- iOS's own port ----------------------------------------------------------------------------------------------------
-
-
-def test_the_phones_port_opens_with_phone_backup_and_closes_after_the_last_account_s(env, phones, tmp_path, monkeypatch):
-    """On a Mac, whose nginx is Lumiverb's own. Until then, or where it can't be, phones send while the app is open."""
-    from src.server.api.routers import upkeep
-    from src.server.config import get_settings
-    from src.server.lifecycle import network
-    from src.server.lifecycle.init import nginx_conf, nginx_site
-    from src.server.phone_backup import own_port
-
-    phone, data = phones.add(), tmp_path / "data"
-    url = "/v1/phone-backup"
-
-    def me() -> int | None:
-        return _ok(env.client.get(f"{url}/me", headers=phone.headers))["background_port"]
-
-    def said() -> dict:
-        return _ok(env.client.get(f"{url}/settings", headers=phones.boss))
-
-    assert me() is None and said()["https"] is None, "another nginx's: not Lumiverb's to say"
-    data.mkdir()
-    conf = data / "nginx.conf"
-    conf.write_text(nginx_conf(nginx_site(listen=(network.include_line(data),), server_name="_", root=tmp_path,
-                                          upstream="http://127.0.0.1:6364"), data))
-    settings = get_settings()
-    for name, value in (("data_dir", str(data)), ("nginx_config", str(conf)), ("web_port", 6464)):
-        monkeypatch.setattr(settings, name, value)
-    monkeypatch.setattr(network, "free", lambda port: True)
-    assert me() is None and said()["https"] is False
-    on = {"library_id": phones.library}
-    _ok(env.client.put(f"{url}/settings", json=on, headers=phones.boss))
-    assert network.phones_on(data) and me() is None, "wanted; it opens once other devices are served HTTPS"
-    network.set_choice(data, network.Choice(other_devices=True, https=True))
-    assert me() == 6466 and said()["https"] is True
-    upkeep._phones_port()
-    assert me() == 6466, "this account's phones still do"
-    _ok(env.client.put(f"{url}/settings", json={"library_id": None}, headers=phones.boss))
-    assert network.phones_on(data), "another account's may"
-    monkeypatch.setattr("src.server.phone_backup.settings.read", lambda session: SimpleNamespace(library_id=None, keep_days=30))
-    upkeep._phones_port()
-    assert not network.phones_on(data) and own_port.port() is None

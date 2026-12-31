@@ -9,8 +9,8 @@ Accepted (2026-12-31), being built. Robert: what's missing is getting what a pho
 | Part | Description | Status |
 |------|-------------|--------|
 | 1 | The server takes a phone's originals, checks them and files them in a library | Built |
-| 2 | The iPhone app sends while it's open, and shows how each file is doing | Not started |
-| 3 | iOS sends while the app is closed | Not started |
+| 2 | The iPhone app sends while it's open, and shows how each file is doing | Built |
+| 3 | iOS sends while the app is closed | Later |
 
 ## Overview
 
@@ -39,19 +39,13 @@ This is the one place Lumiverb writes into a library's folder, so it's an except
 ### A file's way in
 
 1. **Arriving.** Its bytes go to `.lumiverb-incoming/<file id>.part` in the library's own folder, so that giving it its name is a rename and not a copy. The scanner leaves hidden folders alone. What's written down as received is on the disk (flushed first), and a phone goes on from there after a dropped connection, a restart, or a day.
-2. **Checked.** The whole file is read back from the disk and compared with the hash worked out as it came in, and with the phone's when it has said one. A file that differs starts over. One the library's phone files already have (size and hash, read again now) isn't kept twice, which is what makes a new phone, or the app installed again, send nothing again.
+2. **Checked.** The whole file is read back from the disk and compared with the hash worked out as it came in, and with the phone's. A file that differs starts over. One the library's phone files already have (size and hash, read again now) isn't kept twice, which is what makes a new phone, or the app installed again, send nothing again.
 3. **Named.** The name is written in the database, claimed on the disk with an empty file only Lumiverb could have made, and the part renamed over it. This works on a network share, which has neither hard links nor a rename that refuses to replace. A restart in between is settled from what's on the disk.
 4. **Scanned.** A scan of the library is asked for when nothing has arrived for a minute, or after ten minutes of steady arriving.
 
 **The hash** is SHA-256 over the SHA-256 of each 16 MB: a file can be hashed as it arrives, in pieces, and gone on with after a restart from what's kept in its row.
 
-**Two senders.** The open app and iOS may both have a file in hand. The last to begin takes over, and the other's next write is refused (409 `sent_elsewhere`): both send the same bytes to the same places.
-
-### iOS sending by itself
-
-iOS makes the request, so the server speaks its language: the file whole in a `PUT`, answered `104` with an address for a big one, where iOS asks how much has arrived (`HEAD`) and sends the rest (`PATCH`): draft-ietf-httpbis-resumable-upload, interop version 6. iOS goes on from an address only over HTTP/1.1, and Lumiverb's HTTPS port speaks HTTP/2, so a Mac's nginx has a port for it (6466, `WEB_PHONES_PORT`; `lifecycle/network.py`), open only while phones back up and other devices are served HTTPS. It carries `/v1/phone-backup/file…` and nothing else. Without it, phones send while the app is open.
-
-iOS hands its files over without the app having read them, so such a file is kept but not yet safe (decision 4) until the app has worked out its hash and said it.
+**Two senders.** A piece whose connection dropped can still be coming in when the app goes on with the file. The last to begin takes over, and the other's next write is refused (409 `sent_elsewhere`): both send the same bytes to the same places.
 
 ## Edge cases
 
@@ -63,10 +57,10 @@ iOS hands its files over without the app having read them, so such a file is kep
 | The drive goes while a file is checked | It's checked again when the drive is back |
 | The library is deleted, or another is chosen | What arrived stays where it is; the rest goes to the new one |
 | The person who set the phone up changes their password and ends their keys | The phone's key ends too; it's set up again |
-| Lumiverb is on the internet, behind another nginx (Linux) | The open app sends as it does anywhere; there's no port for iOS |
 
 ## What this does not include
 
+- Sending while the app is closed: part 3. iOS can do it by itself (its background upload, from iOS 26.1), but it goes on with a big file only over HTTP/1.1, so it needs a port of its own, and whether it sends to any server but the one an app is built for isn't settled.
 - Android.
 - Deleting from the phone what's safe here.
 - Sending into more than one library.

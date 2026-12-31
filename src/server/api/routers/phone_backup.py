@@ -6,36 +6,26 @@ A server admin, signed in:
 - GET/POST /v1/phone-backup/phones, DELETE /v1/phone-backup/phones/{phone_id}.
 
 A phone, with its key (phones_only):
-- GET /v1/phone-backup/me: is it on, and where iOS can send by itself;
+- GET /v1/phone-backup/me: is it on;
 - POST /v1/phone-backup/known: how these photos' files are doing;
 - POST /v1/phone-backup/files: a file it wants to send, or go on with;
-- PATCH /v1/phone-backup/files/{file_id}: the file's next bytes, at Upload-Offset;
-- POST /v1/phone-backup/agreed: the hashes of files iOS sent by itself, to be compared.
-
-iOS sending by itself (its background upload; docs: "Uploading asset resources in the background") makes a request of
-its own, PUT /v1/phone-backup/file, with the file as its body and what it is in Lumiverb-… headers. When the answer is
-104 with an address, it hangs up, asks there how much has arrived (HEAD) and sends the rest (PATCH):
-draft-ietf-httpbis-resumable-upload, interop version 6. So the address is a file's, the same as above. That needs
-HTTP/1.1 all the way (iOS gives up over HTTP/2), hence a port of its own: lifecycle/network.py.
+- PATCH /v1/phone-backup/files/{file_id}: the file's next bytes, at Upload-Offset.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from datetime import datetime
 from typing import Annotated, Literal
-from urllib.parse import unquote
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
-from starlette.types import Receive, Scope, Send
 
 from src.server.api.answers import takes
 from src.server.api.client_address import addressed_here
@@ -49,9 +39,8 @@ from src.server.api.devices import phones_only
 from src.server.api.errors import ApiError, ConflictError, InvalidChoiceError
 from src.server.api.routers.auth import check_password
 from src.server.database import get_control_session
-from src.server.lifecycle.network import GOES_ON
 from src.server.models.request_model import RequestModel
-from src.server.phone_backup import finishing, names, own_port, phones, record, settings
+from src.server.phone_backup import finishing, names, phones, record, settings
 from src.server.phone_backup.arriving import Arriving, GapError, TakenOverError, TooBigError
 from src.server.phone_backup.landing import AwayError, FullError, Landing
 from src.server.repository.control_plane import ApiKeyRepository
@@ -65,10 +54,6 @@ MOST_AT_ONCE = 500
 BIGGEST = 1024**4  # 1 TB: about a day of ProRes 4K
 # Read from the network before it's handed to a thread to write.
 PIECE = 1024 * 1024
-# iOS is given an address to go on from (104) for a file from this size: below it, sending it whole again costs less
-# than the round trips.
-WORTH_AN_ADDRESS = 16 * 1024 * 1024
-DRAFT = "6"
 _Session = Annotated[Session, Depends(get_tenant_session)]
 
 
@@ -105,7 +90,7 @@ class PhoneBackup(BaseModel):
 
 def _settings(session: Session) -> PhoneBackup:
     chosen = settings.read(session)
-    out = PhoneBackup(library_id=chosen.library_id, keep_days=chosen.keep_days, https=own_port.https())
+    out = PhoneBackup(library_id=chosen.library_id, keep_days=chosen.keep_days, https=settings.https())
     if chosen.library_id is None:
         return out
     library = settings.library(session, chosen.library_id)
@@ -148,8 +133,6 @@ def set_phone_backup(body: PhoneBackupChange, session: _Session) -> PhoneBackup:
         except AwayError as exc:
             raise InvalidChoiceError("cannot_write_there", str(exc)) from exc
     settings.write(session, settings.Settings(body.library_id, body.keep_days))
-    if body.library_id is not None:  # off is upkeep's: another account's phones may back up here
-        own_port.want(True)
     return _settings(session)
 
 
@@ -264,8 +247,6 @@ class PhoneBackupHere(BaseModel):
     # Whether phone backup is on; the library's name.
     on: bool
     library_name: str | None = None
-    # The port iOS can send to by itself, over HTTPS on this same host; None: only the open app sends.
-    background_port: int | None = None
 
 
 class PhoneFileSent(RequestModel):
@@ -276,8 +257,8 @@ class PhoneFileSent(RequestModel):
     size: int = Field(gt=0, le=BIGGEST)
     # When it was taken, with the phone's offset from UTC: the month it's filed under.
     taken_at: AwareDatetime | None = None
-    # The file's hash (src/server/phone_backup/hashes.py), once the phone has it.
-    sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # The file's hash, as the phone has it (src/server/phone_backup/hashes.py).
+    sha: str = Field(pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("photo")
     @classmethod
@@ -318,26 +299,17 @@ class PhonePhotos(RequestModel):
     photos: list[Annotated[str, Field(max_length=200)]] = Field(max_length=MOST_AT_ONCE)
 
 
-class PhoneFileHash(RequestModel):
-    file_id: str = Field(max_length=40)
-    sha: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
-class PhoneFileHashes(RequestModel):
-    files: list[PhoneFileHash] = Field(max_length=MOST_AT_ONCE)
-
-
 @router.get("/me", response_model=PhoneBackupHere, dependencies=[Depends(private)])
 @phones_only
 def me(request: Request, session: _Session) -> PhoneBackupHere:
-    """Whether phone backup is on here, and how iOS can send by itself."""
+    """Whether phone backup is on here."""
     phone = phones.get(session, request.state.device_id)
     if phone is None:
         raise HTTPException(status_code=404, detail="Phone not found")
     finishing.wake(session, request.state.connection_string)
     library = settings.library(session, settings.read(session).library_id)
     return PhoneBackupHere(phone_id=phone["phone_id"], name=phone["name"], on=library is not None,
-              library_name=library["name"] if library else None, background_port=own_port.port())
+              library_name=library["name"] if library else None)
 
 
 @router.post("/known", response_model=PhoneFiles, dependencies=[Depends(private)])
@@ -351,8 +323,8 @@ def known(body: PhonePhotos, request: Request, session: _Session) -> PhoneFiles:
 @router.post("/files", response_model=PhoneFile, dependencies=[Depends(private)])
 @phones_only
 def start(body: PhoneFileSent, request: Request, session: _Session) -> PhoneFile:
-    """A file the phone wants to send, or go on with: its file_id, and `received`, where to go on from. With its hash
-    said, one the library has already isn't sent again ("checking" while that's made sure of). A kept file said to
+    """A file the phone wants to send, or go on with: its file_id, and `received`, where to go on from. One the
+    library has already isn't sent again ("checking" while that's made sure of). A kept file said to
     have another size or hash is another file: it's sent under a name of its own, and what was kept stays.
     422 kind_not_kept for a kind of file phone backup doesn't take; 409 phone_backup_off; 503 library_away; 507
     drive_full."""
@@ -414,30 +386,7 @@ def _row(session: Session, request: Request, file_id: str, *, or_photo: record.R
     return row
 
 
-@router.post("/agreed", response_model=PhoneFiles, dependencies=[Depends(private)])
-@phones_only
-def agreed(body: PhoneFileHashes, request: Request, session: _Session) -> PhoneFiles:
-    """The phone's own hashes of files iOS sent by itself. The same as what's on the disk: safe. Another: it comes back
-    not safe, with the hash that's here; the phone sends the file again (POST files with its hash), and what was kept
-    stays."""
-    now = utcnow()
-    rows = []
-    for said in body.files:
-        row = record.get(session, request.state.device_id, said.file_id)
-        if row is not None:
-            record.agree(session, row, said.sha, now)
-            rows.append(row)
-    session.commit()
-    return PhoneFiles(files=[_shown(r) for r in rows])
-
-
 # -- Bytes ---------------------------------------------------------------------------------------------------------------
-
-def _resumable(row: record.Row, *, complete: bool) -> dict[str, str]:
-    at = row["received"] if row["state"] == "arriving" else row["size"]
-    return {"Upload-Draft-Interop-Version": DRAFT, "Upload-Offset": str(at),
-            "Upload-Complete": "?1" if complete else "?0"}
-
 
 async def _pieces(request: Request) -> AsyncIterator[bytes]:
     """The body, a piece worth a thread's while at a time."""
@@ -453,7 +402,7 @@ async def _pieces(request: Request) -> AsyncIterator[bytes]:
 
 async def _receive(request: Request, session: Session, row: record.Row, offset: int) -> record.Row:
     """The body into the file, from `offset`; the file as it is then. What came before a cut is counted. The answers
-    a sender can do something about: 409 upload_gap (details.received; Upload-Offset), 409 sent_elsewhere, 413."""
+    a sender can do something about: 409 upload_gap (details.received), 409 sent_elsewhere, 413."""
     try:
         landing = Landing.of(_library_of(session, row))
         arriving = await run_in_threadpool(Arriving, session, landing, row["file_id"], offset)
@@ -488,10 +437,7 @@ def _library_of(session: Session, row: record.Row) -> dict:
 def _refused(session: Session, request: Request, row: record.Row, exc: Exception) -> ApiError:
     session.rollback()
     if isinstance(exc, GapError):
-        error = ConflictError("upload_gap", str(exc), {"received": exc.received})
-        error.headers = {"Upload-Draft-Interop-Version": DRAFT, "Upload-Offset": str(exc.received),
-                         "Upload-Complete": "?0"}
-        return error
+        return ConflictError("upload_gap", str(exc), {"received": exc.received})
     if isinstance(exc, TakenOverError):
         return ConflictError("sent_elsewhere", "Another request sends this file now, or it has all arrived.")
     if isinstance(exc, TooBigError):
@@ -523,85 +469,4 @@ async def send(file_id: str, request: Request, session: _Session) -> Response:
 
 def _sent(row: record.Row) -> Response:
     whole = row["state"] != "arriving"
-    return JSONResponse(_shown(row).model_dump(mode="json"), status_code=201 if whole else 200,
-                        headers=_resumable(row, complete=whole))
-
-
-@router.head("/files/{file_id}", dependencies=[Depends(private)])
-@phones_only
-def how_far(file_id: str, request: Request, session: _Session) -> Response:
-    """How much of the file has arrived (Upload-Offset), as iOS asks it. One that has all arrived isn't called
-    complete: iOS then sends an empty last piece, and gets the answer that says so."""
-    row = _row(session, request, file_id)
-    return Response(status_code=204, headers={**_resumable(row, complete=False), "Upload-Length": str(row["size"]),
-                                              "Upload-Limit": "min-size=0", "Cache-Control": "no-store"})
-
-
-class _Address(Response):
-    """104 and the address to go on at, for iOS sending by itself. Its request is still pouring in: what's on its way
-    is read until it's quiet, since closing on unread bytes loses the answer (nginx: 502), and then this hangs up,
-    which is what makes iOS ask at the address. Through nginx a 104 is passed on as the answer. The API's server must
-    be httptools (uvicorn's choice when it's there): h11 refuses to send a 104."""
-
-    QUIET_SEC = 0.25
-    MOST = 256 * 1024 * 1024
-
-    def __init__(self, where: str) -> None:
-        super().__init__(status_code=104, headers={"Location": where, "Upload-Draft-Interop-Version": DRAFT,
-                                                   "Content-Length": "0", "Connection": "close"})
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
-        await send({"type": "http.response.body", "body": b"", "more_body": True})
-        got = 0
-        with suppress(asyncio.TimeoutError):
-            while got < self.MOST:
-                message = await asyncio.wait_for(receive(), self.QUIET_SEC)
-                if message["type"] != "http.request" or not message.get("more_body"):
-                    break
-                got += len(message.get("body", b""))
-        await send({"type": "http.response.body", "body": b""})
-
-
-_TAKEN = TypeAdapter(AwareDatetime)
-
-
-def _said_in_headers(request: Request) -> PhoneFileSent:
-    said = {k: request.headers.get(f"lumiverb-{k}") for k in ("photo", "file", "name", "taken", "sha")}
-    size = request.headers.get("content-length", "")
-    try:
-        return PhoneFileSent(photo=unquote(said["photo"] or ""), file=said["file"], name=unquote(said["name"] or ""),
-                         size=int(size) if size.isdecimal() else 0, sha=said["sha"],
-                         taken_at=_TAKEN.validate_python(said["taken"]) if said["taken"] else None)
-    except ValidationError as exc:
-        raise ApiError(422, "invalid_request", "What the file is, in Lumiverb-Photo, -File, -Name and -Taken.",
-                       {"errors": [str(e["loc"]) for e in exc.errors()]}) from exc
-
-
-@router.put("/file", response_model=PhoneFile, dependencies=[Depends(private)], **_BYTES)
-@phones_only
-async def send_whole(request: Request, session: _Session) -> Response:
-    """A whole file in one request, as iOS sends one by itself: the body is the file, and headers say what it is
-    (Lumiverb-Photo, Lumiverb-File, Lumiverb-Name, both of them percent-encoded, Lumiverb-Taken, and Lumiverb-Sha when
-    the phone has it). A big one, on the phones' port and to a client that can go on from an address
-    (Upload-Draft-Interop-Version), is answered 104 with one, and arrives there."""
-    which = _said_in_headers(request)
-    row = await run_in_threadpool(_start, session, request, which)
-    goes_on = request.headers.get(GOES_ON) and request.headers.get("upload-draft-interop-version") == DRAFT
-    if goes_on and which.size >= WORTH_AN_ADDRESS:
-        return _Address(f"/v1/phone-backup/files/{row['file_id']}")
-    if row["state"] != "arriving":  # here already: what's sent again is let go
-        async for _ in request.stream():
-            pass
-        return _sent(row)
-    # Whole, whatever had arrived: these are the same bytes in the same places.
-    await run_in_threadpool(record.rewind, session, row["file_id"])
-    return _sent(await _receive(request, session, row, 0))
-
-
-@router.options("/file", dependencies=[Depends(private)])
-@phones_only
-def resumable() -> Response:
-    """What iOS asks before it sends something big: can this be resumed? Yes, whatever its size."""
-    return Response(status_code=200, headers={"Upload-Draft-Interop-Version": DRAFT, "Upload-Limit": "min-size=0",
-                                              "Allow": "OPTIONS, PUT"})
+    return JSONResponse(_shown(row).model_dump(mode="json"), status_code=201 if whole else 200)

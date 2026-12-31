@@ -419,7 +419,6 @@ VAGUE = {
     "SettingsIn.settings", "TenantUpgradeExecuteResponse.ran_steps", "TenantUpgradeStatusResponse.steps",
     "Tried.result", "Wait",
     "GET /v1/assets/locations/context/{asset_id}", "POST /v1/assets/locations/clocks",
-    "HEAD /v1/phone-backup/files/{file_id}", "OPTIONS /v1/phone-backup/file",
 }
 
 

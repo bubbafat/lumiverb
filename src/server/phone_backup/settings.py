@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy import text
 from sqlmodel import Session
 
+from src.server.config import get_settings
+from src.server.lifecycle import network
 from src.server.repository.system_metadata import SystemMetadataRepository
 
 KEY = "phone_backup"
@@ -50,3 +53,13 @@ def library(session: Session, library_id: str | None) -> dict | None:
 
 def backs_up_into(session: Session, library_id: str) -> bool:
     return read(session).library_id == library_id
+
+
+def https() -> bool | None:
+    """Other devices are served HTTPS, which a phone needs. None where this server's nginx isn't lumiverb-server
+    run's (a Mac's is), so that isn't known here."""
+    server = get_settings()
+    data = Path(server.data_dir)
+    if server.web_port <= 0 or not network.managed(data, server.nginx_config):
+        return None
+    return network.choice(data).https_for_others
