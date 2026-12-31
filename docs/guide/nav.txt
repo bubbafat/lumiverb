@@ -13,6 +13,7 @@ Using Lumiverb
   videos.md
   places.md
   ratings-projects-sharing.md
+  phone-backup.md
 Running Lumiverb
   libraries.md
   ai-machines.md

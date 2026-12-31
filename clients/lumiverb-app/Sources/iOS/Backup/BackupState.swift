@@ -231,7 +231,7 @@ final class BackupState: NSObject, ObservableObject {
 
     private func fill() {
         guard isOpen, trouble == nil, let client, let setup, setup.isOn else { return count() }
-        let sender = BackupSender(client: client, kinds: setup.kinds, usesMobileData: setup.usesMobileData)
+        let sender = BackupSender(client: client, kinds: setup.kinds)
         while going.count < Self.atOnce {
             // One video at a time: two long ones side by side only make both late.
             let hasVideo = going.keys.contains { items[$0]?.isVideo == true }

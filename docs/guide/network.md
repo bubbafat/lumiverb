@@ -24,12 +24,13 @@ Open one of the addresses in the phone's browser and sign in. On a narrow screen
 
 ## Ports
 
-On a Mac, one port carries the web app and everything that talks to Lumiverb (the command line, devices, other apps):
+On a Mac, one port carries the web app and everything that talks to Lumiverb (the command line, devices, other apps). Phone backup has one more:
 
 | Connection | Port |
 |---|---|
 | Plain HTTP | 6464 |
 | HTTPS, once added | 6465 |
+| iPhones sending by themselves, while [phone backup](phone-backup.md) is on | 6466 |
 
 Change them only if something else on the Mac needs one. A server admin, on the Mac: in **Settings › Network**, under **Ports**, type new numbers and click **Change ports**. A port that can't be used (taken by something else, or the same for both) is refused, saying why. The page then gives the Mac's new address, which works within a few seconds: sign in again there. Anything else that uses the old address, such as a device or the command line's `--api-url`, needs the new one.
 

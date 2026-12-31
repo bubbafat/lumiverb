@@ -6,7 +6,6 @@ import Photos
 struct BackupSender: Sendable {
     let client: PhoneBackupClient
     let kinds: BackupKinds
-    let usesMobileData: Bool
 
     /// Returns once the server has every file and calls it safe (or, for a big one, is still reading it back:
     /// false). `progress`: the bytes the server has said it has, of how many.
@@ -33,7 +32,7 @@ struct BackupSender: Sendable {
 
     private func send(_ file: PHAssetResource, as part: BackupPart, of asset: PHAsset,
                       progress: @Sendable (Int, Int) -> Void) async throws -> SentFile {
-        let copy = try await PhonePhotos.copy(file, usesMobileData: usesMobileData)
+        let copy = try await PhonePhotos.copy(file)
         defer { try? FileManager.default.removeItem(at: copy.at) }
         guard copy.size > 0 else { throw BackupProblem.refused("Photos gave an empty file.") }
         let wanted = FileToSend(photo: asset.localIdentifier, file: part, name: file.originalFilename, size: copy.size,

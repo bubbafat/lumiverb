@@ -64,7 +64,7 @@ enum PhonePhotos {
     }
 
     /// The original on this phone's disk, fetched from iCloud when it's only there, with its hash and size.
-    static func copy(_ file: PHAssetResource, usesMobileData: Bool) async throws -> (at: URL, sha: String, size: Int) {
+    static func copy(_ file: PHAssetResource) async throws -> (at: URL, sha: String, size: Int) {
         let at = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let options = PHAssetResourceRequestOptions()
