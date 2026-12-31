@@ -16,6 +16,8 @@ struct FilterPicks: View {
     @Environment(\.readsOnly) private var readsOnly
     /// A name's line under a face: taller with larger text.
     @ScaledMetric(relativeTo: .caption2) private var nameHeight = 18.0
+    /// And wider, up to where two faces still fit side by side.
+    @ScaledMetric(relativeTo: .caption2) private var nameWidth = 60.0
     @State private var showsPeople = false
     @State private var choosingDates = false
 
@@ -56,10 +58,9 @@ struct FilterPicks: View {
                                     if picked { Circle().strokeBorder(Theme.accent, lineWidth: 3) }
                                 }
                             Text(person.displayName)
-                                .font(.caption2)
-                                .foregroundColor(picked ? .primary : .secondary)
+                                .font(.caption2.weight(picked ? .semibold : .regular))
                                 .lineLimit(1)
-                                .frame(width: 60)
+                                .frame(width: min(nameWidth, 150))
                         }
                     }
                     .buttonStyle(.plain)

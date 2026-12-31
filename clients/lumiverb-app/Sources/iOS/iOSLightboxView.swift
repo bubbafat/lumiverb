@@ -217,6 +217,7 @@ struct iOSLightboxView: View {
             PhotoPage(
                 assetId: id,
                 client: client,
+                spoken: spokenPhoto(isVideo: false, taken: detail?.takenAt, about: detail?.aiDescription),
                 isOpen: id == browseState.selectedAssetId,
                 zoomed: { if id == browseState.selectedAssetId { isLarger = $0 } }
             ) {

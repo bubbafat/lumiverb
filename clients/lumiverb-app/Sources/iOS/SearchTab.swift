@@ -55,7 +55,7 @@ struct SearchTab: View {
                         matching: .images,
                         photoLibrary: .shared()
                     ) {
-                        Image(systemName: "photo.badge.magnifyingglass")
+                        Label("Search with a photo", systemImage: "photo.badge.magnifyingglass")
                     }
                 }
             }
@@ -298,7 +298,7 @@ struct SearchTab: View {
                                     )
                                 )
                                 .clipped()
-                                .onTapGesture {
+                                .photoButton(spokenPhoto(isVideo: hit.mediaType == "video")) {
                                     browseState.displayedAssetIdsOverride = imageSimilarHits.map(\.assetId)
                                     Task { await browseState.showInLightbox(hit.assetId) }
                                 }

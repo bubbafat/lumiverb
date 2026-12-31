@@ -164,10 +164,16 @@ public struct ClusterReviewView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 headerTitle
-                HStack(alignment: .firstTextBaseline) {
-                    headerCount
-                    Spacer()
-                    refreshButton
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        headerCount
+                        Spacer()
+                        refreshButton
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        headerCount
+                        refreshButton
+                    }
                 }
             }
         }
@@ -369,7 +375,7 @@ struct ClusterCardView: View {
         if cluster.editable > 0 {
             Text(Self.faceHint)
                 .font(.caption2)
-                .foregroundColor(.secondary.opacity(0.7))
+                .foregroundColor(.secondary)
         }
     }
 
@@ -628,7 +634,7 @@ struct ClusterCardView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(person.displayName)
                         .font(.callout)
-                        .lineLimit(1)
+                        .nameLines()
                     Text("\(person.faceCount) photos")
                         .font(.caption2)
                         .foregroundColor(.secondary)

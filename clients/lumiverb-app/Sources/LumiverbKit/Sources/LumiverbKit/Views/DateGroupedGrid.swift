@@ -399,11 +399,9 @@ public struct DateGroupedGrid<Item: Identifiable>: View {
     }
 
     private func spoken(_ item: Item) -> String {
-        var said = isVideo(item) ? "Video" : "Photo"
-        if isVideo(item), let seconds = seconds(item) { said += ", \(clipLength(seconds))" }
-        if let taken = dateString(item).flatMap({ takenAtText($0, date: .long, time: .short) }) { said += ", \(taken)" }
-        if let caption = caption?(item) { said += ", " + String(caption.characters) }
-        return said
+        spokenPhoto(
+            isVideo: isVideo(item), seconds: seconds(item), taken: dateString(item),
+            about: caption?(item).map { String($0.characters) })
     }
 }
 

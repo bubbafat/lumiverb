@@ -10,6 +10,8 @@ import LumiverbKit
 struct PhotoPage<Over: View>: View {
     let assetId: String
     let client: APIClient?
+    /// What VoiceOver says of it (`spokenPhoto`).
+    let spoken: String
     /// Its page is the one showing.
     let isOpen: Bool
     /// It went larger than whole, or came back.
@@ -27,6 +29,9 @@ struct PhotoPage<Over: View>: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(spoken)
+                    .accessibilityAddTraits(.isImage)
                 over()
             }
         }

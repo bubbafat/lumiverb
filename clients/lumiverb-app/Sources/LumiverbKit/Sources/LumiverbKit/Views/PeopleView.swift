@@ -29,13 +29,17 @@ public struct PeopleView: View {
         self.clusterReviewState = clusterReviewState
     }
 
-    /// Four columns of circular avatars. iOS uses tighter spacing to
-    /// fit 72pt circles; macOS uses wider spacing for 120pt circles.
+    /// Four columns of circular avatars, or two at the accessibility text
+    /// sizes, so a name has room. iOS uses tighter spacing to fit 72pt
+    /// circles; macOS uses wider spacing for 120pt circles.
     #if os(iOS)
-    private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
-        count: 4
-    )
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+            count: textSize.isAccessibilitySize ? 2 : 4
+        )
+    }
     #else
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 16, alignment: .top),
@@ -145,12 +149,9 @@ public struct PeopleView: View {
     private var reviewEntryPoint: some View {
         NavigationLink(value: ClusterReviewDestination.shared) {
             HStack(spacing: 12) {
-                Image(systemName: "person.crop.rectangle.stack")
-                    .font(.title2)
-                    .foregroundColor(Theme.accent)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.accent.opacity(0.15))
-                    .clipShape(Circle())
+                SignBox(
+                    "person.crop.rectangle.stack", side: 40, font: .title2, tint: Theme.accent,
+                    fill: Theme.accent.opacity(0.15), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Review unnamed faces")
                         .font(.subheadline.weight(.medium))
@@ -237,8 +238,8 @@ struct PersonCardView: View {
 
             Text(person.displayName)
                 .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .nameLines()
+                .multilineTextAlignment(.center)
 
             // On one line, however many: "1,089 clips" is wider than the picture.
             Text("\(person.faceCount) clip\(person.faceCount == 1 ? "" : "s")")

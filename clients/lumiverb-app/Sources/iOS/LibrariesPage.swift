@@ -46,7 +46,7 @@ struct LibrariesPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(library.name)
                             .font(.headline)
-                            .lineLimit(1)
+                            .nameLines()
                         Text(about(library))
                             .font(.subheadline)
                             .foregroundColor(.secondary)
