@@ -141,14 +141,9 @@ public actor APIClient {
         return String(data: data.prefix(200), encoding: .utf8) ?? "Unauthorized"
     }
 
-    /// Every request starts here: who's asking, and the API this app was written for, so a server that no longer
-    /// works with it says so.
     private func outgoing(_ method: String, _ url: URL, token: String?) -> URLRequest {
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("\(AppAPI.number)", forHTTPHeaderField: AppAPI.header)
+        var request = AppAPI.request(method, url, token: token)
         if method != "GET" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
 

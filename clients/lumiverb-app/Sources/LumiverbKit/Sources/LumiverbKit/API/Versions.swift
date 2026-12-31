@@ -7,12 +7,22 @@ public enum AppAPI {
     /// The server's API this app was written for (`API` in src/server/api/versions.py): said with every request, so a
     /// server that no longer works with it says so (`APIError.appTooOld`). Raised when the app starts to use something
     /// a newer number added; the app then looks at the server's number before it offers that.
-    public static let number = 4
+    public static let number = 6
     /// The oldest server it works with. 0 is one from before servers had a number. Raised only when it must be, never
     /// past a server less than 12 months old.
     public static let oldestServer = 0
 
     static let header = "Lumiverb-Api"
+
+    /// Every request starts here: who's asking, and the API this app was written for, so a server that no longer works
+    /// with it says so.
+    static func request(_ method: String, _ url: URL, token: String?) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("\(number)", forHTTPHeaderField: header)
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
 }
 
 /// What a server says it can do, and the oldest app it works with: `GET /v1/server`, no sign-in.
@@ -50,6 +60,10 @@ public struct ErrorLink: Equatable, Identifiable, Sendable {
     static let reachHelp = URL(string: "https://docs.lumiverb.io/troubleshooting.html#a-phone-or-another-computer-cant-reach-lumiverb")!
     /// Beside something the server is too old for.
     public static let serverUpdateHelp = ErrorLink(title: "Help", url: versionsHelp)
+    /// The server's own page where an admin turns phone backup on and chooses its library.
+    public static func phoneBackupSettings(on server: URL) -> ErrorLink {
+        ErrorLink(title: "Open its settings", url: server.appendingPathComponent("settings/phone-backup"))
+    }
 }
 
 /// Servers' numbers the app looks at before it offers something: what each added (docs/cursor-api.md, Versions).
@@ -58,6 +72,8 @@ public enum AddedIn {
     static let picturesEverywhere = 2
     /// The people whose names are nearest what's typed, nearest first (`order=match`).
     static let namesNearest = 4
+    /// Phone backup (`/v1/phone-backup`).
+    static let phoneBackup = 6
 }
 
 extension APIError {

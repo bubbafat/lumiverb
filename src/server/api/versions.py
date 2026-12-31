@@ -25,7 +25,7 @@ from src.server.api.errors import envelope
 
 # What this server's API can do. One more in the change that adds something an app could want, with a line in
 # docs/cursor-api.md (Versions).
-API = 5
+API = 6
 # The oldest app it works with. Raised only to take something away, and never past an app replaced in the App Store
 # less than 12 months ago (ADR-026 decision 2).
 OLDEST_API = 1

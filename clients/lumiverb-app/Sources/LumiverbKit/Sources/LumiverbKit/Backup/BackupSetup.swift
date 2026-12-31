@@ -1,0 +1,40 @@
+import Foundation
+
+/// This phone's backup, as it was set up: where to, with which key, and what of. Kept in the keychain, on this phone
+/// only: a key copied to a new phone would send that phone's photos as this one's.
+public struct BackupSetup: Codable, Equatable, Sendable {
+    public var server: URL
+    public var key: String
+    public var phoneId: String
+    /// The one switch: off, nothing is sent, and what has arrived stays where it is.
+    public var isOn: Bool
+    public var kinds: BackupKinds
+    public var usesMobileData: Bool
+    public var queue: BackupQueue
+
+    public init(server: URL, key: String, phoneId: String, isOn: Bool = true, kinds: BackupKinds = BackupKinds(),
+                usesMobileData: Bool = false, queue: BackupQueue = BackupQueue()) {
+        self.server = server
+        self.key = key
+        self.phoneId = phoneId
+        self.isOn = isOn
+        self.kinds = kinds
+        self.usesMobileData = usesMobileData
+        self.queue = queue
+    }
+
+    static let storeKey = "phone_backup"
+
+    public static func load(from store: TokenStore) -> BackupSetup? {
+        guard let text = try? store.read(key: storeKey) else { return nil }
+        return try? JSONDecoder().decode(BackupSetup.self, from: Data(text.utf8))
+    }
+
+    public func save(to store: TokenStore) throws {
+        try store.save(key: Self.storeKey, value: String(decoding: JSONEncoder().encode(self), as: UTF8.self))
+    }
+
+    public static func remove(from store: TokenStore) throws {
+        try store.delete(key: storeKey)
+    }
+}

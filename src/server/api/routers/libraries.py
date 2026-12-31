@@ -26,6 +26,7 @@ from src.server.api.library_access import in_sight, names, roles_in_sight
 from src.server.api.routers.auth import person_confirms
 from src.server.database import get_control_session
 from src.server.models.request_model import RequestModel
+from src.server.phone_backup import settings as phone_backup
 from src.server.repository import lineage
 from src.server.repository.control_plane import PublicLibraryRepository
 from src.server.repository.assets import AssetRepository
@@ -575,6 +576,10 @@ def update_library(
                 f"found in this library{named}. People keep their names, and their faces from other libraries.",
                 found,
             )
+    if body.is_public and phone_backup.backs_up_into(session, library_id):
+        raise ConflictError("phones_back_up_here", "Phones back up into this library, so it can't be public: everything "
+                                                   "they take would be. Choose another library for them first, in "
+                                                   "Settings › Phone backup.")
     opens_up(request, body.current_password, library, is_public=body.is_public, private=body.private)
     if stop_guessing:
         locations.stop_inferring(session, library_id)  # committed with the setting

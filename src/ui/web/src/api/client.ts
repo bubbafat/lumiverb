@@ -517,6 +517,51 @@ export async function removeDevice(deviceId: string): Promise<void> {
   return apiFetch<void>(apiPath`/devices/${deviceId}`, { method: "DELETE" });
 }
 
+// -- Phone backup (ADR-027) --
+
+export interface PhoneBackup {
+  /** The library phones back up into; null: phone backup is off. */
+  library_id: string | null;
+  library_name: string | null;
+  /** The days a file that never all arrived is kept after its last byte. */
+  keep_days: number;
+  /** Why nothing can arrive now, in words; null: it can. */
+  problem: string | null;
+  /** Whether other devices are served HTTPS, which a phone needs; null where this server can't tell. */
+  https: boolean | null;
+}
+
+export interface Phone {
+  phone_id: string;
+  name: string;
+  registered_at: string;
+  /** False once its key ended: it's to be set up again. */
+  has_key: boolean;
+  last_seen_at: string | null;
+  last_sent_at: string | null;
+  /** Its photos and videos that are all here and checked, and those begun that aren't yet. */
+  safe: number;
+  unfinished: number;
+  bytes: number;
+}
+
+export async function getPhoneBackup(): Promise<PhoneBackup> {
+  return apiFetch<PhoneBackup>("/phone-backup/settings");
+}
+
+export async function setPhoneBackup(body: { library_id: string | null; keep_days: number }): Promise<PhoneBackup> {
+  return apiFetch<PhoneBackup>("/phone-backup/settings", { method: "PUT", body });
+}
+
+export async function listPhones(): Promise<Phone[]> {
+  return (await apiFetch<{ phones: Phone[] }>("/phone-backup/phones")).phones;
+}
+
+/** Ends its key and forgets it; what it sent stays. */
+export async function removePhone(phoneId: string): Promise<void> {
+  return apiFetch<void>(apiPath`/phone-backup/phones/${phoneId}`, { method: "DELETE" });
+}
+
 /**
  * Move a library to the trash with everything in it; it's deleted for good
  * after the trash days. When its clips are in projects the API answers 409

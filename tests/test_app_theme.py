@@ -31,7 +31,7 @@ DARK = {"black": 0x000000, "raised": 0x1C1C1E, "raised again": 0x2C2C2E}
 
 TEXT, MARK = 4.5, 3.0
 # What each color that follows light and dark is drawn as.
-FOLLOWS = {"accent": TEXT, "error": TEXT, "success": TEXT, "favorite": MARK}
+FOLLOWS = {"accent": TEXT, "error": TEXT, "success": TEXT, "favorite": MARK, "paused": MARK}
 # Fills that white is written on, the same in light and dark.
 FILLS = ("fill", "fillPressed", "successFill")
 

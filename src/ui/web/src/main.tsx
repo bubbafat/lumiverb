@@ -49,6 +49,7 @@ const EmailSection = page(() => import("./pages/settings/EmailSection"));
 const StorageSection = page(() => import("./pages/settings/StorageSection"));
 const ApiKeysSection = page(() => import("./pages/settings/ApiKeysSection"));
 const DevicesSection = page(() => import("./pages/settings/DevicesSection"));
+const PhoneBackupSection = page(() => import("./pages/settings/PhoneBackupSection"));
 const LinksSection = page(() => import("./pages/settings/LinksSection"));
 const PluginsSection = page(() => import("./pages/settings/PluginsSection"));
 
@@ -243,6 +244,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="backups" element={<BackupsSection />} />
                   <Route path="storage" element={<StorageSection />} />
                   <Route path="keys" element={<ApiKeysSection />} />
+                  <Route path="phone-backup" element={<PhoneBackupSection />} />
                   <Route path="devices" element={<DevicesSection />} />
                   <Route path="plugins" element={<PluginsSection />} />
                 </Route>

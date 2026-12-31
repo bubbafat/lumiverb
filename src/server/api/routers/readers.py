@@ -26,6 +26,7 @@ from src.server.api.dependencies import get_tenant_session, require_editor, requ
 from src.server.api.devices import may_call
 from src.server.api.errors import ApiError, ConflictError
 from src.server.api.limits import MAX_IDS
+from src.server.phone_backup import finishing
 from src.server.repository.libraries import LibraryRepository
 from src.shared.readers import SERVER
 from src.shared.utils import utcnow
@@ -150,6 +151,8 @@ def check_in(body: CheckInRequest, request: Request,
                            s.remakes_held)
             for s in body.libraries]
     reader = getattr(request.state, "device_id", None) or body.reader
+    if reader == SERVER:
+        finishing.ask_for_scan(session)  # of the library phones have just backed up into
     libraries, gone = check_ins.check_in(session, reader=reader, client=body.client, version=body.version,
                                          said=said, now=utcnow())
     session.commit()

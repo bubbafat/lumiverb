@@ -5,6 +5,7 @@ import LumiverbKit
 /// the privacy policy, logout.
 struct iOSSettingsView: View {
     @ObservedObject var appState: iOSAppState
+    @ObservedObject var backup: BackupState
     @AppStorage(PictureRoom.key) private var roomMB = PictureRoom.usualMB
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     /// Nil until it's counted.
@@ -23,6 +24,16 @@ struct iOSSettingsView: View {
                     Label(appState.serverURL, systemImage: "server.rack")
                         .font(.caption)
                         .foregroundColor(.secondary)
+                }
+            }
+
+            if offersBackup {
+                Section {
+                    NavigationLink {
+                        BackupView(appState: appState, backup: backup)
+                    } label: {
+                        LabeledContent("Backup", value: backupSays)
+                    }
                 }
             }
 
@@ -68,7 +79,11 @@ struct iOSSettingsView: View {
 
             Section {
                 Button(appState.isDemo ? "Leave the Demo" : "Log Out", role: .destructive) {
-                    Task { await appState.logout() }
+                    Task {
+                        // The next person here isn't to have their photos sent as this one's.
+                        await backup.remove(with: appState)
+                        await appState.logout()
+                    }
                 }
             }
         }
@@ -80,6 +95,20 @@ struct iOSSettingsView: View {
             await seen
         }
         .onChange(of: roomMB) { Task { await count(trimming: true) } }
+    }
+
+    /// A server admin who looks after the account sets a phone up; one that is set up always shows it.
+    private var offersBackup: Bool {
+        guard let user = appState.currentUser, !appState.isDemo else { return false }
+        return backup.setup != nil || (user.serverAdmin && user.role == "admin")
+    }
+
+    private var backupSays: String {
+        guard let setup = backup.setup, setup.isOn else { return "Off" }
+        if backup.trouble != nil, backup.trouble != .waitingForWiFi { return "Needs a look" }
+        guard backup.wanted > 0 else { return "On" }
+        if backup.safe < backup.wanted { return "\(backup.safe.formatted()) of \(backup.wanted.formatted())" }
+        return backup.leftOut == 0 ? "All backed up" : "\(backup.leftOut.formatted()) not backed up"
     }
 
     /// Everything Clear Downloaded Pictures would free, counted off the main

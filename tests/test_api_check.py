@@ -410,7 +410,8 @@ def test_every_computer_lumiverb_runs_on_has_its_tool():
 
 # Parts of requests and answers said only as "an object" or "anything": what's in them depends on a plug-in, a producer
 # or a guess's reasons, so the check can't see a change there. The iPhone and Mac apps read and send none of them.
-# (And how a thing was made, `lineage`, in whatever a producer sends.) Never one more without a reason.
+# (And how a thing was made, `lineage`, in whatever a producer sends.) What iOS asks before and while it sends a phone's
+# file by itself is answered in headers. Never one more without a reason.
 VAGUE = {
     "ClipInputs.inputs", "GuessIn.basis", "LibraryPreviews.moving",
     "LibraryScans.waits", "MadeWith.settings", "OutputItem.outputs", "PauseSwitch.waits", "ProducerItem.plugin",

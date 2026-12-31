@@ -7927,6 +7927,30 @@
     },
     "type": "object"
    },
+   "NewPhone": {
+    "additionalProperties": false,
+    "properties": {
+     "current_password": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
    "NewReport": {
     "additionalProperties": false,
     "properties": {
@@ -8710,6 +8734,392 @@
     },
     "required": [
      "display_name"
+    ],
+    "type": "object"
+   },
+   "Phone": {
+    "properties": {
+     "bytes": {
+      "type": "integer"
+     },
+     "has_key": {
+      "type": "boolean"
+     },
+     "last_seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_sent_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "phone_id": {
+      "type": "string"
+     },
+     "registered_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "safe": {
+      "type": "integer"
+     },
+     "unfinished": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "phone_id",
+     "name",
+     "registered_at",
+     "has_key",
+     "safe",
+     "unfinished",
+     "bytes"
+    ],
+    "type": "object"
+   },
+   "PhoneBackup": {
+    "properties": {
+     "https": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "keep_days": {
+      "type": "integer"
+     },
+     "library_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "library_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "keep_days"
+    ],
+    "type": "object"
+   },
+   "PhoneBackupChange": {
+    "additionalProperties": false,
+    "properties": {
+     "keep_days": {
+      "default": 30,
+      "maximum": 3650.0,
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "library_id": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "PhoneBackupHere": {
+    "properties": {
+     "library_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "on": {
+      "type": "boolean"
+     },
+     "phone_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "phone_id",
+     "name",
+     "on"
+    ],
+    "type": "object"
+   },
+   "PhoneBackupResult": {
+    "properties": {
+     "deleted": {
+      "default": 0,
+      "type": "integer"
+     },
+     "finishing": {
+      "default": 0,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "PhoneFile": {
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "file_id": {
+      "type": "string"
+     },
+     "photo": {
+      "type": "string"
+     },
+     "received": {
+      "type": "integer"
+     },
+     "safe": {
+      "type": "boolean"
+     },
+     "sha": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "size": {
+      "type": "integer"
+     },
+     "state": {
+      "enum": [
+       "sending",
+       "checking",
+       "kept"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "file_id",
+     "photo",
+     "file",
+     "size",
+     "received",
+     "state",
+     "safe"
+    ],
+    "type": "object"
+   },
+   "PhoneFileSent": {
+    "additionalProperties": false,
+    "properties": {
+     "file": {
+      "enum": [
+       "photo",
+       "raw",
+       "video",
+       "audio",
+       "live_video",
+       "adjustments"
+      ],
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 500,
+      "minLength": 1,
+      "type": "string"
+     },
+     "photo": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     "sha": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "size": {
+      "exclusiveMinimum": 0.0,
+      "maximum": 1099511627776.0,
+      "type": "integer"
+     },
+     "taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "photo",
+     "file",
+     "name",
+     "size",
+     "sha"
+    ],
+    "type": "object"
+   },
+   "PhoneFiles": {
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/PhoneFile"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "type": "object"
+   },
+   "PhoneList": {
+    "properties": {
+     "phones": {
+      "items": {
+       "$ref": "#/components/schemas/Phone"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "phones"
+    ],
+    "type": "object"
+   },
+   "PhonePhotos": {
+    "additionalProperties": false,
+    "properties": {
+     "photos": {
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 500,
+      "type": "array"
+     }
+    },
+    "required": [
+     "photos"
+    ],
+    "type": "object"
+   },
+   "PhoneWithKey": {
+    "properties": {
+     "bytes": {
+      "type": "integer"
+     },
+     "has_key": {
+      "type": "boolean"
+     },
+     "key": {
+      "type": "string"
+     },
+     "last_seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_sent_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "phone_id": {
+      "type": "string"
+     },
+     "registered_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "safe": {
+      "type": "integer"
+     },
+     "unfinished": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "phone_id",
+     "name",
+     "registered_at",
+     "has_key",
+     "safe",
+     "unfinished",
+     "bytes",
+     "key"
     ],
     "type": "object"
    },
@@ -14575,6 +14985,13 @@
        "paused_tenants": []
       }
      },
+     "phone_backup": {
+      "$ref": "#/components/schemas/PhoneBackupResult",
+      "default": {
+       "deleted": 0,
+       "finishing": 0
+      }
+     },
      "plugins_purged": {
       "anyOf": [
        {
@@ -15521,7 +15938,7 @@
  },
  "info": {
   "title": "Lumiverb",
-  "version": "5"
+  "version": "6"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -19971,6 +20388,210 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/PersonItem"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/files": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PhoneFileSent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneFile"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/files/{file_id}": {
+   "patch": {
+    "parameters": [
+     {
+      "in": "path",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "format": "binary",
+        "type": "string"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneFile"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/known": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PhonePhotos"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneFiles"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/me": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneBackupHere"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/phones": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneList"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   },
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewPhone"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneWithKey"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/phones/{phone_id}": {
+   "delete": {
+    "parameters": [
+     {
+      "in": "path",
+      "name": "phone_id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "204"
+     }
+    }
+   }
+  },
+  "/v1/phone-backup/settings": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneBackup"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   },
+   "put": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PhoneBackupChange"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneBackup"
         }
        }
       },

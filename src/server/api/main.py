@@ -111,6 +111,7 @@ from src.server.api.routers.filters import router as filters_router
 from src.server.api.routers.views import router as views_router
 from src.server.api.routers.upkeep import router as upkeep_router
 from src.server.api.routers.people import router as people_router, faces_router
+from src.server.api.routers.phone_backup import router as phone_backup_router
 from src.server.api.routers.system import router as system_router
 from src.server.api.routers.system_email import router as system_email_router
 from src.server.api.routers.locations import router as locations_router
@@ -239,6 +240,7 @@ app.include_router(changes.router)
 app.include_router(scans.router)
 app.include_router(readers.router)
 app.include_router(devices_routes.router)
+app.include_router(phone_backup_router)
 app.include_router(uploads.router)
 app.include_router(artifacts_router)
 app.include_router(ingest_router)

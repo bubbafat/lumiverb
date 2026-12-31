@@ -17,6 +17,7 @@ struct MainTabView: View {
     private enum Tab { case photos, collections, people, search, settings }
 
     @ObservedObject var appState: iOSAppState
+    let backup: BackupState
     @State private var tab = Tab.photos
     @StateObject private var browseState: BrowseState
     @StateObject private var togetherState: BrowseState
@@ -29,8 +30,9 @@ struct MainTabView: View {
 
     private let cacheBundle: CacheBundle
 
-    init(appState: iOSAppState) {
+    init(appState: iOSAppState, backup: BackupState) {
         self.appState = appState
+        self.backup = backup
 
         let context = iOSBrowseAppContext(appState: appState)
         self._browseState = StateObject(wrappedValue: BrowseState(appContext: context, scope: .openLibrary))
@@ -158,7 +160,7 @@ struct MainTabView: View {
             .tag(Tab.search)
 
             NavigationStack {
-                iOSSettingsView(appState: appState)
+                iOSSettingsView(appState: appState, backup: backup)
                     .navigationTitle("Settings")
             }
             .tabItem {

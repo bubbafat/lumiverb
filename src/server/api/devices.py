@@ -17,6 +17,11 @@ the device doesn't read is a 404, as one that isn't there. Once the gate
 lets a device by (request.state.device_allowed), the route's own check
 takes it as it takes an editor (dependencies.require_editor,
 require_reader).
+
+A phone that backs up here (src/server/phone_backup/, ADR-027) has a key of
+the same kind and passes the same gate, to routes of its own (phones_only):
+it sends its photos and asks how they're doing, and does nothing else. No
+phone reaches a computer's routes, and no computer a phone's.
 """
 
 from __future__ import annotations
@@ -30,9 +35,11 @@ from starlette.concurrency import run_in_threadpool
 
 from src.producers.names import now_called
 from src.server.api.errors import ApiError
+from src.server.phone_backup.phones import is_phone
 from src.server.repository.devices import NAMED_BY, reader_of, readers_of_assets
 
 _MARK = "_lumiverb_device_may_call"
+_PHONES = "_lumiverb_phones_only"
 # What a route names its library by: its path's library_id, scan_id,
 # asset_id or upload_id; "form", its form's library_id (POST /v1/ingest);
 # "items", its JSON body's items, each a clip's asset_id and an artifact
@@ -43,6 +50,7 @@ _PATH_PARAM = {"library": "library_id", "scan": "scan_id", "asset": "asset_id", 
 _NOT_FOUND = {"library": "Library not found", "scan": "Scan not found", "asset": "Asset not found",
               "upload": "Upload not found"}
 NOT_FOR_DEVICES = "A device's key scans the libraries the device reads, and does nothing else."
+NOT_FOR_PHONES = "A phone's key backs up the phone, and does nothing else."
 
 
 def may_call(named_by: str, *, artifacts: tuple[str, ...] | None = None) -> Callable:
@@ -64,17 +72,32 @@ def marked(endpoint: Any) -> tuple[str, tuple[str, ...] | None] | None:
     return getattr(endpoint, _MARK, None)
 
 
+def phones_only(endpoint: Callable) -> Callable:
+    """Mark a route a phone's key calls, and nobody else (403 phones_only)."""
+    setattr(endpoint, _PHONES, True)
+    return endpoint
+
+
 def is_device(request: Request) -> bool:
     return getattr(request.state, "device_id", None) is not None
 
 
 async def gate(request: Request) -> None:
     """Before every route: a device only where the route lets it, for a
-    library it reads. Anyone else goes by."""
+    library it reads; a phone only to the phones' own, and only a phone
+    there. Anyone else goes by."""
     device_id = getattr(request.state, "device_id", None)
-    if device_id is None:
+    endpoint = request.scope.get("endpoint")
+    for_phones = getattr(endpoint, _PHONES, False)
+    if is_phone(device_id):
+        if not for_phones:
+            raise ApiError(403, "not_for_phones", NOT_FOR_PHONES)
         return
-    how = marked(request.scope.get("endpoint"))
+    if device_id is None:
+        if for_phones:
+            raise ApiError(403, "phones_only", "This is for a phone that backs up here, with its own key.")
+        return
+    how = marked(endpoint)
     if how is None:
         raise ApiError(403, "not_for_devices", NOT_FOR_DEVICES)
     named_by, artifacts = how

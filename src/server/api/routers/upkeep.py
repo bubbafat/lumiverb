@@ -146,6 +146,14 @@ class ExpiredUploadsResult(BaseModel):
     deleted: int = 0
 
 
+class PhoneBackupResult(BaseModel):
+    """Files a phone began to send and never finished, gone with their bytes once the last came long enough ago
+    (Settings › Phone backup; src/server/phone_backup/finishing.py), and those that all arrived gone on with. Not
+    paused with Upkeep, as uploads aren't."""
+    deleted: int = 0
+    finishing: int = 0
+
+
 class IdleKeysResult(BaseModel):
     """Keys a person made that went unused past the account's key-idle days,
     ended (tenant settings' key_idle_days; ApiKeyRepository.end_unused). Not
@@ -176,6 +184,7 @@ class UpkeepResult(BaseModel):
     face_clusters: FaceClustersResult = FaceClustersResult()
     expired_scans: ExpiredScansResult = ExpiredScansResult()
     expired_uploads: ExpiredUploadsResult = ExpiredUploadsResult()
+    phone_backup: PhoneBackupResult = PhoneBackupResult()
     idle_keys: IdleKeysResult = IdleKeysResult()
     visits: VisitsResult = VisitsResult()
     other_names: OtherNamesResult = OtherNamesResult()
@@ -431,6 +440,14 @@ def _delete_expired_uploads(session, tenant_id: str) -> dict:
     return {"deleted": deleted}
 
 
+def _phone_backup(session, tenant_id: str) -> dict:
+    from src.server.database import tenant_database_url
+    from src.server.phone_backup import finishing
+
+    return {"finishing": finishing.wake(session, tenant_database_url(tenant_id)),
+            "deleted": finishing.clean_up(session)}
+
+
 def _end_idle_keys(_session, tenant_id: str) -> dict:
     """End the account's keys unused past its key-idle days (none while they're off)."""
     from datetime import timedelta
@@ -557,7 +574,8 @@ def run_upkeep(scope: Scope) -> UpkeepResult:
     repairing artifact files reported missing, deleting empty dismissed
     people, computing the face clusters again when faces changed since they
     were, deleting scans expired a day after their last call (a client
-    killed mid-scan) and uploads a day after their last chunk, and ending
+    killed mid-scan) and uploads a day after their last chunk, deleting what
+    a phone began to send and never finished (Settings › Phone backup), ending
     keys unused past the account's key-idle days, and adding up the days
     before today's visits (ADR-025).
 
@@ -587,6 +605,8 @@ def run_upkeep(scope: Scope) -> UpkeepResult:
     expired = _each_account(scope, "Expired scans aren't deleted", _delete_expired_scans, pausable=False)
     expired_uploads = _each_account(scope, "Expired uploads aren't deleted", _delete_expired_uploads,
                                     pausable=False, with_account=True)
+    phone_backup = _each_account(scope, "Phones' unfinished files aren't deleted", _phone_backup,
+                                 pausable=False, with_account=True)
     idle_keys = _each_account(scope, "Unused keys aren't ended", _end_idle_keys, pausable=False, with_account=True)
     visits = _each_account(scope, "Visits aren't added up", _add_up_visits, pausable=False)
     other_names = _each_account(scope, "People's other names aren't asked for", _ask_for_other_names,
@@ -600,6 +620,7 @@ def run_upkeep(scope: Scope) -> UpkeepResult:
         face_clusters=FaceClustersResult(**clusters),
         expired_scans=ExpiredScansResult(**expired),
         expired_uploads=ExpiredUploadsResult(**expired_uploads),
+        phone_backup=PhoneBackupResult(**phone_backup),
         idle_keys=IdleKeysResult(**idle_keys),
         visits=VisitsResult(**visits),
         other_names=OtherNamesResult(**other_names),

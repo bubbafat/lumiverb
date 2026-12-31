@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Phone backup · Lumiverb docs</title>
+  <meta name="description" content="The Lumiverb app for iPhone can copy every photo and video you take into one of your libraries, at full quality. From there they&#x27;re like any others: previewed, searched and backed up with the rest.">
+  <link rel="canonical" href="https://docs.lumiverb.io/phone-backup.html">
+  <meta name="theme-color" content="#030712">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="docs.css">
+  <script src="docs.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to the page</a>
+
+  <header class="top">
+    <div class="top-row">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">Lv</span>
+        <span>Lumiverb <span class="brand-docs">docs</span></span>
+      </a>
+      <nav class="top-links" aria-label="Lumiverb">
+        <a href="https://lumiverb.io/">lumiverb.io</a>
+        <a href="https://try.lumiverb.io">Demo</a>
+        <a href="https://github.com/bubbafat/lumiverb">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <details class="menu">
+    <summary>Contents</summary>
+    <nav aria-label="Guide">
+<p class="nav-section">Start</p>
+<ul>
+<li><a href="index.html">Lumiverb</a></li>
+<li><a href="install-mac.html">Install on a Mac</a></li>
+<li><a href="install-linux.html">Install on a Linux server</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="updating.html">Updating</a></li>
+</ul>
+<p class="nav-section">Using Lumiverb</p>
+<ul>
+<li><a href="browse-and-search.html">Browse and search</a></li>
+<li><a href="people.html">People and faces</a></li>
+<li><a href="videos.html">Videos</a></li>
+<li><a href="places.html">Places</a></li>
+<li><a href="ratings-projects-sharing.html">Ratings, projects and sharing</a></li>
+<li><a href="phone-backup.html" aria-current="page">Phone backup</a></li>
+</ul>
+<p class="nav-section">Running Lumiverb</p>
+<ul>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="ai-machines.html">AI machines</a></li>
+<li><a href="users-and-roles.html">Users and roles</a></li>
+<li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html">Email</a></li>
+<li><a href="storage.html">Storage</a></li>
+<li><a href="backups.html">Backups and restore</a></li>
+<li><a href="processing.html">Processing</a></li>
+<li><a href="devices.html">Libraries on another computer</a></li>
+<li><a href="ai-worker.html">A second machine for search and faces</a></li>
+<li><a href="plugins.html">Plug-ins</a></li>
+<li><a href="command-line.html">The command line</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="nav-section">For developers</p>
+<ul>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/cursor-api.md">The API <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/writing-a-plugin.md">Writing a plug-in <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/architecture.md">How it&#x27;s built <span aria-hidden="true">↗</span></a></li>
+</ul>
+    </nav>
+  </details>
+
+  <div class="layout">
+    <aside class="side">
+      <nav aria-label="Guide">
+<p class="nav-section">Start</p>
+<ul>
+<li><a href="index.html">Lumiverb</a></li>
+<li><a href="install-mac.html">Install on a Mac</a></li>
+<li><a href="install-linux.html">Install on a Linux server</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="updating.html">Updating</a></li>
+</ul>
+<p class="nav-section">Using Lumiverb</p>
+<ul>
+<li><a href="browse-and-search.html">Browse and search</a></li>
+<li><a href="people.html">People and faces</a></li>
+<li><a href="videos.html">Videos</a></li>
+<li><a href="places.html">Places</a></li>
+<li><a href="ratings-projects-sharing.html">Ratings, projects and sharing</a></li>
+<li><a href="phone-backup.html" aria-current="page">Phone backup</a></li>
+</ul>
+<p class="nav-section">Running Lumiverb</p>
+<ul>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="ai-machines.html">AI machines</a></li>
+<li><a href="users-and-roles.html">Users and roles</a></li>
+<li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html">Email</a></li>
+<li><a href="storage.html">Storage</a></li>
+<li><a href="backups.html">Backups and restore</a></li>
+<li><a href="processing.html">Processing</a></li>
+<li><a href="devices.html">Libraries on another computer</a></li>
+<li><a href="ai-worker.html">A second machine for search and faces</a></li>
+<li><a href="plugins.html">Plug-ins</a></li>
+<li><a href="command-line.html">The command line</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="nav-section">For developers</p>
+<ul>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/cursor-api.md">The API <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/writing-a-plugin.md">Writing a plug-in <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/architecture.md">How it&#x27;s built <span aria-hidden="true">↗</span></a></li>
+</ul>
+      </nav>
+    </aside>
+
+    <main id="content" class="doc">
+      <article>
+<h1>Phone backup</h1>
+<p>The Lumiverb app for iPhone can copy every photo and video you take into one of your libraries, at full quality. From there they're like any others: previewed, searched and backed up with the rest.</p>
+<h2 id="turn-it-on">Turn it on<a class="anchor" href="#turn-it-on" aria-label="Link to this section">#</a></h2>
+<p>A server admin chooses where phones save to:</p>
+<ol>
+<li>Open <strong>Settings › Phone backup</strong>.</li>
+<li>Under <strong>Save to</strong>, choose a library. A library of its own keeps phone photos apart from the rest. It can't be a public library, or one whose files another computer reads.</li>
+</ol>
+<p>Then, on the iPhone, in the Lumiverb app:</p>
+<ol>
+<li>Open <strong>Settings › Backup</strong>.</li>
+<li>Give the iPhone a name, enter your Lumiverb password, and tap <strong>Set Up Backup</strong>.</li>
+<li>When iOS asks about your photos, choose <strong>Allow Full Access</strong>.</li>
+</ol>
+<p>If backup can't work with your server yet, the app says why instead of asking for your password.</p>
+<p>For now, only someone who is both an account admin and a server admin can set up a phone.</p>
+<h3 id="https">HTTPS<a class="anchor" href="#https" aria-label="Link to this section">#</a></h3>
+<p>Phones back up only over HTTPS, so your photos never cross a network unencrypted. On a Mac, <a href="network.html#https">turn HTTPS on</a> and <a href="network.html#trusting-lumiverbs-certificate">trust Lumiverb's certificate</a> on the iPhone. You can go on signing in to the app at the plain address: it finds the HTTPS one itself. A Linux server needs <a href="install-linux.html">HTTPS of its own</a>.</p>
+<h2 id="what-is-backed-up">What is backed up<a class="anchor" href="#what-is-backed-up" aria-label="Link to this section">#</a></h2>
+<p>Lumiverb copies the original files, never smaller versions: HEIC, ProRAW, ProRes and the rest, as the iPhone took them. For a photo you've edited, that's the original, with Apple's small file (<code>.AAE</code>) that lists the edits. The edited picture itself isn't copied.</p>
+<p>In <strong>Settings › Backup</strong> on the iPhone, there's a switch for each kind:</p>
+<ul>
+<li><strong>Photos</strong></li>
+<li><strong>Live Photos</strong>: see <a href="#live-photos">below</a>.</li>
+<li><strong>Videos</strong></li>
+<li><strong>Screenshots</strong>, screen recordings included.</li>
+</ul>
+<p>Photos in the Hidden album aren't backed up. An original that's only in iCloud is downloaded first.</p>
+<p>Files are saved by the month they were taken, such as <code>2026/2026-12/IMG_1234.HEIC</code>. If two different photos have the same name, the second gets a number.</p>
+<h3 id="live-photos">Live Photos<a class="anchor" href="#live-photos" aria-label="Link to this section">#</a></h3>
+<p>A Live Photo is a still picture with a short video. With <strong>Live Photos</strong> off, only the still picture is backed up. The moving part and its sound stay on your iPhone. With <strong>Photos</strong> off, Live Photos are off too.</p>
+<h2 id="while-its-working">While it's working<a class="anchor" href="#while-its-working" aria-label="Link to this section">#</a></h2>
+<p>Photos are sent while the Lumiverb app is open. <strong>Use Cellular Data</strong> is off at first, so the app waits for Wi-Fi.</p>
+<p><strong>Settings › Backup</strong> lists what isn't backed up yet. The ring beside each one shows how it's doing, and tapping it does the next useful thing:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ring</th>
+<th>Meaning</th>
+<th>Tap to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gray</td>
+<td>Waiting</td>
+<td>Send it next</td>
+</tr>
+<tr>
+<td>Blue</td>
+<td>Being sent</td>
+<td>Pause it</td>
+</tr>
+<tr>
+<td>Yellow</td>
+<td>Paused</td>
+<td>Go on from where it stopped</td>
+</tr>
+<tr>
+<td>Red</td>
+<td>Failed</td>
+<td>Try again</td>
+</tr>
+<tr>
+<td>Green</td>
+<td>Backed up</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>X</strong> skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.</p>
+<p>A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Any you've left out, by skipping them or turning off their kind, are counted separately.</p>
+<h2 id="deleting">Deleting<a class="anchor" href="#deleting" aria-label="Link to this section">#</a></h2>
+<p>Deleting a photo from your iPhone doesn't delete it from Lumiverb, and deleting it in Lumiverb doesn't delete it from your iPhone.</p>
+<p>If a photo is deleted from the iPhone before all of it arrived, the unfinished file on the server is deleted 30 days after its last piece came in. Change that with <strong>Delete unfinished files after</strong> in <strong>Settings › Phone backup</strong>.</p>
+<h2 id="stop-backing-up">Stop backing up<a class="anchor" href="#stop-backing-up" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>For a while</strong>: turn off <strong>Back Up This iPhone</strong>. Everything stays set up.</li>
+<li><strong>For good</strong>: tap <strong>Disconnect Backup</strong>. Logging out of the app does the same.</li>
+<li><strong>From the server</strong>, for a lost phone: in <strong>Settings › Phone backup</strong>, click <strong>Remove</strong> beside it. It can't send anything more.</li>
+</ul>
+<p>None of these deletes a photo, on the iPhone or on the server.</p>
+<h2 id="if-nothing-is-sent">If nothing is sent<a class="anchor" href="#if-nothing-is-sent" aria-label="Link to this section">#</a></h2>
+<p><strong>Settings › Backup</strong> on the iPhone says what's wrong. The usual reasons:</p>
+<ul>
+<li><strong>The app isn't open.</strong> Keep it open until the count is complete.</li>
+<li><strong>It's waiting for Wi-Fi.</strong> Connect, or turn on <strong>Use Cellular Data</strong>.</li>
+<li><strong>It can't see all your photos.</strong> In the iPhone's Settings › Apps › Lumiverb › Photos, choose <strong>Full Access</strong>.</li>
+<li><strong>The server can't be reached.</strong> Check that Lumiverb opens at all, and that the iPhone still trusts <a href="network.html#trusting-lumiverbs-certificate">its certificate</a>.</li>
+<li><strong>The library's drive isn't connected, or is nearly full.</strong> Lumiverb leaves 10 GB free on it. Nothing is lost: sending goes on once there's room.</li>
+<li><strong>The iPhone has to be set up again.</strong> Changing your password disconnects the phones you set up.</li>
+</ul>
+
+      </article>
+      <nav class="pager" aria-label="Previous and next"><a class="prev" href="ratings-projects-sharing.html"><span>Previous</span>Ratings, projects and sharing</a><a class="next" href="libraries.html"><span>Next</span>Libraries</a></nav>
+      <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/phone-backup.md">This page on GitHub</a></p>
+    </main>
+
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#turn-it-on">Turn it on</a></li><li><a href="#what-is-backed-up">What is backed up</a></li><li><a href="#while-its-working">While it&#x27;s working</a></li><li><a href="#deleting">Deleting</a></li><li><a href="#stop-backing-up">Stop backing up</a></li><li><a href="#if-nothing-is-sent">If nothing is sent</a></li></ul></nav>
+  </div>
+</body>
+</html>

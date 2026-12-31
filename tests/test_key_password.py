@@ -223,8 +223,9 @@ def test_a_new_password_ends_the_keys_you_made_and_not_an_account_s(asked):
 
 
 # Routes whose answer holds a new API key. Every one asks for the password, but for a new account's first
-# (POST /v1/admin/tenants): a server admin's, for an account with nothing in it yet.
-GIVES_A_KEY = {("POST", route) for route in ASKING} | {("POST", "/v1/admin/tenants")}
+# (POST /v1/admin/tenants): a server admin's, for an account with nothing in it yet. A phone's asks in
+# tests/test_phone_backup.py.
+GIVES_A_KEY = {("POST", route) for route in ASKING} | {("POST", "/v1/admin/tenants"), ("POST", "/v1/phone-backup/phones")}
 # "key" here is where a preview is kept (src/server/storage).
 STORAGE_KEYS = {("POST", "/v1/assets/{asset_id}/artifacts/{artifact_type}"), ("POST", "/v1/uploads/{upload_id}/finish")}
 

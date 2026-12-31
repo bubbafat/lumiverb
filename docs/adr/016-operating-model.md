@@ -38,7 +38,7 @@ Today processing happens wherever a client happens to run (the Python CLI or the
 
 These are the rules other docs defer to.
 
-1. **Originals are read-only.** Lumiverb reads originals in place. It never writes, moves or renames them, and never uploads them to the API or object storage. Only proxies and derived data are stored.
+1. **Originals are read-only.** Lumiverb reads originals in place. It never writes, moves or renames them, and never uploads them to the API or object storage. Only proxies and derived data are stored. *One exception:* a phone's photos and videos are added to the one library a server admin chose for them, and nothing already there is touched ([ADR-027](027-phone-backup.md)).
 2. **Three kinds of data.** Every piece of data is exactly one of these:
 
    | Kind | Examples | Owner | Regenerable? |

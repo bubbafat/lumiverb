@@ -53,6 +53,9 @@ SERVER_ROUTES = {
     ("GET", "/v1/system/logs"),
     ("GET", "/v1/system/email"), ("PUT", "/v1/system/email"), ("POST", "/v1/system/email/test"),
     ("PUT", "/v1/plugins/{plugin_id}/server-settings"), ("PUT", "/v1/ai/jobs/{job}/license"),
+    ("GET", "/v1/phone-backup/settings"), ("PUT", "/v1/phone-backup/settings"),
+    ("GET", "/v1/phone-backup/phones"), ("POST", "/v1/phone-backup/phones"),
+    ("DELETE", "/v1/phone-backup/phones/{phone_id}"),
 }
 
 

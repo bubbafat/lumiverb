@@ -20,9 +20,12 @@ public protocol TokenStore: Sendable {
 /// entries. Thread-safe (Security framework is thread-safe).
 public struct KeychainHelper: TokenStore, Sendable {
     private let service: String
+    private let thisDeviceOnly: Bool
 
-    public init(service: String = "io.lumiverb.app") {
+    /// `thisDeviceOnly`: left out of backups, so it never turns up on another device.
+    public init(service: String = "io.lumiverb.app", thisDeviceOnly: Bool = false) {
         self.service = service
+        self.thisDeviceOnly = thisDeviceOnly
     }
 
     public func save(key: String, value: String) throws {
@@ -57,7 +60,8 @@ public struct KeychainHelper: TokenStore, Sendable {
         // No existing item — create one.
         var addQuery = baseQuery
         addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        addQuery[kSecAttrAccessible as String] = thisDeviceOnly
+            ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleAfterFirstUnlock
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
         guard addStatus == errSecSuccess else {
             throw KeychainError.unexpectedStatus(addStatus)
