@@ -29,7 +29,7 @@ struct BackupView: View {
                 Toggle("Back Up This iPhone", isOn: has(\.isOn))
                 if setup.isOn { BackupCounts(backup: backup) }
             } footer: {
-                if !setup.isOn { Text("Nothing is sent. What's on your server stays there.") }
+                Text(setup.isOn ? "Photos are sent while Lumiverb is open." : "Nothing is sent. What's on your server stays there.")
             }
 
             if let trouble = backup.trouble, setup.isOn {
