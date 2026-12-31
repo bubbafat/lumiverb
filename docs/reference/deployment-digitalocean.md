@@ -108,6 +108,7 @@ JWT_SECRET=<openssl rand -hex 32>
 # SMTP_USER=apikey
 # SMTP_PASSWORD=<smtp password>
 # SMTP_FROM=noreply@example.com
+# SMTP_TIMEOUT_SEC=30
 # APP_HOST=https://app.example.com
 
 # Storage

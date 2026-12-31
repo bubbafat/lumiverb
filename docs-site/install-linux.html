@@ -207,7 +207,17 @@ nginx. The API listens on this machine only, behind nginx. To restart the API:</
 <p>To update to a new version, see <a href="updating.html">Updating</a>.</p>
 <h2 id="email-for-password-resets">Email for password resets<a class="anchor" href="#email-for-password-resets" aria-label="Link to this section">#</a></h2>
 <p>Without email, a forgotten password is reset on the server with <code>lumiverb-server reset-password</code>. To have
-Lumiverb send reset links by email, fill in the <code>SMTP_</code> lines in <code>/etc/lumiverb/env</code> and restart the API.</p>
+Lumiverb send reset links by email, fill in the <code>SMTP_</code> lines in <code>/etc/lumiverb/env</code> and restart the API. Your
+email service gives you the host, port, user name and password.</p>
+<ul>
+<li><strong>Port</strong>: use one with STARTTLS, usually 587. Some hosting companies block it, DigitalOcean among them: many
+email services offer another, such as 2525 or 2587.</li>
+<li><strong>Certificate</strong>: the mail server's has to be one this server trusts, for the name in <code>SMTP_HOST</code>. If it isn't,
+nothing is sent.</li>
+<li><strong>If no email comes</strong>: <code>journalctl -u lumiverb-api</code> says why.</li>
+<li><strong>A slow mail server</strong>: Lumiverb gives up once it hasn't answered for 30 seconds. <code>SMTP_TIMEOUT_SEC=60</code> gives it
+longer, and <code>0</code> takes the limit away.</li>
+</ul>
 
       </article>
       <nav class="pager" aria-label="Previous and next"><a class="prev" href="install-mac.html"><span>Previous</span>Install on a Mac</a><a class="next" href="first-steps.html"><span>Next</span>First steps</a></nav>
