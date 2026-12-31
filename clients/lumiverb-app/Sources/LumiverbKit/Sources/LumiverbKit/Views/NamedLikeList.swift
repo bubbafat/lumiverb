@@ -63,7 +63,7 @@ public struct NamedLikeList: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(person.displayName)
                     .font(.callout)
-                    .lineLimit(1)
+                    .nameLines()
                 Text(Self.photos(person.faceCount))
                     .font(.caption2)
                     .foregroundColor(.secondary)
@@ -85,7 +85,7 @@ public struct NamedLikeList: View {
                 .foregroundColor(.secondary)
             Text(Self.newPerson(name))
                 .font(.callout)
-                .lineLimit(1)
+                .nameLines()
                 .truncationMode(.middle)
             Spacer(minLength: 0)
         }

@@ -138,7 +138,7 @@ public struct CollectionsListView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(col.name)
-                    .lineLimit(1)
+                    .nameLines()
                 Text("\(col.assetCount) item\(col.assetCount == 1 ? "" : "s")")
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -218,14 +218,12 @@ extension CollectionsListView {
     /// One of the app's own collections: its sign, its name and what is in it.
     fileprivate func row(_ collection: BuiltInCollection) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: collection.systemImage)
-                .foregroundColor(collection.tint)
-                .frame(width: 30, height: 30)
-                .background(collection.tint.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            SignBox(
+                collection.systemImage, side: 30, tint: collection.tint,
+                fill: collection.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
                 Text(collection.name)
-                    .lineLimit(1)
+                    .nameLines()
                 Text(collection.said)
                     .font(.caption)
                     .foregroundColor(.secondary)

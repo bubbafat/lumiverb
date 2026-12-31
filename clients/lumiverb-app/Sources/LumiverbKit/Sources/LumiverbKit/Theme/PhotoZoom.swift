@@ -1,10 +1,9 @@
 import SwiftUI
 
 /// Where an opened photo grows out of, and shrinks back to: its cell in the
-/// grid it was opened from. The system's own zoom (iOS 18 and later): it
-/// follows a finger dragging the photo down to close it, and with Reduce
-/// Motion on it fades instead. Before iOS 18, and on a Mac, a photo opens as
-/// it always did.
+/// grid it was opened from. The system's own zoom: it follows a finger
+/// dragging the photo down to close it, and with Reduce Motion on it fades
+/// instead. On a Mac, a photo opens as it always did.
 ///
 /// The same photo can be in several grids at once (a library's, a project's,
 /// a search's), so a cell is told apart by `scope` (the tab it is in) and by
@@ -70,7 +69,7 @@ private struct PhotoZoomSource: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if #available(iOS 18.0, *), let zoom, let assetId {
+        if let zoom, let assetId {
             content.matchedTransitionSource(id: zoom.id(list, assetId), in: zoom.space)
         } else {
             content
@@ -91,7 +90,7 @@ private struct PhotoZoomDestination: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if #available(iOS 18.0, *), let zoom {
+        if let zoom {
             content
                 .navigationTransition(.zoom(sourceID: zoom.id(list, assetId ?? last), in: zoom.space))
                 .environment(\.closesWithZoom, true)

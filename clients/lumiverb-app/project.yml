@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: io.lumiverb
   deploymentTarget:
     macOS: "14.0"
-    iOS: "17.0"
+    iOS: "18.0"
   xcodeVersion: "15.0"
   createIntermediateGroups: true
 
@@ -40,7 +40,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.lumiverb.app.ios
         INFOPLIST_FILE: Sources/iOS/Info.plist
-        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
         SWIFT_VERSION: "5.9"
         CODE_SIGN_IDENTITY: "-"
         PRODUCT_NAME: Lumiverb

@@ -37,6 +37,7 @@ public struct SimilarResultsGrid<ScrollIntrospector: View>: View {
                 .frame(width: 40, height: 40)
                 .cornerRadius(4)
                 .clipped()
+                .accessibilityHidden(true)
                 Spacer()
                 Button("Back to Library") {
                     browseState.mode = .library
@@ -85,7 +86,7 @@ public struct SimilarResultsGrid<ScrollIntrospector: View>: View {
                 SimilarHitCellView(hit: hit, client: client)
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                    .onTapGesture {
+                    .photoButton(spokenPhoto(isVideo: hit.mediaType == "video")) {
                         browseState.focusedIndex = index
                         Task { await browseState.loadAssetDetail(assetId: hit.assetId) }
                     }

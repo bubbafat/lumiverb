@@ -106,15 +106,13 @@ struct LibraryDetailsView: View {
 
     private func round(_ name: String, icon: String) -> some View {
         VStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.title3)
-                .frame(width: 48, height: 48)
-                .background(.quaternary, in: Circle())
-                .accessibilityHidden(true)
+            SignBox(icon, side: 48, font: .title3, tint: .primary, fill: .quaternary, in: Circle())
             Text(name).font(.caption)
         }
         .foregroundColor(.primary)
         .frame(minWidth: 64)
+        // Three side by side, as a bar's icons: past this their words break.
+        .dynamicTypeSize(Theme.barText)
         .contentShape(Rectangle())
     }
 

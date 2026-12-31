@@ -74,17 +74,29 @@ public struct AssetGridCell: View {
             .contentShape(Rectangle())
     }
 
+    /// Its length and a play mark, or the mark alone where the length has no
+    /// room: a narrow video, larger text, a circle to choose it by.
     private var videoMark: some View {
-        HStack(spacing: 4) {
-            if let seconds {
-                Text(clipLength(seconds))
-                    .font(.caption.weight(.medium).monospacedDigit())
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                if let seconds {
+                    Text(clipLength(seconds))
+                        .font(.caption.weight(.medium).monospacedDigit())
+                }
+                playMark
             }
-            Image(systemName: "play.circle")
-                .font(.subheadline)
+            playMark
         }
         .foregroundColor(.white)
         .shadow(color: .black.opacity(0.7), radius: 2)
         .padding(6)
+        // Clear of the circle in the other corner.
+        .padding(.leading, showsCircle || isSelected ? 44 : 0)
+        .dynamicTypeSize(Theme.barText)
+    }
+
+    private var playMark: some View {
+        Image(systemName: "play.circle")
+            .font(.subheadline)
     }
 }

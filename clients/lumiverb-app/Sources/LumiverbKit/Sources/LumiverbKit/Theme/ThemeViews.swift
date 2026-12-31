@@ -131,6 +131,76 @@ private struct ChosenPhoto: ViewModifier {
     }
 }
 
+// MARK: - Larger text
+
+/// A symbol in a box of color, beside a row's name. The box grows with the
+/// text, as the symbol in it does: in a box of one size, a larger symbol is
+/// cut off. Both stop where a bar's icons do, so the words keep the room.
+/// It says nothing to VoiceOver: the name beside it does.
+public struct SignBox<Box: Shape>: View {
+    let symbol: String
+    let side: CGFloat
+    let font: Font
+    let tint: Color
+    let fill: AnyShapeStyle
+    let box: Box
+
+    public init(
+        _ symbol: String, side: CGFloat, font: Font = .body, tint: Color,
+        fill: some ShapeStyle, in box: Box
+    ) {
+        self.symbol = symbol
+        self.side = side
+        self.font = font
+        self.tint = tint
+        self.fill = AnyShapeStyle(fill)
+        self.box = box
+    }
+
+    public var body: some View {
+        Grown(sign: self).dynamicTypeSize(Theme.barText)
+    }
+
+    private struct Grown: View {
+        let sign: SignBox
+        @ScaledMetric private var scale = 1.0
+
+        var body: some View {
+            Image(systemName: sign.symbol)
+                .font(sign.font)
+                .foregroundColor(sign.tint)
+                .frame(width: sign.side * scale, height: sign.side * scale)
+                .background(sign.fill, in: sign.box)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// A name in a list: one line, or up to three at the accessibility text
+    /// sizes, where one line has room for its first letters only.
+    public func nameLines() -> some View { modifier(NameLines()) }
+
+    /// A photo a tap opens, where a grid of its own (`DateGroupedGrid`) isn't
+    /// used: one button to VoiceOver, saying `spoken` (`spokenPhoto`).
+    public func photoButton(_ spoken: String, open: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { open() }
+    }
+}
+
+private struct NameLines: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content.lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+    }
+}
+
 // MARK: - A finger's width
 
 extension View {

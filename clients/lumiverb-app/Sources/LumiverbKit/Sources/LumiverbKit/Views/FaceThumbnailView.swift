@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Displays a face crop thumbnail from the server, with caching.
+/// Displays a face crop thumbnail from the server, with caching. It says
+/// nothing to VoiceOver: the name beside it, or the button it's in, does.
 public struct FaceThumbnailView: View {
     public let faceId: String?
     public let client: APIClient?
@@ -34,6 +35,7 @@ public struct FaceThumbnailView: View {
                     .foregroundColor(.secondary.opacity(0.5))
             }
         }
+        .accessibilityHidden(true)
         .task(id: faceId) {
             await loadCrop()
         }
