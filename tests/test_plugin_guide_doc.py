@@ -64,6 +64,7 @@ def test_the_kinds_it_lists_are_the_ones_lumiverb_knows():
     assert _first_column(_section("### Its work")) == set(m.INPUTS)
     assert m.OUTPUT_KINDS == ("fact",) and "`fact` (protocol 1's only kind)" in _page()
     assert m.LOOKUPS.keys() == {"places"} and "`places` (Set location's Place search)" in _page()
+    assert m.SENDS.keys() == {"email"} and "What it sends for the whole server: `email`." in _page()
     assert m.MEDIA == ("image", "video") and "`image`, `video` or both" in _page()
     assert m.SCOPES == ("account", "server") and "`scope`: `account` (the default" in _page()
     assert m.PROTOCOLS == (1,) and "The protocol it speaks: `1`" in _page()
@@ -121,10 +122,11 @@ def test_the_environment_it_lists_is_what_a_plug_in_is_handed(tmp_path):
 
 def test_its_requests_are_the_ones_lumiverb_makes_with_their_times_and_sizes():
     from src.producers import plugin_work
-    from src.server import plugin_client, plugin_lookups, plugin_runner
+    from src.server import mail, plugin_client, plugin_lookups, plugin_runner
+    from src.server.config import Settings
 
     said = _page()
-    asked = {"/v1/health", "/v1/settings/check", "/v1/work", f"/v1/lookups/{plugin_lookups.PLACES}"}
+    asked = {"/v1/health", "/v1/settings/check", "/v1/work", f"/v1/lookups/{plugin_lookups.PLACES}", "/v1/email"}
     assert set(re.findall(r"^### (?:GET|POST) (\S+)$", said, re.M)) == asked
     for path, source in (("/v1/health", plugin_runner), ("/v1/work", plugin_work), ("/v1/settings/check", None)):
         if source is not None:
@@ -133,6 +135,11 @@ def test_its_requests_are_the_ones_lumiverb_makes_with_their_times_and_sizes():
            f"{plugin_work.ANSWER_MAX_BYTES // 2**20} MB)" in said
     assert f"It has {plugin_work.WORK_TIMEOUT_SEC:.0f} seconds for the whole batch" in said
     assert f"each with {plugin_lookups.LOOKUP_TIMEOUT_SEC:.0f} seconds" in said
+    limit = Settings.model_fields["lumiverb_email_timeout_sec"].default
+    assert f"how long it has to send it ({limit:.0f} unless the server's `LUMIVERB_EMAIL_TIMEOUT_SEC`" in said
+    assert f"Lumiverb waits {mail.ANSWER_GRACE_SEC:.0f} seconds more" in said
+    assert f"a sentence the server admin can act on, up to {mail.WHY_MAX} characters" in said
+    assert '"/v1/email"' in Path(mail.__file__).read_text()
 
 
 def test_the_settings_check_has_the_time_the_api_gives_it():

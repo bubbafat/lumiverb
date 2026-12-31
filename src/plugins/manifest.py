@@ -8,8 +8,8 @@ it is, how it's started, its acknowledgment (ADR-021's), what it downloads
 and whether it uses the internet, what it may use (memory, disk), its
 settings (each with a type, bounds, help text: Settings › Plug-ins builds
 the form from them, and Lumiverb checks every value), what it does for each
-clip (the inputs it's handed, the outputs it gives back) and the lookups it
-answers. Everything here is protocol 1's: an input, an output's kind or a
+clip (the inputs it's handed, the outputs it gives back), the lookups it
+answers and what it sends (this server's email). Everything here is protocol 1's: an input, an output's kind or a
 lookup Lumiverb doesn't know is refused, as is any field it doesn't know.
 """
 
@@ -41,6 +41,9 @@ INPUTS = {
 INPUT_NAMES = {"location": LOCATION, "capture_time": CAPTURE_TIME, "metadata": METADATA, "preview": PREVIEW}
 OUTPUT_KINDS = ("fact",)
 LOOKUPS = {"places": "answers place searches (Set location's Place)"}
+# What a plug-in can send for the whole server: the one the server admin chooses (src/server/mail.py).
+SENDS = {"email": "sends this server's email, so it sees every message: whoever has a password reset link can take "
+                  "over that person's account"}
 MEDIA = ("image", "video")
 SETTING_TYPES = ("int", "float", "bool", "text", "choice", "secret")
 SCOPES = ("account", "server")
@@ -51,9 +54,9 @@ BATCH, BATCH_MAX = 50, 500  # clips a work request, by default and at most
 # The fields each part of a manifest may have: any other is refused (docs/writing-a-plugin.md lists them).
 FIELDS = ("id", "version", "protocol", "title", "description", "author", "homepage", "run", "acknowledgment",
           "credit", "downloads", "data_version", "internet", "memory_mb", "disk_mb", "check_settings", "settings",
-          "work", "lookups")
+          "work", "lookups", "sends")
 SETTING_FIELDS = ("key", "type", "default", "label", "help", "minimum", "maximum", "unit", "pattern", "max_length",
-                  "choices", "scope", "advanced", "remakes")
+                  "choices", "scope", "advanced", "remakes", "required")
 WORK_FIELDS = ("title", "version", "media", "inputs", "batch", "outputs")
 OUTPUT_FIELDS = ("key", "kind", "label", "searchable", "empty", "was")
 _TOO_BIG = 256 * 1024  # bytes: a manifest is a page of JSON
@@ -94,6 +97,7 @@ class PluginSetting:
     scope: str = "account"  # account: each account's admin; server: the server admin's
     advanced: bool = False  # folded away until asked for
     remakes: bool = False  # its outputs are made again when it changes
+    required: bool = False  # text and secret: it can't do its job until this is set
 
     def check(self, value: Any) -> Any:
         """The value as stored, or ValueError saying what's wrong with it."""
@@ -209,6 +213,7 @@ class Manifest:
     settings: tuple[PluginSetting, ...] = ()
     work: WorkSpec | None = None
     lookups: tuple[str, ...] = ()
+    sends: tuple[str, ...] = ()  # for the whole server, so no account turns it on or off
 
     def spec(self) -> PluginSpec:
         """As an account's switch sees it (repository/plugins.py): its id, title, text and acknowledgment."""
@@ -222,7 +227,7 @@ class Manifest:
         """What it reads and reaches, as accepted at install: an update asking more asks again."""
         return {"inputs": sorted(self.work.inputs) if self.work else [],
                 "download_hosts": sorted({urlsplit(d.url).hostname or "" for d in self.downloads}),
-                "internet": self.internet, "lookups": sorted(self.lookups)}
+                "internet": self.internet, "lookups": sorted(self.lookups), "sends": sorted(self.sends)}
 
     def described(self) -> list[str]:
         """What it reads, reaches and shows, in words, a line each (what the server admin accepts)."""
@@ -231,6 +236,7 @@ class Manifest:
             lines.append(f"Downloads {d.title} (about {d.about_mb:,} MB) from {urlsplit(d.url).hostname}")
         lines.append("Uses the internet" if self.internet else "Doesn't use the internet")
         lines += [_first_up(LOOKUPS[name]) for name in self.lookups]
+        lines += [_first_up(SENDS[name]) for name in self.sends]
         if self.work:
             shown = ", ".join(f"{o.label}{' (searchable)' if o.searchable else ''}" for o in self.work.outputs)
             lines.append(f"Shows with each clip: {shown}")
@@ -291,6 +297,7 @@ def asks_more(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
     if now.get("internet") and not before.get("internet"):
         more.append("Uses the internet")
     more += [_first_up(LOOKUPS.get(n, n)) for n in now.get("lookups", []) if n not in before.get("lookups", [])]
+    more += [_first_up(SENDS.get(n, n)) for n in now.get("sends", []) if n not in before.get("sends", [])]
     return more
 
 
@@ -460,7 +467,9 @@ def _setting(data: Any, where: str, problems: list[str]) -> PluginSetting | None
                             label=label or key, help=help_text, minimum=minimum, maximum=maximum,
                             unit=f.text("unit", most=20) if numeric else "", pattern=pattern, max_length=max_length,
                             choices=tuple(choices), scope=scope, advanced=f.boolean("advanced"),
-                            remakes=f.boolean("remakes"))
+                            remakes=f.boolean("remakes"), required=f.boolean("required"))
+    if setting.required and (kind not in ("text", "secret") or setting.default != ""):
+        f.bad("required", "only for text or a secret, its default empty (\"\"): anything else always has a value")
     if setting.remakes and (scope != "account" or kind == "secret"):
         # What a remake is made with is kept with what it made (its lineage), each account's.
         f.bad("remakes", "only an account's setting, and never a secret")
@@ -564,8 +573,16 @@ def parse(data: Any, folder: Path | None = None) -> Manifest:
         memory_mb=f.whole("memory_mb", MEMORY_MB, 64, MEMORY_MB_MAX), disk_mb=f.whole("disk_mb", DISK_MB, 1, DISK_MB_MAX),
         check_settings=f.boolean("check_settings"), settings=tuple(settings),
         work=_work(f.data["work"], "work", problems) if f.has("work") else None,
-        lookups=f.names("lookups", tuple(LOOKUPS)),
+        lookups=f.names("lookups", tuple(LOOKUPS)), sends=f.names("sends", tuple(SENDS)),
     )
+    if manifest.sends:
+        # The server's, not an account's: no account turns it on, accepts its text or has settings of its own for it.
+        for field in ("work", "lookups", "acknowledgment"):
+            if f.data.get(field):
+                f.bad(field, "not for a plug-in that sends email, which does only that")
+        for s in settings:
+            if s.scope != "server":
+                problems.append(f"settings: {s.key}'s scope is \"server\", as it sends the whole server's email")
     if problems:
         raise ManifestError(problems)
     return manifest

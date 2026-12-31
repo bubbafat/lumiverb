@@ -1,0 +1,32 @@
+{
+  "id": "resend",
+  "version": "1",
+  "protocol": 1,
+  "title": "Resend",
+  "description": "Sends this server's email with Resend, an email service. It works where a hosting company blocks mail ports.",
+  "author": "Lumiverb",
+  "homepage": "https://resend.com/",
+  "run": [
+    "python3",
+    "-I",
+    "resend.py"
+  ],
+  "internet": true,
+  "memory_mb": 128,
+  "disk_mb": 1,
+  "sends": [
+    "email"
+  ],
+  "settings": [
+    {
+      "key": "api_key",
+      "type": "secret",
+      "scope": "server",
+      "default": "",
+      "required": true,
+      "max_length": 500,
+      "label": "API key",
+      "help": "Make one at resend.com, under API Keys: \"Sending access\" is enough. Email has to come from a domain you've verified there."
+    }
+  ]
+}

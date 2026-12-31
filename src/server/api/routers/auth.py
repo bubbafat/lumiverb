@@ -340,19 +340,15 @@ RESET_ELSEWHERE = ("Password reset isn't set up here. On the computer Lumiverb i
 RESET_NOT_SET_UP = "Password reset isn't set up here. Ask whoever looks after Lumiverb."
 
 
-def _smtp_ready() -> bool:
-    settings = get_settings()
-    return all([settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_password,
-                settings.smtp_from, settings.app_host])
-
-
 def why_no_reset(request: Request) -> ApiError | None:
     """Why Forgot password can do nothing for this request (the same for any
     email), said before one is asked for (GET /v1/setup); None when it can."""
     from src.server.api.client_address import on_this_machine
 
     here = get_settings().lumiverb_reset_on_this_machine
-    if _smtp_ready() or (here and on_this_machine(request)):
+    if here and on_this_machine(request):
+        return None
+    if mail.links_open_at() and mail.get_email_provider():
         return None
     if here:
         return ApiError(501, "reset_elsewhere", RESET_ELSEWHERE)
@@ -367,8 +363,8 @@ def forgot_password(
 ) -> JSONResponse | None:
     """Where the install says the person at its machine owns it (a Mac's,
     LUMIVERB_RESET_ON_THIS_MACHINE), from that machine: the reset link the
-    email would carry, at once (a Mac has no email set up). Otherwise: the
-    email, when SMTP is set up."""
+    email would carry, at once (a Mac needs no email for that). Otherwise: the
+    email, when it's set up (Settings › Email)."""
     from src.server.api.client_address import on_this_machine
 
     # Every request by address; each link asked for by email, from here and from anywhere (rate_limit.py says why).
@@ -395,7 +391,9 @@ def forgot_password(
 
 
 def _send_reset_email(email: str) -> None:
-    settings = get_settings()
+    provider, addresses = mail.get_email_provider(), mail.links_open_at()
+    if provider is None or not addresses:
+        return
     with _get_session() as session:
         user = UserRepository(session).get_by_email(email)
         if user is None:
@@ -405,9 +403,11 @@ def _send_reset_email(email: str) -> None:
         PasswordResetTokenRepository(session).create(user_id, plaintext_token, utcnow() + timedelta(hours=1))
 
     # The token after "#", which a browser never sends: it reaches no log or Referer (pages/ResetPasswordPage.tsx).
-    reset_url = f"{settings.app_host.rstrip('/')}/reset-password#token={plaintext_token}"
-    mail.send(user_email, "Reset your Lumiverb password",
-              f"Click the link to reset your password (expires in 1 hour):\n\n{reset_url}")
+    first, *others = [f"{address}/reset-password#token={plaintext_token}" for address in addresses]
+    text = f"Click the link to reset your password (expires in 1 hour):\n\n{first}"
+    if others:  # a Mac's: its name, then its address, which some devices need
+        text += "\n\nIf that doesn't open:\n\n" + "\n".join(others)
+    provider.send(mail.Message(user_email, "Reset your Lumiverb password", text))
 
 
 MIN_PASSWORD_LENGTH = 12

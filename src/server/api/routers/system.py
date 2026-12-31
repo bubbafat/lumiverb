@@ -154,6 +154,9 @@ def system_health(request: Request, session: Annotated[Session, Depends(get_tena
         left = _row("plugins", "Installed plug-ins", lambda: _plugins_row(now), db_error)
         if left is not None:
             rows.append(left)
+        email = _row("email", "Email", lambda: _email_row(now), db_error)
+        if email is not None:
+            rows.append(email)
         shown = _row("demo", "Demo", lambda: _demo_row(now))
         if shown is not None:
             rows.append(shown)
@@ -303,6 +306,17 @@ def _plugins_row(now: datetime) -> h.Row | None:
 
     with get_control_session() as control:
         return h.plugins_row(left_out=left_out(InstalledPluginRepository(control).all()), now=now)
+
+
+def _email_row(now: datetime) -> h.Row | None:
+    from src.server import mail
+    from src.server.config import get_settings
+    from src.server.plugin_runner import not_ready, read_state
+
+    chosen = mail.chosen()
+    running = not_ready(read_state(Path(get_settings().data_dir)), chosen.row.sender) if chosen.provider else None
+    return h.email_row(title=chosen.title, why_not=chosen.why_not, not_running=running, last_at=chosen.row.last_at,
+                       last_error=chosen.row.last_error, knows_address=bool(mail.links_open_at()), now=now)
 
 
 def _own_plugins_row(now: datetime) -> h.Row | None:

@@ -3,7 +3,8 @@ phase 1a), the server admin's, on the machine itself (as server-admins).
 
   plugins                                 what's installed, and Lumiverb's own
   plugins install SOURCE --on|--off       install it (or a newer version), on or off by default: its
-                                          folder, a .zip of it, or an https URL to one (--sha256)
+                                          folder, a .zip of it, or an https URL to one (--sha256); one that
+                                          sends email needs neither: Settings › Email chooses it
   plugins default ID on|off               its default, in every account that hasn't chosen
   plugins uninstall ID --keep|--trash|--delete
                                           no longer offered or run; what it made kept,
@@ -110,7 +111,7 @@ def _install_from(folder: Path, args: argparse.Namespace, session, data: Path) -
     print("It:")
     for line in m.described():
         print(f"  • {line}")
-    where = "on in every account that hasn't turned it off" if on else "off until an account's admin turns it on"
+    where = plugin_install.comes(m, on)
     if p.asks and not _yes(f"Install it, {where}?", args.yes):
         print("Not installed")
         return 1
@@ -217,8 +218,9 @@ def _list(session) -> int:
         print("Installed plug-ins:")
         for row in rows:
             title = row["manifest"].get("title", "")
-            print(f"  {row['plugin_id']} {row['version']}  {title}: "
-                  f"{'on' if row['on_by_default'] else 'off'} by default")
+            how = ("sends email, when it's chosen in Settings › Email" if row["manifest"].get("sends")
+                   else f"{'on' if row['on_by_default'] else 'off'} by default")
+            print(f"  {row['plugin_id']} {row['version']}  {title}: {how}")
             if row["plugin_id"] in left:
                 print(f"    ! left out: {left[row['plugin_id']]}")
     from src.server.own_plugins import status

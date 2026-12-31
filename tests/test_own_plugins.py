@@ -77,8 +77,15 @@ def _shipped(tmp_path: Path, monkeypatch, **change) -> Path:
     return folder
 
 
+EVERY = own_plugins.OWN
+
+
 @pytest.fixture(autouse=True)
-def _shipped_cache():
+def _only_geonames(tmp_path_factory, monkeypatch):
+    """Lumiverb shipping GeoNames alone, which these tests are told with; the others are installed the same way."""
+    own = tmp_path_factory.mktemp("shipped")
+    (own / GEONAMES).symlink_to(EVERY / GEONAMES)
+    monkeypatch.setattr(own_plugins, "OWN", own)
     own_plugins.shipped.cache_clear()
     yield
     own_plugins.shipped.cache_clear()
@@ -97,6 +104,30 @@ def test_it_comes_installed_off_by_default_once(control, tmp_path) -> None:  # n
     assert _status() == [{"plugin_id": GEONAMES, "title": "Place names (GeoNames)", "shipped": SHIPPED, "installed": SHIPPED,
                           "failed": None, "uninstalled": False}]
     assert own_plugins_row(own=_status(), now=utcnow()).state == GREEN
+
+
+def test_those_that_send_email_are_no_accounts_to_turn_on(control, tmp_path, capsys, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(own_plugins, "OWN", EVERY)
+    data = tmp_path / "data"
+    said = _install(control, data)
+    assert [line for line in said if "SMTP" in line or "Resend" in line] == [
+        "✓ Resend 1 installed, not used until it's chosen in Settings › Email",
+        "✓ SMTP 1 installed, not used until it's chosen in Settings › Email"]
+    env = _env_file(tmp_path, control)
+    env.write_text(env.read_text() + f"DATA_DIR={data}\n")
+    monkeypatch.setenv("DATA_DIR", str(data))
+    monkeypatch.setenv("APP_HOST", "http://localhost:6464")
+    assert cli.main(["plugins", "--env", str(env)]) == 0
+    assert "  smtp 1  SMTP: sends email, when it's chosen in Settings › Email" in capsys.readouterr().out
+    assert cli.main(["plugins", "default", "smtp", "on", "--yes", "--env", str(env)]) == 1
+    assert "choose it in Settings › Email" in capsys.readouterr().err
+    # Installed by hand, neither --on nor --off is asked for, and --on turns it on nowhere.
+    for more in ([], ["--on"]):
+        assert cli.main(["plugins", "install", str(EVERY / "smtp"), *more, "--yes", "--env", str(env)]) == 0
+        out = capsys.readouterr().out
+        assert "✓ Installed smtp 1: not used until it's chosen in Settings › Email" in out
+        with get_control_session() as session:
+            assert InstalledPluginRepository(session).get("smtp")["on_by_default"] is False
 
 
 def test_a_newer_one_keeps_the_server_admins_default_and_what_they_accepted(control, tmp_path, monkeypatch) -> None:  # noqa: F811
@@ -270,7 +301,7 @@ def test_a_linux_update_installs_it_as_migrate_sh_s_last_step(control, tmp_path,
     data = tmp_path / "data"
     env = {**os.environ, "CONTROL_PLANE_DATABASE_URL": control, "UV_BIN": shutil.which("uv"),
            "DATA_DIR": str(data) if with_data_dir else "", "LUMIVERB_GEONAMES_URL": "http://mirror.lan/"}
-    out = subprocess.run(["bash", "scripts/migrate.sh"], cwd=own_plugins.OWN.parents[1], env=env, capture_output=True,
+    out = subprocess.run(["bash", "scripts/migrate.sh"], cwd=EVERY.parents[1], env=env, capture_output=True,
                          text=True, timeout=300)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "=== Step 4: Lumiverb's own plug-ins ===" in out.stdout

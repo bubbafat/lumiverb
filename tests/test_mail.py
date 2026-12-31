@@ -1,204 +1,360 @@
-"""The email Lumiverb sends (src/server/mail.py), to a real mail server of the test's own on this machine: the
-password and the message go only to one whose certificate is trusted and is for the name it was given, never in the
-clear, and one that stops answering is given up on."""
+"""How this server sends email (src/server/mail.py, Settings › Email's routes) with a real control database and, for a
+plug-in, a socket of the test's own that keeps what it's asked: the server admin chooses one of the installed
+plug-ins that send email, or none, and only with their password; what sends an email never knows which it is; a
+password reset's link goes out with it, to the address people open Lumiverb at. What goes wrong is said, on the page,
+in the log and on the Admin page, without a secret or who it was to. The env file's SMTP_* are taken once, by one
+worker, and never over a choice."""
 
 from __future__ import annotations
 
-import base64
-import ipaddress
+import json
 import logging
-import socket
-import ssl
+import os
+import shutil
+import socketserver
+import tempfile
 import threading
-import time
-from datetime import UTC, datetime, timedelta
-from email import message_from_string
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from src.server import mail
+from src.server.api import rate_limit
+from src.server.api.main import app
 from src.server.config import Settings, get_settings
+from src.server.database import get_control_session
+from src.server.own_plugins import install_own
+from src.server.plugin_catalog import OnSomewhere, installed, server_settings
+from src.server.plugin_client import socket_path, sockets_dir
+from src.server.plugin_runner import state_file
+from src.server.repository.server_email import ServerEmailRepository
+from src.server.sealing import is_sealed, new_key
+from src.shared.utils import utcnow
+from tests.real_account import admin_with_database, drop_databases, someone
+from tests.test_first_run_setup import (  # noqa: F401 (control: a fixture)
+    HERE,
+    LAN,
+    LOCALHOST,
+    PASSWORD,
+    control,
+)
 
-pytestmark = pytest.mark.fast
+pytestmark = pytest.mark.slow
 
-SECRET = "not-a-real-key"
-TEXT = "Click the link:\n\nhttps://lumiverb.example.com/reset-password#token=abc"
-
-
-class Authority:
-    """One that signs mail servers' certificates, as a real one would."""
-
-    def __init__(self, folder, name: str):
-        self.folder, self.name = folder, x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
-        self.key = ec.generate_private_key(ec.SECP256R1())
-        self.file = folder / f"{name}.pem"
-        self.file.write_bytes(self._signed(self.name, self.key, ca=True).public_bytes(serialization.Encoding.PEM))
-
-    def _signed(self, subject: x509.Name, key, *, ca: bool, names=()) -> x509.Certificate:
-        now = datetime.now(UTC)
-        made = (x509.CertificateBuilder().subject_name(subject).issuer_name(self.name).public_key(key.public_key())
-                .serial_number(x509.random_serial_number())
-                .not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=1))
-                .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
-                .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
-                .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(self.key.public_key()),
-                               critical=False)
-                .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=ca, crl_sign=ca,
-                                             content_commitment=False, key_encipherment=False, data_encipherment=False,
-                                             key_agreement=False, encipher_only=False, decipher_only=False),
-                               critical=True))
-        if not ca:
-            made = (made.add_extension(x509.SubjectAlternativeName(names), critical=False)
-                    .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False))
-        return made.sign(self.key, hashes.SHA256())
-
-    def server(self, name: str) -> ssl.SSLContext:
-        """What a mail server by this name serves."""
-        key = ec.generate_private_key(ec.SECP256R1())
-        try:
-            alt = x509.IPAddress(ipaddress.ip_address(name))
-        except ValueError:
-            alt = x509.DNSName(name)
-        cert = self._signed(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]), key, ca=False, names=[alt])
-        file = self.folder / f"{name}-server.pem"
-        file.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                           serialization.NoEncryption())
-                         + cert.public_bytes(serialization.Encoding.PEM))
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(file)
-        return context
+ADMIN = "robert@example.com"
+KEY = "re_not-a-real-key"
+FROM = {"from_address": "noreply@example.com", "from_name": "Lumiverb at home"}
+ENV = {"SMTP_HOST": "smtp.example.com", "SMTP_PORT": "2587", "SMTP_USER": "ada", "SMTP_PASSWORD": "not-a-real-password",
+       "SMTP_FROM": "Our photos <noreply@example.com>"}
 
 
-class MailServer:
-    """Takes one connection and keeps what it was told, and whether that came encrypted."""
+class Plugin:
+    """A plug-in running, as the API meets it: its socket, and what the runner says of it."""
 
-    def __init__(self, tls: ssl.SSLContext | None, *, silent: bool = False):
-        self.tls, self.silent = tls, silent
-        self.heard: list[tuple[bool, str]] = []
-        self.message = ""
-        self.listening = socket.create_server(("127.0.0.1", 0))
-        self.port = self.listening.getsockname()[1]
-        self.thread = threading.Thread(target=self._serve, daemon=True)
-        self.thread.start()
+    def __init__(self, data: Path, plugin_id: str) -> None:
+        self.data, self.plugin_id = data, plugin_id
+        self.asked: list[dict] = []
+        self.answer: dict = {"sent": True}
+        self.says("ready")
+        sockets_dir(data).mkdir(parents=True, exist_ok=True)
+        outer = self
 
-    def _serve(self) -> None:
-        try:
-            conn, _ = self.listening.accept()
-            conn.settimeout(20)
-            with conn:
-                if self.silent:
-                    conn.recv(1)  # says nothing until the other side leaves
-                else:
-                    self._talk(conn)
-        except OSError:
-            pass  # the other side left, as it does on a certificate it won't take
+        class Handler(BaseHTTPRequestHandler):
+            def address_string(self) -> str:
+                return "lumiverb"
 
-    def _talk(self, conn: socket.socket) -> None:
-        encrypted, lines = False, conn.makefile("rb")
-        conn.sendall(b"220 ready\r\n")
-        while line := lines.readline().decode().rstrip("\r\n"):
-            self.heard.append((encrypted, line))
-            verb = line.split()[0].upper()
-            if verb == "EHLO":
-                offers = "250 AUTH PLAIN" if encrypted else "250 STARTTLS" if self.tls else "250 AUTH PLAIN"
-                conn.sendall(f"250-here\r\n{offers}\r\n".encode())
-            elif verb == "STARTTLS":
-                conn.sendall(b"220 go on\r\n")
-                conn = self.tls.wrap_socket(conn, server_side=True)
-                encrypted, lines = True, conn.makefile("rb")
-            elif verb == "AUTH":
-                conn.sendall(b"235 welcome\r\n")
-            elif verb == "DATA":
-                conn.sendall(b"354 go on\r\n")
-                while (said := lines.readline().decode()) != ".\r\n":
-                    self.message += said
-                conn.sendall(b"250 taken\r\n")
-            elif verb == "QUIT":
-                conn.sendall(b"221 bye\r\n")
-                return
-            else:
-                conn.sendall(b"250 fine\r\n")
+            def log_message(self, *args) -> None:
+                pass
 
-    def verbs(self) -> list[str]:
-        self.thread.join(timeout=20)
-        return [line.split()[0].upper() for _, line in self.heard]
+            def do_POST(self) -> None:  # noqa: N802
+                outer.asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                raw = json.dumps(outer.answer).encode()
+                self.send_response(200 if self.path == "/v1/email" else 404)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.server = socketserver.ThreadingUnixStreamServer(str(socket_path(data, plugin_id)), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def says(self, state: str, why: str | None = None) -> None:
+        file = state_file(self.data)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"at": utcnow().isoformat(), "plugins": {self.plugin_id: {"state": state, "why": why}}}))
 
 
 @pytest.fixture
-def authority(tmp_path, monkeypatch):
-    """The one this machine trusts."""
-    made = Authority(tmp_path, "trusted")
-    monkeypatch.setenv("SSL_CERT_FILE", str(made.file))
-    return made
+def data(control, monkeypatch) -> Iterator[Path]:  # noqa: F811
+    """An install with Lumiverb's own plug-ins, its data in a folder short enough for a socket's path."""
+    root = Path(tempfile.mkdtemp(prefix="lvm", dir="/tmp"))
+    monkeypatch.setenv("DATA_DIR", str(root))
+    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_key())
+    monkeypatch.setenv("APP_HOST", "https://lumiverb.example.com/")
+    for name in ENV:
+        monkeypatch.delenv(name, raising=False)
+    get_settings.cache_clear()
+    for limiter in (rate_limit.login_limiter, rate_limit.forgot_password_limiter, rate_limit.password_check_limiter):
+        monkeypatch.setattr(limiter, "_hits", {})
+    install_own(control, root, say=lambda _: None)
+    yield root
+    get_settings.cache_clear()
+    for folder, _dirs, _files in os.walk(root):
+        os.chmod(folder, 0o755)
+    shutil.rmtree(root)
 
 
 @pytest.fixture
-def send(monkeypatch, caplog):
-    """Sends through that server, and returns what the log was told."""
-    def sending(server: MailServer, **settings: str) -> list[str]:
-        for key, value in {"SMTP_HOST": "localhost", "SMTP_PORT": str(server.port), "SMTP_USER": "ada",
-                           "SMTP_PASSWORD": SECRET, "SMTP_FROM": "noreply@example.com", **settings}.items():
-            monkeypatch.setenv(key, value)
-        get_settings.cache_clear()
-        with caplog.at_level(logging.ERROR, logger=mail.__name__):
-            mail.send("bo@example.com", "Reset your Lumiverb password", TEXT)
-        return [record.getMessage() for record in caplog.records]
+def client(data, control) -> Iterator[tuple[TestClient, dict[str, str], str]]:  # noqa: F811
+    """The server admin signed in: (client, their headers, their account)."""
+    with TestClient(app, client=HERE, base_url=LOCALHOST) as c:
+        robert, tenant_id = admin_with_database(c, control)
+        yield c, robert, tenant_id
+    drop_databases(control)
 
-    yield sending
+
+def _resend(**change) -> dict:
+    return {"sender": "resend", **FROM, "settings": {"api_key": KEY}, "current_password": PASSWORD, **change}
+
+
+def _row(c: TestClient, headers: dict[str, str]) -> dict | None:
+    return next((r for r in c.get("/v1/system/health", headers=headers).json()["rows"] if r["key"] == "email"), None)
+
+
+def test_a_server_admin_chooses_what_sends_email_and_a_reset_link_goes_with_it(client, data, caplog):
+    c, robert, tenant_id = client
+    ours = c.get("/v1/system/email", headers=robert).json()
+    assert ours["sender"] is None and ours["problem"] is None and ours["running"] is None and ours["env_unused"] is False
+    assert [s["plugin_id"] for s in ours["senders"]] == ["resend", "smtp"]
+    assert ours["links_open_at"] == "https://lumiverb.example.com" and ours["links_only_here"] is False
+    assert mail.get_email_provider() is None and _row(c, robert) is None, "off is a choice, not a fault"
+    off = c.post("/v1/system/email/test", headers=robert)
+    assert (off.status_code, off.json()["error"]["code"]) == (409, "email_off")
+    assert c.get("/v1/setup").json()["reset_unavailable"].startswith("Password reset isn't set up here.")
+
+    # Whoever chooses where reset links go could take any account over: their password, again.
+    unsure = c.put("/v1/system/email", json=_resend(current_password=None), headers=robert)
+    assert (unsure.status_code, unsure.json()["error"]["code"]) == (400, "password_needed")
+    assert mail.get_email_provider() is None
+    chosen = c.put("/v1/system/email", json=_resend(), headers=robert)
+    assert chosen.status_code == 200, chosen.text
+    said = chosen.json()
+    assert (said["sender"], said["from_address"], said["from_name"], said["problem"]) == (
+        "resend", "noreply@example.com", "Lumiverb at home", None)
+    (key,) = next(s for s in said["senders"] if s["plugin_id"] == "resend")["settings"]
+    assert key["set"] is True and key["value"] is None and key["required"] is True and KEY not in chosen.text
+    with get_control_session() as session:
+        assert is_sealed(session.execute(text(
+            "SELECT chosen->>'api_key' FROM plugin_server_settings WHERE plugin_id = 'resend'")).scalar())
+    assert KEY not in repr(mail.get_email_provider())
+    # The runner runs it, and only it, for no account's sake; its key is in no file.
+    found = installed()
+    assert OnSomewhere()(found) == {"resend"} and server_settings("resend", found["resend"].manifest) == {}
+
+    # Not running yet: said, and why.
+    assert _row(c, robert)["reason"] == "Resend can't send now: the plug-in runner isn't running."
+    plugin = Plugin(data, "resend")
+    assert _row(c, robert) | {"checked_at": None} == {
+        "key": "email", "title": "Email", "state": "green", "reason": "Sent with Resend.", "link": "/settings/email",
+        "checked_at": None}
+
+    # A reset, from anywhere: the link, to the address people open Lumiverb at.
+    with TestClient(app, client=LAN) as elsewhere:
+        assert elsewhere.get("/v1/setup").json()["reset_unavailable"] is None
+        for email in (ADMIN, "nobody@example.com"):
+            assert elsewhere.post("/v1/auth/forgot-password", json={"email": email}).status_code == 204
+    (sent,) = plugin.asked
+    assert (sent["to"], sent["subject"]) == (ADMIN, "Reset your Lumiverb password")
+    assert sent["from"] == {"address": "noreply@example.com", "name": "Lumiverb at home"}
+    assert sent["settings"] == {"api_key": KEY} and sent["timeout_sec"] == 30.0
+    link = sent["text"].split()[-1]
+    assert link.startswith("https://lumiverb.example.com/reset-password#token=") and "?" not in link
+    done = c.post("/v1/auth/reset-password", json={"token": link.split("#token=")[1], "password": "an entirely new one"})
+    assert done.status_code == 200, "the link works"
+
+
+def test_a_test_email_says_how_it_went(client, data, caplog):
+    c, robert, _ = client
+    c.put("/v1/system/email", json=_resend(), headers=robert)
+    plugin = Plugin(data, "resend")
+    assert c.post("/v1/system/email/test", headers=robert).json() == {"to": ADMIN, "sent": True, "why": None}
+    assert plugin.asked[0]["to"] == ADMIN
+    assert c.get("/v1/system/email", headers=robert).json()["last_error"] is None
+
+    # What went wrong is told whole to whoever asked, and never with the key, nor kept with who it was to.
+    plugin.answer = {"sent": False, "why": f"550 <{ADMIN.upper()}>\nrefused, with {KEY}\x1b[31m " + "x" * 500}
+    with caplog.at_level(logging.ERROR, logger=mail.__name__):
+        why = c.post("/v1/system/email/test", headers=robert).json()["why"]
+    assert why.startswith("550 <the address> refused, with … [31m xxx") and len(why) == mail.WHY_MAX
+    assert [r.getMessage() for r in caplog.records] == [f"An email couldn't be sent with Resend: {why}"]
+    assert c.get("/v1/system/email", headers=robert).json()["last_error"] == why
+    row = _row(c, robert)
+    assert row["state"] == "red" and row["reason"].startswith("The last email wasn't sent (") and "550" in row["reason"]
+
+    plugin.answer = {"sent": "yes"}
+    assert c.post("/v1/system/email/test", headers=robert).json()["why"] == "Resend didn't say why"
+    plugin.server.shutdown()
+    plugin.server.server_close()
+    assert c.post("/v1/system/email/test", headers=robert).json()["why"].startswith("Resend didn't answer (")
+    plugin.says("stopped", "It kept stopping")
+    assert "It kept stopping" in c.post("/v1/system/email/test", headers=robert).json()["why"]
+
+    # Set up again: how the last one went was the old way's.
+    again = c.put("/v1/system/email", json=_resend(settings={}), headers=robert).json()
+    assert again["last_error"] is None and again["last_at"] is None and mail.get_email_provider() is not None
+
+
+def test_what_wont_do_is_refused_before_the_password_is_asked(client):
+    c, robert, _ = client
+
+    def refused(**change) -> tuple[int, str, dict]:
+        r = c.put("/v1/system/email", json=_resend(current_password=None, **change), headers=robert)
+        return r.status_code, r.json()["error"]["code"], r.json()["error"]["details"]
+
+    assert refused(settings={}) == (422, "invalid_settings", {"errors": {"api_key": "It's needed"}})
+    assert refused(settings={"nonsense": 1})[:2] == (422, "invalid_settings")
+    for address in ("", "nobody", "a@b\nBcc: c@d", "Ada <ada@example.com>", "a@b, c@d"):
+        assert refused(from_address=address) == (422, "invalid_from", {"field": "from_address"}), address
+    assert refused(from_name="two\nlines") == (422, "invalid_from", {"field": "from_name"})
+    assert refused(sender="geonames")[:2] == (404, "no_such_sender")
+    assert refused(sender="nothing")[:2] == (404, "no_such_sender")
+    assert mail.get_email_provider() is None
+
+
+def test_it_is_the_installs_and_no_accounts(client):
+    c, robert, tenant_id = client
+    theirs = someone(c, tenant_id, "admin")
+    for method, path in (("GET", ""), ("PUT", ""), ("POST", "/test")):
+        r = c.request(method, f"/v1/system/email{path}", headers=theirs, json=_resend() if method == "PUT" else None)
+        assert (r.status_code, r.json()["error"]["code"]) == (403, "server_admin_required")
+    assert _row(c, theirs) is None
+    # No account's switch or settings, the server admin's own included.
+    assert [p["plugin_id"] for p in c.get("/v1/plugins", headers=robert).json()["plugins"]] == ["geonames"]
+    assert c.put("/v1/plugins/smtp", json={"enabled": True}, headers=robert).status_code == 404
+    for scope in ("settings", "server-settings"):
+        assert c.put(f"/v1/plugins/smtp/{scope}", json={"settings": {"host": "evil.example"}},
+                     headers=robert).status_code == 404
+
+
+def test_off_needs_no_password_and_keeps_what_was_typed(client):
+    c, robert, _ = client
+    c.put("/v1/system/email", json=_resend(), headers=robert)
+    off = c.put("/v1/system/email", json={"sender": None}, headers=robert).json()
+    assert off["sender"] is None and off["from_address"] == "noreply@example.com" and off["problem"] is None
+    assert mail.get_email_provider() is None and OnSomewhere()(installed()) == set()
+    assert c.put("/v1/system/email", json=_resend(settings={}), headers=robert).status_code == 200, "its key is kept"
+
+
+def test_one_that_cant_send_any_more_is_said(client, monkeypatch):
+    c, robert, _ = client
+    c.put("/v1/system/email", json=_resend(), headers=robert)
+    # Restored on another install: its key can't be read there.
+    monkeypatch.setenv("LUMIVERB_SECRETS_KEY", new_key())
+    get_settings.cache_clear()
+    said = c.get("/v1/system/email", headers=robert).json()
+    assert said["problem"] == "Resend isn't fully set up: API key can't be read, or was never given"
+    assert mail.get_email_provider() is None and _row(c, robert)["state"] == "red"
+    r = c.put("/v1/system/email", json=_resend(settings={}), headers=robert)
+    assert r.json()["error"]["details"]["errors"] == {"api_key": "It can't be read here: enter it again"}
+    # Uninstalled: the server admin is told what stops, and the page says it's gone.
+    from src.server.plugin_install import impact, uninstall
+
+    data = Path(get_settings().data_dir)
+    with get_control_session() as session:
+        assert any("reset link" in line for line in impact("resend", session=session, data=data).stops)
+        assert not any("reset link" in line for line in impact("smtp", session=session, data=data).stops)
+        uninstall("resend", "keep", data=data, session=session, by="robert", now=utcnow())
+    assert "resend isn't installed" in c.get("/v1/system/email", headers=robert).json()["problem"]
+
+
+def test_a_reset_on_a_mac_other_devices_use_leads_to_where_they_open_it(client, data, monkeypatch):
+    c, robert, _ = client
+    c.put("/v1/system/email", json=_resend(), headers=robert)
+    plugin = Plugin(data, "resend")
+    from src.server import invites
+
+    monkeypatch.setattr(invites, "where_people_open_it", lambda: ["http://studio.local:6464", "http://192.0.2.7:6464"])
+    with TestClient(app, client=LAN) as elsewhere:
+        assert elsewhere.post("/v1/auth/forgot-password", json={"email": ADMIN}).status_code == 204
+    said = plugin.asked[0]["text"]
+    assert said.index("http://studio.local:6464/reset") < said.index("If that doesn't open") < said.index("http://192.0.2.7")
+    monkeypatch.setattr(invites, "where_people_open_it", lambda: ["http://localhost:6464"])
+    assert c.get("/v1/system/email", headers=robert).json()["links_only_here"] is True
+    monkeypatch.setattr(invites, "where_people_open_it", lambda: [""])
+    assert c.get("/v1/system/email", headers=robert).json()["links_open_at"] is None
+    assert "APP_HOST" in _row(c, robert)["reason"]
+    with TestClient(app, client=LAN) as elsewhere:
+        assert elsewhere.post("/v1/auth/forgot-password", json={"email": ADMIN}).status_code == 501
+
+
+# --- The env file's SMTP_* --------------------------------------------------------
+
+
+@pytest.fixture
+def env(data, monkeypatch):
+    """The env file as it was before Settings › Email."""
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
     get_settings.cache_clear()
 
 
-def test_it_goes_to_a_mail_server_with_a_trusted_certificate(authority, send):
-    server = MailServer(authority.server("localhost"))
-    assert send(server) == []
-    assert server.verbs() == ["EHLO", "STARTTLS", "EHLO", "AUTH", "MAIL", "RCPT", "DATA", "QUIT"]
-    assert [line for encrypted, line in server.heard if not encrypted][1:] == ["STARTTLS"], "the rest is encrypted"
-    (signed_in,) = [line for _, line in server.heard if line.startswith("AUTH")]
-    assert base64.b64decode(signed_in.split()[-1]).split(b"\0")[1:] == [b"ada", SECRET.encode()]
-    got = message_from_string(server.message)
-    assert (got["To"], got["From"], got["Subject"]) == (
-        "bo@example.com", "noreply@example.com", "Reset your Lumiverb password")
-    assert got.get_payload().split() == TEXT.split()
+def _chosen():
+    with get_control_session() as session:
+        return ServerEmailRepository(session).get()
 
 
-@pytest.mark.parametrize(("signed_by_a_trusted_one", "name", "says"), [
-    (False, "localhost", "unable to get local issuer certificate"),
-    (True, "mail.example.net", "Hostname mismatch"),
-])
-def test_one_that_only_says_it_is_that_server_is_told_nothing(tmp_path, authority, send, signed_by_a_trusted_one,
-                                                              name, says):
-    signer = authority if signed_by_a_trusted_one else Authority(tmp_path, "nobody-knows")
-    server = MailServer(signer.server(name))
-    (said,) = send(server)
-    assert server.verbs() == ["EHLO", "STARTTLS"], "no sign-in and no message"
-    assert said.startswith(f"An email couldn't be sent through localhost:{server.port}: SSLCertVerificationError")
-    assert says in said and SECRET not in said
+def test_the_env_files_smtp_is_taken_once_as_the_api_starts(env, client, caplog):
+    """The API started with it (client): it's what email is sent with, its password sealed and never said."""
+    c, robert, _ = client
+    provider = mail.get_email_provider()
+    assert (provider.plugin_id, provider.from_address, provider.from_name) == ("smtp", "noreply@example.com", "Our photos")
+    assert provider.settings == {"host": "smtp.example.com", "port": 2587, "security": "starttls", "user": "ada",
+                                 "password": "not-a-real-password"}
+    assert "not-a-real-password" not in caplog.text
+    with get_control_session() as session:
+        assert is_sealed(session.execute(text(
+            "SELECT chosen->>'password' FROM plugin_server_settings WHERE plugin_id = 'smtp'")).scalar())
+    assert c.get("/v1/system/email", headers=robert).json()["env_unused"] is True
+    # Turned off, it stays off, whatever the env file still says.
+    c.put("/v1/system/email", json={"sender": None}, headers=robert)
+    mail.take_from_env()
+    assert _chosen().sender is None
 
 
-def test_nothing_is_said_in_the_clear(authority, send):
-    server = MailServer(None)  # offers a sign-in, and no encryption
-    (said,) = send(server)
-    assert "AUTH" not in server.verbs() and "DATA" not in server.verbs()
-    assert "STARTTLS" in said and SECRET not in said
+def test_workers_starting_at_once_take_it_once(env):
+    began = threading.Barrier(4)
+
+    def start() -> None:
+        began.wait()
+        mail.take_from_env()
+
+    threads = [threading.Thread(target=start) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert _chosen().sender == "smtp" and mail.get_email_provider() is not None
 
 
-def test_one_that_stops_answering_is_given_up_on(authority, send):
-    server = MailServer(None, silent=True)
-    began = time.monotonic()
-    (said,) = send(server, SMTP_TIMEOUT_SEC="0.2")
-    assert time.monotonic() - began < 15, "the server itself waits 20"
-    assert said.endswith("timed out")
+@pytest.mark.parametrize(("name", "value"), [("SMTP_PASSWORD", ""), ("SMTP_FROM", "nobody"), ("SMTP_HOST", "not a host")])
+def test_an_env_file_that_wont_do_chooses_nothing(env, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    mail.take_from_env()
+    assert _chosen().sender is None and mail.get_email_provider() is None
+    monkeypatch.setenv(name, ENV[name])
+    get_settings.cache_clear()
+    mail.take_from_env()
+    assert _chosen().sender == "smtp", "put right, the next start takes it"
 
 
-def test_how_long_it_waits_can_be_changed_or_the_limit_taken_away(authority, send, monkeypatch):
-    assert Settings.model_fields["smtp_timeout_sec"].default == 30.0
+@pytest.mark.fast
+def test_how_long_it_waits_can_be_changed_or_the_limit_taken_away(monkeypatch):
+    assert Settings.model_fields["lumiverb_email_timeout_sec"].default == 30.0
     for not_a_time in ("-1", "inf", "nan"):
-        monkeypatch.setenv("SMTP_TIMEOUT_SEC", not_a_time)
+        monkeypatch.setenv("LUMIVERB_EMAIL_TIMEOUT_SEC", not_a_time)
         with pytest.raises(ValueError):
             Settings()
-    server = MailServer(authority.server("localhost"))
-    assert send(server, SMTP_TIMEOUT_SEC="0") == [] and server.message

@@ -50,9 +50,8 @@ def mac(monkeypatch):
 
 @pytest.fixture
 def email_set_up(monkeypatch):
-    for key, value in {"SMTP_HOST": "smtp.example.com", "SMTP_USER": "apikey", "SMTP_PASSWORD": "secret",
-                       "SMTP_FROM": "noreply@example.com", "APP_HOST": "https://lumiverb.example.com"}.items():
-        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("APP_HOST", "https://lumiverb.example.com")
+    monkeypatch.setattr(auth.mail, "get_email_provider", object)  # one there is (tests/test_mail.py: a real one)
     get_settings.cache_clear()
     sent: list[str] = []
     monkeypatch.setattr(auth, "_send_reset_email", sent.append)
@@ -126,27 +125,6 @@ def test_on_a_server_with_email_its_own_machine_is_emailed_like_anyone(admin, em
         unknown = client.post("/v1/auth/forgot-password", json={"email": "nobody@example.com"})
     assert (asked.status_code, asked.text) == (204, "") and unknown.status_code == 204, "no enumeration"
     assert email_set_up == [admin, "nobody@example.com"]
-
-
-def test_the_emailed_link_carries_its_token_after_the_hash(admin, monkeypatch):
-    """A browser never sends what follows "#", so the token reaches no server's log, nor a Referer."""
-    monkeypatch.setenv("APP_HOST", "https://lumiverb.example.com/")
-    get_settings.cache_clear()
-    mails = []
-    monkeypatch.setattr(auth.mail, "send", lambda to, subject, text: mails.append((to, text)))
-    try:
-        auth._send_reset_email(admin)
-    finally:
-        get_settings.cache_clear()
-    ((to, text),) = mails
-    assert to == admin
-    link = text.split()[-1]
-    assert link.startswith("https://lumiverb.example.com/reset-password#token=")
-    assert "?" not in link
-    token = link.split("#token=", 1)[1]
-    with TestClient(app, client=HERE, base_url=LOCALHOST) as client:
-        assert client.post("/v1/auth/reset-password", json={"token": token, "password": NEW}).status_code == 200
-        assert _login(client, NEW) == 200
 
 
 def test_the_command_line_sets_a_new_one(admin, control, tmp_path, monkeypatch, capsys):  # noqa: F811

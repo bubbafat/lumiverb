@@ -93,6 +93,8 @@ class Plan:
         return self.before is None or bool(self.more)
 
     def on_by_default(self, choice: bool | None) -> bool:
+        if self.manifest.sends:
+            return False  # no account's to turn on: Settings › Email chooses it for the whole server
         if choice is not None:
             return choice
         if self.before is None and self.removed is not None:
@@ -110,6 +112,13 @@ class Plan:
         was = self.before or self.removed
         accepted = was.get("acknowledged_version") if was else None
         return not (accepted and stands(ack, accepted))
+
+
+def comes(manifest: Manifest, on: bool) -> str:
+    """What an installed plug-in is until someone chooses, in words."""
+    if manifest.sends:
+        return "not used until it's chosen in Settings › Email"
+    return "on in every account that hasn't turned it off" if on else "off until an account's admin turns it on"
 
 
 def plan(folder: Path, session: Session, data: Path) -> Plan:
@@ -208,7 +217,11 @@ def set_default(plugin_id: str, on: bool, *, acknowledged: bool, session: Sessio
     row = repo.get(plugin_id)
     if row is None:
         raise PluginInstallError(f"No plug-in {plugin_id} is installed")
-    ack = parse(row["manifest"]).acknowledgment
+    manifest = parse(row["manifest"])
+    if manifest.sends:
+        raise PluginInstallError(f"{manifest.title} sends this server's email, so it isn't on or off by default: "
+                                 "choose it in Settings › Email")
+    ack = manifest.acknowledgment
     if on and ack is not None and not acknowledged:
         raise PluginInstallError(f"On by default, {ack.title} is accepted for every account that hasn't chosen: "
                                  "accept it first")
@@ -245,6 +258,7 @@ def impact(plugin_id: str, *, session: Session, data: Path) -> Impact:
     """What it has and what stops working without it. PluginInstallError when it isn't installed."""
     from src.server.database import get_tenant_session
     from src.server.repository.plugins import PluginRepository
+    from src.server.repository.server_email import ServerEmailRepository
 
     row = InstalledPluginRepository(session).get(plugin_id)
     if row is None:
@@ -265,6 +279,9 @@ def impact(plugin_id: str, *, session: Session, data: Path) -> Impact:
         stops.append(f"{m.work.title} stops being made for new and changed clips")
     if "places" in m.lookups:
         stops.append("Set location's Place search no longer finds places from it")
+    if ServerEmailRepository(session).get().sender == plugin_id:
+        stops.append("This server's email isn't sent, so nobody gets a password reset link, until another way is "
+                     "chosen in Settings › Email")
     stops += dependents(plugin_id)
     return Impact(m.title, accounts, unreadable, _folder_mb(plugin_dir(data, plugin_id) / "data"), stops)
 

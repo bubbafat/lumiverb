@@ -1,0 +1,82 @@
+{
+  "id": "smtp",
+  "version": "1",
+  "protocol": 1,
+  "title": "SMTP",
+  "description": "Sends this server's email through a mail server: your email service's, or your own.",
+  "author": "Lumiverb",
+  "run": [
+    "python3",
+    "-I",
+    "smtp.py"
+  ],
+  "internet": true,
+  "memory_mb": 128,
+  "disk_mb": 1,
+  "sends": [
+    "email"
+  ],
+  "settings": [
+    {
+      "key": "host",
+      "type": "text",
+      "scope": "server",
+      "default": "",
+      "required": true,
+      "max_length": 255,
+      "pattern": "[^\\s/:@]*|\\[?[0-9A-Fa-f:.]+\\]?",
+      "label": "Mail server",
+      "help": "Its name, like smtp.example.com."
+    },
+    {
+      "key": "security",
+      "type": "choice",
+      "scope": "server",
+      "default": "starttls",
+      "label": "Encryption",
+      "help": "Your email service says which. STARTTLS usually goes with port 587, TLS with 465.",
+      "choices": [
+        {
+          "value": "starttls",
+          "label": "STARTTLS"
+        },
+        {
+          "value": "tls",
+          "label": "TLS"
+        },
+        {
+          "value": "none",
+          "label": "None: only for a mail server on this machine or your own network"
+        }
+      ]
+    },
+    {
+      "key": "port",
+      "type": "int",
+      "scope": "server",
+      "default": 587,
+      "minimum": 1,
+      "maximum": 65535,
+      "label": "Port",
+      "help": "Where your hosting company blocks 587 and 465, many services also take 2587 or 2525."
+    },
+    {
+      "key": "user",
+      "type": "text",
+      "scope": "server",
+      "default": "",
+      "max_length": 320,
+      "label": "User name",
+      "help": "Often your email address. Empty if it asks for none."
+    },
+    {
+      "key": "password",
+      "type": "secret",
+      "scope": "server",
+      "default": "",
+      "max_length": 1000,
+      "label": "Password",
+      "help": "Many services want one made for apps here, not the one you sign in with."
+    }
+  ]
+}

@@ -118,7 +118,8 @@ def shown(setting: PluginSetting, chosen: dict[str, Any], *, editable: bool) -> 
             "pattern": setting.pattern or None,
             "max_length": setting.max_length if setting.type in ("text", "secret") else None,
             "choices": [{"value": c.value, "label": c.label} for c in setting.choices],
-            "scope": setting.scope, "advanced": setting.advanced, "remakes": setting.remakes, "editable": editable}
+            "scope": setting.scope, "advanced": setting.advanced, "remakes": setting.remakes,
+            "required": setting.required, "editable": editable}
 
 
 def seal_stored(session: Session, scope: str, manifests: dict[str, Manifest]) -> int:

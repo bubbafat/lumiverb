@@ -112,7 +112,7 @@ def _uninstalled(log: list[dict[str, Any]]) -> bool:
 
 def _one(folder: Path, session: Session, data: Path | None, environ: Mapping[str, str],
          say: Callable[[str], None], fail: Callable[[str], None]) -> None:
-    from src.server.plugin_install import PluginInstallError, install, plan
+    from src.server.plugin_install import PluginInstallError, comes, install, plan
 
     try:
         manifest = read(folder)
@@ -135,7 +135,7 @@ def _one(folder: Path, session: Session, data: Path | None, environ: Mapping[str
                 return
             install(plan(folder, session, data), on_by_default=False, acknowledged=False, data=data,
                     session=session, by=BY, now=utcnow())
-            say(f"✓ {title} {manifest.version} installed, off until an account's admin turns it on")
+            say(f"✓ {title} {manifest.version} installed, {comes(manifest, False)}")
             if not any(e["action"] == INSTALL for e in log):
                 _carry_over(session, folder, manifest, environ, say)
         elif (version_key(manifest.version) or ()) > (version_key(row["version"]) or ()) and data is not None:

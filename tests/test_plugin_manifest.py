@@ -209,6 +209,37 @@ def test_a_setting_checks_values_as_they_will_be_saved() -> None:
         mirror.check("https://" + "x" * 500)
 
 
+SENDER = {"id": "carrier", "version": "1", "protocol": 1, "title": "Pigeon", "description": "Sends email.",
+          "run": ["python3", "carrier.py"], "sends": ["email"], "settings": [
+              {"key": "loft", "type": "text", "scope": "server", "default": "", "required": True, "label": "Loft",
+               "help": "Where they live."}]}
+
+
+def test_one_that_sends_email_does_it_for_the_whole_server_and_nothing_else() -> None:
+    m = parse(copy.deepcopy(SENDER))
+    assert m.sends == ("email",) and m.settings[0].required
+    assert any(line.startswith("Sends this server's email, so it sees every message") for line in m.described())
+    # An installed plug-in that starts to is accepted again.
+    before = parse({**copy.deepcopy(SENDER), "sends": []}).permissions()
+    assert [line[:26] for line in asks_more(before, m.permissions())] == ["Sends this server's email,"]
+    before.pop("sends")  # accepted before there was such a thing
+    assert len(asks_more(before, m.permissions())) == 1
+
+    def problems(**change) -> list[str]:
+        with pytest.raises(ManifestError) as refused:
+            parse({**copy.deepcopy(SENDER), **change})
+        return refused.value.problems
+
+    assert problems(sends=["letters"]) == ["sends[0]: one of email"]
+    assert problems(lookups=["places"]) == ["lookups: not for a plug-in that sends email, which does only that"]
+    setting = SENDER["settings"][0]
+    assert problems(settings=[{**setting, "scope": "account"}]) == [
+        "settings: loft's scope is \"server\", as it sends the whole server's email"]
+    needed = "settings[0].required: only for text or a secret, its default empty (\"\"): anything else always has a value"
+    assert problems(settings=[{**setting, "default": "here"}]) == [needed]
+    assert problems(settings=[{**setting, "type": "bool", "default": False}]) == [needed]
+
+
 def test_what_it_reads_and_reaches_in_words_and_an_update_that_asks_more() -> None:
     m = parse(copy.deepcopy(EXAMPLE))
     words = m.described()
@@ -218,7 +249,7 @@ def test_what_it_reads_and_reaches_in_words_and_an_update_that_asks_more() -> No
     assert "Shows with each clip: At, Near (searchable)" in words
     before = m.permissions()
     assert before == {"inputs": ["location"], "download_hosts": ["download.geonames.org"], "internet": False,
-                      "lookups": ["places"]}
+                      "lookups": ["places"], "sends": []}
     assert asks_more(before, before) == []
     more = copy.deepcopy(EXAMPLE)
     more["work"]["inputs"].append("capture_time")

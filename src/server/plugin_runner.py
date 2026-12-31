@@ -85,11 +85,12 @@ STARTING, READY, PREPARING, FAILING, RESTARTING, STOPPED, OFF = (
     "starting", "ready", "preparing", "failing", "restarting", "stopped", "off")
 STATES = (STARTING, READY, PREPARING, FAILING, RESTARTING, STOPPED, OFF)
 OFF_WHY = "It's off in every account: it starts when an account turns it on"
+NOT_SENDING_WHY = "This server's email isn't sent with it: it starts when it's chosen in Settings › Email"
 
 # What of this process's environment each plug-in is handed (besides its own variables): where programs are, the
 # locale and time zone, and the proxy this machine reaches the internet through, when it has one.
 HANDED_ON = ("PATH", "LANG", "LC_ALL", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-             "http_proxy", "https_proxy", "all_proxy", "no_proxy")
+             "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR")
 # Where those are read from: this process's environment (tests hand plug-ins closed proxies here: conftest).
 ENVIRON: Mapping[str, str] = os.environ
 
@@ -316,10 +317,11 @@ class Runner:
                     p.manifest, p.program, p.settings = entry.manifest, program, settings[pid]
                     continue
                 if p is not None:
-                    logger.info("plug-in %s: off in every account now, stopping it", pid)
+                    logger.info("plug-in %s: %s now, stopping it", pid,
+                                "not what email is sent with" if entry.manifest.sends else "off in every account")
                     self._stop_now(p)
                 self.plugins[pid] = p = Plugin(pid, entry.manifest, program, utcnow(), settings[pid])
-                p.state, p.why = OFF, OFF_WHY
+                p.state, p.why = OFF, NOT_SENDING_WHY if entry.manifest.sends else OFF_WHY
                 continue
             if p is not None and p.program == program and p.state != OFF:
                 continue
@@ -330,7 +332,8 @@ class Runner:
                     logger.info("plug-in %s: its server settings changed, starting it again with them", pid)
                 self._stop_now(p)
             elif p is not None:
-                logger.info("plug-in %s: on in an account now, starting it", pid)
+                logger.info("plug-in %s: %s now, starting it", pid,
+                            "what email is sent with" if entry.manifest.sends else "on in an account")
             self.plugins[pid] = p = Plugin(pid, entry.manifest, program, utcnow(), settings[pid])
             self._start(p, now)
 
