@@ -45,6 +45,7 @@ const ProcessingSection = page(() => import("./pages/settings/ProcessingSection"
 const FilesSection = page(() => import("./pages/settings/FilesSection"));
 const NetworkSection = page(() => import("./pages/settings/NetworkSection"));
 const BackupsSection = page(() => import("./pages/settings/BackupsSection"));
+const EmailSection = page(() => import("./pages/settings/EmailSection"));
 const StorageSection = page(() => import("./pages/settings/StorageSection"));
 const ApiKeysSection = page(() => import("./pages/settings/ApiKeysSection"));
 const DevicesSection = page(() => import("./pages/settings/DevicesSection"));
@@ -238,6 +239,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="files" element={<FilesSection />} />
                   <Route path="links" element={<LinksSection />} />
                   <Route path="network" element={<NetworkSection />} />
+                  <Route path="email" element={<EmailSection />} />
                   <Route path="backups" element={<BackupsSection />} />
                   <Route path="storage" element={<StorageSection />} />
                   <Route path="keys" element={<ApiKeysSection />} />

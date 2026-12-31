@@ -2,9 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ApiError, setPluginSettings } from "../../api/client";
 import type { Plugin, PluginRunning, PluginSetting } from "../../api/types";
-
-const inputClass =
-  "w-full rounded-md border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-gray-100 disabled:opacity-50";
+import { PluginField, changedOf, rawsOf, type Raw, type Sent } from "./PluginField";
 
 function firstUp(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -146,22 +144,6 @@ function WhatItDoes({ plugin }: { plugin: Plugin }) {
   );
 }
 
-type Raw = string | boolean;
-type Sent = Record<string, number | boolean | string | null>;
-
-function rawOf(s: PluginSetting): Raw {
-  if (s.type === "bool") return s.value === true;
-  if (s.type === "secret") return "";
-  return s.value == null ? "" : String(s.value);
-}
-
-/** A field's value as the API takes it. */
-function sentOf(s: PluginSetting, raw: Raw): number | boolean | string {
-  if (s.type === "bool") return raw === true;
-  if (s.type === "int" || s.type === "float") return raw === "" ? (raw as string) : Number(raw);
-  return raw as string;
-}
-
 /** A plug-in's settings of one scope, the form built from its schema: each field its type's control, its unit, its
  * help text, and the server's (or the plug-in's) word on what's wrong with it. */
 function SettingsForm({ plugin, settings, scope, title, onSaved }: {
@@ -171,14 +153,15 @@ function SettingsForm({ plugin, settings, scope, title, onSaved }: {
   title: string;
   onSaved: () => void;
 }) {
-  const [raw, setRaw] = useState<Record<string, Raw>>(() => Object.fromEntries(settings.map((s) => [s.key, rawOf(s)])));
+  const [raw, setRaw] = useState<Record<string, Raw>>(() => rawsOf(settings));
   const [wrong, setWrong] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string | null>(null);
   // 409 redo_on_change: the API asks what becomes of what the old settings made (ADR-018 decision 6), and the
   // change waits for the answer.
   const [redoing, setRedoing] = useState<{ message: string; sent: Sent } | null>(null);
   const editable = settings.some((s) => s.editable);
-  const changed = settings.filter((s) => s.editable && raw[s.key] !== rawOf(s));
+  const sent = changedOf(settings, raw);
+  const changed = Object.keys(sent).length > 0;
   const save = useMutation({
     mutationFn: ({ sent, redo }: { sent: Sent; redo?: boolean }) =>
       setPluginSettings(plugin.plugin_id, sent, scope, redo),
@@ -188,8 +171,7 @@ function SettingsForm({ plugin, settings, scope, title, onSaved }: {
       setRedoing(null);
     },
     onSuccess: (saved) => {
-      const fresh = (saved.settings ?? []).filter((s) => s.scope === scope);
-      setRaw(Object.fromEntries(fresh.map((s) => [s.key, rawOf(s)])));
+      setRaw(rawsOf((saved.settings ?? []).filter((s) => s.scope === scope)));
       setNote(saved.unchecked ? `Saved. ${saved.unchecked}.` : "Saved.");
       onSaved();
     },
@@ -200,69 +182,11 @@ function SettingsForm({ plugin, settings, scope, title, onSaved }: {
       else setNote(e instanceof ApiError ? e.message : "Couldn't reach the server. Try again.");
     },
   });
-  const field = (s: PluginSetting) => {
-    const id = `${plugin.plugin_id}-${s.key}`;
-    const error = wrong[s.key];
-    const help = (
-      <>
-        <p className="text-xs text-gray-500">
-          {s.help}
-          {s.remakes && " Changing it asks what becomes of what it made."}
-        </p>
-        {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
-      </>
-    );
-    if (s.type === "bool") {
-      return (
-        <div key={s.key} className="space-y-0.5">
-          <div className="flex items-center gap-2">
-            <input id={id} type="checkbox" className="h-4 w-4 accent-indigo-500" disabled={!s.editable}
-                   checked={raw[s.key] === true} onChange={(e) => setRaw({ ...raw, [s.key]: e.target.checked })} />
-            <label htmlFor={id} className="text-sm text-gray-300">{s.label}</label>
-          </div>
-          {help}
-        </div>
-      );
-    }
-    const value = raw[s.key] as string;
-    const set = (v: string) => setRaw({ ...raw, [s.key]: v });
-    return (
-      <div key={s.key} className="space-y-1">
-        <label htmlFor={id} className="block text-sm text-gray-300">
-          {s.label}
-          {s.unit && <span className="text-gray-500"> ({s.unit})</span>}
-        </label>
-        {s.type === "choice" ? (
-          <select id={id} className={`${inputClass} sm:max-w-64`} disabled={!s.editable} value={value}
-                  onChange={(e) => set(e.target.value)}>
-            {s.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-        ) : s.type === "int" || s.type === "float" ? (
-          <input id={id} type="number" className={`${inputClass} sm:max-w-48`} disabled={!s.editable} value={value}
-                 min={s.minimum ?? undefined} max={s.maximum ?? undefined} step={s.type === "int" ? 1 : "any"}
-                 onChange={(e) => set(e.target.value)} />
-        ) : s.type === "secret" ? (
-          <div className="flex items-center gap-2">
-            <input id={id} type="password" autoComplete="new-password" className={`${inputClass} sm:max-w-64`}
-                   disabled={!s.editable} value={value}
-                   placeholder={s.set && s.readable === false ? "Can't be read here: enter it again"
-                     : s.set ? "Set: type to replace it" : "Not set"}
-                   maxLength={s.max_length ?? undefined} onChange={(e) => set(e.target.value)} />
-            {s.set && s.editable && (
-              <button type="button" disabled={save.isPending} className="text-sm text-indigo-300 hover:underline"
-                      onClick={() => save.mutate({ sent: { [s.key]: null } })}>
-                Clear
-              </button>
-            )}
-          </div>
-        ) : (
-          <input id={id} type="text" className={inputClass} disabled={!s.editable} value={value}
-                 maxLength={s.max_length ?? undefined} onChange={(e) => set(e.target.value)} />
-        )}
-        {help}
-      </div>
-    );
-  };
+  const field = (s: PluginSetting) => (
+    <PluginField key={s.key} pluginId={plugin.plugin_id} setting={s} raw={raw[s.key]} error={wrong[s.key]}
+                 busy={save.isPending} onChange={(v) => setRaw({ ...raw, [s.key]: v })}
+                 onClear={() => save.mutate({ sent: { [s.key]: null } })} />
+  );
   const main = settings.filter((s) => !s.advanced);
   const advanced = settings.filter((s) => s.advanced);
   return (
@@ -273,7 +197,7 @@ function SettingsForm({ plugin, settings, scope, title, onSaved }: {
       className="space-y-3 rounded-md border border-gray-800 p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (changed.length) save.mutate({ sent: Object.fromEntries(changed.map((s) => [s.key, sentOf(s, raw[s.key])])) });
+        if (changed) save.mutate({ sent });
       }}
     >
       <h4 className="text-sm font-medium text-gray-200">{title}</h4>
@@ -304,7 +228,7 @@ function SettingsForm({ plugin, settings, scope, title, onSaved }: {
         </div>
       )}
       {editable && (
-        <button type="submit" disabled={!changed.length || save.isPending}
+        <button type="submit" disabled={!changed || save.isPending}
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
           Save
         </button>

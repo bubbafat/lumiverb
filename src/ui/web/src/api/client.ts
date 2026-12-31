@@ -7,6 +7,8 @@ import type {
   ServerAdminItem,
   PlaceSearch,
   Plugin,
+  PluginRunning,
+  PluginSetting,
   ApiKeyCreateResponse,
   ApiKeyItem,
   AssetDetail,
@@ -1713,7 +1715,7 @@ export async function getSchedulerStatus(): Promise<SchedulerStatus> {
 export type HealthState = "green" | "yellow" | "red";
 
 export interface HealthRow {
-  key: "website" | "processing" | "ai" | "search" | "storage" | "disk";
+  key: "website" | "processing" | "ai" | "search" | "storage" | "disk" | "email";
   title: string;
   state: HealthState;
   reason: string;
@@ -1855,6 +1857,57 @@ export async function keepYourCertificate(certificate: string, key: string): Pro
 /** Back to Lumiverb's own certificate. */
 export async function forgetYourCertificate(): Promise<NetworkAccess> {
   return apiFetch<NetworkAccess>("/system/network/certificate", { method: "DELETE" });
+}
+
+/** An installed plug-in that sends email (Settings → Email). */
+export interface EmailSender {
+  plugin_id: string;
+  title: string;
+  description: string;
+  author: string | null;
+  homepage: string | null;
+  settings: PluginSetting[];
+}
+
+/** How this server sends email (Settings → Email; server admins). */
+export interface EmailSettings {
+  /** The plug-in chosen; null: email is off. */
+  sender: string | null;
+  from_address: string;
+  from_name: string;
+  senders: EmailSender[];
+  /** Why the one chosen can't send at all. */
+  problem: string | null;
+  running: PluginRunning | null;
+  /** The last email tried since it was chosen, and why it wasn't sent. */
+  last_at: string | null;
+  last_error: string | null;
+  /** Where a link in an email leads; null: this server doesn't know its own address. */
+  links_open_at: string | null;
+  /** That address opens on this machine alone. */
+  links_only_here: boolean;
+  /** The env file still has SMTP_*, which nothing reads any more. */
+  env_unused: boolean;
+}
+
+export async function getEmailSettings(): Promise<EmailSettings> {
+  return apiFetch<EmailSettings>("/system/email");
+}
+
+/** Choose what sends this server's email (sender null: off). 422 invalid_from (details.field), 422 invalid_settings
+ * (details.errors: by key). Asks the person's password, unless it's turned off. */
+export async function setEmailSettings(change: {
+  sender: string | null;
+  from_address?: string;
+  from_name?: string;
+  settings?: Record<string, number | boolean | string | null>;
+}): Promise<EmailSettings> {
+  return apiFetch<EmailSettings>("/system/email", { method: "PUT", body: change });
+}
+
+/** An email to whoever asks, at the address they sign in with: answered once it's sent, or has failed and why. */
+export async function sendTestEmail(): Promise<{ to: string; sent: boolean; why: string | null }> {
+  return apiFetch("/system/email/test", { method: "POST" });
 }
 
 /** A backup of every database (Settings → Backups). */
