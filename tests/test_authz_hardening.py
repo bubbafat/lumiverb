@@ -342,9 +342,8 @@ def test_unknown_email_login_is_one_check_against_a_ready_hash(no_db, monkeypatc
 
 @pytest.mark.fast
 def test_forgot_password_answers_before_looking_anyone_up(no_db, monkeypatch):
-    for name, value in {"SMTP_HOST": "smtp.invalid", "SMTP_PORT": "587", "SMTP_USER": "u", "SMTP_PASSWORD": "p",
-                        "SMTP_FROM": "from@example.com", "APP_HOST": "https://app.invalid"}.items():
-        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("APP_HOST", "https://app.invalid")
+    monkeypatch.setattr(auth.mail, "get_email_provider", object)  # one there is
     get_settings.cache_clear()
     sent: list[str] = []
     monkeypatch.setattr(auth, "_send_reset_email", lambda email: sent.append(email))

@@ -17,6 +17,9 @@ when its manifest says it checks them (POST /v1/settings/check on its
 socket), each error said by key (422 invalid_settings). A secret's value is
 never shown again; the server's settings only to server admins.
 
+One that sends this server's email is no account's to turn on or set up: it isn't here but in Settings › Email
+(system_email.py).
+
 Turning on a plug-in that declares an acknowledgment (a license, say) is a
 409 acknowledgment_required carrying its text and version until the request
 says it accepted that version: no client turns one on without showing it.
@@ -25,6 +28,7 @@ Each acceptance is kept for good (who, which version, when).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -129,6 +133,7 @@ class SettingOut(BaseModel):
     scope: Literal["account", "server"]
     advanced: bool = False
     remakes: bool = False
+    required: bool = False  # it can't do its job until this is set
     editable: bool = False  # whether the caller may change it
 
 
@@ -297,7 +302,7 @@ def list_plugins(
         _out(e, rows.get(e.spec.plugin_id), accepted.get(e.spec.plugin_id), admin=_admin(request), said=said,
              server_admin=server_admin, chosen=account.get(e.spec.plugin_id),
              server_chosen=_server_chosen(e.spec.plugin_id) if server_admin else None)
-        for e in entries()])
+        for e in entries() if not e.installed.manifest.sends])
 
 
 @router.get("/kept", response_model=KeptPluginList, dependencies=[Depends(require_signed_in)])
@@ -351,7 +356,7 @@ def set_plugin(
     (details) unless acknowledged is that version; accepting is kept for
     good. On already, nothing changes. Off asks nothing."""
     entry = find(plugin_id)
-    if entry is None:
+    if entry is None or entry.installed.manifest.sends:
         raise HTTPException(status_code=404, detail="No such plug-in")
     spec, default = entry.spec, entry.installed.default
     repo = PluginRepository(session)
@@ -381,19 +386,23 @@ def set_plugin(
 def _installed(plugin_id: str) -> Entry:
     """The plug-in (404 otherwise)."""
     entry = find(plugin_id)
-    if entry is None:
+    if entry is None or entry.installed.manifest.sends:
         raise HTTPException(status_code=404, detail="No such installed plug-in")
     return entry
 
 
-def _check(entry: Entry, scope: str, before: dict, body: SettingsChange, other: dict) -> tuple[dict, str | None]:
+def _check(entry: Entry, scope: str, before: dict, body: SettingsChange, other: dict,
+           first: Callable[[dict], None] | None = None) -> tuple[dict, str | None]:
     """The values to save, after its schema's check and, when it checks them itself, the plug-in's; 422
-    invalid_settings with each error by key otherwise. Also why the plug-in's check didn't run, if it didn't."""
+    invalid_settings with each error by key otherwise. Also why the plug-in's check didn't run, if it didn't.
+    first: the route's own refusals, given the values, before the plug-in is handed any."""
     m = entry.installed.manifest
     chosen, errors = changed(m, scope, before, body.settings)
     if errors:
         raise ApiError(422, "invalid_settings", "Some settings aren't ones it takes: " + "; ".join(
             f"{k}: {v}" for k, v in errors.items()), {"errors": errors})
+    if first is not None:
+        first(chosen)
     if not m.check_settings:
         return chosen, None
     data = Path(get_settings().data_dir)

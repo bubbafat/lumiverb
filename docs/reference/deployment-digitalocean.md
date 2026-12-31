@@ -102,13 +102,7 @@ ADMIN_KEY=<openssl rand -hex 32>
 API_SECRET_KEY=<openssl rand -hex 32>
 JWT_SECRET=<openssl rand -hex 32>
 
-# Password reset (optional — omit to disable forgot-password flow)
-# SMTP_HOST=smtp.example.com
-# SMTP_PORT=587
-# SMTP_USER=apikey
-# SMTP_PASSWORD=<smtp password>
-# SMTP_FROM=noreply@example.com
-# SMTP_TIMEOUT_SEC=30
+# Where people open Lumiverb: invites and password reset links lead there (email itself: Settings › Email)
 # APP_HOST=https://app.example.com
 
 # Storage

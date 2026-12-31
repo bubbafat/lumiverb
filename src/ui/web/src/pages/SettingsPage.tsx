@@ -1,9 +1,10 @@
 import { matchPath, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { getAiSettings, getBackups, getCurrentUser, getStorageInfo } from "../api/client";
+import { getAiSettings, getBackups, getCurrentUser, getEmailSettings, getStorageInfo } from "../api/client";
 import { AI_QUERY_KEY } from "../lib/aiSettings";
 import { aiHasProblem } from "./settings/AiSection";
 import { BACKUPS_QUERY_KEY, backupsHaveProblem } from "./settings/BackupsSection";
+import { EMAIL_QUERY_KEY, emailHasProblem } from "./settings/EmailSection";
 import { STORAGE_QUERY_KEY, storageHasProblem } from "./settings/StorageSection";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -27,6 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/settings/files", label: "Files" },
   { to: "/settings/links", label: "Links", notInDemo: true },
   { to: "/settings/network", label: "Network", notInDemo: true },
+  { to: "/settings/email", label: "Email", requireServerAdmin: true },
   { to: "/settings/backups", label: "Backups", requireServerAdmin: true },
   { to: "/settings/storage", label: "Storage", requireServerAdmin: true },
   { to: "/settings/devices", label: "Devices", requireAdmin: true },
@@ -50,6 +52,8 @@ export default function SettingsPage() {
   const backupsProblem = backupsHaveProblem(backups);
   const { data: storage } = useQuery({ queryKey: STORAGE_QUERY_KEY, queryFn: getStorageInfo, enabled: isServerAdmin });
   const storageProblem = storageHasProblem(storage);
+  const { data: email } = useQuery({ queryKey: EMAIL_QUERY_KEY, queryFn: getEmailSettings, enabled: isServerAdmin });
+  const emailProblem = emailHasProblem(email);
 
   // Don't hide editor-only items until we know the role (avoids flicker)
   const isEditorOrAbove =
@@ -87,6 +91,13 @@ export default function SettingsPage() {
                   <span
                     role="img"
                     aria-label="Vision AI is paused"
+                    className="ml-2 inline-block h-2 w-2 rounded-full bg-red-500 align-middle"
+                  />
+                )}
+                {item.to === "/settings/email" && emailProblem && (
+                  <span
+                    role="img"
+                    aria-label="Email needs a look"
                     className="ml-2 inline-block h-2 w-2 rounded-full bg-red-500 align-middle"
                   />
                 )}

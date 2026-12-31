@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Email · Lumiverb docs</title>
+  <meta name="description" content="With email set up, someone who forgets their password gets a link to choose a new one. Lumiverb emails nothing else. Without it, the server admin sets a new password on the server.">
+  <link rel="canonical" href="https://docs.lumiverb.io/email.html">
+  <meta name="theme-color" content="#030712">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="docs.css">
+  <script src="docs.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to the page</a>
+
+  <header class="top">
+    <div class="top-row">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true">Lv</span>
+        <span>Lumiverb <span class="brand-docs">docs</span></span>
+      </a>
+      <nav class="top-links" aria-label="Lumiverb">
+        <a href="https://lumiverb.io/">lumiverb.io</a>
+        <a href="https://try.lumiverb.io">Demo</a>
+        <a href="https://github.com/bubbafat/lumiverb">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <details class="menu">
+    <summary>Contents</summary>
+    <nav aria-label="Guide">
+<p class="nav-section">Start</p>
+<ul>
+<li><a href="index.html">Lumiverb</a></li>
+<li><a href="install-mac.html">Install on a Mac</a></li>
+<li><a href="install-linux.html">Install on a Linux server</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="updating.html">Updating</a></li>
+</ul>
+<p class="nav-section">Using Lumiverb</p>
+<ul>
+<li><a href="browse-and-search.html">Browse and search</a></li>
+<li><a href="people.html">People and faces</a></li>
+<li><a href="videos.html">Videos</a></li>
+<li><a href="places.html">Places</a></li>
+<li><a href="ratings-projects-sharing.html">Ratings, projects and sharing</a></li>
+</ul>
+<p class="nav-section">Running Lumiverb</p>
+<ul>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="ai-machines.html">AI machines</a></li>
+<li><a href="users-and-roles.html">Users and roles</a></li>
+<li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html" aria-current="page">Email</a></li>
+<li><a href="storage.html">Storage</a></li>
+<li><a href="backups.html">Backups and restore</a></li>
+<li><a href="processing.html">Processing</a></li>
+<li><a href="devices.html">Libraries on another computer</a></li>
+<li><a href="ai-worker.html">A second machine for search and faces</a></li>
+<li><a href="plugins.html">Plug-ins</a></li>
+<li><a href="command-line.html">The command line</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="nav-section">For developers</p>
+<ul>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/cursor-api.md">The API <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/writing-a-plugin.md">Writing a plug-in <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/architecture.md">How it&#x27;s built <span aria-hidden="true">↗</span></a></li>
+</ul>
+    </nav>
+  </details>
+
+  <div class="layout">
+    <aside class="side">
+      <nav aria-label="Guide">
+<p class="nav-section">Start</p>
+<ul>
+<li><a href="index.html">Lumiverb</a></li>
+<li><a href="install-mac.html">Install on a Mac</a></li>
+<li><a href="install-linux.html">Install on a Linux server</a></li>
+<li><a href="first-steps.html">First steps</a></li>
+<li><a href="updating.html">Updating</a></li>
+</ul>
+<p class="nav-section">Using Lumiverb</p>
+<ul>
+<li><a href="browse-and-search.html">Browse and search</a></li>
+<li><a href="people.html">People and faces</a></li>
+<li><a href="videos.html">Videos</a></li>
+<li><a href="places.html">Places</a></li>
+<li><a href="ratings-projects-sharing.html">Ratings, projects and sharing</a></li>
+</ul>
+<p class="nav-section">Running Lumiverb</p>
+<ul>
+<li><a href="libraries.html">Libraries</a></li>
+<li><a href="ai-machines.html">AI machines</a></li>
+<li><a href="users-and-roles.html">Users and roles</a></li>
+<li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html" aria-current="page">Email</a></li>
+<li><a href="storage.html">Storage</a></li>
+<li><a href="backups.html">Backups and restore</a></li>
+<li><a href="processing.html">Processing</a></li>
+<li><a href="devices.html">Libraries on another computer</a></li>
+<li><a href="ai-worker.html">A second machine for search and faces</a></li>
+<li><a href="plugins.html">Plug-ins</a></li>
+<li><a href="command-line.html">The command line</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="nav-section">For developers</p>
+<ul>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/cursor-api.md">The API <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/writing-a-plugin.md">Writing a plug-in <span aria-hidden="true">↗</span></a></li>
+<li><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/architecture.md">How it&#x27;s built <span aria-hidden="true">↗</span></a></li>
+</ul>
+      </nav>
+    </aside>
+
+    <main id="content" class="doc">
+      <article>
+<h1>Email</h1>
+<p>With email set up, someone who forgets their password gets a link to choose a new one. Lumiverb emails nothing else. Without it, the server admin <a href="users-and-roles.html#passwords">sets a new password on the server</a>.</p>
+<h2 id="set-it-up">Set it up<a class="anchor" href="#set-it-up" aria-label="Link to this section">#</a></h2>
+<p>A server admin, once for the whole server:</p>
+<ol>
+<li>Open <strong>Settings › Email</strong>. <strong>Send with</strong> lists the installed plug-ins that send email: <a href="#smtp">SMTP</a>, the default, <a href="#resend">Resend</a>, and any you've added.</li>
+<li>Fill in what it asks for, and the address email comes from.</li>
+<li>Click <strong>Save</strong>. Lumiverb asks for your password: whoever decides where reset links go could get into anyone's account.</li>
+<li>Click <strong>Send me a test email</strong>. It goes to the address you sign in with.</li>
+</ol>
+<p><strong>Turn off</strong> stops all email. What you filled in is kept for next time.</p>
+<h2 id="smtp">SMTP<a class="anchor" href="#smtp" aria-label="Link to this section">#</a></h2>
+<p>SMTP works with nearly every mail server: your email provider's, or your own. It tells you what to fill in.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What to know</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mail server</td>
+<td>Its name, such as <code>smtp.example.com</code></td>
+</tr>
+<tr>
+<td>Encryption</td>
+<td>STARTTLS usually goes with port 587, and TLS with 465. Choose None only for a mail server on this machine or your own network: the password and the reset links travel unencrypted</td>
+</tr>
+<tr>
+<td>Port</td>
+<td>If your hosting company blocks 587 and 465, many services also take 2587 or 2525</td>
+</tr>
+<tr>
+<td>User name</td>
+<td>Often your email address. Leave it empty if the server asks for none</td>
+</tr>
+<tr>
+<td>Password</td>
+<td>Many providers want one made for apps, not the one you sign in with</td>
+</tr>
+</tbody>
+</table></div>
+<p>The mail server's certificate has to be one this computer trusts, for the name you typed. If it isn't, nothing is sent, the password included.</p>
+<h2 id="resend">Resend<a class="anchor" href="#resend" aria-label="Link to this section">#</a></h2>
+<p><a href="https://resend.com/">Resend</a> is an email service. Lumiverb reaches it as it would a website, so it works where a hosting company blocks mail ports, as DigitalOcean does. You need a domain of your own.</p>
+<ol>
+<li>In Resend, add your domain and follow its steps to verify it.</li>
+<li>Under <strong>API Keys</strong>, make a key. <strong>Sending access</strong> is enough.</li>
+<li>In Lumiverb, paste the key, and use a from address at that domain.</li>
+</ol>
+<h2 id="where-the-links-lead">Where the links lead<a class="anchor" href="#where-the-links-lead" aria-label="Link to this section">#</a></h2>
+<p>A reset link opens the address people use for your Lumiverb. Settings › Email shows it.</p>
+<ul>
+<li><strong>On a Mac</strong>, it's the address in <strong>Settings › Network</strong>. Until <a href="network.html#a-mac-this-mac-only-at-first">other devices are let in</a>, links open on that Mac only.</li>
+<li><strong>On Linux</strong>, it's <code>APP_HOST</code> in <code>/etc/lumiverb/env</code>, which the installer sets from <code>--domain</code>. After changing it, run <code>sudo systemctl restart lumiverb-api</code>.</li>
+</ul>
+<h2 id="if-no-email-comes">If no email comes<a class="anchor" href="#if-no-email-comes" aria-label="Link to this section">#</a></h2>
+<p>Look in the spam folder first. Then look at <strong>Settings › Email</strong>, which says why the last one wasn't sent. The Admin page has the same in its Email row.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>It says</th>
+<th>Try</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>… isn't taking email on port 587, or nothing answered</td>
+<td>The port may be blocked: use another, or Resend</td>
+</tr>
+<tr>
+<td>… didn't accept the user name and password</td>
+<td>Make a password for apps at your email provider</td>
+</tr>
+<tr>
+<td>… doesn't offer STARTTLS</td>
+<td>Choose TLS, usually with port 465</td>
+</tr>
+<tr>
+<td>… certificate isn't one this server trusts</td>
+<td>Use the mail server's own name, not its number or another name for it</td>
+</tr>
+<tr>
+<td>The domain isn't verified</td>
+<td>Finish verifying it in Resend, and use a from address at that domain</td>
+</tr>
+</tbody>
+</table></div>
+<p>Only someone with an account here is sent a link. The sign-in page says the same for any address, so it never tells a stranger who has one.</p>
+<p>Lumiverb gives up on an email after 30 seconds. <code>LUMIVERB_EMAIL_TIMEOUT_SEC=60</code> in the env file gives it longer, and <code>0</code> takes the limit away.</p>
+<h2 id="another-way-to-send-it">Another way to send it<a class="anchor" href="#another-way-to-send-it" aria-label="Link to this section">#</a></h2>
+<p>What sends email is a <a href="plugins.html">plug-in</a>, so another service can be added without changing Lumiverb. <a href="plugins.html#install-one">Install one</a> that sends email, and Settings › Email lists it. It sees every reset link, so install only one you trust. <a href="https://github.com/bubbafat/lumiverb/blob/main/docs/writing-a-plugin.md">Writing a plug-in</a> says how to make one.</p>
+
+      </article>
+      <nav class="pager" aria-label="Previous and next"><a class="prev" href="network.html"><span>Previous</span>Network, phones and HTTPS</a><a class="next" href="storage.html"><span>Next</span>Storage</a></nav>
+      <p class="source"><a href="https://github.com/bubbafat/lumiverb/blob/main/docs/guide/email.md">This page on GitHub</a></p>
+    </main>
+
+    <nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#set-it-up">Set it up</a></li><li><a href="#smtp">SMTP</a></li><li><a href="#resend">Resend</a></li><li><a href="#where-the-links-lead">Where the links lead</a></li><li><a href="#if-no-email-comes">If no email comes</a></li><li><a href="#another-way-to-send-it">Another way to send it</a></li></ul></nav>
+  </div>
+</body>
+</html>

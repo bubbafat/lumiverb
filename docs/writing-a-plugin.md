@@ -4,16 +4,18 @@ A Lumiverb plug-in is a program of its own, in any language, run outside Lumiver
 
 This page is protocol 1's whole contract: the manifest, how a plug-in is run, and every request it answers. `tests/test_plugin_guide_doc.py` holds what it says to the code.
 
-Two plug-ins to read alongside it, both written against this page alone (Python's standard library, nothing of Lumiverb's):
+Three plug-ins to read alongside it, all written against this page alone (Python's standard library, nothing of Lumiverb's):
 
 - `src/plugin_examples/example/`: Lumiverb's example. Every kind of setting, its own settings check, a work of facts and a place lookup.
 - `tests/plugins/hello/`: the smallest, and each way a plug-in can go wrong (it's what the runner's tests start).
+- `src/own_plugins/resend/`: one that sends email, whole in one file.
 
 ## What a plug-in can do
 
 - **Work on each clip.** Lumiverb hands it a batch of clips with the inputs it declares (a clip's location, when it was taken, its metadata, a photo's preview), and it gives back facts for each: short lines of text, each perhaps with a link. Lumiverb shows them with the clip ("Near: Anaheim") and can search them.
 - **Answer a lookup.** A screen asks it something rather than a clip: today, Set location's Place search asks it for places by name.
-- **Have settings.** Each account's admin, or the server admin, sets them in Settings › Plug-ins, which builds the form from the manifest.
+- **Send this server's email.** Lumiverb hands it each message (a password reset's link), and it gets it there: through a mail server, or an email service. The server admin chooses one for the whole server in Settings › Email. A plug-in that does this does nothing else.
+- **Have settings.** Each account's admin, or the server admin, sets them in Settings › Plug-ins, which builds the form from the manifest (Settings › Email, for one that sends email).
 
 ## The folder
 
@@ -31,7 +33,7 @@ lumiverb-server plugins install https://example.com/weather-1.0.zip --on --sha25
 
 A download is HTTPS only (its redirects too), and its SHA-256 is said, and checked when given. The `.zip` is unpacked into a folder of its own first, refusing a name outside it, a link, or anything but files and folders; a file it marks executable stays so. Then it's installed as a folder is.
 
-`--on` turns it on by default for every account that hasn't chosen (`--off`: each account's admin turns it on). Lumiverb reads the manifest before any of the plug-in's code runs, shows what it reads and reaches, and asks the server admin to accept that. Then it copies the folder into the install (`DATA_DIR/plugins/<id>/program/`), read-only, swapped in whole. A folder holds at most 4 GiB and 100,000 files.
+`--on` turns it on by default for every account that hasn't chosen (`--off`: each account's admin turns it on); one that sends email needs neither. Lumiverb reads the manifest before any of the plug-in's code runs, shows what it reads and reaches, and asks the server admin to accept that. Then it copies the folder into the install (`DATA_DIR/plugins/<id>/program/`), read-only, swapped in whole. A folder holds at most 4 GiB and 100,000 files.
 
 ## The manifest
 
@@ -94,8 +96,9 @@ A complete one, small:
 | `settings` | Up to 50 (below). |
 | `work` | What it does for each clip (below). |
 | `lookups` | The lookups it answers: `places` (Set location's Place search). |
+| `sends` | What it sends for the whole server: `email`. It then has no `work`, `lookups` or `acknowledgment`, and all its settings are the `server`'s. |
 
-An update that reads or reaches more than the version accepted (another input, a download from another host, the internet, a lookup) asks the server admin to accept it again.
+An update that reads or reaches more than the version accepted (another input, a download from another host, the internet, a lookup, sending email) asks the server admin to accept it again.
 
 ### Settings
 
@@ -117,6 +120,8 @@ Each setting is `{"key", "type", "default", "label", "help", ...}`:
 - `minimum`, `maximum` and `unit` are a number's; `pattern` is text's; `max_length` is text's or a secret's.
 - `scope`: `account` (the default: each account's admin sets it) or `server` (the server admin's, for the whole server: a key or a mirror).
 - `advanced`: folded away until asked for.
+- `required` (text or a secret, its default `""`): it can't do its job until this is set. One that sends email can't be chosen without it.
+- `goes_to` (a secret): the key of the text setting that says where it's sent, such as a server's name. When that changes, the secret has to be entered again: Lumiverb never lets a saved one follow to another host.
 - `remakes`: its outputs are made again when it changes (an account's setting only, never a secret). Lumiverb asks the admin first whether what was made is made again or kept.
 
 Lumiverb checks every value against these before saving it or handing it to the plug-in.
@@ -144,19 +149,19 @@ A clip it would work on but for an input it lacks (no location, say) is counted 
 
 ## How it's run
 
-The plug-in runner starts it from its installed folder with its `run` command, only while it's on in some account (and again when the server admin changes its server settings). Its environment is clean:
+The plug-in runner starts it from its installed folder with its `run` command, only while it's on in some account (and again when the server admin changes its server settings), or, for one that sends email, while it's the one chosen. Its environment is clean:
 
 | Variable | What it is |
 |---|---|
 | `LUMIVERB_PLUGIN_SOCKET` | The Unix socket to listen on: answer HTTP there. Remove a stale one before listening. |
 | `LUMIVERB_PLUGIN_DATA` | Its own folder, the only one it should write. Kept across restarts and updates. |
-| `LUMIVERB_PLUGIN_SETTINGS` | A JSON file of its server settings (secrets among them; only Lumiverb's user can read it), for what it does before anything asks it anything: fetching its downloads from a mirror, say. |
+| `LUMIVERB_PLUGIN_SETTINGS` | A JSON file of its server settings (secrets among them; only Lumiverb's user can read it), for what it does before anything asks it anything: fetching its downloads from a mirror, say. Empty (`{}`) for one that sends email, which gets them with each message. |
 | `LUMIVERB_PLUGIN_ID`, `LUMIVERB_PLUGIN_PROTOCOL` | Its id, and the protocol it's spoken to in. |
 | `HOME` | Its data folder. |
 | `TMPDIR` | A folder of its own for temporary files. |
 | `PYTHONUNBUFFERED` | `1`. |
 
-Besides those, only `PATH`, the locale (`LANG`, `LC_ALL`, `TZ`) and this machine's proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, and their lowercase spellings), when it has them: nothing of Lumiverb's settings, keys or database addresses.
+Besides those, only `PATH`, the locale (`LANG`, `LC_ALL`, `TZ`) and this machine's proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, and their lowercase spellings) and certificates to trust (`SSL_CERT_FILE`, `SSL_CERT_DIR`), when it has them: nothing of Lumiverb's settings, keys or database addresses.
 
 What it shares: a plug-in runs as the user Lumiverb runs as, and nothing confines it to what its manifest declares (ADR-023's phase 4, confinement, is deferred). On Linux that's the service user (`lumiverb`): it can't read the secrets of the API, the scheduler or the runner (none of them is dumpable, so their environment and memory are closed to it), but it can read whatever that user can, Lumiverb's data folder with its previews and backups among it, write `DATA_DIR/plugins` (other plug-ins' folders there too) and reach the network whatever it declares. On a Mac it runs as the Mac's owner and shares their whole account, the install's env file included. So a plug-in is trusted code: the server admin installs only what they trust, and a plug-in should keep to its own folder and to what it declares.
 
@@ -233,6 +238,27 @@ It answers `{"places": [...]}`, up to 100, each:
 - `population`: a whole number, 0 or more.
 
 One place that isn't one makes its whole answer unavailable: the search says that plug-in couldn't answer, and why.
+
+### POST /v1/email
+
+Only when its manifest's `sends` has `email`, and only while it's the one the server admin chose. One message, to one person:
+
+```json
+{"to": "ana@example.com", "subject": "Reset your Lumiverb password", "text": "Click the link…",
+ "from": {"address": "noreply@example.com", "name": "Lumiverb"},
+ "settings": {"api_key": "…"}, "timeout_sec": 30.0}
+```
+
+- `text`: plain text, always there. A later Lumiverb may send more fields beside these: ignore one you don't know.
+- `from`: who it's from, as the server admin set it. The name can be empty.
+- `timeout_sec`: how long it has to send it (30 unless the server's `LUMIVERB_EMAIL_TIMEOUT_SEC` says otherwise; 0: no limit). Lumiverb waits 5 seconds more for its answer.
+
+It answers once the message has been taken (by the mail server, the service) or hasn't:
+
+- `{"sent": true}`;
+- `{"sent": false, "why": "smtp.example.com didn't accept the user name and password"}`: a sentence the server admin can act on, up to 300 characters, shown to them on Settings › Email and the Admin page. Lumiverb takes out the address it was to and its secret settings, if they're in it.
+
+A message is handed to it once: Lumiverb doesn't try again, so a plug-in that wants to does so within its time. It should keep and print nothing of a message: a password reset's link lets whoever has it into that person's account.
 
 ## Updating and removing it
 

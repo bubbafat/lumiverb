@@ -95,6 +95,8 @@ export interface PluginSetting {
   scope: "account" | "server";
   advanced: boolean;
   remakes: boolean;
+  /** The plug-in can't do its job until it's set (text or a secret). */
+  required?: boolean;
   /** Whether you may change it. */
   editable: boolean;
 }

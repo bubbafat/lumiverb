@@ -112,6 +112,7 @@ from src.server.api.routers.views import router as views_router
 from src.server.api.routers.upkeep import router as upkeep_router
 from src.server.api.routers.people import router as people_router, faces_router
 from src.server.api.routers.system import router as system_router
+from src.server.api.routers.system_email import router as system_email_router
 from src.server.api.routers.locations import router as locations_router
 from src.server.api.routers.places import router as places_router
 from src.server.api.routers.plugins import router as plugins_router
@@ -131,6 +132,9 @@ async def lifespan(app: FastAPI):
     from src.server import demo
 
     demo.warn_if_open_everywhere()
+    from src.server import mail
+
+    mail.take_from_env()
     # AI models' weights in one folder, the scheduler's too (ADR-020 decision 3):
     # what was kept elsewhere before is moved in, before search loads one.
     from src.processing.models_dir import adopt_old_models, use_models_dir
@@ -267,6 +271,7 @@ app.include_router(maintenance_router)
 app.include_router(upgrade_router)
 app.include_router(upkeep_router)
 app.include_router(system_router)
+app.include_router(system_email_router)
 
 
 @app.get("/health")

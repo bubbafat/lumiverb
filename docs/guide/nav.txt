@@ -18,6 +18,7 @@ Running Lumiverb
   ai-machines.md
   users-and-roles.md
   network.md
+  email.md
   storage.md
   backups.md
   processing.md

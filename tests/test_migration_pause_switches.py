@@ -15,6 +15,9 @@ from tests.conftest import PG_IMAGE, _ensure_psycopg2
 from tests.test_migration_lineage import _alembic
 
 BEFORE, AFTER = "a1839b2c9c58", "c4e1d7a9b2f3"
+# The switches there were then, and their names then: a producer added since had none to pause.
+SWITCHES = {"scans", "upkeep", "probe", "analysis_proxy", "scenes", "scene_vision", "vision", "ocr", "clip", "faces",
+            "transcript"}
 
 
 def _rows(engine) -> dict:
@@ -24,11 +27,6 @@ def _rows(engine) -> dict:
 
 @pytest.mark.migration
 def test_an_old_pause_all_becomes_every_switch_paused() -> None:
-    from src.producers.names import WAS
-    from src.shared.producers import pause_targets
-
-    old_id = {name: was["artifact"] for name, was in WAS.items() if "artifact" in was}  # that time's ids (ADR-024)
-
     with PostgresContainer(PG_IMAGE) as pg:
         url = _ensure_psycopg2(pg.get_connection_url())
         engine = create_engine(url)
@@ -40,12 +38,7 @@ def test_an_old_pause_all_becomes_every_switch_paused() -> None:
                               " VALUES ('all', 'usr_1', now()), ('vision', 'usr_2', now())"))
         _alembic(url, "upgrade", AFTER)
         rows = _rows(engine)
-        # no 'all' left; producers added since (capture, location, video_faces, place, and by their names a
-        # video's description, Live Photos and scenes' vectors) have no row of that time; Scans was a switch then
-        # (each library's since aec154348364)
-        assert set(rows) == {*(old_id.get(t, t) for t in pause_targets()), "scans"} - {
-            "capture", "location", "video_faces", "place", "lumiverb.video.description", "lumiverb.live_photo",
-            "lumiverb.video.scene_likeness"}
+        assert set(rows) == SWITCHES, "no 'all' left"
         assert rows["vision"] == "usr_2" and rows["scans"] == "usr_1" and rows["upkeep"] == "usr_1"
         _alembic(url, "downgrade", BEFORE)  # down: the rows stay, as switches
         assert "all" not in _rows(engine)

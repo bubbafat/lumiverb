@@ -55,6 +55,7 @@
 <li><a href="ai-machines.html">AI machines</a></li>
 <li><a href="users-and-roles.html">Users and roles</a></li>
 <li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html">Email</a></li>
 <li><a href="storage.html">Storage</a></li>
 <li><a href="backups.html">Backups and restore</a></li>
 <li><a href="processing.html">Processing</a></li>
@@ -98,6 +99,7 @@
 <li><a href="ai-machines.html">AI machines</a></li>
 <li><a href="users-and-roles.html">Users and roles</a></li>
 <li><a href="network.html">Network, phones and HTTPS</a></li>
+<li><a href="email.html">Email</a></li>
 <li><a href="storage.html">Storage</a></li>
 <li><a href="backups.html">Backups and restore</a></li>
 <li><a href="processing.html">Processing</a></li>
@@ -128,6 +130,7 @@
 <ul>
 <li><strong>Work on each photo and video.</strong> It's handed only what it asks for (where a clip was taken, when, its size and camera, a photo's preview) and gives back short facts. They show in the clip's details in the Lightbox, under the plug-in's name, and search finds a clip by the ones the plug-in marks searchable.</li>
 <li><strong>Find places by name</strong> for Set location.</li>
+<li><strong>Send Lumiverb's email.</strong> One for the whole server, chosen by a server admin in <strong>Settings › Email</strong> rather than turned on here. SMTP and Resend come with Lumiverb. See <a href="email.html">Email</a>.</li>
 </ul>
 <h2 id="turn-one-on">Turn one on<a class="anchor" href="#turn-one-on" aria-label="Link to this section">#</a></h2>
 <p>Account admins, in <strong>Settings › Plug-ins</strong>. Each plug-in installed on the server is listed with what it does, its version and who made it, whether it's running, and <strong>What it reads and reaches</strong>: what it reads of your clips, what it downloads and from where, and whether it uses the internet.</p>
@@ -165,7 +168,7 @@
 <p>To install one:</p>
 <div class="cmd"><pre><code>lumiverb-server plugins install FOLDER --off --env "$(brew --prefix)/etc/lumiverb/env"</code></pre></div>
 <p><code>FOLDER</code> is the plug-in's folder, a <code>.zip</code> of it, or an <code>https</code> URL to a <code>.zip</code>. With a download, <code>--sha256 HASH</code> installs it only if it's the file you meant. It first shows what the plug-in reads and reaches, and asks before installing.</p>
-<p>The first time, say whether it's on or off by default:</p>
+<p>The first time, say whether it's on or off by default (one that sends email is neither: choose it in Settings › Email):</p>
 <ul>
 <li><code>--off</code>: off until each account's admin turns it on.</li>
 <li><code>--on</code>: on in every account that hasn't turned it off. If it asks for a license to be accepted, you accept it for those accounts.</li>

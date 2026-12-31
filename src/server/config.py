@@ -32,13 +32,14 @@ class Settings(BaseSettings):
     jwt_secret: str = ""  # Required for JWT auth; generate with: openssl rand -hex 32
     # What seals the secrets Lumiverb keeps for other services (src/server/sealing.py): init makes it.
     lumiverb_secrets_key: str = ""
+    # How email was set up before Settings › Email: taken into it once (src/server/mail.py take_from_env).
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
-    # A mail server that hasn't answered for this many seconds is given up on (src/server/mail.py). 0: no limit.
-    smtp_timeout_sec: float = Field(default=30.0, ge=0, le=86400)
+    # An email that isn't sent within this many seconds is given up on (src/server/mail.py). 0: no limit.
+    lumiverb_email_timeout_sec: float = Field(default=30.0, ge=0, le=86400)
     app_host: str = ""  # Public URL, e.g. https://app.example.com
     # Forgot password on this machine itself gives the reset link at once: the
     # person at it owns the install (a Mac's: init --reset-on-this-machine).

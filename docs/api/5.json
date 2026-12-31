@@ -3727,6 +3727,240 @@
     ],
     "type": "object"
    },
+   "EmailChange": {
+    "additionalProperties": false,
+    "properties": {
+     "current_password": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "from_address": {
+      "default": "",
+      "maxLength": 320,
+      "type": "string"
+     },
+     "from_name": {
+      "default": "Lumiverb",
+      "maxLength": 100,
+      "type": "string"
+     },
+     "sender": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "settings": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "maxProperties": 100,
+      "type": "object"
+     }
+    },
+    "required": [
+     "sender"
+    ],
+    "type": "object"
+   },
+   "EmailOut": {
+    "properties": {
+     "default_sender": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "env_unused": {
+      "default": false,
+      "type": "boolean"
+     },
+     "from_address": {
+      "default": "",
+      "type": "string"
+     },
+     "from_name": {
+      "default": "Lumiverb",
+      "type": "string"
+     },
+     "last_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "last_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "links_only_here": {
+      "default": false,
+      "type": "boolean"
+     },
+     "links_open_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "running": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunningOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sender": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "senders": {
+      "items": {
+       "$ref": "#/components/schemas/EmailSender"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "senders"
+    ],
+    "type": "object"
+   },
+   "EmailSender": {
+    "properties": {
+     "author": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "description": {
+      "type": "string"
+     },
+     "homepage": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "plugin_id": {
+      "type": "string"
+     },
+     "settings": {
+      "items": {
+       "$ref": "#/components/schemas/SettingOut"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "plugin_id",
+     "title",
+     "description",
+     "settings"
+    ],
+    "type": "object"
+   },
+   "EmailTest": {
+    "properties": {
+     "sent": {
+      "type": "boolean"
+     },
+     "to": {
+      "type": "string"
+     },
+     "why": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "to",
+     "sent"
+    ],
+    "type": "object"
+   },
    "EmptyLibraryTrashRequest": {
     "additionalProperties": false,
     "properties": {
@@ -12354,6 +12588,10 @@
       "type": "boolean"
      },
      "remakes": {
+      "default": false,
+      "type": "boolean"
+     },
+     "required": {
       "default": false,
       "type": "boolean"
      },
@@ -21958,6 +22196,62 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Backups"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/system/email": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EmailOut"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   },
+   "put": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EmailChange"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EmailOut"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   }
+  },
+  "/v1/system/email/test": {
+   "post": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EmailTest"
         }
        }
       },

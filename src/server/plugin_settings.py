@@ -79,6 +79,10 @@ def changed(manifest: Manifest, scope: str, before: dict[str, Any],
                 chosen[key] = seal(checked) if setting.type == SECRET else checked
             except ValueError as exc:
                 errors[key] = str(exc)
+    for s in manifest.settings:
+        # A key or password never goes along to another host unless it's given again, as an AI machine's (ai.py).
+        if s.goes_to and before.get(s.key) and s.key not in sent and chosen.get(s.goes_to) != before.get(s.goes_to):
+            errors.setdefault(s.key, f"Enter it again: {manifest.setting(s.goes_to).label} has changed")
     return chosen, errors
 
 
@@ -118,7 +122,8 @@ def shown(setting: PluginSetting, chosen: dict[str, Any], *, editable: bool) -> 
             "pattern": setting.pattern or None,
             "max_length": setting.max_length if setting.type in ("text", "secret") else None,
             "choices": [{"value": c.value, "label": c.label} for c in setting.choices],
-            "scope": setting.scope, "advanced": setting.advanced, "remakes": setting.remakes, "editable": editable}
+            "scope": setting.scope, "advanced": setting.advanced, "remakes": setting.remakes,
+            "required": setting.required, "editable": editable}
 
 
 def seal_stored(session: Session, scope: str, manifests: dict[str, Manifest]) -> int:

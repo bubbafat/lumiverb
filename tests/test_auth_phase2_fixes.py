@@ -16,11 +16,7 @@ def _fake_db():
 
 @pytest.mark.fast
 def test_forgot_password_returns_same_501_for_any_email_when_unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Missing SMTP config returns the same 501 regardless of user email."""
-    monkeypatch.setenv("SMTP_HOST", "")
-    monkeypatch.setenv("SMTP_USER", "")
-    monkeypatch.setenv("SMTP_PASSWORD", "")
-    monkeypatch.setenv("SMTP_FROM", "")
+    """A server that can't send a link returns the same 501 regardless of user email."""
     monkeypatch.setenv("APP_HOST", "")
     monkeypatch.setenv("JWT_SECRET", "test-secret")
     get_settings.cache_clear()

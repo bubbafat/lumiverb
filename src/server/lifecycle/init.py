@@ -134,14 +134,7 @@ WEB_TLS_PORT={TLS_PORT}
 APP_ENV=production
 APP_HOST={choices.app_host or f'http://localhost:{web_port}'}
 LOG_LEVEL=INFO
-{reset}
-# Password reset SMTP (uncomment and fill in to enable forgot-password)
-# SMTP_HOST=smtp.example.com
-# SMTP_PORT=587
-# SMTP_USER=apikey
-# SMTP_PASSWORD=
-# SMTP_FROM=noreply@lumiverb.local
-"""
+{reset}"""
 
 
 _PROXIED = (
