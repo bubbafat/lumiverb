@@ -248,6 +248,21 @@ final class BackupSetupTests: XCTestCase {
         try BackupSetup.remove(from: store)
         XCTAssertNil(BackupSetup.load(from: store))
     }
+
+    func testHowManyAtOnceIsThreeUntilSomeoneChooses() throws {
+        let store = Memory()
+        var setup = BackupSetup(server: URL(string: "https://studio:6465")!, key: "k", phoneId: "pho_1")
+        try setup.save(to: store)
+        XCTAssertFalse(try XCTUnwrap(store.kept.values.first).contains("AtOnce"), "a phone set up before this still is")
+        XCTAssertEqual(BackupSetup.load(from: store)?.atOnce, 3)
+        setup.atOnce = 6
+        try setup.save(to: store)
+        XCTAssertEqual(BackupSetup.load(from: store)?.atOnce, 6)
+        setup.atOnce = 99
+        XCTAssertEqual(setup.atOnce, 10)
+        setup.atOnce = 0
+        XCTAssertEqual(setup.atOnce, 1)
+    }
 }
 
 /// Asked before anyone types a password: whether backup can work with this server.

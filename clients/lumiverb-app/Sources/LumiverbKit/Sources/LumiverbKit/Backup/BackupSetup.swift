@@ -11,6 +11,16 @@ public struct BackupSetup: Codable, Equatable, Sendable {
     public var kinds: BackupKinds
     public var usesMobileData: Bool
     public var queue: BackupQueue
+    /// How many files the open app sends at once, if someone chose (Settings › Backup › Advanced).
+    public private(set) var chosenAtOnce: Int?
+
+    public static let atOnceChoices = 1...10
+    public static let atOnceAtFirst = 3
+
+    public var atOnce: Int {
+        get { chosenAtOnce ?? Self.atOnceAtFirst }
+        set { chosenAtOnce = min(max(newValue, Self.atOnceChoices.lowerBound), Self.atOnceChoices.upperBound) }
+    }
 
     public init(server: URL, key: String, phoneId: String, isOn: Bool = true, kinds: BackupKinds = BackupKinds(),
                 usesMobileData: Bool = false, queue: BackupQueue = BackupQueue()) {

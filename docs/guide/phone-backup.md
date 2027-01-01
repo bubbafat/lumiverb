@@ -34,7 +34,7 @@ In **Settings › Backup** on the iPhone, there's a switch for each kind:
 - **Videos**
 - **Screenshots**, screen recordings included.
 
-The number beside each is how many are on your iPhone. A Live Photo is counted under **Photos** too.
+The number beside each is how many aren't backed up yet. A Live Photo is counted under **Photos** too.
 
 Photos in the Hidden album aren't backed up. An original that's only in iCloud is downloaded first.
 
@@ -57,6 +57,8 @@ Photos are sent while the Lumiverb app is open. **Use Cellular Data** is off at 
 | Yellow | Paused | Go on from where it stopped |
 | Red | Failed | Try again |
 | Green | Backed up | |
+
+Three photos are sent at once. To change that, open **Advanced** and set **Uploads at Once** from 1 to 10. More can be faster on a good connection. Videos always go one at a time.
 
 **X** skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.
 
