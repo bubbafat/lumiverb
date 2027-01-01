@@ -64,6 +64,16 @@ struct BackupView: View {
                             Text("Videos always go one at a time.").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
+                    if backup.goesOnClosed {
+                        Stepper(value: Binding(get: { setup.videosWhenClosed }, set: backup.send(videosWhenClosed:)),
+                                in: BackupSetup.atOnceChoices) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Videos When Closed: \(setup.videosWhenClosed)").monospacedDigit()
+                                Text("iOS gets this many at a time, and more if they're short.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             }
 

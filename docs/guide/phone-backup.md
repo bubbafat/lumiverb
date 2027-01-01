@@ -58,7 +58,7 @@ Photos are sent while the Lumiverb app is open, and [after you close it](#with-t
 | Red | Failed | Try again |
 | Green | Backed up | |
 
-Three photos are sent at once. To change that, open **Advanced** and set **Uploads at Once** from 1 to 10. More can be faster on a good connection. Videos always go one at a time.
+Three photos are sent at once. To change that, open **Advanced** and set **Uploads at Once** from 1 to 10. More can be faster on a good connection. Videos always go one at a time, the one with the least left to send first.
 
 **X** skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.
 
@@ -69,6 +69,7 @@ A file counts as backed up only when the whole of it is on the server and has be
 On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.
 
 - iPhones send to a port of their own, 6466. It's open only while phone backup and [HTTPS](network.md#https) are both on. If there's a firewall between the iPhone and the Mac, let that port through: **Settings › Backup** says when it can't be reached.
+- Long videos go a few at a time, so that each arrives before the next ones start. To change how many, open **Advanced** and set **Videos When Closed** from 1 to 10. Short ones go in larger groups.
 - An original that's only in iCloud waits until you open the app. So does a video too long for iOS to let Lumiverb read in one go.
 - After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.
 

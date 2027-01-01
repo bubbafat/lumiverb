@@ -14,6 +14,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         // The server.
         var on = true, port: Int? = 6466, isReached = true
         var has: [String: String] = [:] // "photo/part": its state
+        var sizes: [String: Int] = [:], received: [String: Int] = [:] // the same, in MB
         var begun: [String] = [], asked: [[String]] = []
         var refuses: [String: (Int, String)] = [:]
         // iOS.
@@ -30,7 +31,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
             try await onRead?()
             read.append(file)
             if inICloud.contains(file) { throw Unreadable() }
-            return (String(repeating: "a", count: 64), 4)
+            return (String(repeating: "a", count: 64), size(file))
         }
 
         func going() -> Set<String> { Set(given.map { $0 }) }
@@ -44,13 +45,22 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         func letGo() async throws -> EndedUploads { EndedUploads() }
         func callOff() async throws { isCalledOff = true }
 
+        func size(_ file: String) -> Int { sizes[file].map { $0 * 1_000_000 } ?? 4 }
+        /// Every byte of these is there, and iOS is finished with them.
+        func arrived(_ files: String...) {
+            for file in files {
+                has[file] = "kept"
+                given.removeAll { $0 == Self.id(file) }
+            }
+        }
+
         static func id(_ file: String) -> String { "pfl_" + file.replacingOccurrences(of: "/", with: "_") }
 
         func answer(_ path: String, _ body: [String: Any]) -> (Int, Any) {
             func file(_ name: String, _ state: String) -> [String: Any] {
                 let parts = name.split(separator: "/").map(String.init)
-                return ["file_id": Self.id(name), "photo": parts[0], "file": parts[1], "size": 4, "received": 0,
-                        "state": state, "safe": state == "kept"]
+                return ["file_id": Self.id(name), "photo": parts[0], "file": parts[1], "size": size(name),
+                        "received": (received[name] ?? 0) * 1_000_000, "state": state, "safe": state == "kept"]
             }
             switch path {
             case "/v1/phone-backup/me":
@@ -108,8 +118,11 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         return data
     }
 
-    private func item(_ id: String, isVideo: Bool = false) -> BackupItem {
-        BackupItem(id: id, kind: isVideo ? .video : .photo, isVideo: isVideo, takenAt: nil, bytes: 0, changedAt: now)
+    /// The one after it was taken a minute earlier.
+    private func item(_ id: String, _ place: Int) -> BackupItem {
+        let isVideo = world.photos[id] == [.video]
+        return BackupItem(id: id, kind: isVideo ? .video : .photo, isVideo: isVideo, takenAt: now - Double(place) * 60,
+                          bytes: isVideo ? world.size("\(id)/video") : 0, changedAt: now)
     }
 
     @discardableResult
@@ -121,7 +134,9 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         let turn = HandOverTurn(setup: setup, client: client, originals: world, uploads: world) { [world] in
             world.notes = try? $0.data()
         }
-        return try await turn.run(after: over, kept: world.notes, for: time, now: now + later) { ids.map { item($0) } }
+        return try await turn.run(after: over, kept: world.notes, for: time, now: now + later) {
+            ids.enumerated().map { item($1, $0) }
+        }
     }
 
     func testEachIsBegunAtTheServerThenGivenToIOSInOrderAndOnlyOnce() async throws {
@@ -313,6 +328,63 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         world.onRead = nil
         try await turn(["a", "b"])
         XCTAssertEqual(world.given, ["pfl_b_photo"])
+    }
+
+    private func videos(_ sizes: [String: Int], received: [String: Int] = [:]) {
+        world.photos = sizes.mapValues { _ in [.video] }
+        world.sizes = Dictionary(uniqueKeysWithValues: sizes.map { ("\($0)/video", $1) })
+        world.received = Dictionary(uniqueKeysWithValues: received.map { ("\($0)/video", $1) })
+        for id in received.keys { world.has["\(id)/video"] = "sending" }
+    }
+
+    /// Given all of them, iOS sends a little of each in turn, and none is whole for hours.
+    func testOfLongVideosIOSGetsAFewAtATimeThoseNearestTheirEndFirst() async throws {
+        videos(["a": 1200, "b": 2800, "c": 1800, "d": 1400, "e": 4000], received: ["b": 2600, "c": 800])
+        let ids = ["a", "b", "c", "d", "e"]
+        let first = try await turn(ids)
+        XCTAssertEqual(world.given, ["pfl_b_video", "pfl_c_video", "pfl_a_video"], "the first two are short of 2 GB")
+        XCTAssertEqual(first, .init(hasMore: true, given: 3))
+        XCTAssertEqual(world.read, ["b/video", "c/video", "a/video"], "no others are read for nothing")
+        let second = try await turn(ids)
+        XCTAssertEqual(second, .init(hasMore: true, given: 0), "it has enough")
+        world.arrived("b/video")
+        try await turn(ids)
+        XCTAssertEqual(world.given, ["pfl_c_video", "pfl_a_video"], "2.2 GB of two")
+        world.arrived("c/video")
+        try await turn(ids)
+        XCTAssertEqual(world.given, ["pfl_a_video", "pfl_d_video"])
+        world.arrived("a/video", "d/video")
+        let last = try await turn(ids)
+        XCTAssertEqual(world.given, ["pfl_e_video"])
+        XCTAssertEqual(last, .init(hasMore: true, given: 1))
+        world.arrived("e/video")
+        let over = try await turn(ids)
+        XCTAssertEqual(over, .init())
+    }
+
+    func testShortVideosGoInLargerGroups() async throws {
+        let ids = (10..<40).map { "v\($0)" }
+        videos(Dictionary(uniqueKeysWithValues: ids.map { ($0, 100) }))
+        try await turn(ids)
+        XCTAssertEqual(world.given.count, 20)
+    }
+
+    func testSomeoneCanGiveIOSMoreVideosAtATime() async throws {
+        let ids = (10..<20).map { "v\($0)" }
+        videos(Dictionary(uniqueKeysWithValues: ids.map { ($0, 3000) }))
+        try await turn(ids)
+        XCTAssertEqual(world.given.count, 2)
+        setup.videosWhenClosed = 5
+        try await turn(ids)
+        XCTAssertEqual(world.given.count, 5)
+    }
+
+    func testVideosPressedToGoFirstHoldUpNoPhoto() async throws {
+        videos(["a": 2000, "b": 2000, "c": 2000])
+        world.photos["p"] = [.photo]
+        for id in ["c", "b", "a"] { setup.queue.press(.sendNext, on: id) }
+        try await turn(["p", "a", "b", "c"])
+        XCTAssertEqual(world.given, ["pfl_c_video", "pfl_b_video", "pfl_p_photo"])
     }
 
     func testAFirstBackupIsAskedAboutFiveHundredAtATime() async throws {

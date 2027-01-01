@@ -14,12 +14,26 @@ public struct BackupSetup: Codable, Equatable, Sendable {
     /// How many files the open app sends at once, if someone chose (Settings › Backup › Advanced).
     public private(set) var chosenAtOnce: Int?
 
+    /// The same of videos, for iOS with the app closed.
+    public private(set) var chosenVideosWhenClosed: Int?
+
     public static let atOnceChoices = 1...10
     public static let atOnceAtFirst = 3
+    public static let videosWhenClosedAtFirst = 2
 
     public var atOnce: Int {
         get { chosenAtOnce ?? Self.atOnceAtFirst }
-        set { chosenAtOnce = min(max(newValue, Self.atOnceChoices.lowerBound), Self.atOnceChoices.upperBound) }
+        set { chosenAtOnce = Self.choice(newValue) }
+    }
+
+    /// iOS is given at least this many videos at a time, and more while they're short (`HandOverTurn`).
+    public var videosWhenClosed: Int {
+        get { chosenVideosWhenClosed ?? Self.videosWhenClosedAtFirst }
+        set { chosenVideosWhenClosed = Self.choice(newValue) }
+    }
+
+    private static func choice(_ number: Int) -> Int {
+        min(max(number, atOnceChoices.lowerBound), atOnceChoices.upperBound)
     }
 
     public init(server: URL, key: String, phoneId: String, isOn: Bool = true, kinds: BackupKinds = BackupKinds(),
