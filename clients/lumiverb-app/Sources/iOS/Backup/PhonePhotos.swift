@@ -55,6 +55,11 @@ enum PhonePhotos {
         }
     }
 
+    /// What its original is called: the name it has on the server too.
+    static func name(_ id: String) -> String? {
+        asset(id).flatMap { originals($0).first { $0.part != .adjustments }?.file.originalFilename }
+    }
+
     /// iOS lists a photo it's still processing with a stand-in for the original.
     static func isBeingMade(_ asset: PHAsset) -> Bool {
         PHAssetResource.assetResources(for: asset).contains { $0.type == .photoProxy }

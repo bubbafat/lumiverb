@@ -24,7 +24,6 @@ final class BackupState: NSObject, ObservableObject {
         case server(String)
     }
 
-    static let atOnce = 3
     /// How many waiting ones the list shows: a first backup has tens of thousands.
     static let mostShown = 100
 
@@ -40,8 +39,10 @@ final class BackupState: NSObject, ObservableObject {
     @Published private(set) var videosLeft = 0
     /// Those the person left out, skipped or of a kind that's off, that the server doesn't have either.
     @Published private(set) var leftOut = 0
-    /// How many of each kind are on this phone, whatever its switch says. Nothing until Photos was asked.
-    @Published private(set) var onPhone: BackupKindCounts?
+    /// How many of each kind that's on are still to be backed up. Nothing until the phone and the server were compared.
+    @Published private(set) var left: BackupKindCounts?
+    /// How many there would be with every kind on: for beside the switches that are off.
+    @Published private(set) var leftIfOn: BackupKindCounts?
     /// Those that aren't safe: being sent, failed, paused, then waiting.
     @Published private(set) var rows: [Row] = []
     @Published private(set) var skipped: [Row] = []
@@ -107,7 +108,7 @@ final class BackupState: NSObject, ObservableObject {
         try? BackupSetup.remove(from: store)
         setup = nil
         (items, line, safeIds, checking, shares, parts, ofOtherKinds) = ([:], [], [], [], [:], nil, 0)
-        onPhone = nil
+        (left, leftIfOn) = (nil, nil)
         KnownParts.remove()
         count()
         if let client = app.client { try? await PhoneSetUp.remove(old.phoneId, client) }
@@ -123,6 +124,12 @@ final class BackupState: NSObject, ObservableObject {
         open()
     }
 
+    /// With fewer, those on their way still finish.
+    func send(atOnce: Int) {
+        keep { $0.atOnce = atOnce }
+        fill()
+    }
+
     // MARK: - The app opens and closes
 
     func open() {
@@ -136,6 +143,7 @@ final class BackupState: NSObject, ObservableObject {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.allowsExpensiveNetworkAccess = setup.usesMobileData
             configuration.timeoutIntervalForRequest = 60
+            configuration.httpMaximumConnectionsPerHost = BackupSetup.atOnceChoices.upperBound
             configuration.waitsForConnectivity = false
             let session = URLSession(configuration: configuration)
             self.session = session
@@ -183,11 +191,8 @@ final class BackupState: NSObject, ObservableObject {
         let kinds = setup.kinds
         looking = Task {
             do {
-                // Before the server's asked: how many there are is known without it.
-                let all = await Task.detached { PhonePhotos.items() }.value
-                try Task.checkCancellation()
-                onPhone = BackupKindCounts(all)
                 let here = try await client.here()
+                let all = await Task.detached { PhonePhotos.items() }.value
                 let found = all.filter { kinds.takes($0.kind) }
                 let known = Dictionary(grouping: try await client.known(all.map(\.id)), by: \.photo)
                 try await learnParts(of: all.filter { known[$0.id] != nil })
@@ -203,6 +208,7 @@ final class BackupState: NSObject, ObservableObject {
                     guard let files = known[item.id] else { continue }
                     learn(item, files, kinds)
                 }
+                leftIfOn = BackupKindCounts(all.filter { standing($0, known[$0.id] ?? [], BackupKinds()) != .safe })
                 (trouble, isLooking) = (nil, false)
                 guard here.on else { return stop(.server("Backup is off on this server.")) }
                 arrange()
@@ -278,7 +284,7 @@ final class BackupState: NSObject, ObservableObject {
     private func fill() {
         guard isOpen, trouble == nil, let client, let setup, setup.isOn else { return count() }
         let sender = BackupSender(client: client, kinds: setup.kinds, piece: piece)
-        while going.count < Self.atOnce {
+        while going.count < setup.atOnce {
             // One video at a time: two long ones side by side only make both late.
             let hasVideo = going.keys.contains { items[$0]?.isVideo == true }
             guard let next = line.firstIndex(where: { going[$0.id] == nil && !($0.isVideo && hasVideo) }) else { break }
@@ -318,14 +324,14 @@ final class BackupState: NSObject, ObservableObject {
         case .success(true):
             safeIds.insert(item.id)
             tries[item.id] = nil
-            keep { $0.forget(item.id) }
+            keep { $0.queue.forget(item.id) }
         case .success(false):
             checking.insert(item.id)
             lookAgain(after: 20)
         case .failure(let error):
             if let problem = error as? BackupProblem {
                 if case .refused(let why) = problem {
-                    keep { $0.fail(item.id, why) }
+                    keep { $0.queue.fail(item.id, why) }
                 } else if case .askAgain = problem {
                     // The next look puts it back in line. The others go on meanwhile.
                     lookAgain(after: 5)
@@ -340,7 +346,7 @@ final class BackupState: NSObject, ObservableObject {
                     line.append(item)
                 } else {
                     tries[item.id] = nil
-                    keep { $0.fail(item.id, "Photos couldn't open it.") }
+                    keep { $0.queue.fail(item.id, "Photos couldn't open it.") }
                 }
             }
         }
@@ -370,13 +376,13 @@ final class BackupState: NSObject, ObservableObject {
 
     func press(_ press: BackupStatus.Press, on id: String) {
         if press == .pause { stopSending(id) }
-        keep { $0.press(press, on: id) }
+        keep { $0.queue.press(press, on: id) }
         arrange()
     }
 
     func skip(_ id: String) {
         stopSending(id)
-        keep { $0.skip(id) }
+        keep { $0.queue.skip(id) }
         arrange()
     }
 
@@ -385,9 +391,10 @@ final class BackupState: NSObject, ObservableObject {
         going[id] = nil
     }
 
-    private func keep(_ change: (inout BackupQueue) -> Void) {
+    /// What needs nothing stopped or asked again.
+    private func keep(_ change: (inout BackupSetup) -> Void) {
         guard var new = setup else { return }
-        change(&new.queue)
+        change(&new)
         guard new != setup else { return }
         setup = new
         try? new.save(to: store)
@@ -404,6 +411,7 @@ final class BackupState: NSObject, ObservableObject {
         safe = counted.count - left.count
         videosLeft = left.count(where: \.isVideo)
         photosLeft = left.count - videosLeft
+        self.left = leftIfOn == nil ? nil : BackupKindCounts(left)
         show()
     }
 

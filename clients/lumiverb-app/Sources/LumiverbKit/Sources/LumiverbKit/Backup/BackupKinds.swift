@@ -17,7 +17,7 @@ public enum BackupPart: String, Codable, Sendable, CaseIterable {
     case adjustments
 }
 
-/// How many of each kind are on the phone, for beside the switches. A Live Photo is one of the photos too.
+/// How many there are of each kind, for beside the switches. A Live Photo is one of the photos too.
 public struct BackupKindCounts: Equatable, Sendable {
     public let photos: Int
     public let livePhotos: Int

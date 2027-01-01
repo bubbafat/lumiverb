@@ -37,16 +37,16 @@ struct BackupView: View {
             }
 
             Section {
-                Toggle(isOn: has(\.kinds.photos)) { Counted("Photos", backup.onPhone?.photos) }
+                Toggle(isOn: has(\.kinds.photos)) { Counted("Photos", count(\.photos, isOn: setup.kinds.photos)) }
                 // With Photos off it's off too, and comes back as it was.
                 Toggle(isOn: Binding(get: { setup.kinds.livePhotosOn }, set: { on in backup.change { $0.kinds.livePhotos = on } })) {
-                    WithInfo("Live Photos", backup.onPhone?.livePhotos, says: "When this is off, only the still picture is backed up. The moving part and its sound stay on your iPhone.",
+                    WithInfo("Live Photos", count(\.livePhotos, isOn: setup.kinds.livePhotosOn), says: "When this is off, only the still picture is backed up. The moving part and its sound stay on your iPhone.",
                              help: "\(Self.help)#live-photos")
                 }
                 .disabled(!setup.kinds.photos)
-                Toggle(isOn: has(\.kinds.videos)) { Counted("Videos", backup.onPhone?.videos) }
+                Toggle(isOn: has(\.kinds.videos)) { Counted("Videos", count(\.videos, isOn: setup.kinds.videos)) }
                 Toggle(isOn: has(\.kinds.screenshots)) {
-                    WithInfo("Screenshots", backup.onPhone?.screenshots, says: "Includes screen recordings.",
+                    WithInfo("Screenshots", count(\.screenshots, isOn: setup.kinds.screenshots), says: "Includes screen recordings.",
                              help: "\(Self.help)#what-is-backed-up")
                 }
             } header: {
@@ -57,6 +57,14 @@ struct BackupView: View {
 
             Section {
                 Toggle("Use Cellular Data", isOn: has(\.usesMobileData))
+                DisclosureGroup("Advanced") {
+                    Stepper(value: Binding(get: { setup.atOnce }, set: backup.send(atOnce:)), in: BackupSetup.atOnceChoices) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Uploads at Once: \(setup.atOnce)").monospacedDigit()
+                            Text("Videos always go one at a time.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
 
             if setup.isOn, !backup.rows.isEmpty {
@@ -88,6 +96,11 @@ struct BackupView: View {
         } message: {
             Text("Photos already on your server stay there, and nothing on this iPhone is deleted. You can set it up again with your password.")
         }
+    }
+
+    /// How many of a kind aren't backed up yet.
+    private func count(_ kind: KeyPath<BackupKindCounts, Int>, isOn: Bool) -> Int? {
+        (isOn ? backup.left : backup.leftIfOn)?[keyPath: kind]
     }
 
     private func has(_ what: WritableKeyPath<BackupSetup, Bool>) -> Binding<Bool> {
@@ -155,14 +168,17 @@ private struct TroubleRow: View {
 private struct BackupRowView: View {
     let row: BackupState.Row
     let backup: BackupState
+    /// Asked of Photos only for the rows on the screen: it takes some 4 ms each.
+    @State private var name: String?
 
     var body: some View {
         HStack(spacing: 12) {
             PhoneThumbnail(id: row.id)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.item.takenAt?.formatted(date: .abbreviated, time: .omitted) ?? (row.item.isVideo ? "Video" : "Photo"))
+                Text(name ?? " ")
                     .nameLines()
-                DottedLine([row.item.takenAt?.formatted(date: .omitted, time: .shortened), detail])
+                    .truncationMode(.middle)
+                DottedLine([row.item.takenAt?.formatted(date: .abbreviated, time: .omitted), detail])
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -177,6 +193,10 @@ private struct BackupRowView: View {
                 .accessibilityHint("Leaves it out of the backup")
             }
             BackupRing(row.status) { backup.press($0, on: row.id) }
+        }
+        .task(id: row.id) {
+            let id = row.id
+            name = await Task.detached { PhonePhotos.name(id) }.value ?? (row.item.isVideo ? "Video" : "Photo")
         }
     }
 
@@ -194,7 +214,7 @@ private struct BackupRowView: View {
     }
 }
 
-/// "Videos (41)": a switch's name, and how many of them are on this iPhone.
+/// "Videos (12)": a switch's name, and how many of them aren't backed up yet.
 private struct Counted: View {
     let name: String
     let count: Int?
@@ -229,6 +249,8 @@ private struct WithInfo: View {
                 Image(systemName: "info.circle").foregroundStyle(Theme.accent).finger()
             }
             .buttonStyle(.plain)
+            // A finger tall by itself: the row isn't to grow for it.
+            .padding(.vertical, -7)
             .accessibilityLabel("About \(name)")
             .popover(isPresented: $shows) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -241,7 +263,5 @@ private struct WithInfo: View {
                 .presentationCompactAdaptation(.popover)
             }
         }
-        // The (i) is a finger tall by itself: the row isn't to grow for it.
-        .frame(height: 30)
     }
 }
