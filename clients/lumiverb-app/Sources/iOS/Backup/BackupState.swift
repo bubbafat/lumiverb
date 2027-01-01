@@ -46,6 +46,7 @@ final class BackupState: NSObject, ObservableObject {
 
     private let store = KeychainHelper(thisDeviceOnly: true)
     private var client: PhoneBackupClient?
+    private let piece = PieceSize()
     private var session: URLSession?
     private var isOpen = false
     private var items: [String: BackupItem] = [:]
@@ -157,6 +158,7 @@ final class BackupState: NSObject, ObservableObject {
     }
 
     private func networkChanged(isExpensive: Bool) {
+        if isExpensive != self.isExpensive { Task { await piece.startOver() } }
         self.isExpensive = isExpensive
         guard isOpen, client != nil, let setup, !setup.usesMobileData else { return }
         if isExpensive {
@@ -269,7 +271,7 @@ final class BackupState: NSObject, ObservableObject {
 
     private func fill() {
         guard isOpen, trouble == nil, let client, let setup, setup.isOn else { return count() }
-        let sender = BackupSender(client: client, kinds: setup.kinds)
+        let sender = BackupSender(client: client, kinds: setup.kinds, piece: piece)
         while going.count < Self.atOnce {
             // One video at a time: two long ones side by side only make both late.
             let hasVideo = going.keys.contains { items[$0]?.isVideo == true }

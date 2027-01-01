@@ -193,6 +193,25 @@ extension View {
     }
 }
 
+/// "2:43 PM · 45%" where that fits on one line; else each on a line of its own, without the dot: a line never begins
+/// with one.
+public struct DottedLine: View {
+    private let parts: [String]
+
+    public init(_ parts: [String?]) {
+        self.parts = parts.compactMap { $0 }
+    }
+
+    public var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(parts.joined(separator: " · ")).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(parts, id: \.self) { Text($0) }
+            }
+        }
+    }
+}
+
 private struct NameLines: ViewModifier {
     @Environment(\.dynamicTypeSize) private var textSize
 

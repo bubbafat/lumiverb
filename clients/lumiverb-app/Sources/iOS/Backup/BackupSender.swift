@@ -6,6 +6,7 @@ import Photos
 struct BackupSender: Sendable {
     let client: PhoneBackupClient
     let kinds: BackupKinds
+    let piece: PieceSize
 
     /// Returns once the server has every file and calls it safe (or, for a big one, is still reading it back:
     /// false). `progress`: the bytes the server has said it has, of how many.
@@ -50,8 +51,7 @@ struct BackupSender: Sendable {
             try Task.checkCancellation()
             do {
                 try bytes.seek(toOffset: UInt64(sent.received))
-                let piece = try bytes.read(upToCount: PhoneBackupClient.piece) ?? Data()
-                sent = try await client.send(piece, of: sent.fileId, at: sent.received)
+                sent = try await send(try bytes.read(upToCount: await piece.bytes) ?? Data(), of: sent)
                 asked = 0
             } catch BackupProblem.askAgain where asked < 5 {
                 // A dropped connection's piece was still coming in, or the server has less than it said: begin says where
@@ -63,5 +63,17 @@ struct BackupSender: Sendable {
             progress(sent.received, copy.size)
         }
         return sent
+    }
+
+    private func send(_ bytes: Data, of file: SentFile) async throws -> SentFile {
+        let began = ContinuousClock.now
+        do {
+            let sent = try await client.send(bytes, of: file.fileId, at: file.received)
+            await piece.sent(bytes.count, in: (ContinuousClock.now - began) / .seconds(1))
+            return sent
+        } catch {
+            await piece.startOver()
+            throw error
+        }
     }
 }

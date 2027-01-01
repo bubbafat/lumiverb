@@ -124,6 +124,51 @@ final class BackupQueueTests: XCTestCase {
     }
 }
 
+final class PieceSizeTests: XCTestCase {
+    func testAWeakSignalGetsSmallPieces() async {
+        let piece = PieceSize()
+        for _ in 0..<5 {
+            let bytes = await piece.bytes
+            await piece.sent(bytes, in: Double(bytes) / 50_000) // 50 kB a second
+        }
+        let bytes = await piece.bytes
+        XCTAssertEqual(Double(bytes), 200_000, accuracy: 2)
+    }
+
+    func testAFastConnectionSoonHasTheBiggest() async {
+        let piece = PieceSize()
+        for _ in 0..<2 { await piece.sent(await piece.bytes, in: 0.05) }
+        let bytes = await piece.bytes
+        XCTAssertEqual(bytes, PieceSize.biggest)
+    }
+
+    func testAlmostNothingStillSendsSomething() async {
+        let piece = PieceSize()
+        await piece.sent(PieceSize.first, in: 600)
+        let bytes = await piece.bytes
+        XCTAssertEqual(bytes, PieceSize.smallest)
+    }
+
+    func testOneCutShortStartsOverAndNeverGrowsIt() async {
+        let piece = PieceSize()
+        for _ in 0..<2 { await piece.sent(await piece.bytes, in: 0.05) }
+        await piece.startOver()
+        var bytes = await piece.bytes
+        XCTAssertEqual(bytes, PieceSize.first)
+        await piece.sent(PieceSize.first, in: 600)
+        await piece.startOver()
+        bytes = await piece.bytes
+        XCTAssertEqual(bytes, PieceSize.smallest)
+    }
+
+    func testTheLittleLeftOfAFileSaysNothing() async {
+        let piece = PieceSize()
+        await piece.sent(1_000, in: 0.5)
+        let bytes = await piece.bytes
+        XCTAssertEqual(bytes, PieceSize.first)
+    }
+}
+
 final class PhoneBackupClientTests: XCTestCase {
     func testWhatEachRefusalMeansForTheFile() {
         let say = PhoneBackupClient.problem
