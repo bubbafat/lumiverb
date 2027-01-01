@@ -15,7 +15,9 @@ enum HandOver {
         configuration.allowsExpensiveNetworkAccess = setup.usesMobileData
         configuration.timeoutIntervalForRequest = 15
         configuration.waitsForConnectivity = false
-        let client = PhoneBackupClient(server: setup.server, key: setup.key, session: URLSession(configuration: configuration))
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        let client = PhoneBackupClient(server: setup.server, key: setup.key, session: session)
         let over = try await uploads.letGo()
         ended(over)
         let turn = HandOverTurn(setup: setup, client: client, originals: PhotosOriginals(), uploads: uploads) { keep($0) }

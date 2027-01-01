@@ -80,6 +80,7 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
         let times = (troubles[id]?.times ?? 0) + 1
         let wait = min(15 * 60 * pow(4, Double(times - 1)), 24 * 3600)
         troubles[id] = Trouble(times: times, until: now + wait)
+        hashes[id] = nil // read again then: it may be what was wrong
         if reading == id { reading = nil }
     }
 

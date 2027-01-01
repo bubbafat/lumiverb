@@ -51,10 +51,11 @@ This is the one place Lumiverb writes into a library's folder, so it's an except
 
 iOS sends by itself (its background upload, iOS 26.1 and later; the app uses it from iOS 27). A part of the app that iOS wakes, never for long, chooses what's next and hands iOS the files; iOS sends them when it likes.
 
-- **Begun first, as always.** The phone reads a file's hash straight from its photos, begins it (`POST files`), and hands iOS the file's own address. So a file is checked against the one on the phone whoever sends it, and there is one way to say what a file is. A file iOS sends from its beginning replaces whatever part had arrived.
+- **Begun first, as always.** The phone reads a file's hash straight from its photos, begins it (`POST files`), and hands iOS the file's own address. So a file is checked against the one on the phone whoever sends it, and there is one way to say what a file is. A big file goes on from what had arrived, whoever sent that; one under 16 MB starts over.
 - **A port of its own.** iOS makes the request, so the server speaks its language: the file whole in a `PUT`, answered `104` with the same address for a big one, where iOS asks how much has arrived (`HEAD`) and sends the rest (`PATCH`): draft-ietf-httpbis-resumable-upload, interop version 6. iOS goes on from an address only over HTTP/1.1, and Lumiverb's HTTPS port speaks HTTP/2, so a Mac's nginx has a port for it (6466, `WEB_PHONES_PORT`; `lifecycle/network.py`), open only while phones back up and other devices are served HTTPS. It carries `/v1/phone-backup/files/…` and nothing else, and answers iOS's first question, whether a file can be gone on with, itself: iOS leaves the phone's key out of it.
 - **Any server.** An app names one address for background uploads when it's built (`BackgroundUploadURLBase`), but each upload says its own. Lumiverb names `https://lumiverb.io`, to which nothing is sent.
 - **One sender at a time.** The open app calls iOS's uploads off once it can send itself, and hands over again when it's left.
+- **What fails waits, and holds up nothing else.** A file the server says no to waits 15 minutes, an hour, four, then a day; one nobody answered for, or that came while the drive was away, five minutes. iOS calls by itself only when there's a new photo, so it's asked to call again while anything is due within the hour. Before it's given files, the phones' port is asked whether it can be reached.
 - **Only in the open app:** a photo whose original is only in iCloud, and any server without the port.
 
 ## Edge cases

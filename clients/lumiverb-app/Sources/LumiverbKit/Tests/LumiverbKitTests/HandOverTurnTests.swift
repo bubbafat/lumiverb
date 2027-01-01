@@ -19,6 +19,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         // iOS.
         var limit = 200
         var given: [String] = [], isCalledOff = false
+        var wontTake: Set<String> = []
         var notes: Data?
 
         func files(of photo: String) -> [(part: BackupPart, name: String, file: String)]? {
@@ -34,6 +35,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
 
         func going() -> Set<String> { Set(given.map { $0 }) }
         func give(_ files: [(to: URLRequest, file: String)]) async throws {
+            if files.contains(where: { wontTake.contains($0.file) }) { throw Unreadable() }
             for (to, file) in files {
                 XCTAssertEqual(to.url?.absoluteString, "https://mac.test:6466/v1/phone-backup/files/\(Self.id(file))")
                 given.append(Self.id(file))
@@ -236,10 +238,29 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
 
     func testADriveThatWasAwaySaysNothingOfTheFile() {
         var ended = EndedUploads()
-        ended.failed("away", answer: ["retry-after": "300"])
+        ended.failed("away", answer: ["content-type": "application/json", "retry-after": "300"])
         ended.failed("nobody", answer: nil)
+        ended.failed("restarting", answer: ["content-type": "text/html"])
         ended.failed("no", answer: ["content-type": "application/json"])
-        XCTAssertEqual(ended, EndedUploads(refused: ["no"], missed: ["away", "nobody"]))
+        XCTAssertEqual(ended, EndedUploads(refused: ["no"], missed: ["away", "nobody", "restarting"]))
+    }
+
+    func testOneIOSWontTakeHoldsUpNoOther() async throws {
+        world.photos = ["a": [.photo], "b": [.photo]]
+        world.wontTake = ["a/photo"]
+        try await turn(["a", "b"])
+        XCTAssertEqual(world.given, ["pfl_b_photo"])
+    }
+
+    func testWhenIOSTakesNothingTheRestArentTriedOneByOne() async throws {
+        let ids = ["a", "b", "c", "d", "e"]
+        world.photos = Dictionary(uniqueKeysWithValues: ids.map { ($0, [BackupPart.photo]) })
+        world.wontTake = Set(ids.map { "\($0)/photo" })
+        do {
+            try await turn(ids)
+            XCTFail("iOS took nothing")
+        } catch is World.Unreadable {}
+        XCTAssertEqual(world.read, ["a/photo", "b/photo", "c/photo"])
     }
 
     func testNothingIsKeptOfADeletedPhoto() async throws {
@@ -271,7 +292,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(world.given, ["pfl_b_photo"])
         try await turn(["a", "b"], later: 60 + 15 * 60)
         XCTAssertEqual(world.given, ["pfl_b_photo", "pfl_a_photo"])
-        XCTAssertEqual(world.read, ["a/photo", "b/photo"], "nothing is read twice")
+        XCTAssertEqual(world.read, ["a/photo", "b/photo", "a/photo"], "only the one the server said no to is read again")
     }
 
     func testALongVideoIOSWontWaitForEndsOnlyOneTurn() async throws {

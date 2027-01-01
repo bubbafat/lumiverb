@@ -39,10 +39,12 @@ public struct EndedUploads: Equatable, Sendable {
         (self.sent, self.refused, self.missed) = (sent, refused, missed)
     }
 
-    /// One that failed, by what the server answered (its headers' names in lowercase), if it did.
+    /// One that failed, by the headers of the answer there was, if any (names in lowercase, as iOS gives them).
     public mutating func failed(_ photo: String, answer: [String: String]?) {
-        // The server says when to try again where it's not about the file: its drive is away or full.
-        if let answer, answer["retry-after"] == nil { refused.append(photo) } else { missed.append(photo) }
+        // About the file only when Lumiverb itself says no, and not when to try again (its drive is away or full).
+        // While it restarts, nginx answers for it, with a page.
+        let isNo = answer?["content-type"]?.hasPrefix("application/json") == true && answer?["retry-after"] == nil
+        if isNo { refused.append(photo) } else { missed.append(photo) }
     }
 }
 
@@ -87,7 +89,7 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
         notes.keep(only: Set(all.map(\.id)))
         let due = all.filter { notes.isDue($0, now: now) }
         var going = uploads.going(), result = Result()
-        var room = uploads.limit - going.count
+        var room = uploads.limit - going.count, notTaken = 0
         // Where that port can't be reached, every file would fail, and be given again, for as long as that lasts.
         if !due.isEmpty, !(await client.isReached(at: port)) {
             throw BackupProblem.notNow("Port \(port) on your server can't be reached.")
@@ -105,7 +107,15 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
                 let new = try await begin(item, known[item.id] ?? [], going, &notes, now)
                 let files = new.compactMap { begun, file in client.upload(of: begun, port: port).map { (to: $0, file: file) } }
                 guard !files.isEmpty else { continue }
-                try await uploads.give(files)
+                do {
+                    try await uploads.give(files)
+                } catch {
+                    // This one waits, and those behind it go on; unless iOS takes nothing at all now.
+                    notes.failed(item.id, now: now)
+                    notTaken += 1
+                    if notTaken == 3 { throw error }
+                    continue
+                }
                 going.formUnion(new.map(\.begun.fileId))
                 room -= files.count
                 result.given += files.count

@@ -19,9 +19,12 @@ private actor Turn {
     static let shared = Turn()
     private var task: Task<Bool, Never>?
 
+    /// One at a time: called again meanwhile, it's the same turn.
     func run() async -> Bool {
+        if let task { return await task.value }
         let task = Task { await Self.take() }
         self.task = task
+        defer { self.task = nil }
         return await task.value
     }
 

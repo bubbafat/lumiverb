@@ -212,7 +212,8 @@ final class BackupState: NSObject, ObservableObject {
         }
         goesOnClosed = true
         await handingOver?.value
-        try? await HandOver.callOff()
+        // Left meanwhile: what iOS has now is to go.
+        if !Task.isCancelled { try? await HandOver.callOff() }
     }
 
     private func stopClosed() async {
