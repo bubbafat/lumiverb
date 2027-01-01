@@ -221,7 +221,7 @@ private struct BackupRowView: View {
     /// Nothing for one that waits: most do, the list is called "Not Backed Up Yet", and its ring says it.
     private var detail: String? {
         switch row.status {
-        case .working(let share) where share >= 1: "Being checked"
+        case .working(let share) where share >= 1: "Verifying"
         case .working(let share): "\(Int(share * 100))%"
         case .paused(let share): share > 0 ? "Paused, \(Int(share * 100))%" : "Paused"
         case .failed(let why): why.isEmpty ? "Failed" : why
