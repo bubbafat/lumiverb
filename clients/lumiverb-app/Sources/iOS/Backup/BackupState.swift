@@ -3,6 +3,7 @@ import LumiverbKit
 import Network
 import Photos
 import SwiftUI
+import UIKit
 
 /// This phone's backup: what's on the phone, what the server has of it, and the sending while the app is open.
 /// It outlives a session: a session ends after days, and photos are still to be backed up.
@@ -46,6 +47,10 @@ final class BackupState: NSObject, ObservableObject {
     /// Those that aren't safe: being sent, failed, paused, then waiting.
     @Published private(set) var rows: [Row] = []
     @Published private(set) var skipped: [Row] = []
+    /// iOS goes on when the app is closed: it can, and the server has a port for it.
+    @Published private(set) var goesOnClosed = false
+    /// What it did last while the app was closed.
+    @Published private(set) var whileClosed: HandOverReport?
 
     private let store = KeychainHelper(thisDeviceOnly: true)
     private var client: PhoneBackupClient?
@@ -66,12 +71,14 @@ final class BackupState: NSObject, ObservableObject {
     private var looking: Task<Void, Never>?
     private var again: Task<Void, Never>?
     private var againAt = Date.distantFuture
+    private var handingOver: Task<Void, Never>?
     private let network = NWPathMonitor()
     private var isExpensive = false
 
     override init() {
         setup = BackupSetup.load(from: KeychainHelper(thisDeviceOnly: true))
         super.init()
+        if #available(iOS 27.0, *) { goesOnClosed = PHPhotoLibrary.shared().uploadJobExtensionEnabled }
         network.pathUpdateHandler = { [weak self] path in
             let expensive = path.isExpensive
             Task { @MainActor in self?.networkChanged(isExpensive: expensive) }
@@ -111,6 +118,7 @@ final class BackupState: NSObject, ObservableObject {
         (left, leftIfOn) = (nil, nil)
         KnownParts.remove()
         count()
+        await stopClosed()
         if let client = app.client { try? await PhoneSetUp.remove(old.phoneId, client) }
     }
 
@@ -134,11 +142,15 @@ final class BackupState: NSObject, ObservableObject {
 
     func open() {
         isOpen = true
+        handingOver?.cancel()
+        whileClosed = HandOverReport.load(from: store)
         guard let setup, setup.isOn else {
             trouble = nil
             count()
+            if goesOnClosed { Task { await stopClosed() } }
             return
         }
+        AppIsOpen.say(to: store)
         if client == nil {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.allowsExpensiveNetworkAccess = setup.usesMobileData
@@ -168,6 +180,49 @@ final class BackupState: NSObject, ObservableObject {
         count()
     }
 
+    /// The app is leaving the screen: iOS is given what's next, in the half minute there is for it. Whatever doesn't fit
+    /// in that, iOS asks for by itself later.
+    func leave() {
+        let waiting = setup?.queue.next(Array(items.values), safe: safeIds.union(checking)) ?? []
+        close()
+        guard #available(iOS 27.0, *), goesOnClosed, let setup, setup.isOn, !waiting.isEmpty else {
+            return AppIsOpen.over(in: store)
+        }
+        let before = handingOver
+        let handing = Task {
+            await before?.value
+            _ = try? await HandOver.run(setup, waiting, for: .seconds(20))
+            // Opened again meanwhile: it still is.
+            if !isOpen { AppIsOpen.over(in: store) }
+        }
+        handingOver = handing
+        let time = UIApplication.shared.beginBackgroundTask { handing.cancel() }
+        Task {
+            await handing.value
+            UIApplication.shared.endBackgroundTask(time)
+        }
+    }
+
+    /// The app sends by itself now, and lets iOS go on once it's closed, where it can.
+    private func takeOver(_ here: PhoneBackupHere, _ setup: BackupSetup) async {
+        AppIsOpen.say(to: store)
+        guard #available(iOS 27.0, *) else { return }
+        guard here.on, here.backgroundPort != nil, HandOver.allow(usesMobileData: setup.usesMobileData) else {
+            return await stopClosed()
+        }
+        goesOnClosed = true
+        await handingOver?.value
+        try? await HandOver.callOff()
+    }
+
+    private func stopClosed() async {
+        goesOnClosed = false
+        whileClosed = nil
+        HandOverReport.remove(from: store)
+        AppIsOpen.over(in: store)
+        if #available(iOS 27.0, *) { await HandOver.stop() }
+    }
+
     private func networkChanged(isExpensive: Bool) {
         if isExpensive != self.isExpensive { Task { await piece.startOver() } }
         self.isExpensive = isExpensive
@@ -192,6 +247,7 @@ final class BackupState: NSObject, ObservableObject {
         looking = Task {
             do {
                 let here = try await client.here()
+                await takeOver(here, setup)
                 let all = await Task.detached { PhonePhotos.items() }.value
                 let found = all.filter { kinds.takes($0.kind) }
                 let known = Dictionary(grouping: try await client.known(all.map(\.id)), by: \.photo)

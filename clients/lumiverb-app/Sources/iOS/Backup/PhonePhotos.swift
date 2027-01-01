@@ -90,6 +90,39 @@ enum PhonePhotos {
         }
     }
 
+    /// The original's hash and size, read as it lies on this phone: nothing is copied or fetched. Throws for one that's
+    /// only in iCloud.
+    static func hash(_ file: PHAssetResource) async throws -> (sha: String, size: Int) {
+        final class Reading: @unchecked Sendable {
+            private let lock = NSLock()
+            private var hash = BlockHash()
+            private var request: PHAssetResourceDataRequestID?
+            private var isCancelled = false
+
+            func read(_ data: Data) { lock.withLock { hash.update(data) } }
+            func end() -> (String, Int) { lock.withLock { (hash.finish(), hash.size) } }
+            func began(_ id: PHAssetResourceDataRequestID) {
+                if lock.withLock({ request = id; return isCancelled }) { PHAssetResourceManager.default().cancelDataRequest(id) }
+            }
+            func cancel() {
+                if let id = lock.withLock({ isCancelled = true; return request }) { PHAssetResourceManager.default().cancelDataRequest(id) }
+            }
+        }
+        let reading = Reading(), options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = false
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<(sha: String, size: Int), Error>) in
+                reading.began(PHAssetResourceManager.default().requestData(for: file, options: options) {
+                    reading.read($0)
+                } completionHandler: { error in
+                    if let error { done.resume(throwing: error) } else { done.resume(returning: reading.end()) }
+                })
+            }
+        } onCancel: {
+            reading.cancel()
+        }
+    }
+
     private static func isFull(_ error: Error) -> Bool {
         let error = error as NSError
         return switch error.domain {

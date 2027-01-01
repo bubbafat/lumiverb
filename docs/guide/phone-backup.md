@@ -46,7 +46,7 @@ A Live Photo is a still picture with a short video. With **Live Photos** off, on
 
 ## While it's working
 
-Photos are sent while the Lumiverb app is open. **Use Cellular Data** is off at first, so the app waits for Wi-Fi.
+Photos are sent while the Lumiverb app is open, and [after you close it](#with-the-app-closed) where that's possible. **Use Cellular Data** is off at first, so the app waits for Wi-Fi.
 
 **Settings › Backup** lists what isn't backed up yet. The ring beside each one shows how it's doing, and tapping it does the next useful thing:
 
@@ -63,6 +63,16 @@ Three photos are sent at once. To change that, open **Advanced** and set **Uploa
 **X** skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.
 
 A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Those you've skipped, and any of a kind that's off, aren't in that count.
+
+### With the app closed
+
+On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.
+
+- iPhones send to a port of their own, 6466. It's open only while phone backup and [HTTPS](network.md#https) are both on. If there's a firewall between the iPhone and the Mac, let that port through.
+- An original that's only in iCloud waits until you open the app.
+- After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.
+
+With an older iOS, or a server on Linux, photos are sent only while the app is open. **Settings › Backup** says which it is.
 
 ## Deleting
 
@@ -82,7 +92,7 @@ None of these deletes a photo, on the iPhone or on the server.
 
 **Settings › Backup** on the iPhone says what's wrong. The usual reasons:
 
-- **The app isn't open.** Keep it open until the count is complete.
+- **The app isn't open.** Open it, and keep it open until the count is complete. With it closed, iOS sends [when it likes](#with-the-app-closed).
 - **It's waiting for Wi-Fi.** Connect, or turn on **Use Cellular Data**.
 - **It can't see all your photos.** In the iPhone's Settings › Apps › Lumiverb › Photos, choose **Full Access**.
 - **The server can't be reached.** Check that Lumiverb opens at all, and that the iPhone still trusts [its certificate](network.md#trusting-lumiverbs-certificate).

@@ -266,6 +266,133 @@ final class BackupSetupTests: XCTestCase {
 }
 
 /// Asked before anyone types a password: whether backup can work with this server.
+final class HandOverTests: XCTestCase {
+    private let about = HandOverNotes.About(phoneId: "pho_1", libraryId: "lib_1", kinds: BackupKinds())
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func item(_ id: String, changed: Double = 0) -> BackupItem {
+        BackupItem(id: id, kind: .photo, isVideo: false, takenAt: nil, bytes: 0,
+                   changedAt: Date(timeIntervalSince1970: changed))
+    }
+
+    private func again(_ notes: HandOverNotes, about: HandOverNotes.About? = nil, now: Date? = nil) throws -> HandOverNotes {
+        HandOverNotes(about: about ?? self.about, kept: try notes.data(), now: now ?? self.now)
+    }
+
+    func testASafePhotoIsLookedAtAgainOnlyOnceItChanged() throws {
+        var notes = HandOverNotes(about: about)
+        XCTAssertTrue(notes.isDue(item("a"), now: now))
+        notes.isSafe(item("a"))
+        let kept = try again(notes)
+        XCTAssertFalse(kept.isDue(item("a"), now: now))
+        XCTAssertTrue(kept.isDue(item("a", changed: 5), now: now))
+    }
+
+    func testNotesOfAnotherLibraryPhoneOrChoiceOfKindsSayNothing() throws {
+        var notes = HandOverNotes(about: about)
+        notes.isSafe(item("a"))
+        for other in [HandOverNotes.About(phoneId: "pho_2", libraryId: "lib_1", kinds: BackupKinds()),
+                      .init(phoneId: "pho_1", libraryId: "lib_2", kinds: BackupKinds()),
+                      .init(phoneId: "pho_1", libraryId: "lib_1", kinds: BackupKinds(livePhotos: false))] {
+            XCTAssertTrue(try again(notes, about: other).isDue(item("a"), now: now))
+        }
+        XCTAssertEqual(HandOverNotes(about: about, kept: Data("?".utf8)), HandOverNotes(about: about))
+    }
+
+    func testOneThatFailsWaitsLongerEachTimeAndHoldsUpNoOther() {
+        var notes = HandOverNotes(about: about), at = now
+        for minutes in [15.0, 60, 240, 960, 1440, 1440] {
+            notes.failed("a", now: at)
+            XCTAssertTrue(notes.isDue(item("b"), now: at))
+            XCTAssertFalse(notes.isDue(item("a"), now: at + minutes * 60 - 1))
+            at += minutes * 60
+            XCTAssertTrue(notes.isDue(item("a"), now: at))
+        }
+        notes.isSafe(item("a"))
+        notes.failed("a", now: at)
+        XCTAssertTrue(notes.isDue(item("a", changed: 1), now: at + 15 * 60), "safe in between: it starts over")
+    }
+
+    func testWhenNobodyAnsweredTheWaitDoesntGrow() {
+        var notes = HandOverNotes(about: about)
+        for turn in 0..<5 {
+            let at = now + Double(turn) * 300
+            XCTAssertTrue(notes.isDue(item("a"), now: at))
+            notes.missed("a", now: at)
+            XCTAssertFalse(notes.isDue(item("a"), now: at + 299))
+        }
+    }
+
+    func testAFileThatEndedTheTurnWhileItWasReadWaitsToo() throws {
+        var notes = HandOverNotes(about: about)
+        notes.willRead("a")
+        let next = try again(notes)
+        XCTAssertFalse(next.isDue(item("a"), now: now))
+        XCTAssertTrue(try again(next, now: now + 20 * 60).isDue(item("a"), now: now + 20 * 60))
+    }
+
+    func testAFileIsReadOnceUntilItChanges() throws {
+        var notes = HandOverNotes(about: about)
+        notes.willRead("a")
+        XCTAssertEqual(notes.didRead(.photo, of: item("a"), sha: "ab", size: 4).size, 4)
+        let next = try again(notes)
+        XCTAssertTrue(next.isDue(item("a"), now: now))
+        XCTAssertEqual(next.hash(of: .photo, item("a"))?.sha, "ab")
+        XCTAssertNil(next.hash(of: .liveVideo, item("a")))
+        XCTAssertNil(next.hash(of: .photo, item("a", changed: 5)))
+    }
+
+    func testIOSIsGivenTheFilesOwnAddressOnThePortForIt() throws {
+        let file = try JSONDecoder().decode(SentFile.self, from: Data(#"""
+            {"file_id": "pfl_1", "photo": "a", "file": "photo", "size": 4, "received": 0, "state": "sending", "safe": false}
+            """#.utf8))
+        let client = PhoneBackupClient(server: URL(string: "https://macstudio.local:6465")!, key: "k", session: .shared)
+        let request = try XCTUnwrap(client.upload(of: file, port: 6466))
+        XCTAssertEqual(request.url?.absoluteString, "https://macstudio.local:6466/v1/phone-backup/files/pfl_1")
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer k")
+    }
+
+    func testAnOlderServerHasNoPortForIt() throws {
+        let here = try JSONDecoder().decode(PhoneBackupHere.self, from: Data(
+            #"{"phone_id": "pho_1", "name": "Ada's iPhone", "on": true, "library_name": "iPhone"}"#.utf8))
+        XCTAssertNil(here.backgroundPort)
+        XCTAssertNil(here.libraryId)
+    }
+
+    private final class Store: TokenStore, @unchecked Sendable {
+        var items: [String: String] = [:]
+        var error: KeychainError?
+        func save(key: String, value: String) { items[key] = value }
+        func read(key: String) throws -> String {
+            if let error { throw error }
+            guard let value = items[key] else { throw KeychainError.itemNotFound }
+            return value
+        }
+        func delete(key: String) { items[key] = nil }
+    }
+
+    func testALockedKeychainIsntTakenForNoBackup() throws {
+        let store = Store()
+        XCTAssertNil(try BackupSetup.read(from: store))
+        let setup = BackupSetup(server: URL(string: "https://macstudio:6465")!, key: "k", phoneId: "pho_1")
+        try setup.save(to: store)
+        XCTAssertEqual(try BackupSetup.read(from: store), setup)
+        store.error = .unexpectedStatus(-25308)
+        XCTAssertThrowsError(try BackupSetup.read(from: store))
+    }
+
+    func testAnAppThatCrashedIsntOpenForLong() {
+        let store = Store()
+        XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now))
+        AppIsOpen.say(to: store, now: now)
+        XCTAssertTrue(AppIsOpen.isSaid(in: store, now: now + 9 * 60))
+        XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now + 11 * 60))
+        AppIsOpen.over(in: store)
+        XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now))
+    }
+}
+
 final class PhoneSetUpCheckTests: XCTestCase {
     override func tearDown() {
         MockURLProtocol.requestHandler = nil

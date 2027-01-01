@@ -36,6 +36,7 @@ targets:
       - Sources/iOS
     dependencies:
       - package: LumiverbKit
+      - target: Lumiverb-Upload
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.lumiverb.app.ios
@@ -44,6 +45,27 @@ targets:
         SWIFT_VERSION: "5.9"
         CODE_SIGN_IDENTITY: "-"
         PRODUCT_NAME: Lumiverb
+
+  # What iOS starts by itself to back up photos with the app closed (ADR-027).
+  Lumiverb-Upload:
+    type: extensionkit-extension
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - Sources/iOSUpload
+      - Sources/iOS/Backup/HandOver.swift
+      - Sources/iOS/Backup/PhonePhotos.swift
+    dependencies:
+      - package: LumiverbKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.lumiverb.app.ios.upload
+        INFOPLIST_FILE: Sources/iOSUpload/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/iOSUpload/Upload.entitlements
+        IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+        SWIFT_VERSION: "5.9"
+        CODE_SIGN_IDENTITY: "-"
+        PRODUCT_NAME: LumiverbUpload
 
   LumiverbKitTests:
     type: bundle.unit-test
