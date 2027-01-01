@@ -142,7 +142,7 @@ private struct TroubleRow: View {
         case .waitingForWiFi:
             Label("Waiting for Wi-Fi", systemImage: "wifi")
         case .unreachable:
-            ProblemLabel("Can't reach your server. It keeps trying.")
+            ProblemLabel("Can't reach your server. Retrying…")
             Link("Help", destination: URL(string: "\(BackupView.help)#if-nothing-is-sent")!)
         case .noPhotoAccess:
             ProblemLabel("Lumiverb needs access to all your photos.")
