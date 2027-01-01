@@ -34,6 +34,8 @@ In **Settings › Backup** on the iPhone, there's a switch for each kind:
 - **Videos**
 - **Screenshots**, screen recordings included.
 
+The number beside each is how many are on your iPhone. A Live Photo is counted under **Photos** too.
+
 Photos in the Hidden album aren't backed up. An original that's only in iCloud is downloaded first.
 
 Files are saved by the month they were taken, such as `2026/2026-12/IMG_1234.HEIC`. If two different photos have the same name, the second gets a number.
@@ -58,7 +60,7 @@ Photos are sent while the Lumiverb app is open. **Use Cellular Data** is off at 
 
 **X** skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.
 
-A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Any you've left out, by skipping them or turning off their kind, are counted separately.
+A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Those you've skipped, and any of a kind that's off, aren't in that count.
 
 ## Deleting
 

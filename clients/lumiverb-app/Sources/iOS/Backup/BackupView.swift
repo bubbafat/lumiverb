@@ -37,16 +37,17 @@ struct BackupView: View {
             }
 
             Section {
-                Toggle("Photos", isOn: has(\.kinds.photos))
+                Toggle(isOn: has(\.kinds.photos)) { Counted("Photos", backup.onPhone?.photos) }
                 // With Photos off it's off too, and comes back as it was.
                 Toggle(isOn: Binding(get: { setup.kinds.livePhotosOn }, set: { on in backup.change { $0.kinds.livePhotos = on } })) {
-                    WithInfo("Live Photos", says: "When this is off, only the still picture is backed up. The moving part and its sound stay on your iPhone.",
+                    WithInfo("Live Photos", backup.onPhone?.livePhotos, says: "When this is off, only the still picture is backed up. The moving part and its sound stay on your iPhone.",
                              help: "\(Self.help)#live-photos")
                 }
                 .disabled(!setup.kinds.photos)
-                Toggle("Videos", isOn: has(\.kinds.videos))
+                Toggle(isOn: has(\.kinds.videos)) { Counted("Videos", backup.onPhone?.videos) }
                 Toggle(isOn: has(\.kinds.screenshots)) {
-                    WithInfo("Screenshots", says: "Includes screen recordings.", help: "\(Self.help)#what-is-backed-up")
+                    WithInfo("Screenshots", backup.onPhone?.screenshots, says: "Includes screen recordings.",
+                             help: "\(Self.help)#what-is-backed-up")
                 }
             } header: {
                 Text("What to Back Up")
@@ -71,7 +72,7 @@ struct BackupView: View {
             }
 
             if setup.isOn, !backup.skipped.isEmpty {
-                Section("Skipped") {
+                Section("Skipped (\(backup.skipped.count.formatted()))") {
                     ForEach(backup.skipped) { BackupRowView(row: $0, backup: backup) }
                 }
             }
@@ -112,11 +113,6 @@ private struct BackupCounts: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-            }
-            if !backup.isLooking, backup.leftOut > 0 {
-                Text("Not backed up, as you chose: \(backup.leftOut.formatted())")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)
@@ -198,20 +194,37 @@ private struct BackupRowView: View {
     }
 }
 
-/// A switch's name with an (i) that explains it.
+/// "Videos (41)": a switch's name, and how many of them are on this iPhone.
+private struct Counted: View {
+    let name: String
+    let count: Int?
+
+    init(_ name: String, _ count: Int?) { (self.name, self.count) = (name, count) }
+
+    var body: some View {
+        if let count {
+            Text("\(name) \(Text("(\(count.formatted()))").foregroundStyle(.secondary))").monospacedDigit()
+        } else {
+            Text(name)
+        }
+    }
+}
+
+/// The same with an (i) that explains it.
 private struct WithInfo: View {
     let name: String
+    let count: Int?
     let says: String
     let help: String
     @State private var shows = false
 
-    init(_ name: String, says: String, help: String) {
-        (self.name, self.says, self.help) = (name, says, help)
+    init(_ name: String, _ count: Int?, says: String, help: String) {
+        (self.name, self.count, self.says, self.help) = (name, count, says, help)
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(name)
+            Counted(name, count)
             Button { shows = true } label: {
                 Image(systemName: "info.circle").foregroundStyle(Theme.accent).finger()
             }

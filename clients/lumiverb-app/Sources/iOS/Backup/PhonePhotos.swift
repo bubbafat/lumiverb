@@ -15,8 +15,8 @@ enum PhonePhotos {
         found.enumerateObjects { asset, _, _ in
             guard asset.mediaType == .image || asset.mediaType == .video else { return }
             items.append(BackupItem(id: asset.localIdentifier, kind: kind(asset), isVideo: asset.mediaType == .video,
-                                    takenAt: asset.creationDate, bytes: guess(asset),
-                                    changedAt: asset.modificationDate))
+                                    isLive: asset.mediaSubtypes.contains(.photoLive), takenAt: asset.creationDate,
+                                    bytes: guess(asset), changedAt: asset.modificationDate))
         }
         return items
     }

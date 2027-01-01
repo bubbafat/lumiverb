@@ -40,6 +40,8 @@ final class BackupState: NSObject, ObservableObject {
     @Published private(set) var videosLeft = 0
     /// Those the person left out, skipped or of a kind that's off, that the server doesn't have either.
     @Published private(set) var leftOut = 0
+    /// How many of each kind are on this phone, whatever its switch says. Nothing until Photos was asked.
+    @Published private(set) var onPhone: BackupKindCounts?
     /// Those that aren't safe: being sent, failed, paused, then waiting.
     @Published private(set) var rows: [Row] = []
     @Published private(set) var skipped: [Row] = []
@@ -78,7 +80,7 @@ final class BackupState: NSObject, ObservableObject {
 
     var isSending: Bool { !going.isEmpty }
     /// Whether there's anything to say of how far it is.
-    var hasCounts: Bool { isLooking || wanted > 0 || leftOut > 0 }
+    var hasCounts: Bool { isLooking || wanted > 0 }
 
     // MARK: - Setting it up
 
@@ -105,6 +107,7 @@ final class BackupState: NSObject, ObservableObject {
         try? BackupSetup.remove(from: store)
         setup = nil
         (items, line, safeIds, checking, shares, parts, ofOtherKinds) = ([:], [], [], [], [:], nil, 0)
+        onPhone = nil
         KnownParts.remove()
         count()
         if let client = app.client { try? await PhoneSetUp.remove(old.phoneId, client) }
@@ -180,8 +183,11 @@ final class BackupState: NSObject, ObservableObject {
         let kinds = setup.kinds
         looking = Task {
             do {
-                let here = try await client.here()
+                // Before the server's asked: how many there are is known without it.
                 let all = await Task.detached { PhonePhotos.items() }.value
+                try Task.checkCancellation()
+                onPhone = BackupKindCounts(all)
+                let here = try await client.here()
                 let found = all.filter { kinds.takes($0.kind) }
                 let known = Dictionary(grouping: try await client.known(all.map(\.id)), by: \.photo)
                 try await learnParts(of: all.filter { known[$0.id] != nil })
