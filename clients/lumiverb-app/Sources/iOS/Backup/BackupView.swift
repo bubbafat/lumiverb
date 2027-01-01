@@ -166,7 +166,10 @@ private struct BackupRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.item.takenAt?.formatted(date: .abbreviated, time: .omitted) ?? (row.item.isVideo ? "Video" : "Photo"))
                     .nameLines()
-                Text([row.item.takenAt?.formatted(date: .omitted, time: .shortened), detail].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                DottedLine([row.item.takenAt?.formatted(date: .omitted, time: .shortened), detail])
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
             Spacer(minLength: 0)
             if row.status.canSkip {
@@ -181,13 +184,14 @@ private struct BackupRowView: View {
         }
     }
 
-    private var detail: String {
+    /// Nothing for one that waits: most do, the list is called "Not Backed Up Yet", and its ring says it.
+    private var detail: String? {
         switch row.status {
         case .working(let share) where share >= 1: "Being checked"
         case .working(let share): "\(Int(share * 100))%"
         case .paused(let share): share > 0 ? "Paused, \(Int(share * 100))%" : "Paused"
         case .failed(let why): why.isEmpty ? "Failed" : why
-        case .waiting: "Waiting"
+        case .waiting: nil
         case .done: "Backed up"
         case .skipped: "Not backed up"
         }
