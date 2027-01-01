@@ -32,11 +32,17 @@ public struct EndedUploads: Equatable, Sendable {
     public var sent = 0
     /// Photos the server answered no to.
     public var refused: [String] = []
-    /// Photos for which nobody answered.
+    /// Photos for which nobody answered, or the server said not now.
     public var missed: [String] = []
 
     public init(sent: Int = 0, refused: [String] = [], missed: [String] = []) {
         (self.sent, self.refused, self.missed) = (sent, refused, missed)
+    }
+
+    /// One that failed, by what the server answered (its headers' names in lowercase), if it did.
+    public mutating func failed(_ photo: String, answer: [String: String]?) {
+        // The server says when to try again where it's not about the file: its drive is away or full.
+        if let answer, answer["retry-after"] == nil { refused.append(photo) } else { missed.append(photo) }
     }
 }
 
@@ -77,9 +83,15 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
         for photo in Set(over.refused) { notes.failed(photo, now: now) }
         for photo in Set(over.missed).subtracting(over.refused) { notes.missed(photo, now: now) }
 
-        let due = waiting().filter { notes.isDue($0, now: now) }
+        let all = waiting()
+        notes.keep(only: Set(all.map(\.id)))
+        let due = all.filter { notes.isDue($0, now: now) }
         var going = uploads.going(), result = Result()
         var room = uploads.limit - going.count
+        // Where that port can't be reached, every file would fail, and be given again, for as long as that lasts.
+        if !due.isEmpty, !(await client.isReached(at: port)) {
+            throw BackupProblem.notNow("Port \(port) on your server can't be reached.")
+        }
         for from in stride(from: 0, to: due.count, by: PhoneBackupClient.mostPhotos) {
             let some = due[from..<min(from + PhoneBackupClient.mostPhotos, due.count)]
             let known = Dictionary(grouping: try await client.known(some.map(\.id)), by: \.photo)
@@ -100,7 +112,7 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
             }
             keep(notes)
         }
-        result.hasMore = !going.isEmpty
+        result.hasMore = !going.isEmpty || all.contains { notes.isSoon($0, now: now) }
         return result
     }
 

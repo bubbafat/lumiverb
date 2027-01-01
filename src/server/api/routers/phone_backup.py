@@ -562,7 +562,7 @@ async def send_whole(file_id: str, request: Request, session: _Session) -> Respo
     address, and arrives there. 201 once it's all here, as PATCH answers; 422 not_this_file when the body is of another
     size than the file was said to have."""
     row = await run_in_threadpool(_row, session, request, file_id)
-    if request.headers.get("content-length", str(row["size"])) != str(row["size"]):
+    if request.headers.get("content-length") != str(row["size"]):
         raise InvalidChoiceError("not_this_file", f"The file was said to have {row['size']} bytes.")
     goes_on = request.headers.get(GOES_ON) and request.headers.get("upload-draft-interop-version") == DRAFT
     if goes_on and row["size"] >= WORTH_AN_ADDRESS:

@@ -307,6 +307,7 @@ def test_a_big_file_in_pieces_goes_on_where_it_was_cut(phones):
     # From anywhere else: told where, and nothing is written.
     r = phone.piece(begun["file_id"], data[BLOCK:], BLOCK)
     assert _error(r, 409, "upload_gap")["details"] == {"received": BLOCK + 99}
+    assert (r.headers["upload-offset"], r.headers["upload-complete"]) == (str(BLOCK + 99), "?0")  # as iOS reads it
     again = _ok(phone.begin(data, name="IMG_0002.MOV", file="video"))
     assert again == {**begun, "received": BLOCK + 99}
     kept = _ok(phone.piece(begun["file_id"], data[BLOCK + 99:], BLOCK + 99), 201)
@@ -524,6 +525,7 @@ def test_what_ios_sends_of_another_size_isnt_this_file(phones):
     begun = _ok(phone.begin(b"data"))
     _ok(phone.piece(begun["file_id"], b"da"))
     _error(_whole(phone, begun["file_id"], b"other data"), 422, "not_this_file")
+    _error(_whole(phone, begun["file_id"], iter([b"data"])), 422, "not_this_file")  # of no size it says
     assert phone.known("A/L0/001")[0]["received"] == 2
 
 

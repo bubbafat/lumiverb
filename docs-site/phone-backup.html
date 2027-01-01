@@ -199,8 +199,8 @@
 <h3 id="with-the-app-closed">With the app closed<a class="anchor" href="#with-the-app-closed" aria-label="Link to this section">#</a></h3>
 <p>On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.</p>
 <ul>
-<li>iPhones send to a port of their own, 6466. It's open only while phone backup and <a href="network.html#https">HTTPS</a> are both on. If there's a firewall between the iPhone and the Mac, let that port through.</li>
-<li>An original that's only in iCloud waits until you open the app.</li>
+<li>iPhones send to a port of their own, 6466. It's open only while phone backup and <a href="network.html#https">HTTPS</a> are both on. If there's a firewall between the iPhone and the Mac, let that port through: <strong>Settings › Backup</strong> says when it can't be reached.</li>
+<li>An original that's only in iCloud waits until you open the app. So does a video too long for iOS to let Lumiverb read in one go.</li>
 <li>After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.</li>
 </ul>
 <p>With an older iOS, or a server on Linux, photos are sent only while the app is open. <strong>Settings › Backup</strong> says which it is.</p>

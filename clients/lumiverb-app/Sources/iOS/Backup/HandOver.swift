@@ -103,7 +103,7 @@ private struct PhotosUploads: UploadsByIOS {
             if job.state == .succeeded {
                 ended.sent += 1
             } else if let photo = PHAssetResource.assetResource(forUploadJob: job)?.assetLocalIdentifier {
-                if job.responseHeaderFields == nil { ended.missed.append(photo) } else { ended.refused.append(photo) }
+                ended.failed(photo, answer: job.responseHeaderFields)
             }
         }
         try await PHPhotoLibrary.shared().performChanges {

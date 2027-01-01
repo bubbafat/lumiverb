@@ -50,8 +50,6 @@ private actor Turn {
         do {
             return try await HandOver.run(setup) { ended in
                 if ended.sent > 0 { report.sentAt = .now }
-                // The server itself answers, or this turn ends before the next line matters.
-                else if !ended.missed.isEmpty { report.problem = "iOS couldn't reach your server's port for backups." }
             }
         } catch let problem as BackupProblem {
             switch problem {

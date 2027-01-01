@@ -68,8 +68,8 @@ A file counts as backed up only when the whole of it is on the server and has be
 
 On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.
 
-- iPhones send to a port of their own, 6466. It's open only while phone backup and [HTTPS](network.md#https) are both on. If there's a firewall between the iPhone and the Mac, let that port through.
-- An original that's only in iCloud waits until you open the app.
+- iPhones send to a port of their own, 6466. It's open only while phone backup and [HTTPS](network.md#https) are both on. If there's a firewall between the iPhone and the Mac, let that port through: **Settings › Backup** says when it can't be reached.
+- An original that's only in iCloud waits until you open the app. So does a video too long for iOS to let Lumiverb read in one go.
 - After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.
 
 With an older iOS, or a server on Linux, photos are sent only while the app is open. **Settings › Backup** says which it is.

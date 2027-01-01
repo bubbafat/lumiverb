@@ -134,12 +134,23 @@ public struct PhoneBackupClient: Sendable {
 
     /// What iOS is given to send a file by itself, once it's begun: the file's own address, on the port for it.
     public func upload(of file: SentFile, port: Int) -> URLRequest? {
-        guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
-        (parts.scheme, parts.port, parts.path) = ("https", port, "/v1/phone-backup/files/\(file.fileId)")
-        guard let url = parts.url else { return nil }
+        guard let url = address(file.fileId, on: port) else { return nil }
         var request = AppAPI.request("PUT", url, token: key)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         return request
+    }
+
+    /// Whether iOS would reach that port from here: the question it asks first itself, without the phone's key.
+    func isReached(at port: Int) async -> Bool {
+        guard let url = address("", on: port) else { return false }
+        let answer = try? await session.data(for: AppAPI.request("OPTIONS", url, token: nil))
+        return (answer?.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    private func address(_ file: String, on port: Int) -> URL? {
+        guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
+        (parts.scheme, parts.port, parts.path) = ("https", port, "/v1/phone-backup/files/\(file)")
+        return parts.url
     }
 
     // MARK: - Asking

@@ -12,7 +12,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         var read: [String] = []
         var onRead: (@Sendable () async throws -> Void)?
         // The server.
-        var on = true, port: Int? = 6466
+        var on = true, port: Int? = 6466, isReached = true
         var has: [String: String] = [:] // "photo/part": its state
         var begun: [String] = [], asked: [[String]] = []
         var refuses: [String: (Int, String)] = [:]
@@ -80,7 +80,12 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
             let body = (request.httpBody ?? request.httpBodyStream.map(Self.all)).flatMap {
                 try? JSONSerialization.jsonObject(with: $0) as? [String: Any]
             }
-            let (status, said) = world.answer(request.url!.path, body ?? [:])
+            if request.httpMethod == "OPTIONS" {
+                XCTAssertEqual(request.url?.absoluteString, "https://mac.test:6466/v1/phone-backup/files/")
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                guard world.isReached else { throw URLError(.cannotConnectToHost) }
+            }
+            let (status, said) = request.httpMethod == "OPTIONS" ? (200, [:]) : world.answer(request.url!.path, body ?? [:])
             return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                     headerFields: ["Content-Type": "application/json"])!,
                     try JSONSerialization.data(withJSONObject: said))
@@ -196,6 +201,55 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(world.isCalledOff)
         XCTAssertEqual([noPort, off], [.init(), .init()])
         XCTAssertEqual(world.given, [])
+    }
+
+    func testAPortThatCantBeReachedIsSaidAndNothingIsGivenToFail() async throws {
+        world.photos = ["a": [.photo]]
+        world.isReached = false
+        do {
+            try await turn(["a"])
+            XCTFail("iOS couldn't have sent it")
+        } catch let problem as BackupProblem {
+            XCTAssertEqual(problem, .notNow("Port 6466 on your server can't be reached."))
+        }
+        XCTAssertEqual(world.given, [])
+        world.isReached = true
+        try await turn(["a"])
+        XCTAssertEqual(world.given, ["pfl_a_photo"])
+    }
+
+    /// Or nobody would wake it: iOS calls by itself only when there's something new in Photos.
+    func testWhatWaitsAnHourAtMostIsWorthBeingWokenFor() async throws {
+        world.photos = ["a": [.photo]]
+        world.inICloud = ["a/photo"]
+        var hours = 0.0, woken: [Bool] = []
+        for wait in [0, 0.25, 1, 4] { // failed again each time it was due
+            hours += wait
+            let result = try await turn(["a"], later: hours * 3600)
+            woken.append(result.hasMore)
+        }
+        XCTAssertEqual(woken, [true, true, false, false])
+        XCTAssertEqual(world.read.count, 4)
+        let missed = try await turn(["b"], after: EndedUploads(missed: ["b"]))
+        XCTAssertTrue(missed.hasMore)
+    }
+
+    func testADriveThatWasAwaySaysNothingOfTheFile() {
+        var ended = EndedUploads()
+        ended.failed("away", answer: ["retry-after": "300"])
+        ended.failed("nobody", answer: nil)
+        ended.failed("no", answer: ["content-type": "application/json"])
+        XCTAssertEqual(ended, EndedUploads(refused: ["no"], missed: ["away", "nobody"]))
+    }
+
+    func testNothingIsKeptOfADeletedPhoto() async throws {
+        world.photos = ["a": [.photo], "b": [.photo]]
+        world.has = ["a/photo": "kept", "b/photo": "kept"]
+        try await turn(["a", "b"])
+        try await turn(["b"])
+        XCTAssertFalse(String(decoding: world.notes!, as: UTF8.self).contains(#""a""#))
+        try await turn(["a", "b"])
+        XCTAssertEqual(world.asked, [["a", "b"], ["a"]], "b was remembered")
     }
 
     func testAPhotoIOSIsStillMakingIsntInTrouble() async throws {

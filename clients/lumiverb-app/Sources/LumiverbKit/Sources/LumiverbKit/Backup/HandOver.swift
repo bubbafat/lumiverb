@@ -55,6 +55,20 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
         return true
     }
 
+    /// Held back after trouble, and for an hour at most: worth being woken for. What waits longer is looked at when
+    /// there's a new photo, or the app is opened.
+    public func isSoon(_ item: BackupItem, now: Date = .now) -> Bool {
+        guard let until = troubles[item.id]?.until else { return false }
+        return until > now && until <= now + 3600
+    }
+
+    /// Nothing is kept of photos that aren't among these: deleted, or not to be backed up.
+    public mutating func keep(only ids: Set<String>) {
+        safe = safe.filter { ids.contains($0.key) }
+        hashes = hashes.filter { ids.contains($0.key) }
+        troubles = troubles.filter { ids.contains($0.key) }
+    }
+
     public mutating func isSafe(_ item: BackupItem) {
         forget(item.id)
         safe[item.id] = item.changedAt ?? .distantPast
@@ -69,7 +83,8 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
         if reading == id { reading = nil }
     }
 
-    /// Nobody answered when iOS sent it. That says nothing of this photo: it's given again in five minutes.
+    /// Nobody answered when iOS sent it, or the server couldn't take anything then. That says nothing of this photo:
+    /// it's given again in five minutes.
     public mutating func missed(_ id: String, now: Date = .now) {
         troubles[id] = Trouble(times: troubles[id]?.times ?? 0, until: now + 5 * 60)
     }
