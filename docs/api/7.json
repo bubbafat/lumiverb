@@ -8871,6 +8871,26 @@
    },
    "PhoneBackupHere": {
     "properties": {
+     "background_port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "library_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "library_name": {
       "anyOf": [
        {
@@ -15938,7 +15958,7 @@
  },
  "info": {
   "title": "Lumiverb",
-  "version": "6"
+  "version": "7"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -20423,7 +20443,64 @@
    }
   },
   "/v1/phone-backup/files/{file_id}": {
+   "head": {
+    "parameters": [
+     {
+      "in": "path",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "200"
+     }
+    }
+   },
    "patch": {
+    "parameters": [
+     {
+      "in": "path",
+      "name": "file_id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "format": "binary",
+        "type": "string"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PhoneFile"
+        }
+       }
+      },
+      "description": "200"
+     }
+    }
+   },
+   "put": {
     "parameters": [
      {
       "in": "path",

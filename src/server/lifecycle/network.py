@@ -17,6 +17,13 @@ WEB_TLS_PORT where it names others, and whatever an admin chooses instead
 listens on (`port_problem`), and back to the one before if nginx doesn't
 start listening there after all (`watch`).
 
+A third port, 6466 (WEB_PHONES_PORT), is for iPhones backing up by themselves
+(ADR-027): iOS goes on with a file from where it stopped only over HTTP/1.1,
+and the HTTPS port speaks HTTP/2. It carries nothing but a phone's files,
+and is listened on only while phones back up here (`want_phones`) and other
+devices are served HTTPS. If something else has it, phones still send while
+the app is open, and nothing else changes.
+
 The choice is an admin's (Settings › Network: routers/system.py), kept in
 DATA_DIR/network.json. `lumiverb-server run` owns nginx, so it applies it:
 it writes the lines nginx's config includes in its server (DATA_DIR/nginx/
@@ -45,7 +52,10 @@ logger = logging.getLogger("lumiverb-server")
 NETWORK_FILE = "network.json"
 HTTPS_SEEN_FILE = "https-seen.json"
 LISTEN_FILE = Path("nginx") / "listen.conf"
+PHONES_FILE = Path("nginx") / "phones.conf"
 WATCH_EVERY_SEC = 2.0
+# What the phones' port says on each request: what sends here can go on from an address (HTTP/1.1 all the way).
+GOES_ON = "Lumiverb-Goes-On"
 
 
 def listen_file(data_dir: Path) -> Path:
@@ -55,6 +65,10 @@ def listen_file(data_dir: Path) -> Path:
 def include_line(data_dir: Path) -> str:
     """What nginx's config says to use the listen lines (init.py writes it)."""
     return f"include {listen_file(data_dir)};"
+
+
+def phones_file(data_dir: Path) -> Path:
+    return data_dir / PHONES_FILE
 
 
 @dataclass(frozen=True)
@@ -114,12 +128,16 @@ def set_choice(data_dir: Path, chosen: Choice) -> None:
 # (6364, init.py), which nothing else uses.
 DEFAULT_HTTP_PORT = 6464
 DEFAULT_TLS_PORT = 6465
+DEFAULT_PHONES_PORT = 6466
+DEFAULT_API_PORT = 6364
 
 
 @dataclass(frozen=True)
 class Ports:
     http: int = DEFAULT_HTTP_PORT
     https: int = DEFAULT_TLS_PORT
+    phones: int = DEFAULT_PHONES_PORT  # iPhones backing up by themselves: the env file's alone
+    api: int = DEFAULT_API_PORT  # the API's own, on this machine alone, where nginx passes /v1/
 
 
 def _port(value: object) -> int | None:
@@ -132,15 +150,18 @@ def _port(value: object) -> int | None:
     return port if 1 <= port <= 65535 else None
 
 
-def default_ports(web_port: object = None, tls_port: object = None) -> Ports:
-    """The install's: the env file's WEB_PORT and WEB_TLS_PORT, else 6464 and 6465."""
-    return Ports(_port(web_port) or DEFAULT_HTTP_PORT, _port(tls_port) or DEFAULT_TLS_PORT)
+def default_ports(web_port: object = None, tls_port: object = None, phones_port: object = None,
+                  api_port: object = None) -> Ports:
+    """The install's: the env file's WEB_PORT, WEB_TLS_PORT and WEB_PHONES_PORT, else 6464, 6465 and 6466."""
+    return Ports(_port(web_port) or DEFAULT_HTTP_PORT, _port(tls_port) or DEFAULT_TLS_PORT,
+                 _port(phones_port) or DEFAULT_PHONES_PORT, _port(api_port) or DEFAULT_API_PORT)
 
 
 def ports(data_dir: Path, defaults: Ports) -> Ports:
     """Where nginx listens: Settings › Network's ports, else the install's."""
     said = _said(data_dir)
-    return Ports(_port(said.get("http_port")) or defaults.http, _port(said.get("https_port")) or defaults.https)
+    return dataclasses.replace(defaults, http=_port(said.get("http_port")) or defaults.http,
+                               https=_port(said.get("https_port")) or defaults.https)
 
 
 def set_ports(data_dir: Path, chosen: Ports) -> None:
@@ -185,10 +206,37 @@ def free(port: int) -> bool:
     return True
 
 
-def listened(chosen: Choice, at: Ports) -> frozenset[int]:
+def listened(chosen: Choice, at: Ports, *, phones: bool = False) -> frozenset[int]:
     """The ports nginx listens on for the choice: HTTP's always, HTTPS's
-    while other devices are served it."""
-    return frozenset({at.http, *((at.https,) if chosen.https_for_others else ())})
+    while other devices are served it, and beside it the phones'."""
+    return frozenset({at.http, *((at.https, *((at.phones,) if phones else ())) if chosen.https_for_others else ())})
+
+
+def phones_on(data_dir: Path) -> bool:
+    """Phones back up here, so nginx keeps iOS's port open (while other devices are served HTTPS)."""
+    return _said(data_dir).get("phones") is True
+
+
+def phones_port_problem(env: dict[str, str], at: Ports) -> str | None:
+    """Why nginx can't listen on the phones' port, or None. Asked only while it doesn't."""
+    if at.phones in (at.http, at.https):
+        return f"The phones' port {at.phones} (WEB_PHONES_PORT) is {'HTTP' if at.phones == at.http else 'HTTPS'}'s"
+    if taken := port_taken(env, at.phones):
+        return f"The phones' port {at.phones} (WEB_PHONES_PORT) is {taken}"
+    if not free(at.phones):
+        return f"Something else on this Mac is using port {at.phones}, the phones' (WEB_PHONES_PORT)"
+    return None
+
+
+def want_phones(data_dir: Path, env: dict[str, str], at: Ports, wanted: bool) -> str | None:
+    """The phones' port opened, or closed once none back up here: run does it within seconds. Why not, if it can't
+    be: phones then send only while the app is open."""
+    if phones_on(data_dir) == wanted:
+        return None
+    if wanted and (why := phones_port_problem(env, at)):
+        return why
+    _say(data_dir, phones=wanted)
+    return None
 
 
 def port_problem(env: dict[str, str], chosen: Ports, *, held: frozenset[int] = frozenset()) -> str | None:
@@ -200,6 +248,8 @@ def port_problem(env: dict[str, str], chosen: Ports, *, held: frozenset[int] = f
     for name, port in (("HTTP", chosen.http), ("HTTPS", chosen.https)):
         if taken := port_taken(env, port):
             return f"{name}'s port {port} is {taken}"
+        if port == chosen.phones:
+            return f"{name}'s port {port} is kept for phones backing up (WEB_PHONES_PORT)"
         if port not in held and not free(port):
             return f"Something else on this Mac is using port {port}: choose another for {name}"
     return None
@@ -283,8 +333,58 @@ def listen_lines(port: int, chosen: Choice, *, tls_port: int | None = None, serv
 def write_listen_file(data_dir: Path, port: int, chosen: Choice, *, tls_port: int | None = None, served=None,
                       ca: Path | None = None) -> bool:
     """The lines for the choice; True if they changed."""
-    path = listen_file(data_dir)
-    lines = listen_lines(port, chosen, tls_port=tls_port, served=served, ca=ca)
+    return _written(listen_file(data_dir), listen_lines(port, chosen, tls_port=tls_port, served=served, ca=ca))
+
+
+def phones_lines(at: Ports, served) -> str:
+    """nginx's whole server for iPhones sending by themselves, or none (`served` None): HTTP/1.1, each file's bytes
+    passed on as they come, whatever its size, and each connection closed after its answer (how iOS learns to go on
+    from the address it was given: routers/phone_backup.py `_Address`). Nothing else is served there."""
+    said = "# lumiverb-server run's, for phones backing up by themselves (ADR-027).\n"
+    if served is None:
+        return said
+    return said + f"""\
+server {{
+    listen {at.phones} ssl default_server;
+    listen [::]:{at.phones} ssl default_server;
+    server_name _;
+    server_tokens off;
+    ssl_certificate {served.certificate};
+    ssl_certificate_key {served.key};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    # {served.source}'s certificate, sha256 {served.fingerprint}
+
+    location / {{
+        return 404;
+    }}
+    location /v1/phone-backup/files/ {{
+        # iOS asks first whether a file can be gone on with, and leaves the phone's key out of that question.
+        if ($request_method = OPTIONS) {{
+            add_header Upload-Draft-Interop-Version 6;
+            add_header Upload-Limit "min-size=0";
+            add_header Allow "OPTIONS, HEAD, PUT, PATCH";
+            return 200;
+        }}
+        proxy_pass http://127.0.0.1:{at.api};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header {GOES_ON} 1;
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        keepalive_timeout 0;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 300s;
+    }}
+}}
+"""
+
+
+def _written(path: Path, lines: str) -> bool:
     try:
         if path.read_text() == lines:
             return False
@@ -304,13 +404,16 @@ def apply(data_dir: Path, defaults: Ports) -> bool:
     chosen, at = choice(data_dir), ports(data_dir, defaults)
     served = tls.served(data_dir) if chosen.https_for_others else None
     ca = tls.ca_certificate(data_dir) if served is not None and served.source == tls.LUMIVERB else None
-    return write_listen_file(data_dir, at.http, chosen, tls_port=at.https, served=served, ca=ca)
+    for_phones = _written(phones_file(data_dir), phones_lines(at, served if phones_on(data_dir) else None))
+    return write_listen_file(data_dir, at.http, chosen, tls_port=at.https, served=served, ca=ca) or for_phones
 
 
 def without_https(data_dir: Path, defaults: Ports) -> None:
     """The choice but HTTPS, for when its certificate can't be made: other
     devices keep plain HTTP (the watch tries HTTPS again)."""
-    write_listen_file(data_dir, ports(data_dir, defaults).http, dataclasses.replace(choice(data_dir), https=False))
+    at = ports(data_dir, defaults)
+    _written(phones_file(data_dir), phones_lines(at, None))
+    write_listen_file(data_dir, at.http, dataclasses.replace(choice(data_dir), https=False))
 
 
 PORT_WAIT_SEC = 30.0
@@ -340,8 +443,9 @@ def watch(data_dir: Path, defaults: Ports, stop: threading.Event, restart: Calla
     rewritten, then nginx restarted (`restart`) to use them. A port it
     should now listen on and doesn't (`answers`: something took it since the
     admin chose it, and nginx won't start) puts the choice and the ports back
-    as they were, so this machine can still open Settings."""
-    was = (choice(data_dir), ports(data_dir, defaults))
+    as they were, so this machine can still open Settings. The phones' port,
+    if it's new too, goes first: what's left may well do."""
+    was, phones_were = (choice(data_dir), ports(data_dir, defaults)), phones_on(data_dir)
     while not stop.wait(every):
         try:
             changed = apply(data_dir, defaults)
@@ -353,10 +457,15 @@ def watch(data_dir: Path, defaults: Ports, stop: threading.Event, restart: Calla
         chosen, at = choice(data_dir), ports(data_dir, defaults)
         logger.info("Network: %s; restarting nginx", said_with_ports(chosen, at))
         restart()
-        new = sorted(listened(chosen, at) - listened(*was))
+        phones = phones_on(data_dir)
+        new = sorted(listened(chosen, at, phones=phones) - listened(*was, phones=phones_were))
         failed = next((port for port in new if not answers(port, stop)), None)
         if failed is None:
-            was = (chosen, at)
+            was, phones_were = (chosen, at), phones
+        elif phones and at.phones in new and not stop.is_set():
+            logger.error("Network: nginx isn't listening on port %d: trying without the phones' port, %d (they send "
+                         "while the app is open)", failed, at.phones)
+            _say(data_dir, phones=False)
         elif not stop.is_set():
             logger.error("Network: nginx isn't listening on port %d: back to %s", failed, said_with_ports(*was))
             set_choice(data_dir, was[0])

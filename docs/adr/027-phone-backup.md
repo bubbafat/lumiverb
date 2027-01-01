@@ -10,7 +10,7 @@ Accepted (2026-12-31), being built. Robert: what's missing is getting what a pho
 |------|-------------|--------|
 | 1 | The server takes a phone's originals, checks them and files them in a library | Built |
 | 2 | The iPhone app sends while it's open, and shows how each file is doing | Built |
-| 3 | iOS sends while the app is closed | Later |
+| 3 | iOS sends while the app is closed | Being built |
 
 ## Overview
 
@@ -47,6 +47,16 @@ This is the one place Lumiverb writes into a library's folder, so it's an except
 
 **Two senders.** A piece whose connection dropped can still be coming in when the app goes on with the file. The last to begin takes over, and the other's next write is refused (409 `sent_elsewhere`): both send the same bytes to the same places.
 
+### With the app closed
+
+iOS sends by itself (its background upload, iOS 26.1 and later; the app uses it from iOS 27). A part of the app that iOS wakes, never for long, chooses what's next and hands iOS the files; iOS sends them when it likes.
+
+- **Begun first, as always.** The phone reads a file's hash straight from its photos, begins it (`POST files`), and hands iOS the file's own address. So a file is checked against the one on the phone whoever sends it, and there is one way to say what a file is. A file iOS sends from its beginning replaces whatever part had arrived.
+- **A port of its own.** iOS makes the request, so the server speaks its language: the file whole in a `PUT`, answered `104` with the same address for a big one, where iOS asks how much has arrived (`HEAD`) and sends the rest (`PATCH`): draft-ietf-httpbis-resumable-upload, interop version 6. iOS goes on from an address only over HTTP/1.1, and Lumiverb's HTTPS port speaks HTTP/2, so a Mac's nginx has a port for it (6466, `WEB_PHONES_PORT`; `lifecycle/network.py`), open only while phones back up and other devices are served HTTPS. It carries `/v1/phone-backup/files/…` and nothing else, and answers iOS's first question, whether a file can be gone on with, itself: iOS leaves the phone's key out of it.
+- **Any server.** An app names one address for background uploads when it's built (`BackgroundUploadURLBase`), but each upload says its own. Lumiverb names `https://lumiverb.io`, to which nothing is sent.
+- **One sender at a time.** The open app calls iOS's uploads off once it can send itself, and hands over again when it's left.
+- **Only in the open app:** a photo whose original is only in iCloud, and any server without the port.
+
 ## Edge cases
 
 | Scenario | Behavior |
@@ -60,7 +70,7 @@ This is the one place Lumiverb writes into a library's folder, so it's an except
 
 ## What this does not include
 
-- Sending while the app is closed: part 3. iOS can do it by itself (its background upload, from iOS 26.1), but it goes on with a big file only over HTTP/1.1, so it needs a port of its own, and whether it sends to any server but the one an app is built for isn't settled.
+- The port for iOS on a Linux server, whose nginx isn't Lumiverb's own: until then such a server's phones send while the app is open.
 - Android.
 - Deleting from the phone what's safe here.
 - Sending into more than one library.
