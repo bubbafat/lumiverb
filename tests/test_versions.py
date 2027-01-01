@@ -3,6 +3,7 @@ what GET /v1/server says, to whom, and an app too old for this server."""
 
 from __future__ import annotations
 
+import plistlib
 import re
 from pathlib import Path
 
@@ -82,3 +83,11 @@ def test_the_apps_here_work_with_the_server_here():
     made = {p.name: n for p in apps.rglob("*.swift") if "Tests" not in p.parts
             and (n := len(re.findall(r"URLRequest\(url:|\.data\(from:", p.read_text())))}
     assert made == {"Versions.swift": 1}
+
+
+def test_the_part_ios_starts_is_of_the_apps_version():
+    """Apple takes no app whose parts say another version than it does."""
+    apps = Path(__file__).parents[1] / "clients/lumiverb-app/Sources"
+    said = [plistlib.loads((apps / part / "Info.plist").read_bytes()) for part in ("iOS", "iOSUpload")]
+    for key in ("CFBundleVersion", "CFBundleShortVersionString"):
+        assert said[0][key] == said[1][key], key

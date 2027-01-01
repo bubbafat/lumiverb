@@ -18,7 +18,7 @@ struct BackupSetUpView: View {
     var body: some View {
         Form {
             Section {
-                Text("Copy every photo and video you take to your server, at full quality, whenever Lumiverb is open. Deleting one here never deletes it there.")
+                Text("Copy every photo and video you take to your server, at full quality. Deleting one here never deletes it there.")
                 Link("Learn more", destination: URL(string: BackupView.help)!)
             }
             if isReady { form } else if isChecking, problem == nil { ProgressView().frame(maxWidth: .infinity) }

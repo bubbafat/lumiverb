@@ -38,7 +38,7 @@ WITHOUT_HTTPS = [line for key, line in site_update.GAINED.items() if key not in 
 
 def _today(*, logged: bool = False) -> str:
     return nginx_conf(nginx_site(listen=(LISTEN,), server_name="_", root=WEB, upstream="http://127.0.0.1:6364",
-                                 logged=logged))
+                                 logged=logged), Path("/usr/local/var/lumiverb"))
 
 
 def test_a_config_from_before_becomes_today_s_to_the_byte_once():

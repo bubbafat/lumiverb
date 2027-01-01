@@ -29,7 +29,7 @@ struct BackupView: View {
                 Toggle("Back Up This iPhone", isOn: has(\.isOn))
                 if setup.isOn, backup.hasCounts { BackupCounts(backup: backup) }
             } footer: {
-                Text(setup.isOn ? "Photos are sent while Lumiverb is open." : "Nothing is sent. What's on your server stays there.")
+                Text(setup.isOn ? whenItSends : "Nothing is sent. What's on your server stays there.")
             }
 
             if let trouble = backup.trouble, setup.isOn {
@@ -96,6 +96,14 @@ struct BackupView: View {
         } message: {
             Text("Photos already on your server stay there, and nothing on this iPhone is deleted. You can set it up again with your password.")
         }
+    }
+
+    private var whenItSends: String {
+        guard backup.goesOnClosed else { return "Photos are sent while Lumiverb is open." }
+        let now = "Backup goes on after you close Lumiverb, when iOS allows it."
+        if let problem = backup.whileClosed?.problem { return "\(now) Last time it couldn't: \(problem)" }
+        guard let at = backup.whileClosed?.sentAt else { return now }
+        return "\(now) Last time: \(at.formatted(.relative(presentation: .named)))."
     }
 
     /// How many of a kind aren't backed up yet.

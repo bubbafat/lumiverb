@@ -31,12 +31,17 @@ public struct PhoneBackupHere: Decodable, Equatable, Sendable {
     public let phoneId: String
     public let name: String
     public let on: Bool
+    public let libraryId: String?
     public let libraryName: String?
+    /// Where iOS can send to by itself, on the same host. None: only the open app sends.
+    public let backgroundPort: Int?
 
     enum CodingKeys: String, CodingKey {
         case phoneId = "phone_id"
         case name, on
+        case libraryId = "library_id"
         case libraryName = "library_name"
+        case backgroundPort = "background_port"
     }
 }
 
@@ -125,6 +130,27 @@ public struct PhoneBackupClient: Sendable {
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.setValue("\(offset)", forHTTPHeaderField: "Upload-Offset")
         return try await answer(to: request, with: bytes)
+    }
+
+    /// What iOS is given to send a file by itself, once it's begun: the file's own address, on the port for it.
+    public func upload(of file: SentFile, port: Int) -> URLRequest? {
+        guard let url = address(file.fileId, on: port) else { return nil }
+        var request = AppAPI.request("PUT", url, token: key)
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
+    /// Whether iOS would reach that port from here: the question it asks first itself, without the phone's key.
+    func isReached(at port: Int) async -> Bool {
+        guard let url = address("", on: port) else { return false }
+        let answer = try? await session.data(for: AppAPI.request("OPTIONS", url, token: nil))
+        return (answer?.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    private func address(_ file: String, on port: Int) -> URL? {
+        guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
+        (parts.scheme, parts.port, parts.path) = ("https", port, "/v1/phone-backup/files/\(file)")
+        return parts.url
     }
 
     // MARK: - Asking

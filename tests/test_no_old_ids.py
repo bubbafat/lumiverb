@@ -42,6 +42,7 @@ def test_every_tree_is_looked_in():
     looked = [str(p.relative_to(REPO)) for p in files()]
     for tree in ("src/server/", "src/client/", "src/processing/", "src/producers/", "src/ui/web/src/",
                  "clients/lumiverb-app/Sources/macOS/", "clients/lumiverb-app/Sources/iOS/",
+                 "clients/lumiverb-app/Sources/iOSUpload/",
                  "clients/lumiverb-app/Sources/LumiverbKit/", "clients/resolve/plugin/", "clients/resolve/test/",
                  "tests/", "docs/"):
         assert any(p.startswith(tree) for p in looked), tree

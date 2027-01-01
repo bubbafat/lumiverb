@@ -61,6 +61,7 @@ Ports, all chosen to stay clear of other software you may run:
 |---|---|
 | 6464 | The web app, over HTTP |
 | 6465 | The web app over HTTPS, once it's turned on |
+| 6466 | iPhones sending by themselves, while [phone backup](phone-backup.md) is on |
 | 6364 | Lumiverb's API, for this Mac only |
 | 6468 | Lumiverb's own PostgreSQL, for this Mac only |
 

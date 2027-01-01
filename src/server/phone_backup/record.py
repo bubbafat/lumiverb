@@ -158,6 +158,13 @@ def progress(session: Session, file_id: str, writer: str, received: int, blocks:
     return bool(done)
 
 
+def rewind(session: Session, file_id: str) -> None:
+    """It's sent from its beginning again, by whoever takes it next. Commits."""
+    session.execute(text("UPDATE phone_files SET received = 0, blocks = ''::bytea, writer = NULL WHERE file_id = :f"
+                         " AND state = 'arriving'"), {"f": file_id})
+    session.commit()
+
+
 def from_nothing(session: Session, file_id: str, writer: str) -> None:
     """The disk has less of it than was counted: it's sent from its beginning. Commits."""
     session.execute(text("UPDATE phone_files SET received = 0, blocks = ''::bytea WHERE file_id = :f"

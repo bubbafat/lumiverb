@@ -34,7 +34,7 @@ struct LumiverbiOSApp: App {
             .onChange(of: scenePhase, initial: true) {
                 switch scenePhase {
                 case .active: backup.open()
-                case .background: backup.close()
+                case .background: backup.leave()
                 default: break
                 }
             }

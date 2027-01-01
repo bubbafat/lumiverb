@@ -7,7 +7,7 @@ public enum AppAPI {
     /// The server's API this app was written for (`API` in src/server/api/versions.py): said with every request, so a
     /// server that no longer works with it says so (`APIError.appTooOld`). Raised when the app starts to use something
     /// a newer number added; the app then looks at the server's number before it offers that.
-    public static let number = 6
+    public static let number = 7
     /// The oldest server it works with. 0 is one from before servers had a number. Raised only when it must be, never
     /// past a server less than 12 months old.
     public static let oldestServer = 0

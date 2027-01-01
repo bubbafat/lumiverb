@@ -40,6 +40,15 @@ public struct BackupSetup: Codable, Equatable, Sendable {
         return try? JSONDecoder().decode(BackupSetup.self, from: Data(text.utf8))
     }
 
+    /// Nothing only when there is none: a keychain that can't be read, as before the phone is first unlocked, throws.
+    public static func read(from store: TokenStore) throws -> BackupSetup? {
+        do {
+            return try JSONDecoder().decode(BackupSetup.self, from: Data(try store.read(key: storeKey).utf8))
+        } catch KeychainError.itemNotFound {
+            return nil
+        }
+    }
+
     public func save(to store: TokenStore) throws {
         try store.save(key: Self.storeKey, value: String(decoding: JSONEncoder().encode(self), as: UTF8.self))
     }

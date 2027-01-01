@@ -564,7 +564,7 @@ def _run(args: argparse.Namespace) -> int:
     # admin chose others).
     web_port = env.get("WEB_PORT", "")
     listens = network.managed(data, env.get("NGINX_CONFIG")) and web_port.isdigit()
-    defaults = network.default_ports(web_port, env.get("WEB_TLS_PORT"))
+    defaults = network.default_ports(web_port, env.get("WEB_TLS_PORT"), env.get("WEB_PHONES_PORT"), env.get("API_PORT"))
     if listens:
         if (at := network.ports(data, defaults)) != defaults and (why := network.port_problem(env, at)):
             logger.warning("Network: %s: back to ports %d and %d", why, defaults.http, defaults.https)
@@ -575,6 +575,9 @@ def _run(args: argparse.Namespace) -> int:
             if taken := network.port_taken(env, port):
                 print(f"✗ {name} {port} is also {taken}: set another in {named or 'the env file'}", file=sys.stderr)
                 return 1
+        if network.phones_on(data) and https and (why := network.phones_port_problem(env, at)):
+            logger.warning("Network: %s: phones back up only while the app is open", why)
+            network.want_phones(data, env, at, False)
         try:  # the certificate other devices are served over HTTPS (tls.py): made, or renewed, now
             network.apply(data, defaults)
         except Exception:  # noqa: BLE001 — served over plain HTTP meanwhile; the watch tries again

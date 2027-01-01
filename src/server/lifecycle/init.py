@@ -23,7 +23,7 @@ from pathlib import Path
 from src.server.lifecycle import network
 from src.server.lifecycle.envfile import read_env_file
 from src.server.lifecycle.migrate import APP_DIR
-from src.server.lifecycle.site_update import ACCESS_LOG, APP_PAGES, DELIVERY, HEADERS
+from src.server.lifecycle.site_update import ACCESS_LOG, APP_PAGES, DELIVERY, HEADERS, for_phones
 from src.server.sealing import new_key as new_secrets_key
 
 # A block of their own, clear of a dev checkout's (Vite 5173, uvicorn 8000).
@@ -219,10 +219,12 @@ _TYPES = (
 )
 
 
-def nginx_conf(site: str) -> str:
+def nginx_conf(site: str, data: Path | None = None) -> str:
     """A whole nginx config around the site, for the install's own nginx: run
     starts it in the foreground with -p DATA_DIR/nginx (its pid and temp files
-    there) and its errors in the service's log."""
+    there) and its errors in the service's log. `data` is DATA_DIR, where
+    run writes the phones' port (network.py)."""
+    phones = f"    {_at(4, for_phones(str(data)))}\n\n" if data is not None else ""
     indented = "\n".join(f"    {line}" if line else "" for line in site.splitlines())
     return f"""\
 # Lumiverb's own nginx: lumiverb-server run starts it (-p DATA_DIR/nginx).
@@ -243,7 +245,7 @@ http {{
     sendfile on;
     access_log off;
 
-{indented}
+{phones}{indented}
 }}
 """
 
@@ -303,6 +305,6 @@ def init(env_file: Path, choices: Choices, *, web_root: Path = WEB_ROOT, say: Ca
         web_port = _port(env, "WEB_PORT", env_file)
         site = nginx_site(listen=(network.include_line(data),), server_name="_",
                           root=web_root, upstream=f"http://127.0.0.1:{_port(env, 'API_PORT', env_file)}")
-        say(f"✓ {path}" if write_new(path, nginx_conf(site), 0o644) else f"· {path} kept")
+        say(f"✓ {path}" if write_new(path, nginx_conf(site, data), 0o644) else f"· {path} kept")
         if not network.listen_file(data).exists():
             network.write_listen_file(data, web_port, network.Choice())

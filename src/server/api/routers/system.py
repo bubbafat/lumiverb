@@ -424,7 +424,7 @@ def _ports():
     from src.server.lifecycle import network
 
     settings = get_settings()
-    defaults = network.default_ports(settings.web_port, settings.web_tls_port)
+    defaults = network.default_ports(settings.web_port, settings.web_tls_port, settings.web_phones_port)
     return defaults, network.ports(Path(settings.data_dir), defaults)
 
 
@@ -491,7 +491,7 @@ def change_network(body: NetworkChange, request: Request) -> Network:
     if not chosen.https:
         chosen = dataclasses.replace(chosen, plain_http=True)  # all other devices have then
     _, at = _ports()
-    wanted = network.Ports(body.http_port or at.http, body.https_port or at.https)
+    wanted = dataclasses.replace(at, http=body.http_port or at.http, https=body.https_port or at.https)
     for port in (body.http_port, body.https_port):
         if port is not None and not 1 <= port <= 65535:
             raise ApiError(422, "port_not_usable", f"{port} isn't a port: choose one from 1 to 65535")

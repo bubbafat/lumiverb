@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     # Where other devices reach it over HTTPS, by default (lifecycle/network.py:
     # Settings › Network changes it); 0: 6465.
     web_tls_port: int = 0
+    # Where iPhones backing up by themselves send, once other devices are served HTTPS (ADR-027); 0: 6466.
+    web_phones_port: int = 0
 
     @field_validator("storage_provider")
     @classmethod
