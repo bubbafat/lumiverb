@@ -67,6 +67,16 @@ final class BackupKindsTests: XCTestCase {
         XCTAssertTrue(kinds.takes(.video))
         XCTAssertFalse(BackupKinds(screenshots: false).takes(.screenshot))
     }
+
+    func testEachKindIsCountedAndALivePhotoIsAPhotoToo() {
+        func item(_ id: String, _ kind: BackupKind, video: Bool = false, live: Bool = false) -> BackupItem {
+            BackupItem(id: id, kind: kind, isVideo: video, isLive: live, takenAt: nil, bytes: 0)
+        }
+        let counts = BackupKindCounts([item("1", .photo), item("2", .photo, live: true), item("3", .video, video: true),
+                                       item("4", .screenshot), item("5", .screenshot, video: true)])
+        XCTAssertEqual([counts.photos, counts.livePhotos, counts.videos, counts.screenshots], [2, 1, 1, 2])
+        XCTAssertEqual(BackupKindCounts([]).photos, 0)
+    }
 }
 
 final class BackupQueueTests: XCTestCase {

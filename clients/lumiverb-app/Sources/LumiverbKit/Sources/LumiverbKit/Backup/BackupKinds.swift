@@ -17,6 +17,23 @@ public enum BackupPart: String, Codable, Sendable, CaseIterable {
     case adjustments
 }
 
+/// How many of each kind are on the phone, for beside the switches. A Live Photo is one of the photos too.
+public struct BackupKindCounts: Equatable, Sendable {
+    public let photos: Int
+    public let livePhotos: Int
+    public let videos: Int
+    public let screenshots: Int
+
+    public init(_ items: [BackupItem]) {
+        var of: [BackupKind: Int] = [:]
+        for item in items { of[item.kind, default: 0] += 1 }
+        photos = of[.photo] ?? 0
+        livePhotos = items.count { $0.kind == .photo && $0.isLive }
+        videos = of[.video] ?? 0
+        screenshots = of[.screenshot] ?? 0
+    }
+}
+
 /// Which kinds are backed up. All of them until someone turns one off.
 public struct BackupKinds: Codable, Equatable, Sendable {
     public var photos: Bool

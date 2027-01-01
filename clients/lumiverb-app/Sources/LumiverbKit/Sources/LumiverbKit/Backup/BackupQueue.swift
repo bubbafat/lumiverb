@@ -6,16 +6,20 @@ public struct BackupItem: Identifiable, Equatable, Sendable {
     public let id: String
     public let kind: BackupKind
     public let isVideo: Bool
+    /// A Live Photo: a still with a moving part.
+    public let isLive: Bool
     public let takenAt: Date?
     /// All its files together; 0 while it isn't known (a photo that's only in iCloud).
     public var bytes: Int
     /// When Photos last changed it in any way.
     public let changedAt: Date?
 
-    public init(id: String, kind: BackupKind, isVideo: Bool, takenAt: Date?, bytes: Int, changedAt: Date? = nil) {
+    public init(id: String, kind: BackupKind, isVideo: Bool, isLive: Bool = false, takenAt: Date?, bytes: Int,
+                changedAt: Date? = nil) {
         self.id = id
         self.kind = kind
         self.isVideo = isVideo
+        self.isLive = isLive
         self.takenAt = takenAt
         self.bytes = bytes
         self.changedAt = changedAt
