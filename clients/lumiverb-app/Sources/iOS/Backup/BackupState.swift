@@ -70,6 +70,7 @@ final class BackupState: NSObject, ObservableObject {
     private var ofOtherKinds = 0
     private var tries: [String: Int] = [:]
     private var going: [String: (mark: UUID, task: Task<Void, Never>)] = [:]
+    private var saying: Task<Void, Never>?
     private var looking: Task<Void, Never>?
     private var again: Task<Void, Never>?
     private var againAt = Date.distantFuture
@@ -155,7 +156,13 @@ final class BackupState: NSObject, ObservableObject {
             if goesOnClosed { Task { await stopClosed() } }
             return
         }
-        AppIsOpen.say(to: store)
+        saying?.cancel()
+        saying = Task {
+            while !Task.isCancelled {
+                AppIsOpen.say(to: store)
+                try? await Task.sleep(for: AppIsOpen.again)
+            }
+        }
         if client == nil {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.allowsExpensiveNetworkAccess = setup.usesMobileData
@@ -174,6 +181,7 @@ final class BackupState: NSObject, ObservableObject {
     /// The app is leaving the screen, or the switch went off: what the server has of each file stays there.
     func close(staysOpen: Bool = false) {
         isOpen = staysOpen
+        saying?.cancel()
         looking?.cancel()
         dontLookAgain()
         for (_, task) in going.values { task.cancel() }
@@ -210,7 +218,6 @@ final class BackupState: NSObject, ObservableObject {
 
     /// The app sends by itself now, and lets iOS go on once it's closed, where it can.
     private func takeOver(_ here: PhoneBackupHere, _ setup: BackupSetup) async {
-        AppIsOpen.say(to: store)
         guard #available(iOS 27.0, *) else { return }
         guard here.on, let way = here.closed, HandOver.allow(usesMobileData: setup.usesMobileData) else {
             return await stopClosed()

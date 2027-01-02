@@ -408,12 +408,12 @@ final class HandOverTests: XCTestCase {
         XCTAssertThrowsError(try BackupSetup.read(from: store))
     }
 
-    func testAnAppThatCrashedIsntOpenForLong() {
+    func testAnAppThatWasSwipedAwayIsntOpenForLong() {
         let store = Store()
         XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now))
         AppIsOpen.say(to: store, now: now)
-        XCTAssertTrue(AppIsOpen.isSaid(in: store, now: now + 9 * 60))
-        XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now + 11 * 60))
+        XCTAssertTrue(AppIsOpen.isSaid(in: store, now: now + 60), "said again a little late")
+        XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now + 90))
         AppIsOpen.over(in: store)
         XCTAssertFalse(AppIsOpen.isSaid(in: store, now: now))
     }

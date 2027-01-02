@@ -160,11 +160,12 @@ public struct HandOverReport: Codable, Equatable, Sendable {
     public static func remove(from store: TokenStore) { try? store.delete(key: storeKey) }
 }
 
-/// The open app sends by itself, so nothing is to be handed to iOS meanwhile. Said again every few minutes: an app that
-/// crashed never says it closed.
+/// The open app sends by itself, so nothing is to be handed to iOS meanwhile. Said again every half minute: an app
+/// that's swiped away, or crashes, never says it closed, and iOS's part waits until this no longer counts.
 public enum AppIsOpen {
     static let storeKey = "phone_backup_open"
-    static let counts: TimeInterval = 10 * 60
+    public static let again: Duration = .seconds(30)
+    static let counts: TimeInterval = 75
 
     public static func say(to store: TokenStore, now: Date = .now) {
         try? store.save(key: storeKey, value: "\(now.timeIntervalSince1970)")
