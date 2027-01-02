@@ -4,16 +4,19 @@ import Foundation
 /// photos are known to be safe, the hash of a file it has read, and which photos gave trouble and when they're to be
 /// tried again. Only to save work: lost (iOS clears such files), all of it is found out again.
 public struct HandOverNotes: Codable, Equatable, Sendable {
-    /// Whose notes: for another phone, library or choice of kinds they say nothing.
+    /// Whose notes: for another phone, library, choice of kinds or limit they say nothing.
     public struct About: Codable, Equatable, Sendable {
         let phoneId: String
         let libraryId: String
         let kinds: BackupKinds
+        /// The biggest file iOS can send there.
+        let limit: Int?
 
-        public init(phoneId: String, libraryId: String, kinds: BackupKinds) {
+        public init(phoneId: String, libraryId: String, kinds: BackupKinds, limit: Int? = nil) {
             self.phoneId = phoneId
             self.libraryId = libraryId
             self.kinds = kinds
+            self.limit = limit
         }
     }
 
@@ -26,10 +29,13 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
     private struct Trouble: Codable, Equatable {
         var times: Int
         var until: Date
+        /// How often in a row nobody answered, where each time it's sent from its beginning.
+        var misses = 0
     }
 
     public private(set) var about: About
     private var safe: [String: Date] = [:]
+    private var tooBig: [String: Date] = [:]
     private var hashes: [String: [BackupPart: Hashed]] = [:]
     private var troubles: [String: Trouble] = [:]
     /// The photo whose files are being read. Still here at the next turn: reading it is what the last one ended on.
@@ -48,9 +54,10 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
 
     public func data() throws -> Data { try JSONEncoder().encode(self) }
 
-    /// Whether this one needs looking at now: not known to be safe as it is, and not waiting after trouble.
+    /// Whether this one needs looking at now: not known to be safe as it is, nor too big for iOS to send there, and not
+    /// waiting after trouble.
     public func isDue(_ item: BackupItem, now: Date = .now) -> Bool {
-        if let at = safe[item.id], at == (item.changedAt ?? .distantPast) { return false }
+        if let at = safe[item.id] ?? tooBig[item.id], at == (item.changedAt ?? .distantPast) { return false }
         if let trouble = troubles[item.id], trouble.until > now { return false }
         return true
     }
@@ -65,6 +72,7 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
     /// Nothing is kept of photos that aren't among these: deleted, or not to be backed up.
     public mutating func keep(only ids: Set<String>) {
         safe = safe.filter { ids.contains($0.key) }
+        tooBig = tooBig.filter { ids.contains($0.key) }
         hashes = hashes.filter { ids.contains($0.key) }
         troubles = troubles.filter { ids.contains($0.key) }
     }
@@ -72,6 +80,12 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
     public mutating func isSafe(_ item: BackupItem) {
         forget(item.id)
         safe[item.id] = item.changedAt ?? .distantPast
+    }
+
+    /// Left for the open app, which sends a file of any size.
+    public mutating func isTooBig(_ item: BackupItem) {
+        forget(item.id)
+        tooBig[item.id] = item.changedAt ?? .distantPast
     }
 
     /// Something was wrong with this one alone: the others go on, and it's tried again in 15 minutes, an hour, four,
@@ -85,9 +99,12 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
     }
 
     /// Nobody answered when iOS sent it, or the server couldn't take anything then. That says nothing of this photo:
-    /// it's given again in five minutes.
-    public mutating func missed(_ id: String, now: Date = .now) {
-        troubles[id] = Trouble(times: troubles[id]?.times ?? 0, until: now + 5 * 60)
+    /// it's given again in five minutes. Where that sends all of it again (`startsOver`), it's less and less often after
+    /// the third time: a connection that can't get it there in one go would be busy with it, and use data, for good.
+    public mutating func missed(_ id: String, now: Date = .now, startsOver: Bool = false) {
+        let misses = startsOver ? (troubles[id]?.misses ?? 0) + 1 : 0
+        let wait = misses <= 3 ? 5 * 60 : min(15 * 60 * pow(4, Double(misses - 4)), 24 * 3600)
+        troubles[id] = Trouble(times: troubles[id]?.times ?? 0, until: now + wait, misses: misses)
     }
 
     public mutating func willRead(_ id: String) { reading = id }
@@ -107,6 +124,8 @@ public struct HandOverNotes: Codable, Equatable, Sendable {
     private mutating func forget(_ id: String) {
         hashes[id] = nil
         troubles[id] = nil
+        safe[id] = nil
+        tooBig[id] = nil
         if reading == id { reading = nil }
     }
 }

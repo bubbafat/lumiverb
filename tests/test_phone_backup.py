@@ -239,6 +239,8 @@ def test_a_phones_key_backs_up_and_does_nothing_else(env, phones):
             path = re.sub(r"\{[^}]*\}", "x", route.path)
             if not path.startswith("/v1") or _skip_tenant_middleware(path) or path.startswith("/v1/admin/"):
                 continue
+            if method == "OPTIONS":  # iOS's question, without a key: the same answer for anyone
+                continue
             r = env.client.request(method, path, headers=phone.headers)
             code = r.json()["error"]["code"] if method != "HEAD" and r.status_code == 403 else None
             if r.status_code == 403 and (method == "HEAD" or code == "not_for_phones"):
@@ -277,6 +279,17 @@ def test_nothing_goes_over_plain_http_but_on_this_machine(env, phones):
     _error(r, 403, "https_needed")
     _ok(env.client.get("/v1/phone-backup/me", headers={**phone.headers, **over_http, "Host": "localhost"}))
     _ok(env.client.get("/v1/phone-backup/me", headers={**phone.headers, "X-Forwarded-Proto": "https", "Host": "studio"}))
+
+
+@pytest.mark.parametrize(("a_macs", "says"), [(True, "Settings › Network"), (False, "on the server itself")])
+def test_it_says_where_https_comes_from_on_this_kind_of_install(env, phones, monkeypatch, a_macs, says):
+    from src.server.phone_backup import own_port
+
+    monkeypatch.setattr(own_port, "here", lambda: a_macs)
+    r = env.client.get("/v1/phone-backup/me",
+                       headers={**phones.add().headers, "X-Forwarded-Proto": "http", "Host": "studio"})
+    _error(r, 403, "https_needed")
+    assert says in r.json()["error"]["message"]
 
 
 # -- Sending -------------------------------------------------------------------------------------------------------------
@@ -810,11 +823,43 @@ def test_another_library_takes_what_wasnt_finished_and_keeps_the_rest(env, phone
     assert (tmp_path / "Other/2026/2026-12/IMG_0001.HEIC").read_bytes() == b"data"
 
 
+# -- iOS at the ordinary address ---------------------------------------------------------------------------------------
+
+
+def test_without_a_port_of_its_own_ios_sends_what_goes_through_in_one_request(env, phones, monkeypatch):
+    from src.server.config import Settings, get_settings
+    from src.server.lifecycle.init import nginx_site
+
+    phone = phones.add()
+
+    def me() -> dict:
+        return _ok(env.client.get("/v1/phone-backup/me", headers=phone.headers))
+
+    assert (me()["background_port"], me()["background_limit"]) == (None, 100_000_000)
+    monkeypatch.setattr(get_settings(), "lumiverb_phone_whole_mb", 0)
+    assert me()["background_limit"] is None, "0: only the open app"
+
+    site = nginx_site(listen=("listen 80;",), server_name="_", root=phones.folder, upstream="http://127.0.0.1:8000")
+    lets_through = int(re.search(r"client_max_body_size (\d+)m;", site).group(1)) * 1024**2
+    assert Settings.model_fields["lumiverb_phone_whole_mb"].default * 1000**2 <= lets_through
+
+
+def test_ios_is_told_it_cannot_go_on_there_without_the_phones_key(env, phones):
+    begun = _ok(phones.add().begin(b"data"))
+    for file in (begun["file_id"], "no-such-file"):
+        r = env.client.options(f"/v1/phone-backup/files/{file}")
+        assert (r.status_code, r.content) == (501, b""), "the same for every address: nothing is given away"
+    for path in ("/v1/phone-backup/me", "/v1/phone-backup/files", "/v1/libraries"):
+        assert env.client.options(path).status_code == 401
+    assert env.client.head(f"/v1/phone-backup/files/{begun['file_id']}").status_code == 401
+
+
 # -- iOS's own port ----------------------------------------------------------------------------------------------------
 
 
 def test_the_phones_port_opens_with_phone_backup_and_closes_after_the_last_account_s(env, phones, tmp_path, monkeypatch):
-    """On a Mac, whose nginx is Lumiverb's own. Until then, or where it can't be, phones send while the app is open."""
+    """On a Mac, whose nginx is Lumiverb's own. Until then, or where it can't be, phones send big files
+    only while the app is open."""
     from src.server.api.routers import upkeep
     from src.server.config import get_settings
     from src.server.lifecycle import network

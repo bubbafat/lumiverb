@@ -50,6 +50,7 @@ What each number added:
 | 5 | Find faces for each library: `find_faces` on a library (in its answers, and on `POST` and `PATCH /v1/libraries`), `remove_faces`, and the 409 `faces_exist` |
 | 6 | Phone backup (`/v1/phone-backup`), `phone_backup` in upkeep's answer, and the 409 `phones_back_up_here` |
 | 7 | iOS sends by itself: `background_port` and `library_id` on `GET /v1/phone-backup/me`, and `PUT` and `HEAD /v1/phone-backup/files/{file_id}` |
+| 8 | iOS sends by itself to a server without a port for it: `background_limit` on `GET /v1/phone-backup/me` |
 
 ## Database Model
 
@@ -228,11 +229,11 @@ A server admin who is an admin of the account:
 
 A phone, with its key. It reaches these and nothing else (403 `not_for_phones` anywhere else; anyone else's key or session here is a 403 `phones_only`, a device's `not_for_devices`). A file is `{ "file_id", "photo", "file", "size", "received", "state", "sha", "safe" }`: `photo` is the photo's own id on the phone and `file` which of its files (`photo`, `raw`, `video`, `audio`, `live_video`, `adjustments`); `state` is `sending` (go on from `received`), `checking` (it's all here, being read back from the disk) or `kept`; `safe` once it's kept and the phone has said the same `sha`. A photo is backed up when each of its files is `safe`, and never before.
 
-- **GET /v1/phone-backup/me** — `{ "phone_id", "name", "on", "library_id", "library_name", "background_port" }`: whether phone backup is on, into which library, and the port on this host iOS can send to by itself (null: only the open app sends).
+- **GET /v1/phone-backup/me** — `{ "phone_id", "name", "on", "library_id", "library_name", "background_port", "background_limit" }`: whether phone backup is on, into which library, and where iOS can send by itself: the port for it on this host (null: there's none), and the biggest file, in bytes, it can send to the address this was asked at (null: none; `LUMIVERB_PHONE_WHOLE_MB`). Use the port where there is one. With neither, only the open app sends.
 - **POST /v1/phone-backup/known** — Body: `{ "photos": [ids] }`, 500 at most. `{ "files": [...] }`: those of these photos' files the server knows.
 - **POST /v1/phone-backup/files** — Body: `{ "photo", "file", "name", "size", "taken_at"?, "sha" }` (`taken_at` with the phone's offset from UTC: the month it's filed under). Begins a file, or says how far it is: the same photo and file again is the same file. One the library already has (size and `sha`) is `safe` with nothing sent. Said another size or `sha` than before, it starts over under another `file_id`, and what was kept stays; after five times it's a 409 `phone_file_keeps_changing`, for a day. 422 `kind_not_kept` for a kind of file Lumiverb doesn't take.
 - **PATCH /v1/phone-backup/files/{file_id}** — The next bytes as the body, `Upload-Offset` saying where they go. At most 100 MB through the web server; the app sends 4 MB at a time. 409 `upload_gap` past what's here (`details.received`), 409 `sent_elsewhere` when another connection took the file over, 413 `too_large` past its size.
-- **PUT** and **HEAD /v1/phone-backup/files/{file_id}** — iOS's own, for a file begun as above (its background upload, draft-ietf-httpbis-resumable-upload, interop version 6), on `background_port`. `PUT`: the whole file, from its beginning whatever had arrived; 16 MB or more is answered 104 with this same address, where iOS asks how far it is (`HEAD`: `Upload-Offset`) and sends the rest as a `PATCH`. 422 `not_this_file` when the body has another size. The web server itself answers iOS's `OPTIONS` there, which comes without the phone's key.
+- **PUT** and **HEAD /v1/phone-backup/files/{file_id}** — iOS's own, for a file begun as above (its background upload, draft-ietf-httpbis-resumable-upload, interop version 6), on `background_port`, or at the ordinary address up to `background_limit`. `PUT`: the whole file, from its beginning whatever had arrived. On `background_port`, 16 MB or more is answered 104 with this same address, where iOS asks how far it is (`HEAD`: `Upload-Offset`) and sends the rest as a `PATCH`. 422 `not_this_file` when the body has another size. iOS's `OPTIONS`, which comes without the phone's key, is answered by the web server on that port, and with 501 at the ordinary address: a file can't be gone on with there.
 
 Any of them: 409 `phone_backup_off`, 503 `library_away` (the library's drive isn't connected; `Retry-After`), 507 `drive_full` (less than `LUMIVERB_PHONE_RESERVE_GB`, 10, would be left free). Nothing is lost by any of these: try again.
 
@@ -846,6 +847,7 @@ ADMIN_KEY=...
 API_SECRET_KEY=...
 APP_ENV=development|production
 LUMIVERB_PHONE_RESERVE_GB=10    # what a phone's files leave free on the library's drive
+LUMIVERB_PHONE_WHOLE_MB=100     # the biggest file iOS sends by itself to the ordinary address; 0: none
 ```
 
 Vision AI runs on the account's AI machines, stored per tenant in the control plane DB (`ai_machines`), not in environment variables. Set them in Settings → AI (`/v1/ai`), or the first one with `PATCH /v1/admin/tenants/{tenant_id}` or `lumiverb admin tenants set-vision`.

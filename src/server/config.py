@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     lumiverb_nightly_at: str = ""
     # Phones back up (src/server/phone_backup/) until this much space is left on the library's drive, in GB.
     lumiverb_phone_reserve_gb: float = Field(default=10.0, ge=0)
+    # The biggest file iPhones send by themselves, with the app closed, to this server's ordinary address, in MB (a
+    # Mac's port for them takes any). Under what the web server lets through in one request: nginx's
+    # client_max_body_size, 100m, and the same for a proxy in front of it. 0: only the open app sends there.
+    lumiverb_phone_whole_mb: float = Field(default=100.0, ge=0)
     # A visitor's search (a public page's, a demo session's) is stopped once its statements have run this many
     # seconds in the database (src/server/search/time_limit.py; 400 search_took_too_long). 0: no limit. A day
     # at most: PostgreSQL takes the limit in milliseconds, as a 32-bit number.

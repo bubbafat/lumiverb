@@ -352,15 +352,31 @@ final class HandOverTests: XCTestCase {
         XCTAssertNil(next.hash(of: .photo, item("a", changed: 5)))
     }
 
-    func testIOSIsGivenTheFilesOwnAddressOnThePortForIt() throws {
+    func testIOSIsGivenTheFilesOwnAddress() throws {
         let file = try JSONDecoder().decode(SentFile.self, from: Data(#"""
             {"file_id": "pfl_1", "photo": "a", "file": "photo", "size": 4, "received": 0, "state": "sending", "safe": false}
             """#.utf8))
         let client = PhoneBackupClient(server: URL(string: "https://macstudio.local:6465")!, key: "k", session: .shared)
-        let request = try XCTUnwrap(client.upload(of: file, port: 6466))
+        let request = try XCTUnwrap(client.upload(of: file, .onPort(6466)))
         XCTAssertEqual(request.url?.absoluteString, "https://macstudio.local:6466/v1/phone-backup/files/pfl_1")
         XCTAssertEqual(request.httpMethod, "PUT")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer k")
+        for (server, at) in [("https://photos.example.test", "https://photos.example.test"),
+                             ("https://box.tail1234.ts.net:8443", "https://box.tail1234.ts.net:8443")] {
+            let client = PhoneBackupClient(server: URL(string: server)!, key: "k", session: .shared)
+            XCTAssertEqual(client.upload(of: file, .upTo(1))?.url?.absoluteString, "\(at)/v1/phone-backup/files/pfl_1")
+        }
+    }
+
+    func testAServerSaysWhereIOSCanSend() throws {
+        func closed(_ more: String) throws -> SendsClosed? {
+            try JSONDecoder().decode(PhoneBackupHere.self, from: Data(
+                #"{"phone_id": "pho_1", "name": "Ada's iPhone", "on": true\#(more)}"#.utf8)).closed
+        }
+        XCTAssertEqual(try closed(#", "background_port": 6466, "background_limit": 100"#), .onPort(6466))
+        XCTAssertEqual(try closed(#", "background_port": null, "background_limit": 100"#), .upTo(100))
+        XCTAssertNil(try closed(#", "background_port": null, "background_limit": null"#))
+        XCTAssertNil(try closed(""))
     }
 
     func testAnOlderServerHasNoPortForIt() throws {

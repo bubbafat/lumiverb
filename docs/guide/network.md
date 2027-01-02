@@ -88,6 +88,6 @@ A tunnel or proxy running on the Mac (such as `tailscale serve`, cloudflared or 
 On Linux, the install sets up nginx itself, and Settings › Network says who can reach it is set up where it's installed.
 
 - Installed with a domain (`--domain` and `--email`), nginx gets a certificate from Let's Encrypt for that domain and sends plain HTTP to HTTPS. Phones and computers open `https://` and the domain. Unless installed with `--no-firewall`, the firewall lets in SSH, HTTP and HTTPS only.
-- On a home network without a domain, it answers over plain HTTP.
+- On a home network without a domain, it answers over plain HTTP. Tailscale can [give it HTTPS](install-linux.md#https-at-home-with-tailscale).
 
 See [Install on a Linux server](install-linux.md).

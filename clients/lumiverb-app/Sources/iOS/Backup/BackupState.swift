@@ -47,8 +47,10 @@ final class BackupState: NSObject, ObservableObject {
     /// Those that aren't safe: being sent, failed, paused, then waiting.
     @Published private(set) var rows: [Row] = []
     @Published private(set) var skipped: [Row] = []
-    /// iOS goes on when the app is closed: it can, and the server has a port for it.
+    /// iOS goes on when the app is closed: it can, and the server takes what it sends.
     @Published private(set) var goesOnClosed = false
+    /// The biggest file that goes then, in bytes. None: any, or the server hasn't said yet.
+    @Published private(set) var closedLimit: Int?
     /// What it did last while the app was closed.
     @Published private(set) var whileClosed: HandOverReport?
 
@@ -210,10 +212,10 @@ final class BackupState: NSObject, ObservableObject {
     private func takeOver(_ here: PhoneBackupHere, _ setup: BackupSetup) async {
         AppIsOpen.say(to: store)
         guard #available(iOS 27.0, *) else { return }
-        guard here.on, here.backgroundPort != nil, HandOver.allow(usesMobileData: setup.usesMobileData) else {
+        guard here.on, let way = here.closed, HandOver.allow(usesMobileData: setup.usesMobileData) else {
             return await stopClosed()
         }
-        goesOnClosed = true
+        (goesOnClosed, closedLimit) = (true, way.limit)
         await handingOver?.value
         // Left meanwhile: what iOS has now is to go.
         if !Task.isCancelled { try? await HandOver.callOff() }

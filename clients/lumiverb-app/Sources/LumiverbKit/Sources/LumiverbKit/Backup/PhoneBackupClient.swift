@@ -33,8 +33,10 @@ public struct PhoneBackupHere: Decodable, Equatable, Sendable {
     public let on: Bool
     public let libraryId: String?
     public let libraryName: String?
-    /// Where iOS can send to by itself, on the same host. None: only the open app sends.
+    /// Where iOS can send to by itself, on the same host. None: there's no such port.
     public let backgroundPort: Int?
+    /// The biggest file, in bytes, that iOS can send by itself to the server's ordinary address. None: none.
+    public let backgroundLimit: Int?
 
     enum CodingKeys: String, CodingKey {
         case phoneId = "phone_id"
@@ -42,6 +44,26 @@ public struct PhoneBackupHere: Decodable, Equatable, Sendable {
         case libraryId = "library_id"
         case libraryName = "library_name"
         case backgroundPort = "background_port"
+        case backgroundLimit = "background_limit"
+    }
+
+    /// Where iOS sends by itself. None: only the open app sends.
+    public var closed: SendsClosed? {
+        backgroundPort.map(SendsClosed.onPort) ?? backgroundLimit.map(SendsClosed.upTo)
+    }
+}
+
+/// Where iOS sends by itself, with the app closed.
+public enum SendsClosed: Equatable, Sendable {
+    /// To a port the server has for it: a file of any size, gone on with after a cut.
+    case onPort(Int)
+    /// To the server's ordinary address, each file in one request of up to so many bytes. After a cut it starts over.
+    case upTo(Int)
+
+    /// The biggest file that can go there. None: any.
+    public var limit: Int? {
+        if case .upTo(let bytes) = self { return bytes }
+        return nil
     }
 }
 
@@ -132,9 +154,9 @@ public struct PhoneBackupClient: Sendable {
         return try await answer(to: request, with: bytes)
     }
 
-    /// What iOS is given to send a file by itself, once it's begun: the file's own address, on the port for it.
-    public func upload(of file: SentFile, port: Int) -> URLRequest? {
-        guard let url = address(file.fileId, on: port) else { return nil }
+    /// What iOS is given to send a file by itself, once it's begun: the file's own address.
+    public func upload(of file: SentFile, _ way: SendsClosed) -> URLRequest? {
+        guard let url = address(file.fileId, way) else { return nil }
         var request = AppAPI.request("PUT", url, token: key)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         return request
@@ -142,14 +164,15 @@ public struct PhoneBackupClient: Sendable {
 
     /// Whether iOS would reach that port from here: the question it asks first itself, without the phone's key.
     func isReached(at port: Int) async -> Bool {
-        guard let url = address("", on: port) else { return false }
+        guard let url = address("", .onPort(port)) else { return false }
         let answer = try? await session.data(for: AppAPI.request("OPTIONS", url, token: nil))
         return (answer?.1 as? HTTPURLResponse)?.statusCode == 200
     }
 
-    private func address(_ file: String, on port: Int) -> URL? {
+    private func address(_ file: String, _ way: SendsClosed) -> URL? {
         guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
-        (parts.scheme, parts.port, parts.path) = ("https", port, "/v1/phone-backup/files/\(file)")
+        if case .onPort(let port) = way { (parts.scheme, parts.port) = ("https", port) }
+        parts.path = "/v1/phone-backup/files/\(file)"
         return parts.url
     }
 

@@ -162,6 +162,35 @@ doesn't. The firewall lets in SSH, HTTP and HTTPS only.</p>
 people reach, add <code>--no-firewall</code> to both and keep your own firewall.</p>
 <p>Either way, add <code>--dry-run</code> to see the settings it will use without changing anything. Running a script again is
 safe: it keeps the settings it was given before.</p>
+<h3 id="https-at-home-with-tailscale">HTTPS at home, with Tailscale<a class="anchor" href="#https-at-home-with-tailscale" aria-label="Link to this section">#</a></h3>
+<p><a href="phone-backup.html">Phone backup</a> works only over HTTPS. Without a domain, <a href="https://tailscale.com">Tailscale</a> can provide it,
+at home and away. Only devices signed in to your Tailscale network can open the address.</p>
+<ol>
+<li>
+<p>Finish the install first, with <a href="#create-your-account">your account</a>.</p>
+</li>
+<li>
+<p>Install Tailscale on the server and on the iPhone, and sign in to the same Tailscale account on both.</p>
+</li>
+<li>
+<p>On the <strong>DNS</strong> page of Tailscale's admin console, turn on <strong>MagicDNS</strong>, then <strong>HTTPS Certificates</strong>. The server's
+Tailscale name then appears in a <a href="https://tailscale.com/kb/1153/enabling-https">public list of certificates</a>. The
+server itself doesn't become public.</p>
+</li>
+<li>
+<p>On the server, run this. It goes on after a restart:</p>
+<div class="cmd"><pre><code>sudo tailscale serve --bg 80</code></pre></div>
+</li>
+<li>
+<p>It prints an address like <code>https://photos.example.ts.net</code>. Sign in to the Lumiverb app at that address, then set up
+<strong>Settings › Backup</strong>.</p>
+</li>
+</ol>
+<p>Keep Tailscale connected on the iPhone: backup waits while it's off. Use <code>tailscale serve</code>, not <code>tailscale funnel</code>, which
+opens the address to the whole internet.</p>
+<p>Another proxy that provides HTTPS, such as Caddy or cloudflared, works too if it runs on the server itself and sends its
+requests to <code>http://127.0.0.1</code>. It has to let requests of 100 MB through. If yours allows less, put its limit, in MB, in
+<code>/etc/lumiverb/env</code> as <code>LUMIVERB_PHONE_WHOLE_MB=50</code>, then restart the API.</p>
 <h2 id="which-version-it-installs">Which version it installs<a class="anchor" href="#which-version-it-installs" aria-label="Link to this section">#</a></h2>
 <p>The newest release, and each <a href="updating.html">update</a> brings the next one. To choose, add one of these to the install
 command (at home, to both):</p>

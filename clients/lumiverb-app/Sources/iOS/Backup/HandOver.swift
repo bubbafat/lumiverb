@@ -79,6 +79,11 @@ private struct PhotosOriginals: OriginalFiles {
 
     func isBeingMade(_ photo: String) -> Bool { PhonePhotos.asset(photo).map(PhonePhotos.isBeingMade) ?? false }
 
+    func size(of file: PHAssetResource) -> Int? {
+        guard #available(iOS 27.0, *) else { return nil }
+        return file.dataSize
+    }
+
     func hash(_ file: PHAssetResource) async throws -> (sha: String, size: Int) { try await PhonePhotos.hash(file) }
 }
 

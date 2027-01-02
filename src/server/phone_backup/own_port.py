@@ -1,5 +1,6 @@
 """The port iPhones send to by themselves, on an install whose nginx is lumiverb-server run's (a Mac's: lifecycle/
-network.py). Elsewhere there's none, and phones send while the app is open."""
+network.py). Elsewhere there's none, and with the app closed they send only what fits in one request to the ordinary
+address (routers/phone_backup.py `background_limit`)."""
 
 from __future__ import annotations
 
@@ -38,11 +39,11 @@ def port() -> int | None:
 
 
 def want(wanted: bool) -> None:
-    """Open it, or close it: run does within seconds. Where it can't be, said in the log: phones then send only while
-    the app is open."""
+    """Open it, or close it: run does within seconds. Where it can't be, said in the log: with the app closed, phones
+    then send only what fits in one request."""
     if not here():
         return
     settings = get_settings()
     env = {"API_PORT": os.environ.get("API_PORT", ""), "CONTROL_PLANE_DATABASE_URL": settings.control_plane_database_url}
     if why := network.want_phones(Path(settings.data_dir), env, _at(), wanted):
-        logger.warning("Phone backup: %s: phones back up only while the app is open", why)
+        logger.warning("Phone backup: %s: %s", why, network.WITHOUT_PHONES_PORT)

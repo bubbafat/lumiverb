@@ -576,7 +576,7 @@ def _run(args: argparse.Namespace) -> int:
                 print(f"✗ {name} {port} is also {taken}: set another in {named or 'the env file'}", file=sys.stderr)
                 return 1
         if network.phones_on(data) and https and (why := network.phones_port_problem(env, at)):
-            logger.warning("Network: %s: phones back up only while the app is open", why)
+            logger.warning("Network: %s: %s", why, network.WITHOUT_PHONES_PORT)
             network.want_phones(data, env, at, False)
         try:  # the certificate other devices are served over HTTPS (tls.py): made, or renewed, now
             network.apply(data, defaults)

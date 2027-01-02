@@ -9,10 +9,12 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         // The phone: what each photo has, and what's read of it.
         var photos: [String: [BackupPart]] = [:]
         var inICloud: Set<String> = []
+        var saysSizes = true
         var read: [String] = []
         var onRead: (@Sendable () async throws -> Void)?
         // The server.
         var on = true, port: Int? = 6466, isReached = true
+        var upTo: Int? // in MB, to its ordinary address
         var has: [String: String] = [:] // "photo/part": its state
         var sizes: [String: Int] = [:], received: [String: Int] = [:] // the same, in MB
         var begun: [String] = [], asked: [[String]] = []
@@ -38,13 +40,15 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         func give(_ files: [(to: URLRequest, file: String)]) async throws {
             if files.contains(where: { wontTake.contains($0.file) }) { throw Unreadable() }
             for (to, file) in files {
-                XCTAssertEqual(to.url?.absoluteString, "https://mac.test:6466/v1/phone-backup/files/\(Self.id(file))")
+                XCTAssertEqual(to.url?.absoluteString,
+                               "https://mac.test:\(port ?? 6465)/v1/phone-backup/files/\(Self.id(file))")
                 given.append(Self.id(file))
             }
         }
         func letGo() async throws -> EndedUploads { EndedUploads() }
         func callOff() async throws { isCalledOff = true }
 
+        func size(of file: String) -> Int? { saysSizes ? size(file) : nil }
         func size(_ file: String) -> Int { sizes[file].map { $0 * 1_000_000 } ?? 4 }
         /// Every byte of these is there, and iOS is finished with them.
         func arrived(_ files: String...) {
@@ -66,6 +70,7 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
             case "/v1/phone-backup/me":
                 var me: [String: Any] = ["phone_id": "pho_1", "name": "Ada's iPhone", "on": on, "library_id": "lib_1"]
                 me["background_port"] = port
+                me["background_limit"] = upTo.map { $0 * 1_000_000 }
                 return (200, me)
             case "/v1/phone-backup/known":
                 let photos = body["photos"] as! [String]
@@ -218,6 +223,75 @@ final class HandOverTurnTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(world.isCalledOff)
         XCTAssertEqual([noPort, off], [.init(), .init()])
         XCTAssertEqual(world.given, [])
+    }
+
+    // MARK: - To the server's ordinary address
+
+    /// Without the phones' port, each file goes in one request: what's too big for that waits for the open app.
+    func testToTheOrdinaryAddressGoesWhatFitsInOneRequest() async throws {
+        (world.port, world.upTo, world.isReached) = (nil, 100, false) // it has answered: nothing is asked of a port
+        world.photos = ["a": [.photo], "long": [.video], "raw": [.photo, .raw], "short": [.video]]
+        world.sizes = ["long/video": 101, "raw/raw": 120, "short/video": 100]
+        let ids = ["long", "raw", "a", "short"]
+        let first = try await turn(ids)
+        XCTAssertEqual(world.given, ["pfl_a_photo", "pfl_short_video"])
+        XCTAssertEqual(world.begun, ["a/photo", "short/video"], "none of a photo's files without the others")
+        XCTAssertEqual(world.read, ["a/photo", "short/video"], "a long one isn't read to find that out")
+        XCTAssertEqual(first, .init(hasMore: true, given: 2))
+        world.arrived("a/photo", "short/video")
+        world.asked = []
+        let second = try await turn(ids)
+        XCTAssertEqual(second, .init(), "nothing to be woken for")
+        XCTAssertEqual(Set(world.asked.flatMap { $0 }), ["a", "short"], "nor to look at again")
+    }
+
+    func testOneWhoseSizePhotosDoesntSayIsReadOnce() async throws {
+        (world.port, world.upTo, world.saysSizes) = (nil, 100, false)
+        world.photos = ["long": [.video]]
+        world.sizes = ["long/video": 101]
+        for _ in 1...2 {
+            let result = try await turn(["long"])
+            XCTAssertEqual(result, .init())
+        }
+        XCTAssertEqual(world.read, ["long/video"])
+        XCTAssertEqual(world.begun, [])
+    }
+
+    func testOnceThereIsAPortTheBigOnesGoTooAndItsTheOneUsed() async throws {
+        (world.port, world.upTo) = (nil, 100)
+        world.photos = ["long": [.video]]
+        world.sizes = ["long/video": 2000]
+        try await turn(["long"])
+        XCTAssertEqual(world.given, [])
+        world.port = 6466
+        try await turn(["long"])
+        XCTAssertEqual(world.given, ["pfl_long_video"])
+    }
+
+    /// Each time it's sent from its beginning: on a connection that can't get it there, that would never end.
+    func testAFileThatStartsOverIsTriedLessAndLessOften() async throws {
+        func waits() async throws -> [Int] {
+            (world.given, world.has, world.notes) = ([], [:], nil)
+            var at = 0, all: [Int] = []
+            try await turn(["a"])
+            for _ in 1...6 {
+                world.given = []
+                try await turn(["a"], after: EndedUploads(missed: ["a"]), later: TimeInterval(at * 60))
+                let from = at
+                while world.given.isEmpty {
+                    at += 5
+                    try await turn(["a"], later: TimeInterval(at * 60))
+                }
+                all.append(at - from)
+            }
+            return all
+        }
+        world.photos = ["a": [.photo]]
+        let onPort = try await waits()
+        XCTAssertEqual(onPort, [5, 5, 5, 5, 5, 5], "it goes on from where it was")
+        (world.port, world.upTo) = (nil, 100)
+        let ordinary = try await waits()
+        XCTAssertEqual(ordinary, [5, 5, 5, 15, 60, 240])
     }
 
     func testAPortThatCantBeReachedIsSaidAndNothingIsGivenToFail() async throws {

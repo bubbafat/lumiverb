@@ -139,7 +139,7 @@
 <p>If backup can't work with your server yet, the app says why instead of asking for your password.</p>
 <p>For now, only someone who is both an account admin and a server admin can set up a phone.</p>
 <h3 id="https">HTTPS<a class="anchor" href="#https" aria-label="Link to this section">#</a></h3>
-<p>Phones back up only over HTTPS, so your photos never cross a network unencrypted. On a Mac, <a href="network.html#https">turn HTTPS on</a> and <a href="network.html#trusting-lumiverbs-certificate">trust Lumiverb's certificate</a> on the iPhone. You can go on signing in to the app at the plain address: it finds the HTTPS one itself. A Linux server needs <a href="install-linux.html">HTTPS of its own</a>.</p>
+<p>Phones back up only over HTTPS, so your photos never cross a network unencrypted. On a Mac, <a href="network.html#https">turn HTTPS on</a> and <a href="network.html#trusting-lumiverbs-certificate">trust Lumiverb's certificate</a> on the iPhone. You can go on signing in to the app at the plain address: it finds the HTTPS one itself. On Linux, a server with a domain has HTTPS already. One at home without a domain can get it <a href="install-linux.html#https-at-home-with-tailscale">from Tailscale</a>.</p>
 <h2 id="what-is-backed-up">What is backed up<a class="anchor" href="#what-is-backed-up" aria-label="Link to this section">#</a></h2>
 <p>Lumiverb copies the original files, never smaller versions: HEIC, ProRAW, ProRes and the rest, as the iPhone took them. For a photo you've edited, that's the original, with Apple's small file (<code>.AAE</code>) that lists the edits. The edited picture itself isn't copied.</p>
 <p>In <strong>Settings › Backup</strong> on the iPhone, there's a switch for each kind:</p>
@@ -197,14 +197,37 @@
 <p><strong>X</strong> skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.</p>
 <p>A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Those you've skipped, and any of a kind that's off, aren't in that count.</p>
 <h3 id="with-the-app-closed">With the app closed<a class="anchor" href="#with-the-app-closed" aria-label="Link to this section">#</a></h3>
-<p>On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.</p>
+<p>On iOS 27 or later, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.</p>
+<p>What iOS can send then depends on the server:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Lumiverb on</th>
+<th>Biggest file</th>
+<th>If sending is cut off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A Mac</td>
+<td>Any size</td>
+<td>It goes on from where it stopped</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>100 MB</td>
+<td>The file starts again</td>
+</tr>
+</tbody>
+</table></div>
+<p>Bigger files wait until you open the app, which sends any size and always goes on from where it stopped. <strong>Settings › Backup</strong> says so when there's a limit.</p>
 <ul>
-<li>iPhones send to a port of their own, 6466. It's open only while phone backup and <a href="network.html#https">HTTPS</a> are both on. If there's a firewall between the iPhone and the Mac, let that port through: <strong>Settings › Backup</strong> says when it can't be reached.</li>
+<li>To a Mac, iPhones send to a port of their own, 6466. It's open only while phone backup and <a href="network.html#https">HTTPS</a> are both on. If there's a firewall between the iPhone and the Mac, let that port through: <strong>Settings › Backup</strong> says when it can't be reached.</li>
 <li>Long videos go a few at a time, so that each arrives before the next ones start. To change how many, open <strong>Advanced</strong> and set <strong>Videos When Closed</strong> from 1 to 10. Short ones go in larger groups.</li>
 <li>An original that's only in iCloud waits until you open the app. So does a video too long for iOS to let Lumiverb read in one go.</li>
 <li>After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.</li>
 </ul>
-<p>With an older iOS, or a server on Linux, photos are sent only while the app is open. <strong>Settings › Backup</strong> says which it is.</p>
+<p>With an older iOS, photos are sent only while the app is open. <strong>Settings › Backup</strong> says which it is.</p>
 <h2 id="deleting">Deleting<a class="anchor" href="#deleting" aria-label="Link to this section">#</a></h2>
 <p>Deleting a photo from your iPhone doesn't delete it from Lumiverb, and deleting it in Lumiverb doesn't delete it from your iPhone.</p>
 <p>If a photo is deleted from the iPhone before all of it arrived, the unfinished file on the server is deleted 30 days after its last piece came in. Change that with <strong>Delete unfinished files after</strong> in <strong>Settings › Phone backup</strong>.</p>

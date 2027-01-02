@@ -21,7 +21,7 @@ For now, only someone who is both an account admin and a server admin can set up
 
 ### HTTPS
 
-Phones back up only over HTTPS, so your photos never cross a network unencrypted. On a Mac, [turn HTTPS on](network.md#https) and [trust Lumiverb's certificate](network.md#trusting-lumiverbs-certificate) on the iPhone. You can go on signing in to the app at the plain address: it finds the HTTPS one itself. A Linux server needs [HTTPS of its own](install-linux.md).
+Phones back up only over HTTPS, so your photos never cross a network unencrypted. On a Mac, [turn HTTPS on](network.md#https) and [trust Lumiverb's certificate](network.md#trusting-lumiverbs-certificate) on the iPhone. You can go on signing in to the app at the plain address: it finds the HTTPS one itself. On Linux, a server with a domain has HTTPS already. One at home without a domain can get it [from Tailscale](install-linux.md#https-at-home-with-tailscale).
 
 ## What is backed up
 
@@ -66,14 +66,23 @@ A file counts as backed up only when the whole of it is on the server and has be
 
 ### With the app closed
 
-On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.
+On iOS 27 or later, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.
 
-- iPhones send to a port of their own, 6466. It's open only while phone backup and [HTTPS](network.md#https) are both on. If there's a firewall between the iPhone and the Mac, let that port through: **Settings › Backup** says when it can't be reached.
+What iOS can send then depends on the server:
+
+| Lumiverb on | Biggest file | If sending is cut off |
+|---|---|---|
+| A Mac | Any size | It goes on from where it stopped |
+| Linux | 100 MB | The file starts again |
+
+Bigger files wait until you open the app, which sends any size and always goes on from where it stopped. **Settings › Backup** says so when there's a limit.
+
+- To a Mac, iPhones send to a port of their own, 6466. It's open only while phone backup and [HTTPS](network.md#https) are both on. If there's a firewall between the iPhone and the Mac, let that port through: **Settings › Backup** says when it can't be reached.
 - Long videos go a few at a time, so that each arrives before the next ones start. To change how many, open **Advanced** and set **Videos When Closed** from 1 to 10. Short ones go in larger groups.
 - An original that's only in iCloud waits until you open the app. So does a video too long for iOS to let Lumiverb read in one go.
 - After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.
 
-With an older iOS, or a server on Linux, photos are sent only while the app is open. **Settings › Backup** says which it is.
+With an older iOS, photos are sent only while the app is open. **Settings › Backup** says which it is.
 
 ## Deleting
 
