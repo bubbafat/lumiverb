@@ -37,21 +37,21 @@ struct BackupSender: Sendable {
 
     private func send(_ file: PHAssetResource, as part: BackupPart, of asset: PHAsset,
                       progress: @Sendable (Int, Int) -> Void) async throws -> SentFile {
-        let copy = try await PhonePhotos.copy(file)
-        defer { try? FileManager.default.removeItem(at: copy.at) }
-        guard copy.size > 0 else { throw BackupProblem.refused("Photos gave an empty file.") }
-        let wanted = FileToSend(photo: asset.localIdentifier, file: part, name: file.originalFilename, size: copy.size,
-                                takenAt: asset.creationDate, sha: copy.sha)
-        let bytes = try FileHandle(forReadingFrom: copy.at)
-        defer { try? bytes.close() }
+        let original = try await PhonePhotos.original(file)
+        defer { original.close() }
+        guard original.size > 0 else { throw BackupProblem.refused("Photos gave an empty file.") }
+        let wanted = FileToSend(photo: asset.localIdentifier, file: part, name: file.originalFilename, size: original.size,
+                                takenAt: asset.creationDate, sha: original.sha)
 
         var sent = try await client.begin(wanted), asked = 0
-        progress(sent.received, copy.size)
+        progress(sent.received, original.size)
         while sent.state == .sending {
             try Task.checkCancellation()
             do {
-                try bytes.seek(toOffset: UInt64(sent.received))
-                sent = try await send(try bytes.read(upToCount: await piece.bytes) ?? Data(), of: sent)
+                let bytes = try await original.read(sent.received, await piece.bytes)
+                // Photos gave less of it than before. (With all of it there, an empty piece asks the server to go on.)
+                guard !bytes.isEmpty || sent.received >= original.size else { throw CocoaError(.fileReadCorruptFile) }
+                sent = try await send(bytes, of: sent)
                 asked = 0
             } catch BackupProblem.askAgain where asked < 5 {
                 // A dropped connection's piece was still coming in, or the server has less than it said: begin says where
@@ -60,7 +60,7 @@ struct BackupSender: Sendable {
                 try await Task.sleep(for: .seconds(asked))
                 sent = try await client.begin(wanted)
             }
-            progress(sent.received, copy.size)
+            progress(sent.received, original.size)
         }
         return sent
     }

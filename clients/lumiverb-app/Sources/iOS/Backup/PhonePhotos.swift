@@ -74,8 +74,51 @@ enum PhonePhotos {
         return all
     }
 
-    /// The original on this phone's disk, fetched from iCloud when it's only there, with its hash and size.
-    static func copy(_ file: PHAssetResource) async throws -> (at: URL, sha: String, size: Int) {
+    /// An original to be sent: its hash and size, and its bytes from wherever the server is.
+    struct Original {
+        let sha: String
+        let size: Int
+        /// From an offset, up to so many.
+        let read: (Int, Int) async throws -> Data
+        let close: () -> Void
+    }
+
+    /// Read as it lies on this phone, as it's sent: a long video needs no room for a second one of it. One that's only in
+    /// iCloud is copied here first.
+    static func original(_ file: PHAssetResource) async throws -> Original {
+        do {
+            let (sha, size) = try await hash(file)
+            let bytes = PacedFile { bytes in
+                let options = PHAssetResourceRequestOptions()
+                options.isNetworkAccessAllowed = false
+                let request = PHAssetResourceManager.default().requestData(for: file, options: options) {
+                    bytes.put($0)
+                } completionHandler: {
+                    bytes.end($0)
+                }
+                return { PHAssetResourceManager.default().cancelDataRequest(request) }
+            }
+            return Original(sha: sha, size: size, read: bytes.read, close: bytes.close)
+        } catch {
+            try Task.checkCancellation()
+        }
+        let copy = try await copy(file)
+        do {
+            let bytes = try FileHandle(forReadingFrom: copy.at)
+            return Original(sha: copy.sha, size: copy.size) { offset, count in
+                try bytes.seek(toOffset: UInt64(offset))
+                return try bytes.read(upToCount: count) ?? Data()
+            } close: {
+                try? bytes.close()
+                try? FileManager.default.removeItem(at: copy.at)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: copy.at)
+            throw error
+        }
+    }
+
+    private static func copy(_ file: PHAssetResource) async throws -> (at: URL, sha: String, size: Int) {
         let at = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let options = PHAssetResourceRequestOptions()
