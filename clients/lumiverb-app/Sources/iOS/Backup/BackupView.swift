@@ -110,7 +110,10 @@ struct BackupView: View {
 
     private var whenItSends: String {
         guard backup.goesOnClosed else { return "Photos are sent while Lumiverb is open." }
-        let now = "Backup goes on after you close Lumiverb, when iOS allows it."
+        var now = "Backup goes on after you close Lumiverb, when iOS allows it."
+        if let limit = backup.closedLimit {
+            now += " Files over \(limit.formatted(.byteCount(style: .file))) wait until you open it."
+        }
         if let problem = backup.whileClosed?.problem { return "\(now) Last time it couldn't: \(problem)" }
         guard let at = backup.whileClosed?.sentAt else { return now }
         return "\(now) Last time: \(at.formatted(.relative(presentation: .named)))."

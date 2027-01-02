@@ -8,6 +8,8 @@ public protocol OriginalFiles: Sendable {
     func files(of photo: String) -> [(part: BackupPart, name: String, file: File)]?
     /// iOS hasn't finished making it: there's no original yet.
     func isBeingMade(_ photo: String) -> Bool
+    /// As Photos says it, without reading the file. Nil when it doesn't.
+    func size(of file: File) -> Int?
     /// Read as it lies on the phone. Throws for one that's only in iCloud.
     func hash(_ file: File) async throws -> (sha: String, size: Int)
 }
@@ -90,23 +92,27 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
                     waiting: () -> [BackupItem]) async throws -> Result {
         let end = ContinuousClock.now + time
         let here = try await client.here()
-        guard here.on, let library = here.libraryId, let port = here.backgroundPort else {
+        guard here.on, let library = here.libraryId, let way = here.closed else {
             try await uploads.callOff()
             return Result()
         }
-        var notes = HandOverNotes(about: .init(phoneId: setup.phoneId, libraryId: library, kinds: setup.kinds),
-                                  kept: kept, now: now)
+        var notes = HandOverNotes(
+            about: .init(phoneId: setup.phoneId, libraryId: library, kinds: setup.kinds, limit: way.limit),
+            kept: kept, now: now)
         defer { keep(notes) }
         for photo in Set(over.refused) { notes.failed(photo, now: now) }
-        for photo in Set(over.missed).subtracting(over.refused) { notes.missed(photo, now: now) }
+        for photo in Set(over.missed).subtracting(over.refused) {
+            notes.missed(photo, now: now, startsOver: way.limit != nil)
+        }
 
         let all = waiting()
         notes.keep(only: Set(all.map(\.id)))
         var due = all.filter { notes.isDue($0, now: now) }
         var going = uploads.going(), result = Result()
         var room = uploads.limit - going.count, notTaken = 0
-        // Where that port can't be reached, every file would fail, and be given again, for as long as that lasts.
-        if !due.isEmpty, !(await client.isReached(at: port)) {
+        // Where that port can't be reached, every file would fail, and be given again, for as long as that lasts. The
+        // ordinary address has just answered.
+        if case .onPort(let port) = way, !due.isEmpty, !(await client.isReached(at: port)) {
             throw BackupProblem.notNow("Port \(port) on your server can't be reached.")
         }
         // All the videos first: what the server has of each decides which goes next.
@@ -127,8 +133,9 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
                     return result
                 }
                 let isEnough = item.isVideo && videos.count >= setup.videosWhenClosed && videos.left >= enoughVideo
-                let new = try await begin(item, known[item.id] ?? [], going, isEnough: isEnough, &notes, now)
-                let files = new.compactMap { begun, file in client.upload(of: begun, port: port).map { (to: $0, file: file) } }
+                let new = try await begin(item, known[item.id] ?? [], going, upTo: way.limit, isEnough: isEnough,
+                                          &notes, now)
+                let files = new.compactMap { begun, file in client.upload(of: begun, way).map { (to: $0, file: file) } }
                 guard !files.isEmpty else { continue }
                 do {
                     try await uploads.give(files)
@@ -151,8 +158,9 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
     }
 
     /// A photo's files that are still to go, each begun at the server. None when it's safe, on its way, or in trouble,
-    /// or when iOS has enough: the next turn comes once that has arrived.
-    private func begin(_ item: BackupItem, _ there: [SentFile], _ going: Set<String>, isEnough: Bool,
+    /// or when iOS has enough: the next turn comes once that has arrived. Nor when one of them is over `limit`: the
+    /// open app sends them all, and none is begun here.
+    private func begin(_ item: BackupItem, _ there: [SentFile], _ going: Set<String>, upTo limit: Int?, isEnough: Bool,
                        _ notes: inout HandOverNotes, _ now: Date) async throws
         -> [(begun: SentFile, file: Originals.File)] {
         guard let all = originals.files(of: item.id) else { return [] }
@@ -169,11 +177,27 @@ public struct HandOverTurn<Originals: OriginalFiles, Uploads: UploadsByIOS>: Sen
             return []
         }
         do {
+            let toGo = all.filter { part, _, _ in
+                guard wanted.contains(part) else { return false }
+                guard let has = there.first(where: { $0.file == part.rawValue }) else { return true }
+                return !has.safe && has.state != .checking && !going.contains(has.fileId)
+            }
+            func isTooBig(_ size: Int?) -> Bool { limit.map { (size ?? 0) > $0 } ?? false }
+            // Asked first, so that a long video isn't read only to find that out.
+            if toGo.contains(where: { isTooBig(originals.size(of: $0.file)) }) {
+                notes.isTooBig(item)
+                return []
+            }
+            var read: [HandOverNotes.Hashed] = []
+            for (part, _, file) in toGo {
+                read.append(try await hash(of: file, part, item, &notes))
+                if isTooBig(read.last?.size) {
+                    notes.isTooBig(item)
+                    return []
+                }
+            }
             var new: [(SentFile, Originals.File)] = []
-            for (part, name, file) in all where wanted.contains(part) {
-                if let has = there.first(where: { $0.file == part.rawValue }),
-                   has.safe || has.state == .checking || going.contains(has.fileId) { continue }
-                let hash = try await hash(of: file, part, item, &notes)
+            for ((part, name, file), hash) in zip(toGo, read) {
                 let begun = try await client.begin(FileToSend(
                     photo: item.id, file: part, name: name, size: hash.size, takenAt: item.takenAt, sha: hash.sha))
                 if begun.state == .sending { new.append((begun, file)) }

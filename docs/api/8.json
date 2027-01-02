@@ -8871,6 +8871,16 @@
    },
    "PhoneBackupHere": {
     "properties": {
+     "background_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "background_port": {
       "anyOf": [
        {
@@ -15958,7 +15968,7 @@
  },
  "info": {
   "title": "Lumiverb",
-  "version": "7"
+  "version": "8"
  },
  "openapi": "3.1.0",
  "paths": {

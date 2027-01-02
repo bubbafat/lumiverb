@@ -21,6 +21,12 @@ _JWT_ALGORITHM = "HS256"
 _API_KEY_PREFIX = "lv_"  # ApiKeyRepository._generate_plaintext
 
 
+def _asked_by_ios(request: Request) -> bool:
+    """iOS's question before it sends a file by itself, which comes without the phone's key
+    (routers/phone_backup.py cannot_go_on)."""
+    return request.method == "OPTIONS" and request.url.path.startswith("/v1/phone-backup/files/")
+
+
 def _skip_tenant_middleware(path: str) -> bool:
     """Return True if path should not run tenant resolution."""
     if path == "/health":
@@ -99,7 +105,7 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
-        if _skip_tenant_middleware(request.url.path):
+        if _skip_tenant_middleware(request.url.path) or _asked_by_ios(request):
             return await call_next(request)
 
         auth = request.headers.get("Authorization")

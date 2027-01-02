@@ -15,6 +15,9 @@ and what was changed by hand there is left too, and said. What a site gains:
 - nginx's version unsaid by every server block in the file, certbot's port-80 redirects too (it can't be said
   once for them all: the distribution's nginx.conf sets server_tokens itself, and a second is refused).
 
+- on a Linux server, the API told that a request came over HTTPS when a web server in front of it on the same
+  machine says so (Tailscale Serve, cloudflared, Caddy), and not only when nginx itself was asked over HTTPS:
+  phones back up over nothing else (`lumiverb_scheme`, in conf.d as below). A Mac's nginx serves HTTPS itself;
 - on a Linux server, each line of its access log naming the site (nginx's combined format and "$host",
   `lumiverb_host`, defined in conf.d by `--log-format`), for `lumiverb-server site-visits` (site_visits.py), and
   leaving out what follows "?" in an address: search words, a link's token (what the privacy page says of the
@@ -76,6 +79,20 @@ log_format lumiverb_host '$remote_addr - $remote_user [$time_local] "$lumiverb_r
 """
 ACCESS_LOG = "access_log /var/log/nginx/access.log lumiverb_host;"
 
+# Whether a request came over HTTPS, for the API: defined in the same file, for the same reason.
+SCHEME = r"""
+# Whether a request came over HTTPS: as nginx saw it, or as a web server in front of it on this
+# machine says (Tailscale Serve, cloudflared, Caddy). Nobody else's word for it counts.
+map "$remote_addr $http_x_forwarded_proto" $lumiverb_scheme {
+    "127.0.0.1 https" https;
+    "::1 https" https;
+    default $scheme;
+}
+"""
+SHARED = LOG_FORMAT + SCHEME  # the whole file
+CAME_OVER = "proxy_set_header X-Forwarded-Proto $lumiverb_scheme;"
+_OLD_CAME_OVER = "proxy_set_header X-Forwarded-Proto $scheme;"
+
 # After the server's headers.
 DELIVERY = (
     "# Text goes compressed (the app's code and styles, the API's answers), and",
@@ -126,6 +143,7 @@ GAINED = {
     "http2": "HTTPS speaks HTTP/2",
     "tokens": "nginx doesn't say its version on any of the site's answers (certbot's redirects too)",
     "phones": "Phones can back up by themselves, on a port of their own",
+    "scheme": "HTTPS ended by another web server on this machine counts as HTTPS",
     "log": "Its access log names the site, for lumiverb-server site-visits",
 }
 
@@ -173,6 +191,13 @@ def _logged(block: list[str], gained: set[str], left: list[str]) -> list[str]:
         return block
     gained.add("log")
     return [*block[:at + 1], pad + ACCESS_LOG, *block[at + 1:]]
+
+
+def _came_over(block: list[str], gained: set[str]) -> list[str]:
+    """The API told how a request came by lumiverb_scheme, wherever it was told by nginx's own $scheme."""
+    if any(line.strip() == _OLD_CAME_OVER for line in block):
+        gained.add("scheme")
+    return [_indent(line) + CAME_OVER if line.strip() == _OLD_CAME_OVER else line for line in block]
 
 
 def _server(block: list[str], gained: set[str], left: list[str], nginx: tuple[int, ...] | None) -> list[str]:
@@ -234,8 +259,9 @@ def _phones(lines: list[str], gained: set[str]) -> list[str]:
 def updated(text: str, nginx: tuple[int, ...] | None = None, *, static: bool = False,
             logged: bool = False) -> tuple[str, list[str], list[str]]:
     """The site's text with what it has gained, what it gained (for the log), and what was left as it was. HTTP/2
-    only with the version of the nginx serving it (`nginx_version`); its access log named only where `logged` (a
-    Linux server's: LOG_FORMAT defined); a static site of deploy-site.sh's gains only those two."""
+    only with the version of the nginx serving it (`nginx_version`); its access log named, and HTTPS ended in front
+    of it believed, only where `logged` (a Linux server's: SHARED defined); a static site of
+    deploy-site.sh's gains only its version unsaid and its log."""
     lines = text.split("\n")
     gained: set[str] = set()
     left: list[str] = []
@@ -250,7 +276,9 @@ def updated(text: str, nginx: tuple[int, ...] | None = None, *, static: bool = F
             continue
         block = lines[i:end + 1]
         block = _tokens(block if static else _server(block, gained, left, nginx), gained)
-        out.extend(_logged(block, gained, left) if logged else block)
+        if logged:
+            block = _logged(block if static else _came_over(block, gained), gained, left)
+        out.extend(block)
         i = end + 1
     out = _phones(out, gained)
     return "\n".join(out), [GAINED[key] for key in GAINED if key in gained], left
@@ -287,15 +315,15 @@ def bring_up_to_date(config: Path, *, now: datetime | None = None) -> tuple[list
     return gained, left
 
 
-def write_log_format(path: Path) -> bool:
-    """LOG_FORMAT in conf.d (Lumiverb's own file there); True if it changed."""
+def write_shared(path: Path) -> bool:
+    """SHARED in conf.d (Lumiverb's own file there); True if it changed."""
     try:
-        if path.read_text() == LOG_FORMAT:
+        if path.read_text() == SHARED:
             return False
     except FileNotFoundError:
         pass
     part = path.with_name(path.name + ".part")
-    part.write_text(LOG_FORMAT)
+    part.write_text(SHARED)
     os.chmod(part, 0o644)
     os.replace(part, path)
     return True
@@ -303,8 +331,8 @@ def write_log_format(path: Path) -> bool:
 
 def main(argv: list[str]) -> int:
     if argv[1:2] == ["--log-format"] and len(argv) == 3:
-        if write_log_format(Path(argv[2])):
-            print("  ✓ Its sites' access log lines name the site and leave out what follows ? (lumiverb_host)")
+        if write_shared(Path(argv[2])):
+            print("  ✓ What its sites share is up to date: the access log's format, and how a request came")
         return 0
     static = argv[1:2] == ["--static"]
     if len(argv) != 2 + static:

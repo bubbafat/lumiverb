@@ -33,7 +33,7 @@ WEB = Path("/opt/homebrew/opt/lumiverb/libexec/src/ui/web/dist")
 
 # What a Mac's config gains: its HTTPS is network.py's lines, and its one block's version unsaid is the app's own
 # lines' (DELIVERY).
-WITHOUT_HTTPS = [line for key, line in site_update.GAINED.items() if key not in ("http2", "tokens", "log")]
+WITHOUT_HTTPS = [line for key, line in site_update.GAINED.items() if key not in ("http2", "tokens", "log", "scheme")]
 
 
 def _today(*, logged: bool = False) -> str:
@@ -99,7 +99,7 @@ def test_a_mac_s_config_is_backed_up_beside_itself_first(tmp_path):
 
 def test_the_script_is_the_standard_library_s_alone(tmp_path):
     # update-web.sh runs it as `python3 -I site_update.py SITE`, outside Lumiverb's environment: a Linux
-    # server's, whose access log names the site.
+    # server's, whose access log names the site, and which believes a proxy on its own machine.
     site = tmp_path / "lumiverb"
     site.write_text(FIXTURE.read_text())
     script = Path(site_update.__file__)
@@ -107,7 +107,8 @@ def test_the_script_is_the_standard_library_s_alone(tmp_path):
                          timeout=30, cwd=tmp_path)
     assert out.returncode == 0, out.stderr
     assert site.read_text() == _today(logged=True)
-    assert out.stdout.splitlines() == [f"  ✓ {line}" for line in [*WITHOUT_HTTPS, site_update.GAINED["log"]]]
+    assert out.stdout.splitlines() == [f"  ✓ {line}" for line in [*WITHOUT_HTTPS, site_update.GAINED["scheme"],
+                                                                 site_update.GAINED["log"]]]
     missing = subprocess.run([sys.executable, "-I", "-S", str(script), str(tmp_path / "none")], capture_output=True,
                              text=True, timeout=30)
     assert (missing.returncode, missing.stdout) == (0, ""), "no site, nothing to do"
@@ -117,6 +118,15 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+_NGINX = subprocess.run(["nginx", "-V"], capture_output=True, text=True).stderr if shutil.which("nginx") else ""
+
+
+def _serve(handler: type) -> http.server.ThreadingHTTPServer:
+    api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    return api
 
 
 class _Api(http.server.BaseHTTPRequestHandler):
@@ -132,6 +142,15 @@ class _Api(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class _Came(_Api):
+    def do_GET(self):  # noqa: N802 — http.server's name
+        said = self.headers["X-Forwarded-Proto"].encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+
 @pytest.mark.skipif(not shutil.which("nginx"), reason="no nginx here to try the config on")
 def test_nginx_serves_today_s_site_as_it_should(tmp_path):
     web = tmp_path / "dist"
@@ -140,8 +159,7 @@ def test_nginx_serves_today_s_site_as_it_should(tmp_path):
     (web / "assets" / "index-abc123.js").write_text("console.log('the app');\n" * 200)
     (web / "vite.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
     port = _free_port()
-    api = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Api)
-    threading.Thread(target=api.serve_forever, daemon=True).start()
+    api = _serve(_Api)
     (tmp_path / "listen.conf").write_text(f"listen 127.0.0.1:{port};\n")
     conf = nginx_conf(nginx_site(listen=(f"include {tmp_path / 'listen.conf'};",), server_name="_", root=web,
                                  upstream=f"http://127.0.0.1:{api.server_address[1]}"))
@@ -345,9 +363,60 @@ def test_a_linux_site_s_log_names_the_site_unless_it_logs_as_told_by_hand():
     assert left == ["A block logs as it was told by hand (its access_log): its visits aren't counted"]
 
 
-def test_the_log_format_is_written_once(tmp_path):
+@pytest.mark.skipif("http_realip_module" not in _NGINX, reason="no nginx here that can be told who asks")
+def test_https_ended_in_front_of_it_counts_only_on_the_same_machine(tmp_path):
+    """Tailscale Serve, cloudflared, Caddy: they say the request came over HTTPS. So can anyone."""
+    site = nginx_site(listen=(f"include {tmp_path / 'listen.conf'};",), server_name="_", root=tmp_path,
+                      upstream=f"http://127.0.0.1:{(api := _serve(_Came)).server_address[1]}", logged=True)
+    # Who asks, as this test says it: X-Asker stands in for the other end of the connection.
+    asker = "set_real_ip_from 127.0.0.1; real_ip_header X-Asker;"
+    port = _free_port()
+    (tmp_path / "listen.conf").write_text(f"listen 127.0.0.1:{port};\n{asker}\n")
+    shared = site_update.SHARED.replace("/var/log/nginx/", f"{tmp_path}/")
+    temp = "".join(f"{d} {tmp_path / d};\n" for d in ("client_body_temp_path", "proxy_temp_path",
+                                                    "fastcgi_temp_path", "uwsgi_temp_path", "scgi_temp_path"))
+    (tmp_path / "nginx.conf").write_text(
+        f"daemon off;\nmaster_process off;\npid {tmp_path}/nginx.pid;\nevents {{}}\nhttp {{\n{shared}{temp}"
+        + site.replace("/var/log/nginx/", f"{tmp_path}/") + "}\n")
+    server = subprocess.Popen(["nginx", "-e", str(tmp_path / "error.log"), "-p", str(tmp_path), "-c",
+                               str(tmp_path / "nginx.conf")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        def came(asker: str, said: str | None, path: str = "/v1/phone-backup/me") -> str:
+            headers = {"X-Asker": asker, **({"X-Forwarded-Proto": said} if said else {})}
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=headers),
+                                        timeout=5) as r:
+                return r.read().decode()
+
+        for _ in range(100):
+            try:
+                came("127.0.0.1", None)
+                break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            pytest.fail("nginx never answered: " + (tmp_path / "error.log").read_text())
+        for here in ("127.0.0.1", "::1"):
+            assert came(here, "https") == "https"
+            assert came(here, "https", "/v1/stream/x") == "https"
+            assert came(here, "http") == came(here, None) == came(here, "https, http") == "http"
+        for elsewhere in ("192.168.1.9", "100.64.0.7", "127.0.0.10", "fd00::1"):
+            assert came(elsewhere, "https") == "http", f"{elsewhere} says so itself"
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+        api.shutdown()
+
+
+def test_a_linux_site_from_before_believes_a_proxy_on_its_machine_and_a_mac_s_doesnt():
+    now, gained, _ = site_update.updated(_linux_site(), logged=True)
+    assert now.count(site_update.CAME_OVER) == 2 and "X-Forwarded-Proto $scheme;" not in now
+    assert site_update.GAINED["scheme"] in gained
+    assert site_update.updated(_linux_site())[0] == _linux_site(), "a Mac's nginx serves HTTPS itself"
+
+
+def test_what_its_sites_share_is_written_once(tmp_path):
     conf = tmp_path / "lumiverb-log.conf"
-    assert site_update.write_log_format(conf) is True and conf.read_text() == site_update.LOG_FORMAT
-    assert site_update.write_log_format(conf) is False
+    assert site_update.write_shared(conf) is True and conf.read_text() == site_update.SHARED
+    assert site_update.write_shared(conf) is False
     assert "log_format lumiverb_host " in site_update.LOG_FORMAT and site_update.LOG_FORMAT.rstrip().endswith(
         '"$http_user_agent" "$host"\';'), "nginx's combined format, then the site"

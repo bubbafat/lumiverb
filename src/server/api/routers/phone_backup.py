@@ -18,7 +18,8 @@ begins each file as above and hands iOS the file's own address, where iOS makes 
 - HEAD /v1/phone-backup/files/{file_id}: how much has arrived; the rest then comes as a PATCH.
 That's draft-ietf-httpbis-resumable-upload, interop version 6. It needs HTTP/1.1 all the way (iOS gives up over
 HTTP/2), hence a port of its own: lifecycle/network.py, whose nginx also answers the OPTIONS iOS asks first, without
-the phone's key.
+the phone's key. A server without that port takes the same PUT at its ordinary address, for files the web server lets
+through in one request (`background_limit`), each from its beginning again after a cut.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ from src.server.api.dependencies import (
 from src.server.api.devices import phones_only
 from src.server.api.errors import ApiError, ConflictError, InvalidChoiceError
 from src.server.api.routers.auth import check_password
+from src.server.config import get_settings
 from src.server.database import get_control_session
 from src.server.lifecycle.network import GOES_ON
 from src.server.models.request_model import RequestModel
@@ -76,10 +78,13 @@ _Session = Annotated[Session, Depends(get_tenant_session)]
 
 def private(request: Request) -> None:
     """A phone's photos and its key never cross a network in the clear: 403 https_needed over plain HTTP, unless
-    it's this machine talking to itself. nginx says how a request came."""
+    it's this machine talking to itself. nginx says how a request came, and believes a web server in front of it only
+    on this machine (lifecycle/site_update.py SCHEME)."""
     if request.headers.get("x-forwarded-proto") == "http" and not addressed_here(request):
-        raise ApiError(403, "https_needed", "Phone backup needs HTTPS: a server admin turns it on in Settings › "
-                                            "Network, and the phone then uses the https address.")
+        how = ("a server admin turns it on in Settings › Network, and the phone then uses the https address."
+               if own_port.here() else
+               "use Lumiverb's https address. If a proxy provides it, run the proxy on the server itself.")
+        raise ApiError(403, "https_needed", f"Phone backup needs HTTPS: {how}")
 
 
 # -- The server admin's ------------------------------------------------------------------------------------------------
@@ -267,8 +272,12 @@ class PhoneBackupHere(BaseModel):
     on: bool
     library_id: str | None = None
     library_name: str | None = None
-    # The port on this host iOS can send to by itself, over HTTPS; None: only the open app sends.
+    # Where iOS can send by itself, over HTTPS. A port on this host, for a file of any size, gone on with after a cut;
+    # None: there's no such port.
     background_port: int | None = None
+    # And the address this request came to, for a file of up to this many bytes, which starts over after a cut; None:
+    # not there. With neither, only the open app sends.
+    background_limit: int | None = None
 
 
 def _plain(photo: str) -> str:
@@ -341,7 +350,8 @@ def me(request: Request, session: _Session) -> PhoneBackupHere:
     library = settings.library(session, settings.read(session).library_id)
     return PhoneBackupHere(phone_id=phone["phone_id"], name=phone["name"], on=library is not None,
               library_id=library["library_id"] if library else None,
-              library_name=library["name"] if library else None, background_port=own_port.port())
+              library_name=library["name"] if library else None, background_port=own_port.port(),
+              background_limit=int(get_settings().lumiverb_phone_whole_mb * 1000**2) or None)
 
 
 @router.post("/known", response_model=PhoneFiles, dependencies=[Depends(private)])
@@ -517,6 +527,14 @@ def _sent(row: record.Row) -> Response:
 
 
 # -- iOS by itself -------------------------------------------------------------------------------------------------------
+
+@router.options("/files/{file_id}", include_in_schema=False)
+def cannot_go_on(file_id: str) -> Response:
+    """What iOS asks first, without the phone's key: whether a file can be gone on with after a cut. Not at this
+    address (501 is Apple's word for it), so it sends the file whole. The phones' port answers for itself
+    (lifecycle/network.py)."""
+    return Response(status_code=501)
+
 
 @router.head("/files/{file_id}", dependencies=[Depends(private)])
 @phones_only

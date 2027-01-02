@@ -222,7 +222,7 @@ def test_the_nginx_site_is_deploy_web_s_to_the_byte():
                       "API_UPSTREAM": "http://127.0.0.1:6465"}, also=("CSP=",))
     assert nginx_site(listen=("listen 6464 default_server;",), server_name="_",
                       root=Path("/opt/lumiverb/src/ui/web/dist"), upstream="http://127.0.0.1:6465",
-                      logged=True) == linux, "its access log naming the site: a Linux server's"
+                      logged=True) == linux, "a Linux server's: its access log, and a proxy on its machine believed"
 
 
 def test_the_env_file_names_every_setting_linux_s_does(tmp_path):

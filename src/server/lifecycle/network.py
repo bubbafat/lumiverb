@@ -56,6 +56,8 @@ PHONES_FILE = Path("nginx") / "phones.conf"
 WATCH_EVERY_SEC = 2.0
 # What the phones' port says on each request: what sends here can go on from an address (HTTP/1.1 all the way).
 GOES_ON = "Lumiverb-Goes-On"
+# What it means for them when that port can't be had, for the log.
+WITHOUT_PHONES_PORT = "phones send big files only while the app is open"
 
 
 def listen_file(data_dir: Path) -> Path:
@@ -230,7 +232,7 @@ def phones_port_problem(env: dict[str, str], at: Ports) -> str | None:
 
 def want_phones(data_dir: Path, env: dict[str, str], at: Ports, wanted: bool) -> str | None:
     """The phones' port opened, or closed once none back up here: run does it within seconds. Why not, if it can't
-    be: phones then send only while the app is open."""
+    be: phones then send big files only while the app is open."""
     if phones_on(data_dir) == wanted:
         return None
     if wanted and (why := phones_port_problem(env, at)):
@@ -463,8 +465,8 @@ def watch(data_dir: Path, defaults: Ports, stop: threading.Event, restart: Calla
         if failed is None:
             was, phones_were = (chosen, at), phones
         elif phones and at.phones in new and not stop.is_set():
-            logger.error("Network: nginx isn't listening on port %d: trying without the phones' port, %d (they send "
-                         "while the app is open)", failed, at.phones)
+            logger.error("Network: nginx isn't listening on port %d: trying without the phones' port, %d: %s",
+                         failed, at.phones, WITHOUT_PHONES_PORT)
             _say(data_dir, phones=False)
         elif not stop.is_set():
             logger.error("Network: nginx isn't listening on port %d: back to %s", failed, said_with_ports(*was))

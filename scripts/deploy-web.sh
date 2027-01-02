@@ -268,6 +268,7 @@ else
 fi
 
 # Its access log's lines name the site (lumiverb_host, for lumiverb-server site-visits): the format first.
+# The same file says whether a request came over HTTPS (lumiverb_scheme), for a proxy on this machine in front of it.
 python3 -I "${APP_DIR}/src/server/lifecycle/site_update.py" --log-format "${LUMIVERB_NGINX_CONF_D:-/etc/nginx/conf.d}/lumiverb-log.conf"
 
 cat > /etc/nginx/sites-available/lumiverb <<NGINX
@@ -302,7 +303,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Proto \$lumiverb_scheme;
         proxy_buffering off;
         proxy_request_buffering off;
         access_log off;
@@ -316,7 +317,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Proto \$lumiverb_scheme;
         client_max_body_size 100m;
         proxy_connect_timeout 60s;
         proxy_send_timeout 300s;

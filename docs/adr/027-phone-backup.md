@@ -53,10 +53,12 @@ iOS sends by itself (its background upload, iOS 26.1 and later; the app uses it 
 
 - **Begun first, as always.** The phone reads a file's hash straight from its photos, begins it (`POST files`), and hands iOS the file's own address. So a file is checked against the one on the phone whoever sends it, and there is one way to say what a file is. A big file goes on from what had arrived, whoever sent that; one under 16 MB starts over.
 - **A port of its own.** iOS makes the request, so the server speaks its language: the file whole in a `PUT`, answered `104` with the same address for a big one, where iOS asks how much has arrived (`HEAD`) and sends the rest (`PATCH`): draft-ietf-httpbis-resumable-upload, interop version 6. iOS goes on from an address only over HTTP/1.1, and Lumiverb's HTTPS port speaks HTTP/2, so a Mac's nginx has a port for it (6466, `WEB_PHONES_PORT`; `lifecycle/network.py`), open only while phones back up and other devices are served HTTPS. It carries `/v1/phone-backup/files/…` and nothing else, and answers iOS's first question, whether a file can be gone on with, itself: iOS leaves the phone's key out of it.
+- **The ordinary address, where there's no such port.** A Linux server's nginx isn't Lumiverb's own, and may sit behind another (Tailscale Serve, cloudflared, Caddy). iOS sends there too, each file whole in one request of up to 100 MB, which is what nginx lets through (`LUMIVERB_PHONE_WHOLE_MB`; `background_limit`). After a cut the file starts over, and after three in a row it's tried less and less often. A photo with a bigger file waits for the open app, whole. `OPTIONS` is answered 501 there: nothing can be gone on with.
+- **HTTPS ended by a proxy counts when the proxy is on the same machine.** Then nothing crosses a network in the clear. nginx believes `X-Forwarded-Proto` from this machine's own addresses alone (`lumiverb_scheme`, `lifecycle/site_update.py`); from anywhere else it's the sender's word, and a phone is refused. Linux only: a Mac's nginx serves HTTPS itself.
 - **Any server.** An app names one address for background uploads when it's built (`BackgroundUploadURLBase`), but each upload says its own. Lumiverb names `https://lumiverb.io`, to which nothing is sent.
-- **One sender at a time.** The open app calls iOS's uploads off once it can send itself, and hands over again when it's left.
+- **One sender at a time.** The open app calls iOS's uploads off once it can send itself, and hands over again when it's left. It says every half minute that it's open. Swiped away, it has no time to hand over: a minute or so later that no longer counts, and iOS's part can go on.
 - **What fails waits, and holds up nothing else.** A file the server says no to waits 15 minutes, an hour, four, then a day; one nobody answered for, or that came while the drive was away, five minutes. iOS calls by itself only when there's a new photo, so it's asked to call again while anything is due within the hour. Before it's given files, the phones' port is asked whether it can be reached.
-- **Only in the open app:** a photo whose original is only in iCloud, and any server without the port.
+- **Only in the open app:** a photo whose original is only in iCloud, and one with a file over 100 MB where there's no port for iOS.
 
 ## Edge cases
 
@@ -71,7 +73,7 @@ iOS sends by itself (its background upload, iOS 26.1 and later; the app uses it 
 
 ## What this does not include
 
-- The port for iOS on a Linux server, whose nginx isn't Lumiverb's own: until then such a server's phones send while the app is open.
+- The port for iOS on a Linux server, whose nginx isn't Lumiverb's own: until then, with the app closed, a file there is 100 MB at most and starts over after a cut.
 - Android.
 - Deleting from the phone what's safe here.
 - Sending into more than one library.

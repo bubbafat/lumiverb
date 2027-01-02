@@ -23,7 +23,14 @@ from pathlib import Path
 from src.server.lifecycle import network
 from src.server.lifecycle.envfile import read_env_file
 from src.server.lifecycle.migrate import APP_DIR
-from src.server.lifecycle.site_update import ACCESS_LOG, APP_PAGES, DELIVERY, HEADERS, for_phones
+from src.server.lifecycle.site_update import (
+    ACCESS_LOG,
+    APP_PAGES,
+    CAME_OVER,
+    DELIVERY,
+    HEADERS,
+    for_phones,
+)
 from src.server.sealing import new_key as new_secrets_key
 
 # A block of their own, clear of a dev checkout's (Vite 5173, uvicorn 8000).
@@ -144,6 +151,7 @@ _PROXIED = (
     "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
     "proxy_set_header X-Forwarded-Proto $scheme;",
 )
+_PROXIED_ON_LINUX = (*_PROXIED[:-1], CAME_OVER)
 
 
 def _at(indent: int, lines: tuple[str, ...]) -> str:
@@ -153,10 +161,12 @@ def _at(indent: int, lines: tuple[str, ...]) -> str:
 def nginx_site(*, listen: tuple[str, ...], server_name: str, root: Path, upstream: str,
                logged: bool = False) -> str:
     """deploy-web.sh's site: the web build, with /v1/ (and playback, unbuffered)
-    passed to the API, its access log naming the site where `logged` (a Linux
-    server's: a Mac's nginx keeps none). What an install's has gained since it
+    passed to the API. `logged` (a Linux server's): its access log names the
+    site (a Mac's nginx keeps none), and HTTPS that another web server on the
+    machine ended counts as HTTPS. What an install's has gained since it
     was written is site_update.py's to give it."""
     log = f"\n    {ACCESS_LOG}" if logged else ""
+    proxied = _PROXIED_ON_LINUX if logged else _PROXIED
     return f"""\
 server {{
     {_at(4, listen)}
@@ -174,7 +184,7 @@ server {{
     # out of the access log. Range requests pass through as they are.
     location /v1/stream/ {{
         proxy_pass {upstream};
-        {_at(8, _PROXIED)}
+        {_at(8, proxied)}
         proxy_buffering off;
         proxy_request_buffering off;
         access_log off;
@@ -184,7 +194,7 @@ server {{
 
     location /v1/ {{
         proxy_pass {upstream};
-        {_at(8, _PROXIED)}
+        {_at(8, proxied)}
         client_max_body_size 100m;
         proxy_connect_timeout 60s;
         proxy_send_timeout 300s;

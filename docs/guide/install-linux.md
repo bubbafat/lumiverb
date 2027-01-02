@@ -68,6 +68,32 @@ people reach, add `--no-firewall` to both and keep your own firewall.
 Either way, add `--dry-run` to see the settings it will use without changing anything. Running a script again is
 safe: it keeps the settings it was given before.
 
+### HTTPS at home, with Tailscale
+
+[Phone backup](phone-backup.md) works only over HTTPS. Without a domain, [Tailscale](https://tailscale.com) can provide it,
+at home and away. Only devices signed in to your Tailscale network can open the address.
+
+1. Finish the install first, with [your account](#create-your-account).
+2. Install Tailscale on the server and on the iPhone, and sign in to the same Tailscale account on both.
+3. On the **DNS** page of Tailscale's admin console, turn on **MagicDNS**, then **HTTPS Certificates**. The server's
+   Tailscale name then appears in a [public list of certificates](https://tailscale.com/kb/1153/enabling-https). The
+   server itself doesn't become public.
+4. On the server, run this. It goes on after a restart:
+
+   ```bash
+   sudo tailscale serve --bg 80
+   ```
+
+5. It prints an address like `https://photos.example.ts.net`. Sign in to the Lumiverb app at that address, then set up
+   **Settings › Backup**.
+
+Keep Tailscale connected on the iPhone: backup waits while it's off. Use `tailscale serve`, not `tailscale funnel`, which
+opens the address to the whole internet.
+
+Another proxy that provides HTTPS, such as Caddy or cloudflared, works too if it runs on the server itself and sends its
+requests to `http://127.0.0.1`. It has to let requests of 100 MB through. If yours allows less, put its limit, in MB, in
+`/etc/lumiverb/env` as `LUMIVERB_PHONE_WHOLE_MB=50`, then restart the API.
+
 ## Which version it installs
 
 The newest release, and each [update](updating.md) brings the next one. To choose, add one of these to the install

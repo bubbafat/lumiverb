@@ -201,7 +201,7 @@
 <p>On Linux, the install sets up nginx itself, and Settings › Network says who can reach it is set up where it's installed.</p>
 <ul>
 <li>Installed with a domain (<code>--domain</code> and <code>--email</code>), nginx gets a certificate from Let's Encrypt for that domain and sends plain HTTP to HTTPS. Phones and computers open <code>https://</code> and the domain. Unless installed with <code>--no-firewall</code>, the firewall lets in SSH, HTTP and HTTPS only.</li>
-<li>On a home network without a domain, it answers over plain HTTP.</li>
+<li>On a home network without a domain, it answers over plain HTTP. Tailscale can <a href="install-linux.html#https-at-home-with-tailscale">give it HTTPS</a>.</li>
 </ul>
 <p>See <a href="install-linux.html">Install on a Linux server</a>.</p>
 
