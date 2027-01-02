@@ -138,7 +138,9 @@ enum PhonePhotos {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private static let folder = URL.temporaryDirectory.appending(path: "phone-backup")
+    /// Not the temporary folder: what's in there counts as downloaded pictures, and goes when they're cleared
+    /// (`KeptDownloads`).
+    private static let folder = URL.cachesDirectory.appending(path: "phone-backup")
 
     private static func hash(_ url: URL) throws -> (String, Int) {
         let file = try FileHandle(forReadingFrom: url)
