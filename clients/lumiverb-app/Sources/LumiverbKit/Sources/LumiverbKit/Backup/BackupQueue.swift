@@ -45,9 +45,16 @@ public enum BackupStanding: Equatable, Sendable {
         } else if !needed.isEmpty, there.allSatisfy({ $0?.safe == true || $0?.state == .checking }) {
             self = .checking
         } else {
-            let (has, size) = files.reduce((0, 0)) { ($0.0 + $1.received, $0.1 + $1.size) }
-            self = .begun(size > 0 ? min(Double(has) / Double(size), 0.99) : 0)
+            self = .begun(min(files.share, 0.99))
         }
+    }
+}
+
+extension [SentFile] {
+    /// How much of these the server has, 0 to 1.
+    var share: Double {
+        let (has, size) = reduce((0, 0)) { ($0.0 + $1.received, $0.1 + $1.size) }
+        return size > 0 ? Double(has) / Double(size) : 0
     }
 }
 
@@ -137,10 +144,12 @@ public struct BackupQueue: Codable, Equatable, Sendable {
         return sending ? .working(share) : .waiting
     }
 
-    /// What's to be sent, in order: those pressed; photos, the newest first; then videos, the smallest first, so that
-    /// an hour of ProRes doesn't hold up everything else.
-    public func next(_ items: [BackupItem], safe: Set<String>) -> [BackupItem] {
+    /// What's to be sent, in order: those pressed; photos, the newest first; then videos, the one with the least left
+    /// first, so that one that's begun gets there, and an hour of ProRes doesn't hold up everything else. `shares`: how
+    /// much of each the server has, 0 to 1.
+    public func next(_ items: [BackupItem], safe: Set<String>, shares: [String: Double] = [:]) -> [BackupItem] {
         let place = Dictionary(uniqueKeysWithValues: first.enumerated().map { ($1, $0) })
+        func left(_ item: BackupItem) -> Double { Double(item.bytes) * (1 - (shares[item.id] ?? 0)) }
         return items
             .filter { !safe.contains($0.id) && !paused.contains($0.id) && !skipped.contains($0.id) && failed[$0.id] == nil }
             .sorted { a, b in
@@ -151,7 +160,7 @@ public struct BackupQueue: Codable, Equatable, Sendable {
                 case (nil, nil): break
                 }
                 if a.isVideo != b.isVideo { return !a.isVideo }
-                if a.isVideo, a.bytes != b.bytes { return a.bytes < b.bytes }
+                if a.isVideo, case let (x, y) = (left(a), left(b)), x != y { return x < y }
                 let (x, y) = (a.takenAt ?? .distantPast, b.takenAt ?? .distantPast)
                 return x == y ? a.id < b.id : x > y
             }

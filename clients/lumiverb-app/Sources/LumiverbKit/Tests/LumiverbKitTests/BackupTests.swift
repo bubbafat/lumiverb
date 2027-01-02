@@ -92,6 +92,13 @@ final class BackupQueueTests: XCTestCase {
         XCTAssertEqual(BackupQueue().next(items, safe: ["new", "short"]).map(\.id), ["old", "long"])
     }
 
+    func testTheVideoWithTheLeastLeftGoesFirst() {
+        let items = [item("short", video: true, bytes: 300), item("half", video: true, bytes: 800),
+                     item("nearly", video: true, bytes: 2000), item("photo")]
+        XCTAssertEqual(BackupQueue().next(items, safe: [], shares: ["half": 0.5, "nearly": 0.9]).map(\.id),
+                       ["photo", "nearly", "short", "half"])
+    }
+
     func testThosePressedGoFirstInTheOrderTheyWerePressed() {
         var queue = BackupQueue()
         queue.press(.sendNext, on: "long")
@@ -262,6 +269,9 @@ final class BackupSetupTests: XCTestCase {
         XCTAssertEqual(setup.atOnce, 10)
         setup.atOnce = 0
         XCTAssertEqual(setup.atOnce, 1)
+        XCTAssertEqual(setup.videosWhenClosed, 2)
+        setup.videosWhenClosed = 99
+        XCTAssertEqual(setup.videosWhenClosed, 10)
     }
 }
 

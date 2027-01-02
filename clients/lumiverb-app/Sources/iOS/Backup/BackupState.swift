@@ -138,6 +138,9 @@ final class BackupState: NSObject, ObservableObject {
         fill()
     }
 
+    /// From the next time the app is closed.
+    func send(videosWhenClosed: Int) { keep { $0.videosWhenClosed = videosWhenClosed } }
+
     // MARK: - The app opens and closes
 
     func open() {
@@ -334,7 +337,7 @@ final class BackupState: NSObject, ObservableObject {
     private func arrange() {
         guard let setup else { return }
         // Without the ones on their way: they have their own place at the top of the list.
-        line = setup.queue.next(Array(items.values), safe: safeIds.union(checking).union(going.keys))
+        line = setup.queue.next(Array(items.values), safe: safeIds.union(checking).union(going.keys), shares: shares)
         fill()
     }
 

@@ -193,13 +193,14 @@
 </tr>
 </tbody>
 </table></div>
-<p>Three photos are sent at once. To change that, open <strong>Advanced</strong> and set <strong>Uploads at Once</strong> from 1 to 10. More can be faster on a good connection. Videos always go one at a time.</p>
+<p>Three photos are sent at once. To change that, open <strong>Advanced</strong> and set <strong>Uploads at Once</strong> from 1 to 10. More can be faster on a good connection. Videos always go one at a time, the one with the least left to send first.</p>
 <p><strong>X</strong> skips a photo or video. Skipped ones are listed below the rest, and a tap brings one back.</p>
 <p>A file counts as backed up only when the whole of it is on the server and has been checked against the one on your iPhone. The page also says how many are only on the iPhone: don't delete those yet. Those you've skipped, and any of a kind that's off, aren't in that count.</p>
 <h3 id="with-the-app-closed">With the app closed<a class="anchor" href="#with-the-app-closed" aria-label="Link to this section">#</a></h3>
 <p>On iOS 27 or later, with a Lumiverb server on a Mac, backup goes on after you close the app. There's nothing to turn on. iOS decides when to send: often within minutes of taking a photo, sometimes hours later. The quickest way to finish is still to keep the app open.</p>
 <ul>
 <li>iPhones send to a port of their own, 6466. It's open only while phone backup and <a href="network.html#https">HTTPS</a> are both on. If there's a firewall between the iPhone and the Mac, let that port through: <strong>Settings › Backup</strong> says when it can't be reached.</li>
+<li>Long videos go a few at a time, so that each arrives before the next ones start. To change how many, open <strong>Advanced</strong> and set <strong>Videos When Closed</strong> from 1 to 10. Short ones go in larger groups.</li>
 <li>An original that's only in iCloud waits until you open the app. So does a video too long for iOS to let Lumiverb read in one go.</li>
 <li>After you restart the iPhone, unlock it once. After you update Lumiverb on it, open the app once.</li>
 </ul>
